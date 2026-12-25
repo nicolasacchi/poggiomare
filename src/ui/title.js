@@ -1,6 +1,6 @@
 // Title screen and new-city window. The background is a real generated territory drawn as a sea chart.
-import { h, s, clear, slider, segmented, toggle, cleanText } from './dom.js';
-import { SIZES, START_YEARS, DIFFICULTY } from '../core/constants.js';
+import { h, s, clear, slider, segmented, toggle, cleanText, money } from './dom.js';
+import { SIZES, ERAS, DIFFICULTY } from '../core/constants.js';
 import { World } from '../core/world.js';
 import { generateTerrain } from '../core/terrain.js';
 import { paintMap } from './mapdraw.js';
@@ -11,7 +11,7 @@ export const suggestName = seed => { const a = NAMES_A[seed % 8], b = NAMES_B[(s
 export function seedFrom(text) { const t = String(text).trim(); if (/^\d{1,9}$/.test(t)) return +t; let v = 2166136261; for (const c of t) v = Math.imul(v ^ c.codePointAt(0), 16777619); return (v >>> 0) % 1e9; }
 export class Title {
   constructor(app) {
-    this.app = app; const seed = randomSeed(); this.o = { seed, size: 'medium', year: 1950, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
+    this.app = app; const seed = randomSeed(); this.o = { seed, size: 'medium', era: ERAS[1].id, settle: true, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
     this.sea = h('canvas', { class: 'sea', width: 1024, height: 1024, 'aria-hidden': 'true' }); const nav = this.nav = h('nav', { 'aria-label': 'Menu principale' });
     this.el = h('main', { id: 'title' }, this.sea, h('div', { class: 'grat' }), rose(), h('section', { class: 'cartouche' }, h('h1', null, 'Poggiomare'), h('p', { class: 'sub' }, 'Una città fra le colline e il golfo, da amministrare come si deve.'), nav)); app.ui.append(this.el); this.show();
     app.windows.define('new', { title: 'Nuova città', icon: 'compass', modal: true, sticky: true, width: 860, build: b => this.build(b) });
@@ -32,11 +32,12 @@ export class Title {
     b.append(h('form', { onsubmit: e => { e.preventDefault(); go(false); } }, h('div', { class: 'newgame' },
       h('div', { class: 'prev' }, cv, info, h('div', { class: 'form-row seed' }, h('label', { for: 'nseed' }, 'Codice del territorio'), seed, h('button', { type: 'button', class: 'btn', onclick: () => { const auto = !o.name || o.name === suggestName(o.seed); o.seed = randomSeed(); seed.value = o.seed; if (auto) { o.name = ''; name.value = suggestName(o.seed); } draw(); } }, 'Un altro'))),
       h('div', null, h('div', { class: 'form-row' }, h('label', { for: 'nname' }, 'Nome della città'), name), h('div', { class: 'form-row' }, h('label', { for: 'nmayor' }, 'Chi amministra'), mayor),
-        segmented({ label: 'Mappa', value: o.size, options: [['small', 'Piccola'], ['medium', 'Media'], ['large', 'Grande']], onChange: v => { o.size = v; draw(); } }), segmented({ label: 'Anno di fondazione', value: o.year, options: START_YEARS.map(y => [y, String(y)]), onChange: v => { o.year = v; } }), segmented({ label: 'Gestione', value: o.difficulty, options: Object.entries(DIFFICULTY).map(([k, d]) => [k, d.label]), onChange: v => { o.difficulty = v; diff(); } }), this.diffNote = h('p', null),
+        segmented({ label: 'Mappa', value: o.size, options: [['small', 'Piccola'], ['medium', 'Media'], ['large', 'Grande']], onChange: v => { o.size = v; draw(); } }), h('fieldset', { class: 'eras' }, h('legend', null, 'Quando comincia'), ERAS.map(e => h('label', null, h('input', { type: 'radio', name: 'era', value: e.id, checked: e.id === o.era, onchange: () => { o.era = e.id; } }), h('span', { class: 'yr' }, String(e.year)), h('b', null, e.name), h('small', null, `${e.premise} ${e.note}`)))),
+        toggle({ label: 'Terra vuota', desc: 'Si parte dall’anno scelto senza il primo abitato.', value: !o.settle, onChange: v => { o.settle = !v; } }), segmented({ label: 'Che mare ti aspetta', value: o.difficulty, options: Object.entries(DIFFICULTY).map(([k, d]) => [k, d.label]), onChange: v => { o.difficulty = v; diff(); } }), this.diffNote = h('p', null),
         T('hills', 'Colline'), T('water', 'Mare'), T('trees', 'Boschi'), segmented({ label: 'Costa', value: o.terrain.coast, options: [['auto', 'A caso'], ['N', 'Nord'], ['E', 'Est'], ['S', 'Sud'], ['W', 'Ovest'], ['island', 'Isola'], ['none', 'Nessuna']], onChange: v => { o.terrain.coast = v; draw(); } }), segmented({ label: 'Fiumi', value: o.terrain.river, options: [0, 1, 2, 3].map(v => [v, String(v)]), onChange: v => { o.terrain.river = v; draw(); } }),
         toggle({ label: 'Partita libera', desc: 'Fondi illimitati e tutto sbloccato.', value: o.sandbox, onChange: v => { o.sandbox = v; } }))),
       h('div', { class: 'actions sticky' }, h('button', { type: 'button', class: 'btn', onclick: () => go(true) }, 'Modella il terreno'), h('button', { type: 'submit', class: 'btn btn-main' }, 'Fonda la città'))));
-    const diff = () => { this.diffNote.textContent = { easy: 'Cassa di ƒ 50.000, domanda vivace, pochi disastri.', normal: 'Cassa di ƒ 25.000 e nessun favore.', hard: 'ƒ 10.000 avuti in prestito, domanda fiacca, disastri frequenti.' }[o.difficulty]; }; diff(); draw();
+    const diff = () => { const d = DIFFICULTY[o.difficulty]; this.diffNote.textContent = `Cassa di ${money(d.funds)}. ${d.note}`; }; diff(); draw();
   }
 }
 function rose() { const g = s('svg', { viewBox: '-110 -110 220 220', class: 'rose', 'aria-hidden': 'true' }); for (let i = 0; i < 16; i++) { const a = i * 22.5, L = i % 4 === 0 ? 92 : i % 2 === 0 ? 66 : 44, w = i % 4 === 0 ? 11 : 7; g.append(s('path', { d: `M0 0L${w} ${-w * 1.4}L0 ${-L}Z`, fill: '#fbf5e6', stroke: '#17324a', transform: `rotate(${a})` }), s('path', { d: `M0 0L${-w} ${-w * 1.4}L0 ${-L}Z`, fill: i % 4 === 0 ? '#b4472a' : '#17324a', stroke: '#17324a', transform: `rotate(${a})` })); } for (const r of [54, 100, 104]) g.append(s('circle', { r, fill: 'none', stroke: '#17324a', 'stroke-width': r === 104 ? 2.5 : 1 })); for (let a = 0; a < 360; a += 10) g.append(s('line', { y1: -100, y2: a % 30 ? -96 : -91, stroke: '#17324a', transform: `rotate(${a})` })); return g; }

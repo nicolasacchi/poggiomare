@@ -1,8 +1,17 @@
 // Reusable garden, street and building details used by all models.
 import { M, W, shade } from './builder.js';
 import { P } from './palette.js';
+import { DOCK_WATER } from './basins.js';
 
-export function lot(b, w, d = w, col = P.paving, mat = M.PAVE) { b.box(0, -.55, 0, w - .05, .57, d - .05, shade(col, .86), { top: col, topMat: mat, mat: M.STONE }); return b; }
+export function lot(b, w, d = w, col = P.paving, mat = M.PAVE) { if (b.noLot) return b; b.box(0, -.55, 0, w - .05, .57, d - .05, shade(col, .86), { top: col, topMat: mat, mat: M.STONE }); return b; }
+/** A lot with a hole for the sea: quays down to the bed on three sides and, in front, two moles with a mouth between them (one closed quay where the front is not on the sea).
+ * h = [x0, x1, z0, z1]; z1 at the edge of the lot leaves the front free. Returns the height of the water. */
+export function dock(b, v, w, d, h, col = P.paving, mat = M.PAVE) {
+  const [x0, x1, z0, z1] = h, e = d / 2, a = w / 2; if (!(v & 1)) { const f = Math.min(z1, e - .05); lot(b, w, d, col, mat); b.box((x0 + x1) / 2, .02, (z0 + f) / 2, x1 - x0, .014, f - z0, 0x3aa9b8, { mat: M.POOL, topMat: M.POOL }); return .034; }
+  const base = -.42, o = { top: col, topMat: mat, mat: M.STONE }, q = (p0, p1, r0, r1) => { if (p1 - p0 > .005 && r1 - r0 > .005) b.box((p0 + p1) / 2, base, (r0 + r1) / 2, p1 - p0, .02 - base, r1 - r0, shade(col, .86), o); };
+  q(-a, a, -e, z0); q(-a, x0, z0, e); q(x1, a, z0, e); const open = v & 2, c = (x0 + x1) / 2, g = Math.min(.75, (x1 - x0) * .3); if (z1 < e - .01) { q(x0, open ? c - g : c, z1, e); q(open ? c + g : c, x1, z1, e); } else if (!open) q(x0, x1, e - .07, e);
+  const rim = (p0, p1, r0, r1) => b.box((p0 + p1) / 2, .02, (r0 + r1) / 2, p1 - p0, .015, r1 - r0, P.trim); if (!b.far) { rim(x0 - .05, x1 + .05, z0 - .05, z0); rim(x0 - .05, x0, z0, Math.min(z1, e)); rim(x1, x1 + .05, z0, Math.min(z1, e)); } return DOCK_WATER;
+}
 export function lawn(b, x, z, w, d, col = P.grass, y = .02) { b.box(x, y, z, w, .015, d, shade(col, .8), { top: col, topMat: M.GRASS }); return b; }
 export const tree = {
   cypress(b, x, y, z, h = .6) { b.cyl(x, y, z, .018, .015, h * .15, 5, P.woodD, { noTop: true }); b.lathe(x, y + h * .1, z, [[.02, 0], [h * .115, h * .16], [h * .10, h * .5], [h * .05, h * .8], [0, h]], 7, P.cypress, { mat: M.EVERGREEN }); },

@@ -2,7 +2,7 @@
 // usage: node scripts/sim_balance.mjs [years=25] [year,year,..] [difficulty,..] [mode: good|nopower|noroads|nowater|hightax|noservices] [size] [seed]
 import { Game } from '../src/core/game.js';
 import { BUILDINGS } from '../src/core/catalog.js';
-import { NET } from '../src/core/constants.js';
+import { NET, MAX_TAX } from '../src/core/constants.js';
 
 const P = 7; // block pitch: one street plus six buildable tiles
 export class Bot {
@@ -28,14 +28,14 @@ export class Bot {
   cost(n) { return n * (this.s.sandbox ? 0 : 1); }
   // Opens a block: streets around, pipes under them, wires across to neighbours, then zoning (or nothing for services).
   open(kind, choose) {
-    const free = this.order.filter(c => !this.cells.has(c.cx + ',' + c.cy)); if (!free.length || (free.length <= 6 && kind !== 'Bx' && kind !== 'Sx')) return null;
+    const free = this.order.filter(c => !this.cells.has(c.cx + ',' + c.cy)); if (!free.length || (free.length <= 6 && kind !== 'Sx')) return null;
     const near = free.filter(c => !this.cells.size || [[1, 0], [0, 1], [-1, 0], [0, -1]].some(([dx, dy]) => this.cells.has((c.cx + dx) + ',' + (c.cy + dy)))); if (!near.length) return null;
     near.sort((a, b) => choose(a) - choose(b)); const c = near[0], x = c.cx * P, y = c.cy * P;
     if (this.mode !== 'noroads') { this.ex('road', x, y, x + P, y); this.ex('road', x, y + P, x + P, y + P); this.ex('road', x, y, x, y + P); this.ex('road', x + P, y, x + P, y + P); }
     if (this.mode !== 'nowater') { this.ex('pipe', x, y, x + P, y); this.ex('pipe', x, y, x, y + P); }
     const z = { R: 'z_rl', RH: 'z_rh', C: 'z_cl', CH: 'z_ch', I: 'z_il', IH: 'z_ih' }[kind]; if (z) this.ex(z, x + 1, y + 1, x + P - 1, y + P - 1);
     else this.ex('wire', x + 1, y + 3, x + P - 1, y + 3), this.ex('wire', x + 3, y + 1, x + 3, y + P - 1);
-    this.cells.set(c.cx + ',' + c.cy, { ...c, kind, slots: [[1, 1], [4, 1], [1, 4], [4, 4]] });
+    this.cells.set(c.cx + ',' + c.cy, { ...c, kind });
     this.connect(c);
     return c;
   }
@@ -58,8 +58,9 @@ export class Bot {
   // Puts a building in a service block, opening one if needed.
   put(id, dirty = false) {
     const d = BUILDINGS[id]; if (!this.s.sandbox && this.s.funds < d.cost + 150) return false;
-    const kind = d.w >= 4 ? 'B' + (dirty ? 'x' : '') : 'S' + (dirty ? 'x' : '');
-    const tryCells = () => { for (const c of this.cells.values()) if (c.kind === kind) { while (c.slots.length) { const [sx, sy] = c.slots[0], x = c.cx * P + sx, y = c.cy * P + sy; if (d.w >= 4) c.slots.length = 0; else c.slots.shift(); if (this.ex('b_' + id, x, y)) return [x, y]; } } return false; };
+    const kind = 'S' + (dirty ? 'x' : ''), n = this.n;
+    const tryCells = () => { for (const c of this.cells.values()) if (c.kind === kind) for (let sy = 1; sy + d.h <= P; sy++) for (let sx = 1; sx + d.w <= P; sx++) {
+      const x = c.cx * P + sx, y = c.cy * P + sy; let free = true; for (let b = y; b < y + d.h && free; b++) for (let a = x; a < x + d.w; a++) if (this.g.world.bld[b * n + a]) { free = false; break; } if (free && this.ex('b_' + id, x, y)) return [x, y]; } return false; };
     let r = tryCells(); if (r) return r;
     if (this.s.funds < d.cost + 400 && !this.s.sandbox) return false;
     if (!this.open(kind, c => this.dist(c) - (dirty ? this.east(c) * 1.6 : 0))) return false;
@@ -72,7 +73,7 @@ export class Bot {
   }
   power() {
     if (this.mode === 'nopower') return; const y = this.s.year, f = this.s.sandbox ? 1e9 : this.s.funds, need = this.s.power.demand;
-    const list = y >= 2050 && need > 1200 && f > 60000 ? ['pp_fusion'] : y >= 1955 && need > 350 && f > 17500 ? ['pp_nuclear'] : y >= 2020 && f > 14000 ? ['pp_geo'] : y >= 1950 && f < 4700 ? ['pp_gas'] : y >= 1950 && need < 40 ? ['pp_gas'] : ['pp_coal'];
+    const list = ['pp_fusion', 'pp_nuclear', 'pp_deep', 'pp_gas', 'pp_coal', 'pp_oil'].filter(p => { const d = BUILDINGS[p]; return d.year <= y && f > d.cost * (d.cost > 10000 ? 1.4 : 1.15) + 200 && (d.cost < 10000 || need > d.power * 0.4) && !(p === 'pp_deep' && need < 100); });
     for (const p of list) if (this.put(p, true)) return true; return false;
   }
   water() {
@@ -86,13 +87,13 @@ export class Bot {
   }
   month() {
     const s = this.s, g = this.g, sim = g.sim, inc = sim.lastIncome, exp = sim.lastExpense, net = inc - exp, year = s.year, pop = s.population, free = sim.freeLots, D = s.demand;
-    for (const o of [...s.offers]) g.answerOffer(o.id, ['deal', 'film', 'regatta', 'forest', 'research'].includes(o.kind) && (o.kind !== 'deal' || o.data.dir === 'sell' ? o.kind !== 'deal' : s.funds > o.data.price));
-    if (this.mode === 'hightax') { if (s.taxes.R !== 18) for (const k of ['R', 'C', 'I']) g.setTax(k, 18); }
-    else if (s.month % 6 === 0) { const t = net < 0 ? Math.min(9, s.taxes.R + 1) : net > inc * 0.25 && s.funds > inc ? Math.max(6, s.taxes.R - 0.5) : s.taxes.R; if (t !== s.taxes.R) for (const k of ['R', 'C', 'I']) g.setTax(k, t); }
+    for (const o of [...s.offers]) g.answerOffer(o.id, ['deal', 'film', 'regatta', 'forest'].includes(o.kind) && (o.kind !== 'deal' || o.data.dir === 'sell' ? o.kind !== 'deal' : s.funds > o.data.price));
+    if (this.mode === 'hightax') { if (s.taxes.R !== MAX_TAX) for (const k of ['R', 'C', 'I']) g.setTax(k, MAX_TAX); }
+    else if (s.month % 6 === 0) { const t = net < 0 ? Math.min(13, s.taxes.R + 1) : net > inc * 0.25 && s.funds > inc ? Math.max(8, s.taxes.R - 0.5) : s.taxes.R; if (t !== s.taxes.R) for (const k of ['R', 'C', 'I']) g.setTax(k, t); }
     let cash = s.sandbox ? 1e9 : s.funds; const spare = () => (cash = s.sandbox ? 1e9 : s.funds);
     if (s.power.demand > s.power.capacity * 0.85 || s.power.unserved > 2 && s.power.demand > s.power.capacity) { if (!this.power() && cash < 4500 && s.power.unserved > 3 && s.loanLimit >= 4500) { const r = g.takeLoan(4500); if (r.ok) this.put('pp_coal', true) || this.power(); } else if (cash < 2600 && s.power.unserved > 6 && s.loanLimit >= 2500 && year >= 1950) { if (g.takeLoan(2500).ok) this.power(); } }
     if (s.water.demand > s.water.supply * 0.85 && pop > 80 && spare() > 700) for (let k = 0; k < 1 + pop / 6000; k++) this.water();
-    if (pop > 1200 && s.waste.uncollected > 3 && spare() > 1300 && this.mode !== 'noservices') this.put(year >= 1970 && this.s.funds > 6000 ? 'g_recycle' : 'g_landfill', true);
+    if (pop > 1200 && s.waste.uncollected > 3 && spare() > 1300 && this.mode !== 'noservices') this.put(year >= BUILDINGS.g_recycle.year && this.s.funds > 6000 ? 'g_recycle' : 'g_landfill', true);
     if (this.mode !== 'noservices' && pop > 600) {
       const want = { s_fire: pop / 9000, s_police: pop / 8000, s_school: pop / 4300, s_hospital: pop / 8500, p_big: pop / 1500, s_library: pop / 12000, s_college: pop > 6000 ? pop / 14000 : 0, w_treat: year >= 1935 ? pop / 12000 : 0, s_museum: pop > 9000 ? pop / 30000 : 0, p_arena: pop > 12000 ? pop / 45000 : 0, p_zoo: pop > 10000 ? pop / 45000 : 0, t_bus: year >= 1920 && pop > 4000 ? pop / 7000 : 0, s_prison: pop > 25000 ? 1 : 0 };
       let built = 0; for (const id of Object.keys(want).sort((a, b) => BUILDINGS[a].upkeep / 1 - BUILDINGS[b].upkeep)) { if (built > 1) break; const lack = Math.min(40, Math.ceil(want[id] - 0.35)) - this.count(id); if (lack > 0 && spare() > BUILDINGS[id].cost + 900 && net > -200 + BUILDINGS[id].upkeep * 0.6) { this.put(id); built++; } }

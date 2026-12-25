@@ -19,7 +19,7 @@ export const TEMPLATES = {
   loanPaid: [['Ultima rata, brindisi in ragioneria', 'Estinto il prestito da {amount}.']],
   loanTaken: [['La banca apre il cassetto', 'Il comune ottiene {amount}. Interesse annuo: {rate}%.'], ['Nuovo prestito per {city}', 'Firmati {amount}: le rate dureranno vent\'anni.']],
   inTheRed: [['Casse comunali in rosso', 'Il saldo segna {funds}. Senza rimedi arriverà un commissario.'], ['In ragioneria finisce l\'inchiostro nero', 'Conti a {funds}: servono entrate o tagli.']],
-  commissionerIn: [['Il commissario ha già le chiavi', 'Tasse al nove per cento e servizi ridotti finché i conti non tornano.']],
+  commissionerIn: [['Il commissario ha già le chiavi', 'Tasse al tredici per cento e servizi ridotti finché i conti non tornano.']],
   commissionerOut: [['Conti a posto, il commissario saluta', 'Il consiglio riprende i pieni poteri. Lascia una pianta e un lungo promemoria.']],
   mandateOver: [['Sciolto il consiglio comunale', 'Dopo un debito senza fine il mandato si chiude qui: le chiavi di {city} passano ad altri.']],
   dealSigned: [['Stretta di mano con {town}', 'Firmato il contratto per {kindName}.'], ['{town} e {city}, affari di confine', 'L\'accordo riguarda {kindName} e durerà dieci anni.']],
@@ -35,11 +35,14 @@ export const TEMPLATES = {
   offerYes: [['Il municipio dice sì', '«{title}»: la proposta è accolta.'], ['Firma in giornata', '«{title}»: il consiglio approva senza chiedere una pausa.']],
   offerNo: [['Il municipio dice no', '«{title}»: la proposta torna al mittente.'], ['Grazie, ma no', '«{title}»: il consiglio ringrazia e passa al punto successivo.']],
   achievement: [['{city} festeggia: {name}', 'La giunta appende una nuova targa nell\'atrio.'], ['Una targa in più: {name}', 'Traguardo raggiunto, banda in piazza alle sei.']],
-  labAccident: [['Nube dal polo di ricerca', 'Un esperimento è sfuggito di mano: finestre chiuse nei dintorni.']],
+  honour: [['{name}: {level} per {city}', '{what} La banda suona, il consiglio sceglie un\'opera fra tre.'], ['Lode alla città: {name}', '{level}. {what} In municipio aspettano tre disegni.']],
+  workChoice: [['{name}: ora tocca decidere', '{what} Il cantiere aspetta la scelta del consiglio.']],
+  workPhase: [['{name}: finita «{phase}»', 'Si toglie un ponteggio e se ne monta un altro. Pane e acciughe per le squadre.'], ['Una fase in meno', '{name}: compiuta «{phase}», si passa alla prossima.']],
+  workDone: [['{name}: opera compiuta', 'Anni di polvere, una mattina di silenzio e poi gli applausi. {city} ha una cosa che prima non c\'era.']],
   popMark: [['Siamo in {n}', 'L\'anagrafe di {city} supera quota {n} abitanti.'], ['Quota {n}', 'La nuova residente numero {n} ha tre giorni e dorme molto.']],
   tech: [['Novità: {name}', 'Da quest\'anno il progetto è alla portata di {city}. Gli uffici tecnici hanno già finito i lucidi.'], ['Arriva il futuro: {name}', 'Il progetto è disponibile dal {year}.']],
   techLaw: [['Nuova ordinanza possibile: {name}', 'Il consiglio può adottarla da quest\'anno.']],
-  unlock: [['Un dono alla città: {name}', 'Il progetto è pronto: manca solo il posto giusto.'], ['{name}: {city} se lo merita', 'I disegni sono già in municipio, si cerca il terreno.']],
+  unlock: [['{name}: si può cominciare', 'Il progetto è in municipio: manca solo il posto giusto.'], ['Scelta fatta: {name}', 'I mastri regalano le giornate, il comune trova il terreno.']],
   blight: [['Persiane chiuse in {n} edifici', 'La causa più citata dai proprietari: {cause}.'], ['Vetrine vuote, {n} indirizzi spenti', 'Chi se ne va racconta che {cause}.']],
   blackout: [['Serata a lume di candela', 'Le centrali non bastano: una parte di {city} resta al buio.'], ['Corrente a turni', 'Manca {pct}% dell\'energia richiesta.']],
   thirst: [['Rubinetti a singhiozzo', 'All\'acquedotto manca {pct}% dell\'acqua richiesta.']],
@@ -87,7 +90,7 @@ export class Newspaper {
       if (s.unemployment > 10) add('Cercasi lavoro', `La disoccupazione è ${at(Math.round(s.unemployment))}%. All'ufficio di collocamento la fila gira l'angolo.`, 'bad');
       else if (s.demand.R > 0.4) add('Cercasi casa', 'Le stanze in affitto spariscono in un pomeriggio: servono nuovi quartieri.', 'neutral');
       if ((s.transport.avgCommute || 0) > 0) add('Pendolari', `Si arriva al lavoro in ${Math.round(s.transport.avgCommute)} minuti in media; ${elide(Math.round(s.transport.shares.car * 100))}% dei viaggi è su strada con mezzi privati, ${elide(Math.round(s.transport.shares.walk * 100))}% a piedi.`);
-      if (A.pollution > 60) add('Panni grigi al balcone', 'Chi stende il bucato in zona industriale lo ritira più scuro di prima.', 'bad');
+      if (A.pollution > 60) add('Panni grigi al balcone', 'Chi stende il bucato accanto alle officine lo ritira più scuro di prima.', 'bad');
       if (A.crime > 70) add('Lucchetti esauriti', 'Il ferramenta non ha mai venduto tanto: i quartieri chiedono più pattuglie.', 'bad');
       if (s.eq > 100) add('Tesi e tisane', 'La città legge molto: le conferenze del giovedì sono sempre piene.', 'good');
       if (s.tourism > 500) add('Valigie in arrivo', `${fmt(s.tourism)} visitatori l'anno e granite finite entro mezzogiorno.`, 'good');
@@ -108,5 +111,5 @@ export class Newspaper {
     s.edition = ed; this.sim.game.emit('edition', ed); return ed;
   }
 }
-const weight = a => (a.tone === 'bad' ? 2 : a.tone === 'good' ? 1 : 0) + ({ plantExplodes: 9, disasterStart: 9, commissionerIn: 8, mandateOver: 9, popMark: 4, blackout: 5, tech: 3, strikeStarts: 5 }[a.type] || 0);
+const weight = a => (a.tone === 'bad' ? 2 : a.tone === 'good' ? 1 : 0) + ({ plantExplodes: 9, disasterStart: 9, commissionerIn: 8, mandateOver: 9, popMark: 4, honour: 6, workDone: 8, workPhase: 5, workChoice: 5, blackout: 5, tech: 3, strikeStarts: 5 }[a.type] || 0);
 export const disasterName = t => DISASTERS[t]?.name || 'Emergenza';

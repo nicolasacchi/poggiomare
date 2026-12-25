@@ -25,7 +25,7 @@ export class Growth {
     return clamp01(s);
   }
   near(i) { const a = this.sim.traffic.access[i]; return a >= 0 ? a : i; }
-  sectorPull(b) { const r = b?.sector && this.sim.state.industries[b.sector]; return r ? r.demand * clamp(1.5 - r.tax * 0.07, 0.2, 1.5) : 1; }
+  sectorPull(b) { const r = b?.sector && this.sim.state.industries[b.sector]; return r ? r.demand * clamp(1.5 - r.tax * 0.049, 0.2, 1.5) : 1; }
 
   // Highest level conditions allow.
   ceiling(b, d, score) {
@@ -34,7 +34,7 @@ export class Growth {
     if (!b.watered) top = Math.min(top, dense ? 1 : 2);
     if (d.sector === 'R' && world.education[i] < 40) top = Math.min(top, 3);
     if (d.sector === 'R' && world.health[i] < 30) top = Math.min(top, 4);
-    if (dense && state.year < 1925) top = Math.min(top, 3); else if (dense && state.year < 1950) top = Math.min(top, 4);
+    if (dense && state.year < 1931) top = Math.min(top, 3); else if (dense && state.year < 1957) top = Math.min(top, 4); // lifts, then reinforced frames
     return clamp(top, 1, 5);
   }
 
@@ -183,7 +183,7 @@ export class Growth {
     }
   }
   habitat(b, d) {
-    const dem = this.sim.state.demand.R, goal = d.housing * (b.powered ? clamp(0.75 + dem * 0.4, 0.2, 1) : 0.1);
+    const dem = this.sim.state.demand.R, goal = capacityOf(b, d) * (b.powered ? clamp(0.75 + dem * 0.4, 0.2, 1) : 0.1);
     b.people = Math.round((b.people || 0) + (goal - (b.people || 0)) * 0.05);
   }
 }

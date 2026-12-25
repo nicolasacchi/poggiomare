@@ -6,15 +6,21 @@ export const TIERS = {
   high: { pr: 2, shadow: 2048, live: 26, lod: [36, 80], fine: 90, flora: [32, 95], trees: 1, cars: 560, people: 260, parts: 1, rain: 1 },
 };
 const STEPS = [['high', 2], ['medium', 2], ['medium', 1.75], ['low', 1.75], ['low', 1.5], ['low', 1.25]];
-/** Rungs for a screen: effects go first, sharpness last. A dense screen never falls under 1.25, where the picture turns soft; a plain one under .85. */
-export function ladder(dpr = 2) {
-  const out = []; for (const [t, p] of dpr > 1.25 ? STEPS : [['high', dpr], ['medium', dpr], ['low', dpr], ['low', .85]]) { const k = Math.min(p, dpr), l = out[out.length - 1]; if (!l || l[0] !== t || l[1] !== k) out.push([t, k]); } return out;
+/** Rungs for a screen: effects go first, sharpness last. A dense screen never falls under 1.25, where the picture turns soft; a plain one goes under .85 only in need (`true` marks that rung): a soft picture that moves is better than a sharp one that does not. A picture without smooth edges has no such rung: leaving them out gave as much, and at .7 the steps would show. */
+export function ladder(dpr = 2, smooth = true) {
+  const out = []; for (const [t, p, need] of dpr > 1.25 ? STEPS : [['high', dpr], ['medium', dpr], ['low', dpr], ['low', .85], ...(smooth ? [['low', .7, true]] : [])]) { const k = Math.min(p, dpr), l = out[out.length - 1]; if (!l || l[0] !== t || l[1] !== k) out.push(need ? [t, k, true] : [t, k]); } return out;
 }
 // what a frame costs on a rung compared with another: part follows the pixels, part the effects
 const EFFECT = { high: 1, medium: .85, low: .72 }, cost = ([t, p]) => EFFECT[t] * (.35 + .65 * p * p / 4);
 /** First rung for a graphics card that needed `ms` for a frame on rung `at`. One measure can be unlucky, so the last rung is left to the governor. */
 export function firstRung(L, at, ms, room = 14) { let r = at; while (r < L.length - 2 && ms * cost(L[r]) / cost(L[at]) > room) r++; return r; }
-const SLOW = 27, FAST = 20, WINDOW = 1400;
+/** Smooth edges cost the older processors with graphics inside a third of the frame. There the same time is better spent on a sharper picture. `name` is what the driver calls the card. */
+export const smoothEdges = (name = '', dpr = 1) => !(dpr <= 1.25 && /intel.*\b(hd|uhd) graphics|swiftshader|llvmpipe/i.test(name));
+/** The driver's name for the card, asked with a small canvas that is thrown away: edges are chosen when the real one is made. */
+export function cardName(doc = globalThis.document) {
+  try { const gl = doc.createElement('canvas').getContext('webgl2', { antialias: false, depth: false }); if (!gl) return ''; const e = gl.getExtension('WEBGL_debug_renderer_info'), n = gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER); gl.getExtension('WEBGL_lose_context')?.loseContext(); return String(n || ''); } catch { return ''; }
+}
+const NEED = 38, SLOW = 27, FAST = 20, WINDOW = 1400;
 export class Governor {
   constructor(start = 0, steps = ladder()) { this.reset(start, steps); }
   reset(start = 0, steps = this.steps) { this.steps = steps; this.rung = this.home = start = Math.min(start, steps.length - 1); this.sum = this.n = this.t = 0; this.good = this.vain = this.lock = 0; this.skip = 2500; this.hold = new Array(steps.length).fill(0); this.back = new Array(steps.length).fill(8000); this.climbed = -1e9; this.drop = null; }
@@ -25,7 +31,7 @@ export class Governor {
     // giving something up brought nothing: the graphics card is not what holds the frame back, so take it back and wait
     if (this.drop) { const d = this.drop; this.drop = null; if (avg > SLOW && avg > d.ms * .93 && avg < 90) { if (++this.vain >= 2) { this.vain = 0; const to = Math.min(this.rung, Math.max(1, d.from - 1)); this.lock = this.t + 25000; if (to !== this.rung) return this.go(to); return false; } } else this.vain = 0; }
     if (avg > SLOW) {
-      this.good = 0; if (this.rung >= this.steps.length - 1 || this.t < this.lock) return false; if (this.t - this.climbed < 9000) this.back[this.rung] = Math.min(120000, this.back[this.rung] * 2);
+      this.good = 0; if (this.rung >= this.steps.length - 1 || this.t < this.lock || avg < NEED && this.steps[this.rung + 1][2]) return false; if (this.t - this.climbed < 9000) this.back[this.rung] = Math.min(120000, this.back[this.rung] * 2);
       this.hold[this.rung] = this.t + this.back[this.rung]; const from = this.rung; this.go(Math.min(this.steps.length - 1, this.rung + (avg > 70 ? 2 : 1))); this.drop = { from, ms: avg }; return true;
     }
     if (avg < FAST) { if (this.t - this.climbed > 60000) this.back[this.rung] = 8000; if (++this.good >= 2 && this.rung > 0 && this.t > this.hold[this.rung - 1]) { this.good = 0; this.climbed = this.t; return this.go(this.rung - 1); } } else this.good = 0;

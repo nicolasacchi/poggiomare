@@ -1,7 +1,7 @@
 // Electricity: flood through wires, buildings and zoned land; brownouts when a grid is short; plant ageing.
 import { NET } from '../constants.js';
 import { defOf, isPlant, occupancy } from './shared.js';
-import { clamp, clamp01, florins } from './util.js';
+import { clamp, clamp01, florins, inTurns } from './util.js';
 
 const LIFE_WARN = 0.9;
 
@@ -13,10 +13,11 @@ export function plantOutput(sim, b, d = defOf(b.type)) {
     case 'pp_wind': k *= clamp(0.25 + w.wind * 1.1, 0, 1.25) * (0.75 + 0.05 * Math.max(0, world.minH(b.x, b.y) - world.seaLevel)); break;
     case 'pp_solar': k *= { clear: 1, heat: 1.05, wind: 0.95, cloudy: 0.55, fog: 0.4, rain: 0.35, storm: 0.2, snow: 0.3 }[w.type] * { summer: 1.15, spring: 1, autumn: 0.8, winter: 0.62 }[w.season]; break;
     case 'pp_hydro': k *= 0.6 + 0.8 * w.wetness; break;
-    case 'pp_tidal': k *= 0.9 + 0.1 * Math.sin(state.totalDays * 2 * Math.PI / 15); break;
+    case 'pp_tidal': k *= (0.9 + 0.1 * Math.sin(state.totalDays * 2 * Math.PI / 15)) * (b.clogged > state.totalDays ? 0.4 : 1); break;
+    case 'pp_wave': k *= clamp(0.35 + w.wind * 1.5, 0.2, 1.7) * (b.clogged > state.totalDays ? 0.6 : 1); break;
     case 'g_incin': k *= clamp01(b.burn ?? 0); break;
   }
-  return d.power * Math.max(0, k);
+  return d.power * (b.legacy || 1) * Math.max(0, k);
 }
 
 export function powerNeed(sim, b, d) {
@@ -31,10 +32,10 @@ export function powerNeed(sim, b, d) {
 
 // Heavy loops live in plain functions: engines compile those while they run, generators only between calls.
 function sameWires(cond, bld, zone, net) { let same = true; for (let i = 0; i < cond.length; i++) { const c = bld[i] || zone[i] || net[i] & NET.WIRE ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
-function sumNeeds(sim, comp, cDemand) { const n = sim.n; for (const b of sim.world.buildings.values()) { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d); } }
-function switchLights(sim) {
+function* sumNeeds(sim, comp, cDemand) { const n = sim.n; yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d); }); }
+function* switchLights(sim) {
   const { world, game, n } = sim, { powered } = world;
-  for (const b of world.buildings.values()) { const p = powered[b.y * n + b.x] === 1; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } }
+  yield* inTurns(world.buildings.values(), 400, b => { const p = powered[b.y * n + b.x] === 1; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } });
 }
 // A short network: essential services first, then whoever is closer to the plant.
 function ration(sim, on, q, from, end, left) {
@@ -96,6 +97,7 @@ export function* powerTask(sim) {
     b.output = out; capacity += out;
     seeds.push(b.y * n + b.x, out);
   }
+  yield;
   const imports = sim.dealFlow('power', 'buy');
   for (let s = 0; s < 4; s++) if (imports[s] > 0 && sim.linkTile.wire[s] >= 0 && !dark) { seeds.push(sim.linkTile.wire[s], imports[s]); capacity += imports[s]; }
   yield* powerGrid(sim, seeds);
@@ -103,7 +105,7 @@ export function* powerTask(sim) {
   const nc = G.nc, cSupply = sim.cA, cDemand = sim.cB; cSupply.length = cDemand.length = 0;
   for (let c = 0; c <= nc; c++) { cSupply.push(0); cDemand.push(0); }
   for (let s = 0; s < seeds.length; s += 2) cSupply[comp[seeds[s]]] += seeds[s + 1];
-  sumNeeds(sim, comp, cDemand);
+  yield* sumNeeds(sim, comp, cDemand);
   // contracted exports are served first; failing them is recorded as a breach
   const exports = sim.dealFlow('power', 'sell');
   for (let s = 0; s < 4; s++) if (exports[s] > 0) {
@@ -126,7 +128,7 @@ export function* powerTask(sim) {
   }
   powered.set(on);
   yield;
-  switchLights(sim);
+  yield* switchLights(sim);
   const P = state.power, demand = served + unserved;
   P.capacity = capacity; P.supply = capacity; P.demand = demand; P.unserved = unserved;
   P.shortage = demand > 0 ? unserved / demand : 0;
@@ -157,10 +159,10 @@ export function agePlants(sim) {
   }
 }
 export function explodePlant(sim, b, d = defOf(b.type)) {
-  const { game } = sim, x = b.x + (d.w >> 1), y = b.y + (d.h >> 1);
+  const { game } = sim, x = b.x + (b.w >> 1), y = b.y + (b.h >> 1);
   sim.report('plantExplodes', { x, y, name: d.name }, 'bad');
   if (b.type === 'pp_nuclear') { game.triggerDisaster('meltdown', x, y); if (!sim.world.buildings.has(b.id)) return; }
   game.removeBuilding(b.id, { rubble: true });
-  if (b.type !== 'pp_solar') game.triggerDisaster('fire', x, y);
+  if (!/^pp_(solar|wind|wave|tidal)$/.test(b.type)) game.triggerDisaster('fire', x, y);
   sim.dirtyUtilities = true;
 }

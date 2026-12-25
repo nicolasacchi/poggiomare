@@ -3,7 +3,7 @@ import { Game } from '../src/core/game.js';
 import { World } from '../src/core/world.js';
 import { NET, WATER } from '../src/core/constants.js';
 import { slopesValid, spanOf } from '../src/core/terrain.js';
-import { buildingDef, TOOLS } from '../src/core/catalog.js';
+import { buildingDef, fitsLot, TOOLS } from '../src/core/catalog.js';
 import { RNG } from '../src/core/rng.js';
 
 /** A game on hand-made flat ground (height 5, sea level 4), sandbox off, no random disasters. */
@@ -46,7 +46,8 @@ export function inconsistency(w) {
   for (const [id, b] of w.buildings) {
     const d = buildingDef(b.type);
     if (id !== b.id || b.id >= w.nextId) return `bad id ${id}`;
-    for (let y = b.y; y < b.y + d.h; y++) for (let x = b.x; x < b.x + d.w; x++) { if (!w.inb(x, y) || w.bld[y * n + x] !== id) return `building ${b.type} not on its tiles`; seen[y * n + x] = id; }
+    if (!fitsLot(d, b.w, b.h)) return `building ${b.type} on a ${b.w}x${b.h} lot`;
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { if (!w.inb(x, y) || w.bld[y * n + x] !== id) return `building ${b.type} not on its tiles`; seen[y * n + x] = id; }
   }
   for (let i = 0; i < n * n; i++) {
     const x = i % n, y = (i / n) | 0, v = w.net[i];
@@ -72,4 +73,6 @@ export function randomCommand(rng, n, only = IDS) {
   if (rng.chance(0.02)) c.x0 = rng.pick([-3, n + 2, 1.5, NaN]);
   return c;
 }
+/** Price of one tile, or of one building, as the catalogue has it. */
+export const price = id => TOOLS[id].cost;
 export { Game, RNG };

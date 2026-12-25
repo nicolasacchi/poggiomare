@@ -1,0 +1,5 @@
+// node scripts/render_modern_server.mjs <port> : development server for render_modern.html, with the wiring applied in memory. Prints its own pid.
+import { createServer } from 'vite'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { wire, WIRING } from './render_modern_wiring.mjs';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), files = new Set(WIRING.map(e => e.file));
+const s = await createServer({ root, configFile: false, cacheDir: path.join('/tmp', 'poggiomare-modern-vite'), server: { port: +process.argv[2] || 5391, strictPort: true, hmr: false }, plugins: [{ name: 'modern-wiring', enforce: 'pre', transform(code, id) { const f = path.relative(root, id.split('?')[0]); if (!files.has(f)) return null; const r = wire(f, code); if (r.missing.length) console.log('not found in', f, r.missing); return r.done.length ? { code: r.code, map: null } : null; } }] });
+await s.listen(); console.log('pid', process.pid, 'http://localhost:' + s.config.server.port);

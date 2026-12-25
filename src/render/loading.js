@@ -16,5 +16,7 @@ export class Loader {
 }
 /** Yielded by a step that has nothing to do until the next frame. */
 export const WAIT = Symbol('wait');
+/** Like drain, for work that comes in pieces itself. */
+export function* drainSteps(set, fn) { let n = 0; while (set.size) { const k = set.values().next().value; set.delete(k); for (const _ of fn(k)) yield n / (n + set.size + 1); n++; yield n / (n + set.size); } }
 /** Empties a set of dirty things one at a time. */
 export function* drain(set, fn) { let n = 0; while (set.size) { const k = set.values().next().value; set.delete(k); fn(k); n++; yield n / (n + set.size); } }

@@ -1,6 +1,7 @@
 // Original scenarios: maps, starting towns built with ordinary commands, timed events, goals and evaluation.
 import { HAZ } from './constants.js';
 import { BUILDINGS, buildingDef } from './catalog.js';
+import { greatOf } from './great.js';
 import { buildTown } from './planner.js';
 import { fmt, florins } from './sim/util.js';
 
@@ -10,7 +11,7 @@ export { buildDemoCity } from './demo.js';
 // ------------------------------------------------------------------ measures used by goals
 const countBuildings = (g, test) => { let c = 0; for (const b of g.world.buildings.values()) if (!b.abandoned && test(b)) c++; return c; };
 /** Percentage of residents whose home passes a test on its tile. */
-const residents = (g, test) => { const w = g.world; let all = 0, k = 0; for (const b of w.buildings.values()) if (b.people > 0 && /^(R[LH]|h)_/.test(b.type)) { all += b.people; if (test(b.y * w.size + b.x, b)) k += b.people; } return all ? 100 * k / all : 0; };
+const residents = (g, test) => { const w = g.world; let all = 0, k = 0; for (const b of w.buildings.values()) if (b.people > 0 && (/^R[LH]_/.test(b.type) || buildingDef(b.type).housing)) { all += b.people; if (test(b.y * w.size + b.x, b)) k += b.people; } return all ? 100 * k / all : 0; };
 const definition = g => SCENARIOS.find(q => q.id === g.state.scenario?.id);
 const mean = (g, layer) => { const w = g.world; let s = 0, c = 0; for (const b of w.buildings.values()) if (/^R/.test(b.type)) { s += w[layer][b.y * w.size + b.x]; c++; } return c ? Math.round(s / c / 2.55) : 0; };
 const SMOKE = 26, FRESH_AIR = 31, RED_ZONE = 14; // pollution bytes (10% and 12%), tiles
@@ -24,12 +25,14 @@ export const METRICS = {
   tourism: { label: 'Visitatori l\'anno', get: g => Math.round(g.state.tourism || 0) },
   eq: { label: 'Istruzione', get: g => Math.round(g.state.eq || 0) },
   unemployment: { label: 'Disoccupazione', unit: '%', get: g => Math.round(g.state.unemployment || 0) },
-  cleanPower: { label: 'Potenza rinnovabile', unit: 'MW', get: g => { let p = 0; for (const b of g.world.buildings.values()) if (/^pp_(hydro|wind|solar|tidal|geo)$/.test(b.type)) p += b.output ?? BUILDINGS[b.type].power; return Math.round(p); } },
+  cleanPower: { label: 'Potenza rinnovabile', unit: 'MW', get: g => { let p = 0; for (const b of g.world.buildings.values()) if (/^pp_(hydro|wind|solar|tidal|geo|wave|deep)$/.test(b.type)) p += b.output ?? BUILDINGS[b.type].power; return Math.round(p); } },
   dirtyPlants: { label: 'Centrali a combustibile', get: g => countBuildings(g, b => /^(pp_coal|pp_oil|pp_gas|g_incin)$/.test(b.type)) },
   rubble: { label: 'Caselle di macerie', get: g => g.world.hazard.reduce((c, h) => c + (h === HAZ.RUBBLE), 0) },
   neighbours: { label: 'Vicini collegati', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.road || q.links?.trade?.rail).length },
   railLinks: { label: 'Vicini collegati via treno', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.rail).length },
-  habitats: { label: 'Habitat costruiti', get: g => countBuildings(g, b => buildingDef(b.type).cat === 'habitat') },
+  greatWorks: { label: 'Grandi opere compiute', get: g => countBuildings(g, b => greatOf(b.type)?.done === 4) },
+  merits: { label: 'Lodi ottenute', get: g => g.state.honours?.merits || 0 },
+  sea: { label: 'Salute del mare', unit: '%', get: g => Math.round((g.state.averages.sea || 0) * 100) },
   leisure: { label: 'Luoghi di svago', get: g => countBuildings(g, b => buildingDef(b.type).cat === 'leisure') },
   smoke: { label: 'Residenti che respirano fumo', unit: '%', get: g => Math.ceil(residents(g, i => g.world.pollution[i] > SMOKE)) },
   makers: { label: 'Addetti nelle fabbriche', get: g => Math.round(g.state.jobsFilled?.I || 0) },
@@ -56,9 +59,9 @@ export const SCENARIOS = [
     id: 'ciminiere', name: 'Fumo sul golfo', city: 'Porto Fuliggine', year: 1962, difficulty: 'normal', size: 'medium', seed: 'ciminiere', years: 14,
     terrain: { hills: 0.35, water: 0.5, trees: 0.3, coast: 'E', river: 1 },
     brief: 'Le fabbriche danno lavoro a tutti e tosse a quasi tutti. Cambia aria alla città senza lasciarla senza stipendio.',
-    tips: ['Le due vecchie centrali a carbone vanno sostituite, non solo spente: prima la potenza nuova, poi le ruspe.', 'Sposta le case, oppure tieni un viale alberato fra loro e le fabbriche. Limiti alle emissioni e depuratori fanno il resto.'],
+    tips: ['Le tre vecchie centrali a carbone vanno sostituite, non solo spente: prima la potenza nuova, poi le ruspe.', 'Sposta le case, oppure tieni un viale alberato fra loro e le fabbriche. Limiti alle emissioni e depuratori fanno il resto.'],
     goals: [goal('population', '>=', 32000), goal('coalPlants', '<=', 0), goal('smoke', '<=', 5), goal('makers', '>=', 6500)],
-    town: { blocks: 6, plant: 'pp_coal', plants: 2, mixed: true, dense: 0.8, share: 0.85, crowd: 0.55, services: ['s_police', 's_fire', 's_clinic', 's_school'] },
+    town: { blocks: 6, plant: 'pp_coal', plants: 3, mixed: true, dense: 0.8, share: 0.85, crowd: 0.55, services: ['s_police', 's_fire', 's_clinic', 's_school'] },
     events: [{ month: 30, disaster: 'toxic' }, { month: 110, disaster: 'fire' }],
   },
   {
@@ -66,7 +69,7 @@ export const SCENARIOS = [
     terrain: { hills: 0.55, water: 0.45, trees: 0.5, coast: 'island', river: 1 },
     brief: 'Una sola vecchia centrale tiene accesa tutta l\'isola. Gli isolani hanno votato: solo sole, vento e acqua, senza restare al buio.',
     tips: ['I mulini rendono di più in quota.', 'Demolisci la centrale solo quando le rinnovabili bastano.'],
-    goals: [goal('population', '>=', 12000), goal('cleanPower', '>=', 300), goal('dirtyPlants', '<=', 0), goal('approval', '>=', 50)],
+    goals: [goal('population', '>=', 12000), goal('cleanPower', '>=', 240), goal('dirtyPlants', '<=', 0), goal('approval', '>=', 50)],
     town: { blocks: 4, plant: 'pp_coal', services: ['s_police', 's_fire', 's_hospital', 's_school'] },
     events: [{ month: 60, disaster: 'storm' }, { month: 130, disaster: 'blackout' }],
   },
@@ -76,16 +79,16 @@ export const SCENARIOS = [
     brief: 'La giunta precedente ha comprato una fontana sonora e tre inaugurazioni. A te ha lasciato il cassetto con le ricevute.',
     tips: ['Taglia con cautela: sotto il 75% dei fondi arrivano gli scioperi.', 'Una città che cresce paga i debiti meglio di una spremuta.'],
     goals: [goal('debt', '<=', 0), goal('funds', '>=', 5000), goal('approval', '>=', 45)],
-    town: { blocks: 5, plant: 'pp_gas', plants: 4, services: ['s_police', 's_fire', 's_hospital', 's_school', 's_museum', 'p_arena'] },
+    town: { blocks: 5, plant: 'pp_gas', plants: 2, services: ['s_police', 's_fire', 's_hospital', 's_school', 's_museum', 'p_arena'] },
     funds: 10000, loans: [{ amount: 15000, rate: 7 }, { amount: 7000, rate: 8.5 }],
     events: [{ month: 24, disaster: 'riot' }],
   },
   {
-    id: 'brontolona', name: 'La montagna brontolona', city: 'Pietrafumo', year: 1926, difficulty: 'normal', size: 'medium', seed: 'brontolona', years: 12,
+    id: 'brontolona', name: 'La montagna brontolona', city: 'Pietrafumo', year: 1926, difficulty: 'normal', size: 'medium', seed: 'brontolona', years: 14,
     terrain: { hills: 0.8, water: 0.35, trees: 0.6, coast: 'S', river: 2 },
     brief: 'I geologi danno alla montagna due anni di pazienza. Prepara pompieri, medici e quartieri fuori tiro: dopo la prima eruzione ce ne sarà una seconda, e la città dovrà essere in piedi lo stesso.',
     tips: ['Il cartello «Monte Brontolone» segna il cratere: costruisci case ad almeno quattordici caselle da lì.', 'Le squadre dei pompieri raffreddano e deviano la lava. Una seconda centrale dall\'altra parte della città evita il buio.', 'La seconda eruzione arriva dopo sei anni e mezzo.'],
-    goals: [goal('eruptions', '>=', 2), goal('population', '>=', 15000), goal('redZone', '<=', 3), goal('sheltered', '>=', 80), goal('rubble', '<=', 30)],
+    goals: [goal('eruptions', '>=', 2), goal('population', '>=', 15000), goal('redZone', '<=', 3), goal('sheltered', '>=', 75), goal('rubble', '<=', 30)],
     town: { blocks: 4, plant: 'pp_coal', services: ['s_fire', 's_clinic', 's_school'], crater: 'Monte Brontolone' },
     events: [{ month: 18, disaster: 'quake' }, { month: 24, disaster: 'volcano' }, { month: 60, disaster: 'landslide' }, { month: 78, disaster: 'volcano' }],
   },
@@ -99,23 +102,23 @@ export const SCENARIOS = [
     events: [{ month: 100, disaster: 'landslide' }, { month: 220, disaster: 'fire' }],
   },
   {
-    id: 'chele', name: 'Chele d\'agosto', city: 'Marina Scogliera', year: 1988, difficulty: 'easy', size: 'medium', seed: 'chele', years: 10,
+    id: 'meduse', name: 'L\'agosto delle meduse', city: 'Marina Scogliera', year: 1988, difficulty: 'easy', size: 'medium', seed: 'chele', years: 10,
     terrain: { hills: 0.4, water: 0.6, trees: 0.45, coast: 'S', river: 1 },
-    brief: 'Ogni agosto un granchio alto come un campanile viene a scegliersi un cappello. Trasforma l\'inconveniente in una stagione turistica.',
-    tips: ['Getti d\'acqua e granite lo mettono di buon umore: un granchio contento lascia una perla.', 'Le sirene della polizia lo innervosiscono.'],
-    goals: [goal('tourism', '>=', 5000), goal('population', '>=', 18000), goal('approval', '>=', 55)],
-    town: { blocks: 4, plant: 'pp_oil', services: ['s_police', 's_fire', 's_hospital', 's_school'], seaside: true },
-    events: [7, 19, 31, 43, 55, 67, 79, 91, 103].map(month => ({ month, disaster: 'crab' })),
+    brief: 'Ogni estate il golfo si riempie di meduse e gli alberghi si svuotano. I pescatori dicono che è colpa degli scarichi, gli albergatori che è colpa dei pescatori. Ripulisci il mare e riempi le camere.',
+    tips: ['Pompieri o protezione civile sulla riva, vicino al banco, le raccolgono con le reti: i vivai le pagano bene.', 'Un depuratore e fabbriche lontane dalla costa curano il mare; il banco si scioglie prima.'],
+    goals: [goal('tourism', '>=', 3500), goal('sea', '>=', 80), goal('population', '>=', 16000), goal('approval', '>=', 55)],
+    town: { blocks: 4, plant: 'pp_oil', plants: 3, services: ['s_police', 's_fire', 's_hospital', 's_school'], seaside: true },
+    events: [7, 19, 31, 43, 55, 67, 79, 91, 103].map(month => ({ month, disaster: 'bloom' })),
   },
   {
-    id: 'orizzonte', name: 'Orizzonte 2060', city: 'Nuova Lanterna', year: 2060, difficulty: 'normal', size: 'large', seed: 'orizzonte', years: 25,
+    id: 'orizzonte', name: 'Due palmi d\'acqua', city: 'Nuova Lanterna', year: 2064, difficulty: 'normal', size: 'large', seed: 'orizzonte', years: 26,
     terrain: { hills: 0.28, water: 0.28, trees: 0.4, coast: 'W', river: 1 },
-    brief: 'Il consiglio sogna una città verticale. Fai crescere quella di pietra fino a meritarsi il primo habitat, senza perdere aria buona e buonumore.',
-    tips: ['A 60.000 abitanti il ministero concede il progetto delle Terrazze e un contributo per costruirlo: altrove ne servirebbero il doppio.', 'Un habitat consuma quanto un quartiere: tieni da parte sessanta megawatt. La fusione costa cara, ma toglie ogni pensiero.'],
-    goals: [goal('habitats', '>=', 1), goal('approval', '>=', 52), goal('pollution', '<=', 10)],
-    grants: [{ population: 60000, unlock: 'h_terrace', funds: 45000, headline: 'Il ministero scommette su Nuova Lanterna', body: 'Approvato il primo habitat: il progetto è in municipio e metà della spesa la paga lo Stato.' }],
-    town: { blocks: 9, crowd: 0.65, plant: 'pp_geo', plants: 4, services: ['s_police', 's_fire', 's_hospital', 's_school', 's_college', 's_library'] },
-    funds: 60000, events: [{ month: 70, disaster: 'meteor' }, { month: 190, disaster: 'quake' }],
+    brief: 'Il mare è salito di due palmi e nel porto vecchio si va in stivali. Il consiglio vuole un\'opera che duri: scegli quale, trova le braccia e portala fino all\'ultima fase.',
+    tips: ['Un cantiere vuole fondi ogni mese, materiali e gente che cerca lavoro: a pieno ritmo una grande opera chiede circa nove anni.', 'A quindicimila abitanti la regione apre i progetti e versa il suo contributo. A metà dei lavori il consiglio ti chiederà che cosa farne.'],
+    goals: [goal('greatWorks', '>=', 1), goal('population', '>=', 30000), goal('approval', '>=', 52), goal('pollution', '<=', 10)],
+    grants: [{ population: 15000, unlock: ['gw_deriva', 'gw_laguna', 'gw_gradoni', 'gw_saline'], funds: 14000, headline: 'La regione scommette su Nuova Lanterna', body: 'Aperti i progetti delle quattro grandi opere: il primo contributo è già in cassa, il resto tocca alla città.' }],
+    town: { blocks: 6, crowd: 0.65, dense: 0.3, plant: 'pp_geo', plants: 3, services: ['s_police', 's_fire', 's_hospital', 's_school', 's_college', 's_library'] },
+    funds: 24000, events: [{ month: 70, disaster: 'storm' }, { month: 190, disaster: 'quake' }],
   },
 ];
 
@@ -160,7 +163,7 @@ export function monthlyScenario(game) {
   sc.month++;
   const def = SCENARIOS.find(q => q.id === sc.id);
   for (const e of def?.events || []) if (e.month === sc.month) { const at = e.disaster === 'volcano' && sc.spot; if (at) game.triggerDisaster(e.disaster, at.x, at.y); else game.triggerDisaster(e.disaster); }
-  for (const [k, q] of (def?.grants || []).entries()) if (s.population >= q.population && !(sc.given ??= []).includes(k)) { sc.given.push(k); game.sim.unlock(q.unlock); game.earn(q.funds); game.news({ headline: q.headline, body: q.body, tone: 'good' }); }
+  for (const [k, q] of (def?.grants || []).entries()) if (s.population >= q.population && !(sc.given ??= []).includes(k)) { sc.given.push(k); for (const id of [q.unlock].flat()) game.sim.unlock(id); game.earn(q.funds); game.news({ headline: q.headline, body: q.body, tone: 'good' }); }
   const all = refreshGoals(game);
   // goals must hold after the town had time to move: no instant victories
   if (all && sc.month >= 6) finish(game, 'won');

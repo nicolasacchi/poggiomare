@@ -1,5 +1,6 @@
 // Municipal accounts: monthly cash flow, per-line yearly projection, credit rating, loans, neighbour contracts, receivership.
-import { INDUSTRY_SECTORS, NET, UNDER } from '../constants.js';
+import { INDUSTRY_SECTORS, NET, UNDER, DIFFICULTY, TAX_BITE } from '../constants.js';
+import { LINE_KEEP as K } from '../model.js';
 import { ORDINANCES } from '../catalog.js';
 import { DEPTS } from './state.js';
 import { defOf } from './shared.js';
@@ -7,13 +8,11 @@ import { clamp, clamp01, curve, florins, dec } from './util.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
-  income: { taxR: 'Tasse residenziali', taxC: 'Tasse commerciali', taxI: 'Tasse industriali', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi' },
-  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', construction: 'Costruzioni' },
+  income: { taxR: 'Tasse sulle case', taxC: 'Tasse sulle botteghe', taxI: 'Tasse sulle officine', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi' },
+  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', works: 'Grandi opere', construction: 'Costruzioni' },
 };
-// In a big city everything costs more, from rents to wages: up to this share on top of running costs (four thousand to a hundred thousand residents).
-const LIVING = { easy: 0.6, normal: 0.95, hard: 1.1 };
-const RATINGS = [['AAA', 3], ['AA', 3.6], ['A', 4.4], ['BBB', 5.5], ['BB', 7.2], ['B', 9.5], ['C', 12.5]];
-const deptOf = d => d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', reward: 'parks', habitat: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat];
+export const RATINGS = [['ottimo', 2.8], ['solido', 3.5], ['buono', 4.4], ['discreto', 5.4], ['incerto', 7], ['fragile', 9.2], ['pessimo', 12]];
+const deptOf = d => d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat];
 
 export const fundingEffect = pct => pct >= 100 ? 1 + (pct - 100) * 0.005 : Math.pow(clamp(pct, 0, 100) / 100, 1.15);
 
@@ -23,7 +22,7 @@ export function* projectTask(sim) {
   for (const k in BUDGET_LINES.income) inc[k] = 0; for (const k in BUDGET_LINES.expense) exp[k] = 0;
   const price = curve([[1900, 0.86], [1950, 1], [2000, 1.08], [2150, 1.2]], state.year);
   let k = 0, value = 0;
-  const tr = state.taxes.R / 100, tc = state.taxes.C / 100;
+  const tr = state.taxes.R / 100 * TAX_BITE, tc = state.taxes.C / 100 * TAX_BITE;
   for (const b of world.buildings.values()) {
     const d = defOf(b.type); if (!d) continue;
     if (d.g) {
@@ -32,7 +31,7 @@ export function* projectTask(sim) {
       value += (b.level || 1) * d.w * d.h * 40 * (0.5 + v) * (d.grow[1] === 'H' ? 2.2 : 1);
       if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * tr;
       else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * tc;
-      else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (state.taxes.industries[b.sector] ?? state.taxes.I) / 100;
+      else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
     } else {
       const dep = deptOf(d); if (dep) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
       if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr;
@@ -48,15 +47,16 @@ export function* projectTask(sim) {
     if ((i & 8191) === 8191) yield;
   }
   value += road * 8 + hwy * 40 + rail * 20 + tram * 16 + metro * 80 + pipe * 2;
-  exp.transport += (road * 0.42 + hwy * 1.6 + rail * 0.6 + tram * 0.7 + bike * 0.12 + metro * 1.4) * state.funding.transport / 100;
-  exp.energy += wire * 0.03; exp.water += pipe * 0.04;
+  exp.transport += (road * K.road + hwy * K.highway + rail * K.rail + tram * K.tram + bike * K.bike + metro * K.metro) * state.funding.transport / 100;
+  exp.energy += wire * K.wire; exp.water += pipe * K.pipe;
   const pop = state.population, th = pop / 1000;
   let running = 0; for (const key of [...DEPTS, 'energy', 'water', 'waste']) running += exp[key];
-  exp.living = running * (LIVING[state.difficulty] ?? LIVING.normal) * clamp01(Math.log10(Math.max(1, pop / 4000)) / 1.4);
+  exp.living = running * DIFFICULTY[state.difficulty].living * clamp01(Math.log10(Math.max(1, pop / 4000)) / 1.4);
   exp.admin = 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) { inc.ordinances += (o.income || 0) * th; exp.ordinances += (o.cost || 0) * th; }
-  if (state.ordinances.tourist_tax) inc.ordinances += state.tourism * 0.05;
-  inc.fares = (state.transport.riders || 0) * 0.055 * (state.ordinances.free_transit ? 0 : 1);
+  let fare = 1; for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.perVisitor || o.fareShare) && (o.year || 0) <= state.year) { inc.ordinances += state.tourism * (o.perVisitor || 0); fare *= o.fareShare ?? 1; }
+  inc.fares = (state.transport.riders || 0) * 0.055 * fare;
+  inc.grants = regionalAid(state);
   inc.tourism = state.tourism * 0.22;
   inc.trade = sim.airPower * 26 + sim.portPower * 22;
   for (const nb of state.neighbors) for (const d of nb.deals) { if (d.dir === 'sell') inc.deals += d.price; else exp.deals += d.price; }
@@ -66,6 +66,8 @@ export function* projectTask(sim) {
   state.cityValue = Math.round(value);
   yield;
 }
+/** The region helps a young town, less every year; the amount and the years depend on the difficulty. */
+export function regionalAid(s) { const [first, years] = DIFFICULTY[s.difficulty].aid, t = s.totalDays / 360; return years && t < years && !s.scenario ? Math.round(first * (1 - t / years)) : 0; }
 const sum = o => { let t = 0; for (const k in o) t += o[k]; return t; };
 
 export function publishBudget(sim) {
@@ -92,21 +94,21 @@ export function closeMonth(sim) {
 }
 export function rateCredit(sim) {
   const { state } = sim, debt = state.loans.reduce((a, l) => a + l.remaining, 0), inc = Math.max(300, sim.lastIncome || 0);
-  let s = 3; // BBB
+  let s = 3; // in the middle
   const ratio = debt / (inc * 2.2 + state.cityValue * 0.06 + 6000);
   s += ratio > 1.4 ? 3 : ratio > 0.9 ? 2 : ratio > 0.5 ? 1 : ratio < 0.12 ? -1 : 0;
   s += state.funds < 0 ? 2 : state.funds > inc * 0.6 ? -1 : 0;
   s += (sim.lastIncome || 0) > (sim.lastExpense || 0) * 1.08 ? -1 : (sim.lastIncome || 0) < (sim.lastExpense || 0) * 0.95 ? 1 : 0;
   if (state.commissioner) s = 6;
   const [name, rate] = RATINGS[clamp(s, 0, 6)];
-  state.creditRating = name; state.loanRate = rate;
+  state.creditRating = name; state.loanRate = Math.max(1, Math.round((rate + (sim.fx.loans || 0)) * 10) / 10);
   state.loanLimit = Math.max(0, Math.round((Math.max(12000, inc * 2.5 + state.cityValue * 0.05) * (1.25 - 0.14 * clamp(s, 0, 6)) - debt) / 500) * 500);
 }
 export function takeLoan(sim, amount) {
   const { state } = sim; amount = Math.round(+amount);
   if (!(amount > 0)) return { ok: false, error: 'Importo non valido.' };
   if (state.loans.length >= 10) return { ok: false, error: 'La banca non concede altri prestiti: ne hai già dieci aperti.' };
-  if (amount > state.loanLimit) return { ok: false, error: `Con merito ${state.creditRating} la banca presta al massimo ${florins(state.loanLimit)}.` };
+  if (amount > state.loanLimit) return { ok: false, error: `Con credito ${state.creditRating} la banca presta al massimo ${florins(state.loanLimit)}.` };
   const rate = state.loanRate, i = rate / 100, payment = Math.round(amount * i / (1 - (1 + i) ** -20));
   state.loans.push({ amount, rate, year: state.year, remaining: amount, years: 20, payment });
   state.funds += amount; rateCredit(sim); sim.report('loanTaken', { amount: florins(amount), rate: dec(rate) }, 'neutral'); sim.game.emit('funds', state.funds);
@@ -126,18 +128,18 @@ export function solvency(sim) {
   const { state, game } = sim;
   if (state.sandbox || state.over) return;
   if (state.funds >= 0) { if (state.monthsInRed > 0) state.monthsInRed = Math.max(0, state.monthsInRed - 2); if (state.commissioner && state.monthsInRed === 0) { state.commissioner = false; sim.report('commissionerOut', {}, 'good'); game.emit('toast', { text: 'Conti risanati: il commissario restituisce le chiavi.', tone: 'good' }); } return; }
-  const m = ++state.monthsInRed;
-  if (m === 1 || m === 6) { sim.report('inTheRed', { funds: florins(state.funds) }, 'bad'); game.emit('toast', { text: `Casse in rosso da ${m === 1 ? 'questo mese' : 'sei mesi'}: a dodici arriva il commissario.`, tone: 'bad' }); }
-  if (m === 12 && !state.commissioner) {
+  const m = ++state.monthsInRed, [soon, last] = DIFFICULTY[state.difficulty].patience, half = soon >> 1;
+  if (m === 1 || m === half) { sim.report('inTheRed', { funds: florins(state.funds) }, 'bad'); game.emit('toast', { text: `Casse in rosso da ${m === 1 ? 'questo mese' : `${half} mesi`}: a ${soon} arriva il commissario.`, tone: 'bad' }); }
+  if (m === soon && !state.commissioner) {
     state.commissioner = true;
     for (const d of DEPTS) state.funding[d] = Math.min(state.funding[d], 75);
-    for (const s of ['R', 'C', 'I']) state.taxes[s] = Math.max(state.taxes[s], 9);
-    for (const s of INDUSTRY_SECTORS) state.taxes.industries[s] = Math.max(state.taxes.industries[s], 9);
+    for (const s of ['R', 'C', 'I']) state.taxes[s] = Math.max(state.taxes[s], 13);
+    for (const s of INDUSTRY_SECTORS) state.taxes.industries[s] = Math.max(state.taxes.industries[s], 13);
     for (const o of ORDINANCES) if (o.cost && !o.income) state.ordinances[o.id] = false;
-    sim.report('commissionerIn', {}, 'bad'); game.emit('toast', { text: 'Arriva il commissario: tagli ai servizi e tasse al 9%.', tone: 'bad' });
+    sim.report('commissionerIn', {}, 'bad'); game.emit('toast', { text: 'Arriva il commissario: tagli ai servizi e tasse al 13%.', tone: 'bad' });
   }
   const floor = -Math.max(15000, 1.5 * (sim.lastIncome || 0));
-  if (m >= 36 || (state.commissioner && state.funds < floor * 1.6)) { state.over = true; sim.report('mandateOver', {}, 'bad'); game.emit('gameover', { reason: 'debt', text: 'Dopo un debito senza fine la prefettura scioglie il consiglio comunale.' }); }
+  if (m >= last || (state.commissioner && state.funds < floor * 1.6)) { state.over = true; sim.report('mandateOver', {}, 'bad'); game.emit('gameover', { reason: 'debt', text: 'Dopo un debito senza fine la prefettura scioglie il consiglio comunale.' }); }
 }
 
 // --- Neighbour contracts -------------------------------------------------------------------------
@@ -155,7 +157,8 @@ export function dealQuote(sim, side, kind, dir) {
   if (dir === 'buy') want = Math.max(want, D.min);
   if (want < D.min) return { ok: false, error: dir === 'sell' ? 'Non c\'è abbastanza surplus da vendere.' : 'Il vicino non ne ha abbastanza.' };
   const mood = 0.9 + 0.2 * ((nb.population * 7 + side * 31) % 10) / 10;
-  return { ok: true, side, kind, dir, amount: want, price: Math.round(want * D[dir] * mood), months: 120, unit: D.unit };
+  const kind_ = DIFFICULTY[state.difficulty].deals; // generous neighbours pay more and ask less
+  return { ok: true, side, kind, dir, amount: want, price: Math.round(want * D[dir] * mood * (dir === 'sell' ? kind_ : 1 / kind_)), months: 120, unit: D.unit };
 }
 export function signDeal(sim, side, kind, dir, given) {
   const q = given || dealQuote(sim, side, kind, dir); if (!q.ok) return q;

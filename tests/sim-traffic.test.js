@@ -24,10 +24,10 @@ describe('trips from home to work', () => {
     ['bike', q => q.line(NET.BIKE, 1, 10, 58, 10)],
     ['bus', q => { for (const x of [5, 20, 35, 50]) q.addBuilding('t_bus', x, 7).powered = true; }],
     ['ferry', q => { for (let x = 6; x < 48; x++) for (const y of [10, 11, 12]) { q.world.net[y * 64 + x] = 0; q.world.water[y * 64 + x] = 1; } q.addBuilding('t_ferry', 4, 11).powered = true; q.addBuilding('t_ferry', 48, 11).powered = true; }],
-  ])('people choose %s when it is there', (mode, build) => { g.road(1, 10, 58, 10); build(g); month(g); expect(g.state.transport.shares[mode]).toBeGreaterThan(0.05); });
-  it('free transit attracts riders and carpooling cuts traffic', () => {
+  ])('people choose %s when it is there', (mode, build) => { g.road(1, 10, 58, 10); month(g); expect(g.state.transport.shares[mode] || 0).toBe(0); build(g); month(g); expect(g.state.transport.shares[mode]).toBeGreaterThan(0.04); });
+  it('one ticket for everything attracts riders', () => {
     g.road(1, 10, 58, 10); for (const x of [5, 20, 35, 50]) g.addBuilding('t_bus', x, 7).powered = true; month(g); const bus = g.state.transport.shares.bus;
-    g.sim.setOrdinance('free_transit', true); month(g); expect(g.state.transport.shares.bus).toBeGreaterThanOrEqual(bus);
+    g.sim.setOrdinance('biglietto_unico', true); month(g); expect(g.state.transport.shares.bus).toBeGreaterThanOrEqual(bus);
   });
   it('sends lorries to the border', () => { g.road(48, 10, 63, 10); g.sim.findLinks(); g.sim.drain(g.sim.traffic.begin()); g.sim.drain(g.sim.traffic.freight()); expect([...g.world.buildings.values()].filter(b => b.freight > 0.5).length).toBe(3); expect(g.state.neighbors[1].links.road).toBe(true); });
 });

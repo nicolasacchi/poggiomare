@@ -9,14 +9,14 @@ const HEAD = new Set(['Stato', 'Livello', 'Residenti', 'Posti di lavoro', 'Setto
 const ADVICE = {
   power: 'Allaccialo con una linea elettrica o costruisci una centrale.', road: 'Traccia una strada a non più di tre caselle.', water: 'Porta le tubature e controlla la portata delle pompe.',
   commute: 'Avvicina i posti di lavoro o offri mezzi pubblici.', freight: 'Collega le industrie a un vicino, a una ferrovia o a un porto.', market: 'Il settore è in crisi: abbassa la sua tassa o attendi tempi migliori.',
-  pollution: 'Allontana le fabbriche, pianta alberi, limita le emissioni.', crime: 'Serve una stazione di polizia qui vicino.', value: 'Parchi, servizi e aria pulita rialzano la zona.',
+  pollution: 'Allontana le fabbriche, pianta alberi, tieni i camini in ordine.', crime: 'Serve un posto di polizia qui vicino.', value: 'Parchi, servizi e aria pulita rialzano la zona.',
   demand: 'Nessuno cerca spazio in questo settore: guarda gli indicatori della domanda e le tasse.', waste: 'Aumenta la capacità di smaltimento.', workers: 'Mancano residenti che possano raggiungere il posto.',
 };
 const LIMITS = [ // [sectors, layer, is it a problem?, short words]
   ['RC', 'pollution', v => v > 60, 'aria inquinata'], ['RCI', 'crime', v => v > 70, 'criminalità'], ['RC', 'value', v => v < 75, 'zona di poco pregio'], ['R', 'education', v => v < 40, 'scuole lontane'],
   ['R', 'health', v => v < 30, 'cure mediche lontane'], ['RCI', 'waste', v => v > 80, 'rifiuti in strada'], ['RCI', 'traffic', v => v > 190, 'traffico bloccato'],
 ];
-const SPECIAL = { small: z => `area troppo piccola (servono ${z === ZONE.PORT ? 12 : 30} caselle contigue)`, coast: () => 'serve un fronte sul mare di almeno tre caselle', short: () => 'servono almeno sei caselle in linea', road: () => 'manca una strada entro tre caselle', power: () => 'manca la corrente' };
+const SPECIAL = { small: z => `area troppo piccola (servono ${z === ZONE.PORT ? 8 : 18} caselle contigue)`, coast: () => 'serve un fronte sul mare di almeno tre caselle', short: () => 'servono almeno sei caselle in linea', road: () => 'manca una strada entro tre caselle', power: () => 'manca la corrente' };
 
 /** Adds rows and notes about commute, site quality and what holds a lot back. Never throws: inspecting must always work. */
 export function diagnose(game, x, y, rows, notes) {

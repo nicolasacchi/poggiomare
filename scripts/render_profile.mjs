@@ -1,0 +1,16 @@
+// Where the time of a picture goes: node scripts/render_profile.mjs <port> [quality] [dist] [aa 0|1] [rounds] [W] [H]
+// Every variant is measured once per round, in turn, and the lower quartile is kept: other programs on the same graphics card then disturb all of them alike.
+import { chromium } from 'playwright';
+const [port, quality = 'low', dist = '62', aa = '1', rounds = '14', W = '1440', H = '900'] = process.argv.slice(2);
+const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: +W, height: +H } }); p.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0, 300)));
+await p.goto(`http://localhost:${port}/render_harness.html?size=large&seed=7&speed=0&weather=clear&quality=${quality}&aa=${aa}`); await p.waitForFunction('window.__ready', null, { timeout: 90000 });
+console.log(JSON.stringify(await p.evaluate(async ([dist, rounds]) => {
+  const v = __view, r = v.renderer, gl = r.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), wait = t => new Promise(q => setTimeout(q, t)); __run = false; v.setTimeOfDay(11); v.focus(74, 44, { animate: false, dist });
+  for (let i = 0; i < 60; i++) { v.update(60); if (i % 6 === 5) await wait(5); } for (let i = 0; i < 400 && v.buildings.missing?.size; i++) { v.update(16); if (i % 10 === 9) await wait(5); }
+  const time = async f => { const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); const t = performance.now(); f(); const cpu = performance.now() - t; gl.endQuery(ext.TIME_ELAPSED_EXT); gl.flush(); let n = 0; while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) && n++ < 900) await wait(1); const g = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q); return [g, cpu]; };
+  const hide = n => () => { const off = []; v.scene.traverse(o => { if (o.visible && (o.name === n || o.name?.startsWith(n + '_'))) { off.push(o); o.visible = false; } }); v.render(); off.forEach(o => { o.visible = true; }); };
+  const only = n => () => { const off = []; for (const o of v.scene.children) if (o.visible && !o.isLight && !(o.name === n || o.name?.startsWith(n + '_'))) { off.push(o); o.visible = false; } v.render(); off.forEach(o => { o.visible = true; }); };
+  const V = { all: () => v.render(), none: only('nothing'), tiny: () => { r.setViewport(0, 0, 8, 8); v.render(); r.setViewport(0, 0, v.w, v.h); }, shadow: () => { r.shadowMap.needsUpdate = true; v.render(); } }; for (const n of ['terrain', 'networks', 'grounds', 'buildings', 'flora', 'movers', 'sky']) { V['-' + n] = hide(n); V['=' + n] = only(n); }
+  const R = {}; for (let k = 0; k < rounds; k++) for (const n in V) { (R[n] ??= []).push(await time(V[n])); } const q = (a, i) => +a.map(x => x[i]).filter(x => x > 0).sort((x, y) => x - y)[a.length >> 2]?.toFixed(2); const o = {}; for (const n in R) o[n] = [q(R[n], 0), q(R[n], 1)]; return { px: [r.domElement.width, r.domElement.height], calls: v.calls, tris: v.tris, gl: gl.getContextAttributes().antialias, ren: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER), o };
+}, [+dist, +rounds])).replace(/"([-=]?\w+)":\[/g, '\n  $1: ['));
+await b.close();

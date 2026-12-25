@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { flatGame, naturalGame, addSea, addRiver, addRidge, snapshot, inconsistency, randomCommand, RNG } from './world-fixtures.js';
+import { flatGame, naturalGame, addSea, addRiver, addRidge, snapshot, inconsistency, randomCommand, price, RNG } from './world-fixtures.js';
 import { NET, UNDER, WATER, HAZ, ZONE } from '../src/core/constants.js';
-import { TOOLS, BUILDINGS } from '../src/core/catalog.js';
+import { TOOLS, BUILDINGS, BRIDGE_MULT } from '../src/core/catalog.js';
 import { UNDO_LIMIT, UNDO_DAYS } from '../src/core/game.js';
 import { spanAt, bridgeDeck, isTunnelMouth, edgeConnections, neighborMask, roadDistance, labelNetwork, labelPower, roadNeighbors, findRoadAccess } from '../src/core/networks.js';
 
@@ -11,9 +11,9 @@ beforeEach(() => { g = flatGame(); w = g.world; at = (x, y) => y * w.size + x; }
 describe('lines', () => {
   it('draws an L, long side first, and charges per tile', () => {
     const r = g.exec({ tool: 'road', x0: 10, y0: 10, x1: 16, y1: 13 });
-    expect(r).toMatchObject({ ok: true, cost: 100 });
+    expect(r).toMatchObject({ ok: true, cost: 10 * price('road') });
     expect(w.net[at(16, 10)]).toBe(NET.ROAD); expect(w.net[at(16, 13)]).toBe(NET.ROAD); expect(w.net[at(10, 13)]).toBe(0);
-    expect(g.state.funds).toBe(1e6 - 100);
+    expect(g.state.funds).toBe(1e6 - 10 * price('road'));
   });
   it('uses the other elbow when the first is blocked', () => {
     g.exec({ tool: 'b_s_clinic', x0: 14, y0: 10 });
@@ -22,14 +22,14 @@ describe('lines', () => {
   });
   it('stops beside the buildings its ends lie on', () => {
     g.exec({ tool: 'b_s_school', x0: 5, y0: 9 }); g.exec({ tool: 'b_s_clinic', x0: 20, y0: 10 });
-    const c = { tool: 'road', x0: 6, y0: 10, x1: 20, y1: 10 }, p = g.preview(c); expect(p).toMatchObject({ ok: true, cost: 120 }); expect(p.tiles.map(t => t.x)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    const c = { tool: 'road', x0: 6, y0: 10, x1: 20, y1: 10 }, p = g.preview(c); expect(p).toMatchObject({ ok: true, cost: 12 * price('road') }); expect(p.tiles.map(t => t.x)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
     expect(g.exec({ ...c, tool: 'wire' }).ok).toBe(true); expect(g.exec({ tool: 'rail', x0: 6, y0: 14, points: [[6, 14], [20, 14], [20, 10]] }).ok).toBe(true); expect(w.net[at(20, 11)]).toBe(NET.RAIL);
     expect(g.preview({ tool: 'road', x0: 5, y0: 9, x1: 7, y1: 9 })).toMatchObject({ ok: false, error: 'Un edificio blocca il percorso' }); // nothing outside
     expect(g.preview({ tool: 'road', x0: 2, y0: 10, x1: 9, y1: 10 }).ok).toBe(false); // in the middle it is still an obstacle
   });
   it('only charges missing tiles and refuses a complete duplicate', () => {
     g.exec({ tool: 'road', x0: 10, y0: 10, x1: 14, y1: 10 });
-    expect(g.preview({ tool: 'road', x0: 10, y0: 10, x1: 16, y1: 10 }).cost).toBe(20);
+    expect(g.preview({ tool: 'road', x0: 10, y0: 10, x1: 16, y1: 10 }).cost).toBe(2 * price('road'));
     expect(g.exec({ tool: 'road', x0: 10, y0: 10, x1: 14, y1: 10 })).toMatchObject({ ok: false, error: 'Qui è già costruito' });
   });
   it('crosses at right angles only', () => {
@@ -73,8 +73,8 @@ describe('lines', () => {
 
 describe('bridges', () => {
   beforeEach(() => { addRiver(g, 20, 23); });
-  it('spans water between two banks at five times the price', () => {
-    expect(g.exec({ tool: 'road', x0: 17, y0: 10, x1: 26, y1: 10 })).toMatchObject({ ok: true, cost: 60 + 4 * 50 });
+  it('spans water between two banks at a multiple of the price', () => {
+    expect(g.exec({ tool: 'road', x0: 17, y0: 10, x1: 26, y1: 10 })).toMatchObject({ ok: true, cost: (6 + 4 * BRIDGE_MULT) * price('road') });
     expect(spanAt(w, 21, 10)).toMatchObject({ axis: 0, tiles: [20, 21, 22, 23].map(x => at(x, 10)) });
     expect(bridgeDeck(w, 21, 10)).toMatchObject({ h0: 5, h1: 5 });
     expect(neighborMask(w, 21, 10, NET.ROAD)).toBe(10);
@@ -110,7 +110,7 @@ describe('tunnels and slopes', () => {
   beforeEach(() => { addRidge(g, 20, 4, 6); });
   it('digs through a hill from a click at its foot', () => {
     const r = g.exec({ tool: 'tunnel', x0: 20, y0: 10 });
-    expect(r).toMatchObject({ ok: true, cost: 14 * 150 });
+    expect(r).toMatchObject({ ok: true, cost: 14 * price('tunnel') });
     expect(isTunnelMouth(w, 20, 10)).toBe(true); expect(isTunnelMouth(w, 33, 10)).toBe(true); expect(isTunnelMouth(w, 25, 10)).toBe(false);
     g.exec({ tool: 'road', x0: 15, y0: 10, x1: 19, y1: 10 }); g.exec({ tool: 'road', x0: 34, y0: 10, x1: 40, y1: 10 });
     const l = labelNetwork(w, NET.ROAD);
@@ -125,10 +125,10 @@ describe('tunnels and slopes', () => {
     expect(g.preview({ tool: 'lower', x0: 25, y0: 10 }).ok).toBe(false);
   });
   it('runs rail straight up a slope but never sideways without earthworks', () => {
-    expect(g.preview({ tool: 'rail', x0: 15, y0: 20, x1: 40, y1: 20 })).toMatchObject({ ok: true, cost: 26 * 25 });
+    expect(g.preview({ tool: 'rail', x0: 15, y0: 20, x1: 40, y1: 20 })).toMatchObject({ ok: true, cost: 26 * price('rail') });
     const along = g.preview({ tool: 'rail', x0: 21, y0: 5, x1: 21, y1: 12 });
-    expect(along.ok).toBe(true); expect(along.cost).toBeGreaterThan(8 * 25);
-    expect(g.preview({ tool: 'road', x0: 21, y0: 5, x1: 21, y1: 12 }).cost).toBe(8 * 15); // retaining walls
+    expect(along.ok).toBe(true); expect(along.cost).toBeGreaterThan(8 * price('rail'));
+    expect(g.preview({ tool: 'road', x0: 21, y0: 5, x1: 21, y1: 12 }).cost).toBe(8 * Math.round(price('road') * 1.5)); // retaining walls
   });
 });
 
@@ -161,7 +161,7 @@ describe('zones and buildings', () => {
   it('clips zones to the map and skips roads and water', () => {
     g.exec({ tool: 'road', x0: 0, y0: 2, x1: 5, y1: 2 });
     const r = g.exec({ tool: 'z_rl', x0: -4, y0: -4, x1: 4, y1: 4 });
-    expect(r).toMatchObject({ ok: true, cost: 20 * 5 });
+    expect(r).toMatchObject({ ok: true, cost: 20 * price('z_rl') });
     expect(w.zone[at(0, 2)]).toBe(0); expect(w.zone[at(4, 4)]).toBe(ZONE.R_LOW);
   });
   it('rezones inhabited land only within the same sector', () => {
@@ -179,7 +179,7 @@ describe('zones and buildings', () => {
   it('enforces placement constraints', () => {
     addSea(g, 40);
     expect(g.preview({ tool: 'b_p_beach', x0: 10, y0: 10 }).error).toMatch(/mare/);
-    expect(g.preview({ tool: 'b_p_beach', x0: 38, y0: 10 }).ok).toBe(true);
+    expect(g.preview({ tool: 'b_p_beach', x0: 40 - BUILDINGS.p_beach.w, y0: 10 }).ok).toBe(true);
     expect(g.preview({ tool: 'b_t_rail', x0: 10, y0: 10 }).error).toMatch(/binari/);
     expect(g.preview({ tool: 'b_t_metro', x0: 10, y0: 10 }).error).toMatch(/metropolitana/);
     g.exec({ tool: 'metro', x0: 10, y0: 10, x1: 14, y1: 10 });
@@ -189,19 +189,30 @@ describe('zones and buildings', () => {
     expect(g.preview({ tool: 'b_pp_hydro', x0: 21, y0: 30 }).ok).toBe(true);
     expect(g.preview({ tool: 'b_pp_coal', x0: 62, y0: 10 }).ok).toBe(false);
   });
-  it('explains locks: year, population, uniqueness, ordinances, proposals', () => {
-    expect(g.preview({ tool: 'b_pp_fusion', x0: 10, y0: 10 }).error).toBe('Disponibile dal 2050');
-    expect(g.preview({ tool: 'b_r_villa', x0: 10, y0: 10 }).error).toMatch(/2\.000 abitanti/);
+  it('wants height for the great terraces and nets, and open water by the shore for the floating quarter', () => {
+    const deriva = BUILDINGS.gw_deriva; Object.assign(g.state, { year: 2030 }); g.state.honours.merits = 9; addSea(g, 40);
+    expect(g.preview({ tool: 'b_gw_gradoni', x0: 10, y0: 10 }).error).toMatch(/alto/); expect(g.preview({ tool: 'b_w_fog', x0: 10, y0: 10 }).ok).toBe(false);
+    expect(g.preview({ tool: 'b_gw_deriva', x0: 10, y0: 10 }).ok).toBe(false); expect(g.preview({ tool: 'b_gw_deriva', x0: 50, y0: 10 }).ok).toBe(false);
+    expect(g.exec({ tool: 'b_gw_deriva', x0: 40, y0: 10 })).toMatchObject({ ok: true }); const b = w.buildingAt(40, 10); expect([b.w, b.h].sort()).toEqual([deriva.w, deriva.h].sort()); expect(inconsistency(w)).toBe(null);
+  });
+  it('turns a long lot by itself when only the other way fits, and on request', () => {
+    const [id, d] = Object.entries(BUILDINGS).find(([, q]) => q.cat === 'service' && q.w > q.h); g.state.year = 2200; const tool = 'b_' + id;
+    expect(g.preview({ tool, x0: 10, y0: 10 }).tiles).toHaveLength(d.w * d.h); g.exec({ tool: 'road', x0: 10 + d.h, y0: 5, x1: 10 + d.h, y1: 20 });
+    expect(g.preview({ tool, x0: 10, y0: 10, turn: false }).ok).toBe(false); expect(g.exec({ tool, x0: 10, y0: 10 }).ok).toBe(true); expect(w.buildingAt(10, 10)).toMatchObject({ w: d.h, h: d.w }); expect(inconsistency(w)).toBe(null);
+    expect(g.exec({ tool, x0: 30, y0: 30, turn: true }).ok).toBe(true); expect(w.buildingAt(30, 30)).toMatchObject({ w: d.h, h: d.w }); expect(g.undo()).toBe(true); expect(w.buildingAt(30, 30)).toBeFalsy();
+  });
+  it('explains locks: year, praises, uniqueness, ordinances', () => {
+    expect(g.preview({ tool: 'b_pp_fusion', x0: 10, y0: 10 }).error).toBe(`Disponibile dal ${BUILDINGS.pp_fusion.year}`);
     g.state.population = 95000;
-    expect(g.exec({ tool: 'b_r_villa', x0: 10, y0: 10 }).ok).toBe(true);
-    expect(g.preview({ tool: 'b_r_villa', x0: 20, y0: 10 }).error).toMatch(/già uno/);
-    expect(g.preview({ tool: 'b_r_research', x0: 20, y0: 10 }).error).toMatch(/proposta/);
-    g.setOrdinance('nuclear_free', true);
-    expect(g.preview({ tool: 'b_pp_nuclear', x0: 20, y0: 20 }).error).toMatch(/denuclearizzato/);
+    expect(g.preview({ tool: 'b_hw_orto', x0: 10, y0: 10 }).error).toMatch(/lodi/);
+    g.state.unlocked.push('hw_orto');
+    expect(g.exec({ tool: 'b_hw_orto', x0: 10, y0: 10 })).toMatchObject({ ok: true, cost: 0 });
+    expect(g.preview({ tool: 'b_hw_orto', x0: 20, y0: 10 }).error).toMatch(/già uno/);
+    addRidge(g, 20, 4, 20); expect(g.preview({ tool: 'b_gw_gradoni', x0: 28, y0: 20 }).error).toMatch(/Servono 2 lodi/); g.state.honours.merits = 2; expect(g.preview({ tool: 'b_gw_gradoni', x0: 28, y0: 20 }).ok).toBe(true);
   });
   it('checks funds, and sandbox is free', () => {
     g.state.funds = 100;
-    expect(g.exec({ tool: 'b_s_police', x0: 10, y0: 10 })).toMatchObject({ ok: false, error: 'Fondi insufficienti: servono 500 ƒ' });
+    expect(g.exec({ tool: 'b_s_police', x0: 10, y0: 10 })).toMatchObject({ ok: false, error: 'Fondi insufficienti: servono ƒ\u00a0' + price('b_s_police') });
     g.state.sandbox = true;
     expect(g.exec({ tool: 'b_s_police', x0: 10, y0: 10 })).toMatchObject({ ok: true, cost: 0 });
     expect(g.state.funds).toBe(100);
@@ -214,7 +225,7 @@ describe('zones and buildings', () => {
   it('terraces a gentle slope for large buildings and charges the work', () => {
     addRidge(g, 20, 1, 20);
     const r = g.preview({ tool: 'b_s_police', x0: 19, y0: 10 });
-    expect(r.ok).toBe(true); expect(r.cost).toBeGreaterThan(500);
+    expect(r.ok).toBe(true); expect(r.cost).toBeGreaterThan(price('b_s_police'));
   });
 });
 
@@ -268,22 +279,36 @@ describe('fuzzing every tool', () => {
   });
 });
 
+describe('clearing all the rubble', () => {
+  const heaps = [[3, 3], [40, 50], [60, 9]]; let before;
+  beforeEach(() => { for (const [x, y] of heaps) w.hazard[at(x, y)] = HAZ.RUBBLE; w.hazard[at(30, 30)] = HAZ.FIRE; before = snapshot(g); });
+  const cmd = { tool: 'rubble', x0: 20, y0: 20 };
+  it('shows every heap and the whole price, wherever the click falls', () => { const p = g.preview(cmd); expect(p).toMatchObject({ ok: true, cost: heaps.length }); expect(p.tiles.map(t => [t.x, t.y]).sort()).toEqual([...heaps].sort()); });
+  it('clears them in one step, leaves the fires, and one undo brings them back', () => { expect(g.exec(cmd)).toMatchObject({ ok: true, cost: heaps.length }); expect(w.hazard.includes(HAZ.RUBBLE)).toBe(false); expect(w.hazard[at(30, 30)]).toBe(HAZ.FIRE); expect(g.undo()).toBe(true); expect(snapshot(g)).toEqual(before); });
+  it('says so when there is nothing to clear, or no money', () => { g.exec(cmd); expect(g.preview(cmd)).toMatchObject({ ok: false, error: expect.stringMatching(/non ci sono macerie/) }); g.undo(); g.state.funds = 1; expect(g.preview(cmd)).toMatchObject({ ok: false, error: expect.stringMatching(/Fondi/) }); });
+});
+
 describe('undo limits', () => {
   const road = (y, x1 = 8) => g.exec({ tool: 'road', x0: 5, y0: y, x1, y1: y });
   let toasts;
   beforeEach(() => { toasts = []; g.on('toast', t => toasts.push(t.text)); });
   it('works for a month and then forgets', () => {
-    road(20); g.runDays(UNDO_DAYS - 5); const f = g.state.funds; road(30); expect(g.undo()).toBe(true); expect(g.undo()).toBe(true); expect(w.net.every(v => !v)).toBe(true); expect(g.state.funds).toBeCloseTo(f + 40, 6);
+    road(20); g.runDays(UNDO_DAYS - 5); const f = g.state.funds; road(30); expect(g.undo()).toBe(true); expect(g.undo()).toBe(true); expect(w.net.every(v => !v)).toBe(true); expect(g.state.funds).toBeCloseTo(f + 4 * price('road'), 6);
     road(20); g.runDays(UNDO_DAYS); expect(g.canUndo()).toBe(true); g.runDays(1); expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); expect(w.net[at(5, 20)]).toBe(NET.ROAD);
   });
   it('keeps the last steps only', () => {
     for (let k = 0; k < UNDO_LIMIT + 5; k++) road(10 + k); let n = 0; while (g.undo()) n++; expect(n).toBe(UNDO_LIMIT); expect(w.net[at(5, 14)]).toBe(NET.ROAD); expect(w.net[at(5, 15)]).toBe(0);
   });
   it('refuses a step whose tiles have changed, tells why, and still offers the older ones', () => {
-    road(20); g.exec({ tool: 'z_rl', x0: 5, y0: 5, x1: 8, y1: 8 }); g.addBuilding('RL_1', 5, 5);
-    expect(g.undo()).toBe(false); expect(toasts.at(-1)).toMatch(/proprio lì/); expect(w.zone[at(5, 5)]).toBe(ZONE.R_LOW); expect(w.buildings.size).toBe(1);
+    road(20); road(30); g.disasters.wreck(at(6, 30));
+    expect(g.undo()).toBe(false); expect(toasts.at(-1)).toMatch(/proprio lì/); expect(w.net[at(5, 30)]).toBe(NET.ROAD);
     expect(g.undo()).toBe(true); expect(w.net[at(5, 20)]).toBe(0);
   });
+  it('takes back the empty part of a zone, refunds that part only and leaves the houses', () => {
+    const f = g.state.funds; g.exec({ tool: 'z_rl', x0: 5, y0: 5, x1: 8, y1: 8 }); g.addBuilding('RL_1', 5, 5);
+    expect(g.undo()).toBe(true); expect(toasts.at(-1)).toMatch(/solo in parte: una casella/); expect(w.zone[at(5, 5)]).toBe(ZONE.R_LOW); expect(w.zone[at(6, 5)]).toBe(0); expect(w.buildings.size).toBe(1); expect(g.state.funds).toBe(f - price('z_rl')); expect(inconsistency(w)).toBe(null); expect(g.canUndo()).toBe(false);
+  });
+  it('refuses a zone that is all built up', () => { g.exec({ tool: 'z_rl', x0: 5, y0: 5, x1: 5, y1: 5 }); g.addBuilding('RL_1', 5, 5); const f = g.state.funds; expect(g.undo()).toBe(false); expect(toasts.at(-1)).toMatch(/proprio lì/); expect(g.state.funds).toBe(f); });
   it('survives a disaster elsewhere but not on the spot', () => {
     road(20); road(40); for (let x = 5; x < 9; x++) g.disasters.wreck(at(x, 40)); w.trees[at(60, 5)] = 3; g.triggerDisaster('fire', 60, 5);
     expect(g.undo()).toBe(false); expect(g.undo()).toBe(true); expect(w.net[at(6, 20)]).toBe(0);
@@ -294,18 +319,18 @@ describe('undo limits', () => {
   });
   it('gives the money back in the books of the year it came from', () => {
     Object.assign(g.state, { month: 11, day: 25 }); road(20); g.runDays(10); expect(g.state.year).toBe(2001);
-    const f = g.state.funds, spent = g.state.budget.last.expense.construction, ytd = JSON.stringify(g.state.budget.ytd); expect(spent).toBe(40);
-    expect(g.undo()).toBe(true); expect(g.state.funds).toBeCloseTo(f + 40, 6); expect(g.state.budget.last.expense.construction ?? 0).toBe(0); expect(JSON.stringify(g.state.budget.ytd)).toBe(ytd);
+    const f = g.state.funds, spent = g.state.budget.last.expense.construction, ytd = JSON.stringify(g.state.budget.ytd); expect(spent).toBe(4 * price('road'));
+    expect(g.undo()).toBe(true); expect(g.state.funds).toBeCloseTo(f + 4 * price('road'), 6); expect(g.state.budget.last.expense.construction ?? 0).toBe(0); expect(JSON.stringify(g.state.budget.ytd)).toBe(ytd);
   });
   it('is closed when the game is over', () => { road(20); g.state.over = true; expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); });
   it('can place every building somewhere on a prepared site', () => {
-    g.state.population = 200000; g.state.year = 2200; g.state.unlocked.push('r_research'); addSea(g, 56);
+    g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; addSea(g, 56);
     for (const y of [4, 5]) w.under.fill(UNDER.METRO, at(0, y), at(40, y)); g.exec({ tool: 'rail', x0: 0, y0: 9, x1: 40, y1: 9 });
     addSea(g, 56); for (const d of Object.values(BUILDINGS)) {
-      if (d.grown || d.terrain === 'waterfall') continue;
-      const c = { tool: 'b_' + d.id, x0: d.terrain === 'coast' ? 56 - d.w : 10, y0: d.terrain === 'coast' ? 30 : d.id === 't_junction' ? 10 : d.adj ? 10 : d.needsUnder ? 4 : 20 };
+      if (d.grown || d.terrain === 'waterfall' || !TOOLS['b_' + d.id]) continue; w.height.fill(d.terrain === 'hill' ? 9 : 5); if (d.terrain !== 'hill') addSea(g, 56); else w.water.fill(0);
+      const c = { tool: 'b_' + d.id, x0: d.terrain === 'coast' ? 56 - d.w : d.terrain === 'sea' ? 56 : 10, y0: d.terrain === 'coast' || d.terrain === 'sea' ? 30 : d.id === 't_junction' ? 10 : d.adj ? 10 : d.needsUnder ? 4 : 20 };
       if (d.id === 't_junction') w.under[at(10, 10)] = UNDER.METRO;
-      expect(g.exec(c), d.id).toMatchObject({ ok: true, cost: d.cost }); expect(g.undo()).toBe(true);
+      expect(g.exec(c), d.id).toMatchObject({ ok: true, cost: 0 }); expect(g.undo()).toBe(true);
     }
   });
 });

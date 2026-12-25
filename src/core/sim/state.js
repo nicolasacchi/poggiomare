@@ -6,13 +6,14 @@
 //  - demand R/C/I in -1..1; caps[S] = {limit, used} explains the ceiling that leisure/port/airport/links raise.
 //  - weather.type: clear|cloudy|rain|storm|snow|fog|wind|heat; season: spring|summer|autumn|winter; label/seasonLabel are Italian.
 //  - neighbors[i].side: 'N'|'E'|'S'|'W'; links.* are true/false, links.trade.road|rail also lead somewhere; deals[]: {kind:'power'|'water'|'waste', dir:'buy'|'sell', amount, price (ƒ/year), months, ok}
-import { DIFFICULTY, INDUSTRY_SECTORS } from '../constants.js';
+import { DIFFICULTY, INDUSTRY_SECTORS, NEUTRAL_TAX } from '../constants.js';
+import { freshHonours } from './honours.js';
 import { ORDINANCES } from '../catalog.js';
 import { SimRng, hashSeed } from './util.js';
 
 export const DEPTS = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks'];
 export const DEPT_NAMES = { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago' };
-export const SECTOR_NAMES = { agroalimentare: 'Agroalimentare', tessile: 'Tessile', siderurgia: 'Siderurgia', chimica: 'Chimica', meccanica: 'Meccanica', elettronica: 'Elettronica', cantieristica: 'Cantieristica', media: 'Media', biotecnologie: 'Biotecnologie', turismo: 'Turismo', logistica: 'Logistica' };
+export const SECTOR_NAMES = { conserve: 'Conserve', telai: 'Telai e vele', fornaci: 'Fornaci', fonderie: 'Fonderie', saponi: 'Saponi e colori', cantieri: 'Cantieri navali', officine: 'Officine', strumenti: 'Strumenti', alghe: 'Alghe e fermenti' };
 const TOWN_A = ['Serra', 'Porto', 'Rocca', 'Villa', 'Cala', 'Torre', 'Pieve', 'Costa'];
 const TOWN_B = ['Lunaria', 'Ginepraia', 'Vermiglia', 'Salmastra', 'Ventosa', 'Mirtana', 'Cedrina', 'Ombrosa', 'Zafferana Alta', 'Tufarella', 'Corvina', 'Maestrale'];
 
@@ -32,29 +33,27 @@ export function createInitialState(opts = {}) {
     for (const p of name.split(' ')) used.add(p);
     return { name, side, population: Math.round((2500 + rng.next() * 9000) * (1 + Math.max(0, year - 1900) / 45)), links: { road: false, rail: false, wire: false, pipe: false, trade: { road: false, rail: false } }, deals: [] };
   });
-  const loans = [];
-  // The demanding start is entirely borrowed money: a forty-year founding bond on friendly terms.
-  if (difficulty === 'hard') loans.push({ amount: 10000, rate: 3, year, remaining: 10000, years: 40, payment: Math.round(10000 * 0.03 / (1 - 1.03 ** -40)) });
   return {
     name: opts.name || 'Poggiomare', mayor: opts.mayor || 'Sindaco', seed, size: opts.size, startYear: year, year, month: 0, day: 1, totalDays: 0,
     speed: 1, funds: opts.funds ?? DIFFICULTY[difficulty].funds, difficulty, sandbox: !!opts.sandbox,
-    taxes: { R: 7, C: 7, I: 7, industries: Object.fromEntries(INDUSTRY_SECTORS.map(s => [s, 7])) },
+    taxes: { R: NEUTRAL_TAX, C: NEUTRAL_TAX, I: NEUTRAL_TAX, industries: Object.fromEntries(INDUSTRY_SECTORS.map(s => [s, NEUTRAL_TAX])) },
     funding: Object.fromEntries(DEPTS.map(d => [d, 100])),
     ordinances: Object.fromEntries(ORDINANCES.map(o => [o.id, false])),
-    loans, creditRating: 'BBB', loanLimit: 0, loanRate: 6,
+    loans: [], creditRating: 'BBB', loanLimit: 0, loanRate: 6,
     demand: { R: 0.8, C: 0.1, I: 0.6 }, caps: { R: { limit: 0, used: 0 }, C: { limit: 0, used: 0 }, I: { limit: 0, used: 0 } },
     population: 0, workforce: 0, employed: 0, jobs: { C: 0, I: 0, S: 0 }, jobsFilled: { C: 0, I: 0 }, unemployment: 0,
     approval: 60, poll: { issues: [], trend: 0 }, eq: 60, lifeExpectancy: 55, ages: new Array(20).fill(0), births: 0, deaths: 0, migration: 0,
-    industries: Object.fromEntries(INDUSTRY_SECTORS.map(s => [s, { size: 0, demand: 1, tax: 7 }])),
+    industries: Object.fromEntries(INDUSTRY_SECTORS.map(s => [s, { size: 0, demand: 1, tax: NEUTRAL_TAX }])),
     power: { supply: 0, demand: 0, capacity: 0, unserved: 0 }, water: { supply: 0, demand: 0, stored: 0, storage: 0, unserved: 0 },
     waste: { capacity: 0, produced: 0, stored: 0, storage: 0, uncollected: 0 },
     tourism: 0, cityValue: 0,
     transport: { avgCommute: 0, congestion: 0, failed: 0, shares: { car: 0, walk: 0, bike: 0, bus: 0, tram: 0, rail: 0, metro: 0, ferry: 0 } },
-    averages: { pollution: 0, crime: 0, value: 0, traffic: 0, police: 0, fire: 0, health: 0, education: 0, fireRisk: 0, transit: 0, commute: 0 },
+    averages: { pollution: 0, crime: 0, value: 0, traffic: 0, police: 0, fire: 0, health: 0, education: 0, fireRisk: 0, transit: 0, commute: 0, sea: 0 },
     budget: { current: { income: {}, expense: {} }, last: { income: {}, expense: {} }, ytd: { income: {}, expense: {} } },
     history: Object.fromEntries(HISTORY_KEYS.map(k => [k, []])), neighbors,
     weather: { type: 'clear', label: 'Sereno', temp: 12, wind: 0.3, rain: 0, wetness: 0.5, season: 'winter', seasonLabel: 'Inverno' },
     disasters: [], units: { police: [], fire: [], medic: [] }, strikes: {}, offers: [], pledges: [], news: [], achievements: [], unlocked: [],
+    era: opts.era || null, ahead: [...(opts.ahead || [])], honours: freshHonours(), spill: 0, siroccoUntil: 0,
     scenario: null, commissioner: false, monthsInRed: 0, over: false,
     settings: { autoBudget: true, disasters: true, autoReplace: true },
   };

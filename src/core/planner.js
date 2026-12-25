@@ -1,6 +1,7 @@
 // Town planner: finds sites and lays out inhabited towns with ordinary commands. Used by scenarios, demo city and headless mayors.
 import { NET, UNDER, WATER, ZONE, DIRS } from './constants.js';
-import { BUILDINGS, buildingDef } from './catalog.js';
+import { BUILDINGS, buildingDef, GROW } from './catalog.js';
+import { turned, SITE_WATER } from './commands.js';
 import { labelPower } from './networks.js';
 import { hash2 } from './rng.js';
 import { NEWCOMER_AGES } from './sim/state.js';
@@ -23,14 +24,17 @@ export function findSite(world, w, h, { margin = 2, near = null } = {}) {
 }
 /** Tries to place a building as close as possible to a point, at least `gap` tiles from its twins; returns the anchor or null. */
 export function placeNear(game, type, cx, cy, maxR = 30, { access = true, gap = 0 } = {}) {
-  const def = BUILDINGS[type], w = game.world, n = w.size, same = gap ? [...w.buildings.values()].filter(b => b.type === type) : [];
+  const both = [BUILDINGS[type], turned(BUILDINGS[type])], base = both[0], w = game.world, n = w.size, same = gap ? [...w.buildings.values()].filter(b => b.type === type) : [];
   for (let r = 0; r <= maxR; r++) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
-    if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || x < 0 || y < 0 || x + def.w > n || y + def.h > n) continue;
+    if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || x < 0 || y < 0) continue;
     if (same.some(b => Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < gap)) continue;
+    for (const def of base.w === base.h ? [base] : both) {
+    if (x + def.w > n || y + def.h > n) continue;
     let ok = true;
-    for (let yy = y; yy < y + def.h && ok; yy++) for (let xx = x; xx < x + def.w && ok; xx++) { const i = yy * n + xx; ok = !w.bld[i] && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE) && (def.terrain === 'waterfall' || !w.water[i]); }
+    for (let yy = y; yy < y + def.h && ok; yy++) for (let xx = x; xx < x + def.w && ok; xx++) { const i = yy * n + xx; ok = !w.bld[i] && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE) && w.water[i] === (SITE_WATER[def.terrain] || 0); }
     if (!ok || (def.terrain === 'coast' && !byTheSea(w, x, y, def.w, def.h)) || (access && !nextToRoad(w, x, y, def.w, def.h))) continue;
-    if (game.exec({ tool: 'b_' + type, x0: x, y0: y }).ok) return { x, y };
+    if (game.exec({ tool: 'b_' + type, x0: x, y0: y, turn: def !== base }).ok) return { x, y, w: def.w, h: def.h };
+    }
   }
   return null;
 }
@@ -46,7 +50,7 @@ export function nextToRoad(w, x, y, dw, dh) {
 /** Shortest wire run (over dry, unbuilt ground) from a tile set to the live grid, laid with ordinary commands. */
 export function wireTo(game, from, limit = 60) {
   const w = game.world, n = w.size, prev = new Int32Array(n * n).fill(-2), q = [];
-  const def = buildingDef(w.buildings.get(w.bld[from.y * n + from.x])?.type || '');
+  const def = w.buildings.get(w.bld[from.y * n + from.x]); if (def) from = def;
   for (let y = from.y; y < from.y + (def?.h || 1); y++) for (let x = from.x; x < from.x + (def?.w || 1); x++) { prev[y * n + x] = -1; q.push(y * n + x); }
   // the grid worth joining is the biggest connected one
   const grid = labelPower(w), mine = grid.label[from.y * n + from.x];
@@ -85,7 +89,7 @@ function crossable(w, x, y, dx, dy) {
 
 /** Puts finished houses, shops and works on zoned lots so that a town starts inhabited. */
 export function populate(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 = 0, x1 = 1e9, y1 = 1e9, big = true } = {}) {
-  const w = game.world, n = w.size, code = [null, 'RL', 'RH', 'CL', 'CH', 'IL', 'IH'], people = { RL: [8, 12, 16, 20, 26], RH: [30, 55, 90, 140, 210], CL: [6, 10, 14, 20, 28], CH: [30, 60, 110, 180, 280], IL: [8, 12, 18, 24, 30], IH: [25, 45, 70, 100, 140] };
+  const w = game.world, n = w.size, code = [null, 'RL', 'RH', 'CL', 'CH', 'IL', 'IH'];
   let made = 0;
   const free = (x, y, s, z) => { for (let yy = y; yy < y + s; yy++) for (let xx = x; xx < x + s; xx++) { if (!w.inb(xx, yy)) return false; const i = yy * n + xx; if (w.zone[i] !== z || w.bld[i] || w.net[i] || w.hazard[i]) return false; } return true; };
   for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n - 1, x1); x++) {
@@ -95,11 +99,11 @@ export function populate(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 =
     let size = big && dense && h > 0.72 && free(x, y, 3, z) ? 3 : big && h > (dense ? 0.3 : 0.7) && free(x, y, 2, z) ? 2 : 1;
     const lv = Math.max(1, Math.min(5, Math.round(level + (hash2(x, y, 3) - 0.5) * 2.4)));
     let b = null;
-    while (size && !(b = game.addBuilding(`${k}_${size}`, x, y, { level: lv, variant: Math.floor(hash2(x, y, 7) * 8), people: Math.round((k[0] === 'R' ? crowd : 1) * people[k][lv - 1] * size * size * (0.8 + 0.2 * hash2(x, y, 11))) }))) size--;
+    while (size && !(b = game.addBuilding(`${k}_${size}`, x, y, { level: lv, variant: Math.floor(hash2(x, y, 7) * 8), people: Math.round((k[0] === 'R' ? crowd : 1) * GROW[k].people[lv - 1] * size * size * (0.8 + 0.2 * hash2(x, y, 11))) }))) size--;
     if (b) made++;
   }
   // the registry office counts them at once; from the first month on the simulation takes over
-  let residents = 0; for (const b of w.buildings.values()) if (/^(R[LH]|h)_/.test(b.type)) residents += b.people || 0;
+  let residents = 0; for (const b of w.buildings.values()) if (/^R[LH]_/.test(b.type) || buildingDef(b.type).housing) residents += b.people || 0;
   game.state.population = residents;
   game.state.ages = NEWCOMER_AGES.map(a => a * residents);
   return made;
@@ -134,7 +138,7 @@ export function attach(game, at) {
 
 /** A straight line over water to the main grid, for groups on the other bank. */
 function hop(game, b, label, main) {
-  const { size: n } = game.world, W = buildingDef(b.type).w, H = buildingDef(b.type).h;
+  const { size: n } = game.world, W = b.w, H = b.h;
   for (const [dx, dy] of DIRS) for (let k = 1; k < 24; k++) {
     const x0 = b.x + (dx > 0 ? W - 1 : 0) + dx, y0 = b.y + (dy > 0 ? H - 1 : 0) + dy, x = x0 + dx * k, y = y0 + dy * k; if (!game.world.inb(x, y)) break;
     if (label[y * n + x] === main) { if (game.exec({ tool: 'wire', x0, y0, x1: x, y1: y }).ok) return true; break; }
@@ -170,7 +174,7 @@ export function buildTown(game, t = {}) {
     const d = Math.hypot(a - mid, b - mid), rim = a === 0 || b === 0 || a === k - 1 || b === k - 1;
     if (k > 3 && rim && d > mid * (1.08 + 0.3 * hash2(a, b, seed))) continue;
     const works = t.mixed ? (a + b * 2) % 4 === 0 && d > 0.9 : a >= k - inds, heavy = t.mixed ? true : inds > 1 && a >= k - inds + 1;
-    const kind = d < 0.9 ? 'z_cl' : works ? (heavy ? 'z_ih' : 'z_il') : hash2(a, b, 41) < (k > 6 ? 0.2 : 0.16) ? 'z_cl' : t.dense && hash2(a, b, 43) < t.dense ? 'z_rh' : 'z_rl';
+    const kind = k < 3 ? ['z_rl', 'z_cl', 'z_rl', 'z_il'][b * k + a] : d < 0.9 ? 'z_cl' : works ? (heavy ? 'z_ih' : 'z_il') : hash2(a, b, 41) < (k > 6 ? 0.2 : 0.16) ? 'z_cl' : t.dense && hash2(a, b, 43) < t.dense ? 'z_rh' : 'z_rl';
     cells.set(b * k + a, { a, b, x: ox + a * L, y: oy + b * L, kind });
   }
   // streets are laid block by block so that one bad tile does not cancel a whole avenue

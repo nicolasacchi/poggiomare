@@ -1,6 +1,6 @@
 // Top cartouche, vital signs, minimap, map instruments, legend, toasts.
 import { h, s, clear, fmt, money, signed, compact, clamp, isPhone } from './dom.js';
-import { icon, weatherIcon } from './icons.js';
+import { washed, icon, weatherIcon } from './icons.js';
 import { MONTH_NAMES } from '../core/constants.js';
 import { OVERLAYS } from '../core/catalog.js';
 import { paintMap, MAP_META } from './mapdraw.js';
@@ -20,7 +20,7 @@ export class Hud {
     this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, h('span', { class: 'when' }, this.date, this.sky)), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns.map(b => (b.classList.add('full'), b)), this.bPlay, this.bRate), this.menu);
     const vit = (cls, label, win) => { const b = h('b'), em = h('em'), el = h('button', { type: 'button', class: 'vit ' + cls, onclick: () => app.windows.toggle(win) }, h('small', null, label), b, em); el.b = b; el.em = em; return el; };
     this.funds = vit('v-fund', 'Cassa', 'budget'); this.pop = vit('v-pop', 'Abitanti', 'population'); this.appr = vit('v-app', 'Consenso', 'approval'); this.wx = vit('v-wx', 'Meteo', 'stats'); this.pop.em.remove(); this.appr.em.remove(); this.wx.em.remove();
-    this.bars = ['house', 'shop', 'works'].map(k => h('div', null, icon(k, 19), h('span', { class: 'pull' }, h('i'), h('i'), h('i')))); // who would like to come: arrows up, arrows down, or a flat line
+    this.bars = ['house', 'shop', 'works'].map((k, i) => h('div', null, washed(icon(k, 19), 1 + 2 * i), h('span', { class: 'pull' }, h('i'), h('i'), h('i')))); // who would like to come: arrows up, arrows down, or a flat line
     this.dem = h('button', { type: 'button', class: 'vit v-dem', onclick: () => app.windows.toggle('industry') }, h('div', { class: 'demand', 'aria-hidden': 'true' }, this.bars), this.demSr = h('span', { class: 'sr' }));
     this.vitals = h('div', { id: 'vitals', class: 'hud', role: 'group', 'aria-label': 'Stato della città' }, this.funds, this.pop, this.dem, this.appr, this.wx);
     this.deskBtns = {}; const desk = [['budget', 'coins', 'Bilancio'], ['datamap', 'map', 'Mappe dei dati'], ['graphs', 'chart', 'Grafici', 'opt'], ['advisors', 'bubble', 'Consiglieri'], ['news', 'news', 'Giornale'], ['offers', 'scroll', 'Proposte e petizioni'], ['menu', 'menu', 'Tutti i registri']];
@@ -33,7 +33,7 @@ export class Hud {
     this.pinBox = h('div', { id: 'pins' });
     this.legend = h('aside', { class: 'legend', hidden: true, 'aria-label': 'Legenda' }); this.toasts = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); this.live = h('div', { class: 'sr', 'aria-live': 'assertive' });
     ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
-    app.on('window', ({ id, open }) => { this.deskBtns[id]?.setAttribute('aria-expanded', open); });
+    app.on('window', ({ id, open }) => { if (open) { const slot = { honours: 'honour', works: 'work', offers: 'offer' }[id]; if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); } this.deskBtns[id]?.setAttribute('aria-expanded', open); });
   }
   layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); }
   /** Buttons that would do nothing are not shown on a phone, where every one of them hides some city. */
@@ -53,16 +53,20 @@ export class Hud {
     T(this.pop.b, fmt(st.population)); T(this.appr.b, st.population ? Math.round(st.approval) + '%' : '–'); C(this.appr.b, 'neg', st.population > 0 && st.approval < 35);
     const dk = ['R', 'C', 'I'].map(k => pullOf(st.demand[k])); if (this.dk !== dk.join()) {
       this.dk = dk.join(); dk.forEach((v, i) => { this.bars[i].className = v > 0 ? 'up' : v < 0 ? 'down' : 'flat'; [...this.bars[i].lastChild.children].forEach((a, k) => C(a, 'on', k < Math.abs(v))); });
-      const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Residenziale ${word(st.demand.R)}, commerciale ${word(st.demand.C)}, industriale ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
+      const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Case ${word(st.demand.R)}, botteghe e uffici ${word(st.demand.C)}, officine e fabbriche ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
     }
     const w = st.weather || {}, deg = Math.round(w.temp ?? 0) + '°'; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); this.skyT = h('b'); this.sky.replaceChildren(icon(weatherIcon(w.type), 15), this.skyT); } T(this.wx.b, deg); T(this.skyT, deg); const wl = `${w.label || ''}, ${w.seasonLabel || ''}`; A(this.wx, 'title', wl); A(this.wx, 'aria-label', `Meteo: ${wl}, ${deg.slice(0, -1)} gradi`); A(this.sky, 'title', wl);
-    const nOff = st.offers?.length || 0; for (const d of [this.deskBtns.offers.dot, this.menuDot]) { if (d.hidden !== !nOff) d.hidden = !nOff; T(d, String(nOff)); } this.pins();
+    const nOff = (st.offers?.length || 0), nAll = nOff + (st.honours?.proposals.length || 0) + this.pick(st); for (const [d, n] of [[this.deskBtns.offers.dot, nOff], [this.menuDot, nAll]]) { if (d.hidden !== !n) d.hidden = !n; T(d, String(n)); } this.pins();
   }
+  /** Great works that wait for a decision. */
+  pick(st) { let k = 0; if (st.population) for (const b of this.app.game.world.buildings.values()) if (b.site === 'scelta') k++; return k; }
   /** Standing reminders under the top bar: what is burning, how far the goals are. */
   pins() {
-    const g = this.app.game, st = g?.state; if (!st) return; const D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, key = [D.map(d => d.type).join(), goals?.join()].join('|'); if (key === this.pinKey) return; this.pinKey = key;
+    const g = this.app.game, st = g?.state; if (!st) return; const praise = st.honours?.proposals.length || 0, ill = this.trouble?.(g) || '', pick = this.pick(st), D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, key = [D.map(d => d.type).join(), goals?.join(), praise, pick, ill].join('|'); if (key === this.pinKey) return; this.pinKey = key;
     clear(this.pinBox).append(D.length > 0 && h('div', { class: 'pin pin-bad' }, h('button', { type: 'button', onclick: () => { const l = st.disasters.filter(d => Number.isFinite(d.x)); if (l.length) { const d = l[(this.nextD = ((this.nextD ?? -1) + 1) % l.length)]; this.app.jump(d.x, d.y); } } }, icon('siren', 20), D.length > 1 ? `${D.length} emergenze` : this.app.disasterName(D[0])), h('button', { type: 'button', class: 'pin-do', onclick: () => this.app.rescue() }, 'Soccorsi')),
-      goals && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('scenario') }, icon('flag', 20), `Obiettivi ${goals[0]}/${goals[1]}`)));
+      goals && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('scenario') }, icon('flag', 20), `Obiettivi ${goals[0]}/${goals[1]}`)),
+      ill && h('div', { class: 'pin pin-ill' }, h('button', { type: 'button', title: 'Che cosa blocca la città', onclick: () => this.app.windows.show('help', { tab: 'why' }) }, icon('lens', 20), ill)),
+      praise > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('honours') }, icon('laurel', 20), praise > 1 ? `${praise} opere da scegliere` : 'Un’opera da scegliere')), pick > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('works') }, icon('terraces', 20), 'Il cantiere aspetta te')));
   }
   paint() {
     const { game, view } = this.app; if (!game || this.mini.classList.contains('small') || this.mini.hidden) return; const key = this.app.overlay + this.app.settings.cvd, now = performance.now();
@@ -87,7 +91,7 @@ export class Hud {
     if (!text) return; const same = [...this.toasts.children].find(t => t.dataset.text === text); if (same) { clearTimeout(same.timer); same.timer = setTimeout(() => same.remove(), 4000); return; }
     if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); // news on the same matter takes the place of the old slip
     const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}`, dataset: slot ? { text, slot } : { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
-    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.open.size || this.app.tutorial?.el ? 1 : 2) : 2)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
+    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.covering || this.app.tutorial?.el ? 1 : 2) : 2)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
   }
 }
 export const legendBody = (id, m = MAP_META[id]) => m.cat ? h('ul', { class: 'cats' }, m.cat.map(([n, c]) => h('li', null, h('i', { class: 'sw', style: { '--c': c } }), n))) : h('div', null, h('div', { class: 'ramp', style: { background: `linear-gradient(90deg,${legendStops(id, 8).join(',')})` } }), h('div', { class: 'ramp-l' }, h('span', null, m.lo), h('span', null, m.hi)));

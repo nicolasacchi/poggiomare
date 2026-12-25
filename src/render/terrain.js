@@ -1,11 +1,13 @@
 // Chunked ground, sculpted river beds, strata skirts, animated water.
-import { BufferGeometry, BufferAttribute, Mesh, Group, Sphere } from 'three';
-import { HEIGHT_SCALE as HS, WATER, HAZ } from '../core/constants.js';
+import { BufferGeometry, BufferAttribute, Mesh, Group, Sphere, Color } from 'three';
+import { HEIGHT_SCALE as HS, WATER, HAZ, NET } from '../core/constants.js';
 import { patched } from './materials.js';
+import { ZONE_COLORS } from './overlay.js';
 import { blankGeometry } from './builder.js';
+import { lowered } from './basins.js';
 
 export const CHUNK = 32;
-const BASE = -1.7, DROP = 0.09;
+const BASE = -1.7, DROP = 0.09, UP = [0, 1, 0];
 class Buf {
   constructor(attrs) { this.attrs = attrs; this.a = {}; for (const k in attrs) this.a[k] = []; this.i = []; this.n = 0; }
   quad(flip) { const n = this.n; if (flip) this.i.push(n, n + 1, n + 3, n + 1, n + 2, n + 3); else this.i.push(n, n + 1, n + 2, n, n + 2, n + 3); this.n += 4; }
@@ -54,6 +56,7 @@ const TERRAIN_FRAG = /* glsl */`
       float furrow=.5+.5*smoothstep(.3,.5,abs(fract((tl.x+tl.y*(mod(zid,2.)<.5?1.:0.))*4.)-.5)*2.)*(1.-smoothstep(.05,.2,aa.x)); float corner=step(max(abs(f.x-.5),abs(f.y-.5)),.40)*step(.36-aa.x*.5,max(abs(f.x-.5),abs(f.y-.5)));
       col=mix(col,zc*(.75+.25*furrow),.40); col=mix(col,mix(zc,vec3(1.),.3),corner*.18*(1.-smoothstep(.02,.09,aa.x))); col=mix(col,zc*1.15+.03,e*.95); emi+=zc*e*uNight*.35; }
     if(uGrid>.01){ vec2 q=min(f,1.-f); float l=1.-smoothstep(0.,aa.x*.9+.008,min(q.x,q.y)); col=mix(col,vec3(.12,.10,.07),l*.24*uGrid*(1.-smoothstep(.12,.35,aa.x))); }
+    #ifndef CALM
     if(uHaz>.5){ float hj=floor(texture2D(tTile,tuv+(n3.rg-.5)*.9/uSize).g*255.+.5);
     if(hj==1.||hz==1.){ col*=.22; emi+=vec3(.9,.17,.01)*smoothstep(.52,.75,texture2D(tNoise,vW.xz*.7+uTime*.03).g)*.9; }
     else if(hj==2.) col=mix(col,lin(vec3(.52,.46,.39))*(.6+.7*n3.b),.8);
@@ -61,13 +64,19 @@ const TERRAIN_FRAG = /* glsl */`
     else if(hj==6.){ col=mix(col,lin(vec3(.46,.50,.20)),.6); }
     else if(hj==7.){ float t=texture2D(tNoise,vW.xz*.28+vec2(uTime*.010,uTime*.006)).g, t2=texture2D(tNoise,vW.xz*.9-uTime*.01).b; float crust=smoothstep(.47,.60,t+(t2-.5)*.18); col=mix(vec3(.03,.02,.02),vec3(.09,.05,.04),t2); emi+=mix(vec3(1.15,.20,.008),vec3(.07,.006,0.),crust); } }
     if(uOver>.01){ vec4 o=texture2D(tOver,tuv); vec3 pale=mix(vec3(dot(col,vec3(.3,.55,.15))),vec3(.70,.66,.56),.45); col=mix(col,mix(pale,lin(o.rgb)*(.86+.18*n3.g),o.a),uOver); vec2 q=min(f,1.-f); float l=1.-smoothstep(0.,aa.x+.01,min(q.x,q.y)); col*=1.-l*.10*uOver*(1.-smoothstep(.1,.3,aa.x)); emi*=1.-uOver; }
+    #endif
   }
+  #ifndef CALM
   if(uUnder>.01){ vec2 q=abs(fract(vW.xz)-.5); vec2 aw=fwidth(vW.xz); float l=smoothstep(.5-aw.x*1.3-.01,.5,max(q.x,q.y)); float t=texture2D(tTile,tuv).a*255.; float b=step(1.5,mod(t,4.)); vec3 e=mix(lin(vec3(.27,.20,.17)),lin(vec3(.36,.27,.21)),n2.g)*(.8+.4*n3.g); float cont=smoothstep(.90,1.,fract(vW.y*2.381+.02)); e+=cont*.03; e=mix(e,lin(vec3(.55,.45,.36)),b*.35); e=mix(e,lin(vec3(.62,.52,.42)),l*.30); if(vSide>.5) e=col*.6; col=mix(col,e,uUnder); emi*=1.-uUnder; }
+  #endif
   if(uNight>.01&&vSide<.5&&!deep) emi+=col*townLight(texture2D(tBake,tuv))*(1.-uUnder)*(1.-uOver); emi+=col*uFlash;
   if(vSide<.5) normal=normalize(mix(normal,normalize((viewMatrix*vec4(fn,0.)).xyz),.28));
   diffuseColor.rgb=col; totalEmissiveRadiance+=emi;
 `;
-export const ZONE_GLSL = `vec3 zoneCol(float z){ if(z<1.5) return lin(vec3(.56,.80,.42)); if(z<2.5) return lin(vec3(.22,.60,.32)); if(z<3.5) return lin(vec3(.48,.72,.90)); if(z<4.5) return lin(vec3(.20,.42,.76)); if(z<5.5) return lin(vec3(.96,.81,.34)); if(z<6.5) return lin(vec3(.88,.53,.18)); if(z<7.5) return lin(vec3(.25,.70,.68)); return lin(vec3(.65,.54,.82)); }`;
+// The tints on the ground are the same table that maps, legends and icons use, and follow it when safe colours are chosen.
+const ZONE_GLSL = 'uniform vec3 uZoneC[9]; vec3 zoneCol(float z){ return lin(uZoneC[int(clamp(z,0.,8.)+.5)]); }';
+const zoneTints = { value: ZONE_COLORS.map(() => new Color()) };
+function syncZones() { zoneTints.value.forEach((c, i) => { const v = ZONE_COLORS[i]; c.r = (v >> 16) / 255; c.g = (v >> 8 & 255) / 255; c.b = (v & 255) / 255; }); }
 
 const WATER_FRAG = /* glsl */`
   vec3 V=normalize(cameraPosition-vW); vec3 col; float al; vec3 emi=vec3(0.);
@@ -75,22 +84,26 @@ const WATER_FRAG = /* glsl */`
   if(vK>2.5){ // side cut of the sea block
     float t=clamp(dd,0.,1.); col=mix(lin(vec3(.45,.80,.80)),lin(vec3(.09,.38,.50)),t); al=.86; float l=1.-smoothstep(.0,.045,abs(dd-.02)); col=mix(col,vec3(.9,.98,.95),l*.8); col+=.05*texture2D(tNoise,vec2((vW.x+vW.z)*.3,vW.y*.6+uTime*.02)).g;
   } else {
-    vec2 fl=vF; float sp=length(fl); vec2 dr=sp>.001?fl/sp:vec2(.35,.2); float sc=vK<.5?.075:.22;
+    vec2 fl=vF; float sp=length(fl); vec2 dr=sp>.001?fl/sp:vec2(.35,.2); float sc=vK<1.5?.10:.22;
     vec2 a=vW.xz*sc+uTime*vec2(.006,.004)*(1.+uWind), b=vW.zx*sc*1.9-uTime*vec2(.005,.007);
     vec2 g=(texture2D(tNoise,a).rg-.5)+(texture2D(tNoise,b).gb-.5)*.7; if(px<.08) g+=(texture2D(tNoise,vW.xz*.7+uTime*.02).gb-.5)*.35*(1.-smoothstep(.02,.08,px));
     vec3 N=normalize(vec3(g.x*(.30+.3*uWind),1.,g.y*(.30+.3*uWind)));
-    float depth=vK<.5?mix(min(dd,vS),vS,smoothstep(.15,.55,dd)):dd; depth+=(texture2D(tNoise,vW.xz*.05).r-.5)*.30*smoothstep(.1,.7,depth);
-    vec3 shallow=lin(vec3(.50,.86,.80)), mid=lin(vec3(.13,.62,.68)), deep=lin(vec3(.05,.33,.50));
-    if(vK>.5&&vK<1.5){ shallow=lin(vec3(.46,.76,.68)); mid=lin(vec3(.13,.52,.60)); deep=lin(vec3(.10,.44,.56)); depth*=3.; }
+    float fk=min(vK,1.), depth=mix(mix(min(dd,vS),vS,smoothstep(.15,.55,dd)),dd*3.,fk); if(vK>1.5) depth=dd; depth+=(texture2D(tNoise,vW.xz*.05).r-.5)*.30*smoothstep(.1,.7,depth);
+    // a river turns into sea little by little: fk is the share of fresh water
+    vec3 shallow=mix(vec3(.214,.708,.604),vec3(.178,.539,.420),fk), mid=mix(vec3(.015,.342,.420),vec3(.015,.233,.318),fk), deep=mix(vec3(.004,.089,.214),vec3(.010,.162,.273),fk);
     if(vK>1.5){ shallow=lin(vec3(.52,.55,.47)); mid=lin(vec3(.39,.49,.47)); deep=mid; }
     col=mix(shallow,mid,smoothstep(.02,.55,depth)); col=mix(col,deep,smoothstep(.35,1.9,depth));
     al=mix(.50,.95,smoothstep(.0,.55,depth)); if(vK>1.5) al=.90;
     float fr=pow(1.-max(dot(V,N),0.),4.); vec3 R=reflect(-V,N); col=mix(col,mix(uHorizon,uSky,clamp(R.y*1.4,0.,1.)),.10+.55*fr);
-    float cs=vCl; vec3 H=normalize(V+uSun); float spec=pow(max(dot(N,H),0.),190.); emi+=uSunCol*spec*1.3*cs*(1.-uNight*.8);
+    float cs=vCl; vec3 H=normalize(V+uSun); float nh=max(dot(N,H),0.), sheen=pow(nh,42.)*.11; if(sheen>.02&&px<.09) sheen+=smoothstep(.70,.80,texture2D(tNoise,vW.xz*1.9+g*.6+uTime*vec2(.05,-.04)).b)*sheen*4.*(1.-smoothstep(.03,.09,px)); emi+=uSunCol*sheen*cs*(1.-uNight*.8); // a soft path of light, with glints only close by
     if(depth<.55){ float cau=smoothstep(.56,.64,texture2D(tNoise,vW.xz*.32+g*.15+uTime*.01).g)*(1.-smoothstep(.1,.55,depth)); col+=cau*.07*(1.-uNight); }
     // foam: lapping line at the shore plus a moving ring
     float nn=dd<.32?texture2D(tNoise,vW.xz*.42+uTime*.012).g:.5; float sh=1.-smoothstep(.015,.055+.03*nn,dd); float ring=dd*7.+uTime*.32+nn*1.3; float rr=smoothstep(.80,.93,fract(ring))*(1.-smoothstep(.04,.30,dd))*step(.42,nn);
-    float foam=vK<.5?max(sh,rr*.75):vK<1.5?sh*.45:0.; float ste=smoothstep(.055,.20,sp); float st=0.; if(ste>.01){ vec4 wt=vec4(abs(dr.x),abs(dr.y),abs(dr.x+dr.y)*.7071,abs(dr.x-dr.y)*.7071); wt*=wt; wt*=wt; wt*=wt; wt/=dot(wt,vec4(1.)); vec2 p=vW.xz; vec4 sg=vec4(sign(dr.x),sign(dr.y),sign(dr.x+dr.y),sign(dr.x-dr.y))*uTime*.28; float d1=(p.x+p.y)*.7071, d2=(p.x-p.y)*.7071; st=wt.x*texture2D(tNoise,vec2(p.y*1.1,p.x*.18-sg.x)).g+wt.y*texture2D(tNoise,vec2(p.x*1.1,p.y*.18-sg.y)).g+wt.z*texture2D(tNoise,vec2(d2*1.1,d1*.18-sg.z)).g+wt.w*texture2D(tNoise,vec2(d1*1.1,d2*.18-sg.w)).g; } float fall=ste*(.30+.70*smoothstep(.36,.62,st+.10*ste))*.85*(1.-uOver*.75)*(1.-uUnder*.8); foam=max(foam,fall);
+    float foam=vK<1.5?mix(max(sh,rr*.75),sh*.45,smoothstep(.0,.2,vK))*(1.-.8*smoothstep(.02,.2,vK)*(1.-smoothstep(.85,1.,vK))):0.; if(sp>.05){ // running water stays clear: streaks of white where the bed drops, a full veil only on a real fall
+      vec4 wt=vec4(abs(dr.x),abs(dr.y),abs(dr.x+dr.y)*.7071,abs(dr.x-dr.y)*.7071); wt*=wt; wt*=wt; wt*=wt; wt/=dot(wt,vec4(1.)); vec2 p=vW.xz; vec4 sg=vec4(sign(dr.x),sign(dr.y),sign(dr.x+dr.y),sign(dr.x-dr.y))*uTime*.28; float d1=(p.x+p.y)*.7071, d2=(p.x-p.y)*.7071;
+      vec2 u1=vec2(p.y,p.x)*vec2(1.3,.15)-vec2(0.,sg.x), u2=vec2(p.x,p.y)*vec2(1.3,.15)-vec2(0.,sg.y), u3=vec2(d2,d1)*vec2(1.3,.15)-vec2(0.,sg.z), u4=vec2(d1,d2)*vec2(1.3,.15)-vec2(0.,sg.w); float st=wt.x*texture2D(tNoise,u1).g+wt.y*texture2D(tNoise,u2).g+wt.z*texture2D(tNoise,u3).g+wt.w*texture2D(tNoise,u4).g;
+      st=st*.72+.28*texture2D(tNoise,vW.xz*.8-dr*uTime*.10).b; float drop=smoothstep(.62,1.25,sp), k=smoothstep(.05,.42,sp), edge=mix(.68,.54,k)-.30*drop+(texture2D(tNoise,vW.xz*.045).g-.5)*.16; col=mix(col,lin(vec3(.36,.72,.74)),k*.45); foam=max(foam,(smoothstep(edge,edge+.13,st)*(.30+.45*k)+drop*.35)*(1.-uOver*.75)*(1.-uUnder*.8)); }
+    
     if(vK<.5&&uWind>.45&&px<.3){ vec2 wq=vec2(dot(vW.xz,vec2(.86,.5)),dot(vW.xz,vec2(-.5,.86))); float wc=smoothstep(.63,.80,texture2D(tNoise,wq*vec2(.16,.30)+uTime*vec2(.004,.02)).g*.75+.25*texture2D(tNoise,wq*vec2(.6,.9)-uTime*.01).b)*smoothstep(.45,1.1,uWind)*step(vK,.5)*(1.-smoothstep(.05,.30,px)); foam=max(foam,wc*.55); }
     col=mix(col,vec3(.93,.97,.95),foam*.92); al=max(al,foam*.95);
     col*=1.-uNight*.25; if(uNight>.01) emi+=townLight(texture2D(tBake,(vW.xz+g*1.4)/uSize))*(.10+.5*fr);
@@ -104,42 +117,60 @@ export class Terrain {
   constructor(world, U, scene, lazy = false) {
     this.world = world; this.U = U; this.group = new Group(); this.group.name = 'terrain'; scene.add(this.group);
     const vp = 'attribute vec4 aX; attribute float aTop; varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;';
-    this.mat = patched(U, {}, 'terrain', { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aTop;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', });
-    // terrain colour needs `normal`, so it is injected after the normal is known
-    const base = this.mat.onBeforeCompile; this.mat.onBeforeCompile = s => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', TERRAIN_FRAG); };
-    this.waterMat = patched(U, { transparent: true, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK,aS; attribute vec2 aF; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aD; vS=aS; vK=aK; vF=aF; if(aK<.5){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018; transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '' });
+    const ground = calm => { const m = patched(U, {}, 'terrain' + calm, { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aTop;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', uniforms: { uZoneC: zoneTints } }); if (calm) m.defines = { CALM: 1 };
+      // terrain colour needs `normal`, so it is injected after the normal is known
+      const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', TERRAIN_FRAG); }; return m; };
+    // the everyday ground leaves out data maps, the underground and burnt or flooded tiles: a shorter program for a graphics card that has to run it on half the screen
+    this.mat = ground(''); this.calmMat = ground('Calm'); this.syncZones = syncZones; syncZones();
+    this.waterMat = patched(U, { transparent: true, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK,aS; attribute vec2 aF; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aD; vS=aS; vK=aK; vF=aF; if(aK<1.){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018*(1.-aK); transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '' });
     const wb = this.waterMat.onBeforeCompile; this.waterMat.onBeforeCompile = s => { wb(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', WATER_FRAG); };
     U.uSea.value = world.seaLevel * HS - DROP;
-    this.nc = Math.ceil(world.size / CHUNK); this.chunks = []; this.hard = new Uint8Array(world.size * world.size).fill(255);
-    for (let cy = 0; cy < this.nc; cy++) for (let cx = 0; cx < this.nc; cx++) { const m = new Mesh(blankGeometry(), this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push(m); }
+    this.nc = Math.ceil(world.size / CHUNK); this.chunks = []; this.hard = new Uint8Array(world.size * world.size).fill(255); this.softDirty = true;
+    for (let cy = 0; cy < this.nc; cy++) for (let cx = 0; cx < this.nc; cx++) { const m = new Mesh(blankGeometry(), this.calmMat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push(m); }
     this.water = new Mesh(blankGeometry(), this.waterMat); this.water.receiveShadow = true; this.water.renderOrder = 3; this.water.matrixAutoUpdate = false; this.group.add(this.water);
     this.dirty = new Set(this.chunks.keys()); this.waterDirty = true; this.wet = Uint8Array.from(world.water); if (!lazy) this.flush(Infinity);
   }
+  /** Picks the program: the long one only while something needs it. */
+  /** 1 for a beach cut down to sea level, 2 for a harbour or a tide pool: its ground is dug to the sea bed and the sea runs in. */
+  loweredAt(x, y) { const w = this.world, id = w.bld[y * w.size + x]; return id > 0 ? lowered(w, w.buildings.get(id)) : 0; }
+  setCalm(on) { const m = on ? this.calmMat : this.mat; if (this.chunks[0].material !== m) for (const c of this.chunks) c.material = m; }
   isWater(x, y) { const w = this.world, n = w.size; x = x < 0 ? 0 : x >= n ? n - 1 : x; y = y < 0 ? 0 : y >= n ? n - 1 : y; return w.water[y * n + x] > 0; }
   // tiles whose ground must stay put: built-up land and ground away from any shore
   hardAt(x, y) {
     const w = this.world, n = w.size; x = x < 0 ? 0 : x >= n ? n - 1 : x; y = y < 0 ? 0 : y >= n ? n - 1 : y; const i = y * n + x; let h = this.hard[i]; if (h !== 255) return h;
-    if (w.water[i]) h = 0; else if (w.net[i] || w.bld[i]) h = 1; else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea || fresh ? 0 : 1; } return this.hard[i] = h;
+    if (w.water[i]) h = 0; else if (w.net[i] & ~NET.WIRE || w.bld[i]) h = 1; /* a cable passes over a bank without shaping it */ else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea || fresh ? 0 : 1; } return this.hard[i] = h;
   }
   shoreKind(x, y) { const w = this.world; let f = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * w.size + x + a]; if (t === WATER.SEA) return t; if (t) f = t; } return f; }
+  /** Share of water around a tile, from about 0 to 1: the mask of the map smoothed twice and sharpened once, so that a slanting river has the banks
+   * of a river and not the steps of its tiles, and yet a stream one tile wide does not dry up. */
+  wetness(x, y) {
+    const n = this.world.size; x = x < 0 ? 0 : x >= n ? n - 1 : x; y = y < 0 ? 0 : y >= n ? n - 1 : y; if (this.softDirty) this.soften(); return this.soft[y * n + x];
+  }
+  soften() {
+    const n = this.world.size, wat = this.world.water, a = this._a ??= new Float32Array(n * n), b = this._b ??= new Float32Array(n * n), t = this._t ??= new Float32Array(n * n); this.soft ??= new Float32Array(n * n); this.softDirty = false; for (let i = 0; i < n * n; i++) a[i] = wat[i] ? 1 : 0;
+    const blur = (p, q) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; t[i] = (p[x ? i - 1 : i] + p[x < n - 1 ? i + 1 : i] + 2 * p[i]) / 4; } for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; q[i] = (t[y ? i - n : i] + t[y < n - 1 ? i + n : i] + 2 * t[i]) / 4; } };
+    blur(a, b); blur(b, a); for (let i = 0; i < n * n; i++) this.soft[i] = 2 * b[i] - a[i];
+  }
   // depth of the sculpted bed: a blurred water mask shared by sea and beach tiles, so the coast loses the grid staircase
   carve(px, py) {
     const ix = Math.floor(px), iy = Math.floor(py); if (this.hardAt(ix, iy)) return 0; let d = .42, f = 0; const s = v => { v = v < 0 ? 0 : v > 1 ? 1 : v; return v * v * (3 - 2 * v); };
     for (let y = iy - 1; y <= iy + 1; y++) for (let x = ix - 1; x <= ix + 1; x++) if (this.hardAt(x, y)) { const q = Math.hypot(Math.max(x - px, 0, px - x - 1), Math.max(y - py, 0, py - y - 1)); if (q < d) d = q; }
-    for (let y = iy - 2; y <= iy + 2; y++) { const a = Math.abs(py - y - .5), ky = a < .5 ? .75 - a * a : a < 1.5 ? .5 * (1.5 - a) * (1.5 - a) : 0; if (ky) for (let x = ix - 2; x <= ix + 2; x++) { const c = Math.abs(px - x - .5), kx = c < .5 ? .75 - c * c : c < 1.5 ? .5 * (1.5 - c) * (1.5 - c) : 0; if (kx && this.isWater(x, y)) f += kx * ky; } }
-    return .27 * Math.min(s(d / .42), s((f - .42) / .32));
+    for (let y = iy - 2; y <= iy + 2; y++) { const a = Math.abs(py - y - .5), ky = a < .5 ? .75 - a * a : a < 1.5 ? .5 * (1.5 - a) * (1.5 - a) : 0; if (ky) for (let x = ix - 2; x <= ix + 2; x++) { const c = Math.abs(px - x - .5), kx = c < .5 ? .75 - c * c : c < 1.5 ? .5 * (1.5 - c) * (1.5 - c) : 0; if (kx) f += kx * ky * this.wetness(x, y); } }
+    return .27 * Math.min(s(d / .42), s((f - .38) / .32));
   }
   // coast and river tiles get a finer mesh; the open sea and dry land stay a single quad
   subOf(x, y) { const w = this.world, n = w.size, t = w.water[y * n + x]; if (t === WATER.FRESH) return 5; if (!t) return this.hardAt(x, y) ? 1 : 5; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (w.inb(x + i, y + j) && w.water[(y + j) * n + x + i] !== WATER.SEA) return 5; return 1; }
   ground(px, py) { const w = this.world, e = w.elevation(px, py), x = Math.min(w.size - 1, px | 0), y = Math.min(w.size - 1, py | 0); return x >= 0 && y >= 0 ? e - this.carve(px, py) : e; }
   normalAt(x, y) { const w = this.world, n = w.size, h = (a, b) => w.corner(Math.max(0, Math.min(n, a)), Math.max(0, Math.min(n, b))); const dx = (h(x + 1, y) - h(x - 1, y)) * HS / 2, dz = (h(x, y + 1) - h(x, y - 1)) * HS / 2, l = Math.hypot(dx, 1, dz); return [-dx / l, 1 / l, -dz / l]; }
-  buildChunk(ci) {
+  buildChunk(ci) { const it = this.chunkSteps(ci); while (!it.next().done); }
+  *chunkSteps(ci) {
     const w = this.world, n = w.size, cx = ci % this.nc, cy = ci / this.nc | 0, B = new Buf({ position: 3, normal: 3, aX: 4, aTop: 1 }), P = B.a.position, N = B.a.normal, X = B.a.aX, T = B.a.aTop;
     const sea = w.seaLevel, x1 = Math.min(n, (cx + 1) * CHUNK), y1 = Math.min(n, (cy + 1) * CHUNK);
     const coastC = new Map(); const coast = (x, y) => { const k = y * (n + 1) + x; let v = coastC.get(k); if (v === undefined) { v = 0; for (let j = y - 2; j <= y + 1 && !v; j++) for (let i = x - 2; i <= x + 1; i++) if (w.inb(i, j) && w.water[j * n + i] === WATER.SEA) { v = 1; break; } coastC.set(k, v); } return v; };
     const put = (x, z, y, nn, bed, co) => { P.push(x, y, z); N.push(nn[0], nn[1], nn[2]); X.push(0, bed, co, 0); T.push(0); };
-    for (let y = cy * CHUNK; y < y1; y++) for (let x = cx * CHUNK; x < x1; x++) {
+    for (let y = cy * CHUNK; y < y1; y++) { if (y % 4 === 3) yield; for (let x = cx * CHUNK; x < x1; x++) {
       const [a, b, c, d] = w.corners(x, y), wt = w.water[y * n + x];
+      const low = w.bld[y * n + x] ? this.loweredAt(x, y) : 0; if (low) { const h = sea * HS - (low > 1 ? .42 : .002); put(x, y, h, UP, .4, 1); put(x, y + 1, h, UP, .4, 1); put(x + 1, y + 1, h, UP, .4, 1); put(x + 1, y, h, UP, .4, 1); B.quad(false); continue; }
       const sub = this.subOf(x, y);
       const n00 = this.normalAt(x, y), n10 = this.normalAt(x + 1, y), n11 = this.normalAt(x + 1, y + 1), n01 = this.normalAt(x, y + 1), c00 = coast(x, y), c10 = coast(x + 1, y), c11 = coast(x + 1, y + 1), c01 = coast(x, y + 1);
       if (sub === 1) {
@@ -155,8 +186,8 @@ export class Terrain {
       // skirts at the map border
       const skirt = (ax, ay, bx, by, nx, nz) => { const m = 5; for (let q = 0; q < m; q++) { const t0 = q / m, t1 = (q + 1) / m, e = 1e-4, gx = t => ax + (bx - ax) * t, gy = t => ay + (by - ay) * t; const p = t => { const X0 = gx(t), Y0 = gy(t); return this.edgeY(x, y, X0, Y0, wt, sub, t); }; const h0 = p(t0), h1 = p(t1); P.push(gx(t0), BASE, gy(t0), gx(t1), BASE, gy(t1), gx(t1), h1, gy(t1), gx(t0), h0, gy(t0)); for (let r = 0; r < 4; r++) { N.push(nx, 0, nz); X.push(1, 0, 0, 0); } T.push(h0, h1, h1, h0); B.quad(false); } };
       if (y === 0) skirt(x + 1, y, x, y, 0, -1); if (y === n - 1) skirt(x, y + 1, x + 1, y + 1, 0, 1); if (x === 0) skirt(x, y, x, y + 1, -1, 0); if (x === n - 1) skirt(x + 1, y + 1, x + 1, y, 1, 0);
-    }
-    const m = this.chunks[ci]; m.geometry.dispose(); m.geometry = B.geometry();
+    } }
+    yield; const m = this.chunks[ci]; m.geometry.dispose(); m.geometry = B.geometry();
   }
   edgeY(x, y, px, py, wt, sub, t) {
     const w = this.world, e = w.elevation(Math.min(px, w.size), Math.min(py, w.size)); const u = Math.max(0, Math.min(1, px - x)), v = Math.max(0, Math.min(1, py - y)), [a, b, c, d] = w.corners(x, y); const h = ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v) * HS;
@@ -176,22 +207,31 @@ export class Terrain {
   }
   // sea depth at the tile corners, blurred: the terraces of the sea floor must not show through the colour
   seaDepth() { const w = this.world, m = w.size + 1, y0 = w.seaLevel * HS - DROP; let a = new Float32Array(m * m), b = new Float32Array(m * m); for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) a[y * m + x] = Math.max(0, y0 - w.corner(x, y) * HS); const c = v => v < 0 ? 0 : v >= m ? m - 1 : v; for (let p = 0; p < 8; p++) { const ax = p & 1; for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { const s = d => ax ? a[c(y + d) * m + x] : a[y * m + c(x + d)]; b[y * m + x] = (s(-2) + s(2) + 4 * (s(-1) + s(1)) + 6 * s(0)) / 16; } [a, b] = [b, a]; } return a; }
+  /** Share of fresh water of every wet tile, blurred along the water only (-1 on dry land): rivers meet the sea without a seam. Null when there is no river mouth. */
+  mouths() {
+    const w = this.world, n = w.size, N = n * n; let any = false; for (let i = 0; i < N && !any; i++) if (w.water[i] === WATER.FRESH) any = i % n > 0 && w.water[i - 1] === WATER.SEA || i % n < n - 1 && w.water[i + 1] === WATER.SEA || w.water[i - n] === WATER.SEA || w.water[i + n] === WATER.SEA; if (!any) return null;
+    let a = new Float32Array(N), b = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = w.water[i] === WATER.FRESH ? 1 : w.water[i] === WATER.SEA ? 0 : -1;
+    for (let p = 0; p < 10; p++) { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; if (a[i] < 0) { b[i] = -1; continue; } let s = a[i], k = 1; if (x && a[i - 1] >= 0) { s += a[i - 1]; k++; } if (x < n - 1 && a[i + 1] >= 0) { s += a[i + 1]; k++; } if (y && a[i - n] >= 0) { s += a[i - n]; k++; } if (y < n - 1 && a[i + n] >= 0) { s += a[i + n]; k++; } b[i] = s / k; } [a, b] = [b, a]; } return a;
+  }
   waterY(x, y) { const w = this.world, k = w.water[w.idx(x, y)]; return k === WATER.FRESH ? w.elevation(x + .5, y + .5) - DROP : w.seaLevel * HS - DROP; }
   buildWater() { const it = this.waterSteps(); while (!it.next().done); }
   *waterSteps() {
-    const w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2, aS: 1 }), A = B.a, seaY = w.seaLevel * HS - DROP, SD = this.seaDepth(), sd = (x, z) => { const X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), k = Z * (n + 1) + X; return (SD[k] * (1 - u) + SD[k + 1] * u) * (1 - v) + (SD[k + n + 1] * (1 - u) + SD[k + n + 2] * u) * v; };
+    yield 0; const SD = this.seaDepth(); yield 0; const FL = this.flowField(); yield 0; const MO = this.mouths(); yield 0; if (this.softDirty) { this.soften(); yield 0; }
+    const w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2, aS: 1 }), A = B.a, seaY = w.seaLevel * HS - DROP, sd = (x, z) => { const X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), k = Z * (n + 1) + X; return (SD[k] * (1 - u) + SD[k + 1] * u) * (1 - v) + (SD[k + n + 1] * (1 - u) + SD[k + n + 2] * u) * v; };
     // the slope of running water at the tile corners, spread along the stream: a one-level drop on a slanting river is a staircase of tiles, the foam must cross it as one band
-    const FL = this.flowField(), flowAt = (x, y) => { const k = (y * (n + 1) + x) * 2; return [FL[k], FL[k + 1]]; };
-    const put = (x, y, z, d, k, fx, fz) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); A.aS.push(k ? d : sd(x, z)); };
-    for (let y = 0; y < n; y++) { if (y % 8 === 7) yield y / n; for (let x = 0; x < n; x++) {
+    const flowAt = (x, y) => { const k = (y * (n + 1) + x) * 2; return [FL[k], FL[k + 1]]; };
+    const put = (x, y, z, d, k, fx, fz) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); A.aS.push(k > 1 ? d : sd(x, z)); };
+    const share = (px, py) => { if (!MO) return -1; const ix = Math.floor(px), iy = Math.floor(py); let a = 0, b = 0; for (let y = iy - 1; y <= iy + 1; y++) { const e = Math.abs(py - y - .5), ky = e < .5 ? .75 - e * e : e < 1.5 ? .5 * (1.5 - e) * (1.5 - e) : 0; if (ky) for (let x = ix - 1; x <= ix + 1; x++) { const c = Math.abs(px - x - .5), kx = c < .5 ? .75 - c * c : c < 1.5 ? .5 * (1.5 - c) * (1.5 - c) : 0; if (!kx || x < 0 || y < 0 || x >= n || y >= n) continue; const v = MO[y * n + x]; if (v >= 0) { a += v * kx * ky; b += kx * ky; } } } return b ? Math.min(.999, a / b) : -1; }, kind = (px, py, d) => { const v = share(px, py); return v < 0 ? d : v; };
+    for (let y = 0; y < n; y++) { if (y % 2) yield y / n; for (let x = 0; x < n; x++) {
       const i = y * n + x, t = w.water[i], c = w.corners(x, y), fl = w.hazard[i] === HAZ.FLOOD;
+      if (w.bld[i] && this.loweredAt(x, y) > 1) { for (const [px, py] of [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]]) put(px, seaY, py, .33, 0, 0, 0); B.quad(false); continue; }
       const beach = !t && !this.hardAt(x, y) ? this.shoreKind(x, y) : 0; if (!t && !fl && !beach) continue;
       const cs = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]], hs = [c[0], c[3], c[2], c[1]], eps = (p, o) => p === o ? p + 1e-4 : p - 1e-4, f0 = flowAt(x, y), f1 = flowAt(x + 1, y), f2 = flowAt(x + 1, y + 1), f3 = flowAt(x, y + 1), flow = (U, V, a) => (f0[a] * (1 - U) + f1[a] * U) * (1 - V) + (f3[a] * (1 - U) + f2[a] * U) * V;
-      if (beach === WATER.SEA || t === WATER.SEA && this.subOf(x, y) > 1) { const s = 5; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, seaY, y + V, seaY - h + this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))), 0, flow(U, V, 0), flow(U, V, 1)); } B.quad(false); } }
-      else if (t === WATER.SEA) { cs.forEach(([px, py], k) => put(px, seaY, py, seaY - (hs[k] * HS - this.carve(eps(px, x), eps(py, y))), 0, ...flowAt(px, py))); B.quad(false); }
+      if (beach === WATER.SEA || t === WATER.SEA && this.subOf(x, y) > 1) { const s = 5; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, seaY, y + V, seaY - h + this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))), kind(x + U, y + V, 0), flow(U, V, 0), flow(U, V, 1)); } B.quad(false); } }
+      else if (t === WATER.SEA) { cs.forEach(([px, py], k) => put(px, seaY, py, seaY - (hs[k] * HS - this.carve(eps(px, x), eps(py, y))), kind(px, py, 0), ...flowAt(px, py))); B.quad(false); }
       else if (t === WATER.FRESH || beach) {
         const s = 5;
-        for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; const cv = this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); if (t) put(x + U, h - DROP, y + V, cv - DROP, 1, flow(U, V, 0), flow(U, V, 1)); else { const F = this.freshAt(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); put(x + U, F[0], y + V, F[0] - h + cv, 1, 0, 0); } } B.quad(false); }
+        for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; const cv = this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); if (t) put(x + U, h - DROP, y + V, cv - DROP, kind(x + U, y + V, 1), flow(U, V, 0), flow(U, V, 1)); else { const F = this.freshAt(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); const wy = Math.min(F[0], h - DROP); /* below a stream the ground falls away: its water must not hang in the air */ put(x + U, wy, y + V, wy - h + cv, kind(x + U, y + V, 1), flow(U, V, 0), flow(U, V, 1)); } } B.quad(false); }
       }
       if (fl && !t) { cs.forEach(([px, py], k) => put(px, hs[k] * HS + .16, py, .25, 2, 0, 0)); B.quad(false); }
       if (t || beach) { // glassy side cut where the water reaches the model edge
@@ -204,7 +244,7 @@ export class Terrain {
   }
   // the water surface depends on the ground only where some water is, or was, close by
   nearWater(x0, y0, x1, y1) { const w = this.world, n = w.size, m = 4; for (let y = Math.max(0, y0 - m); y <= Math.min(n - 1, y1 + m); y++) for (let x = Math.max(0, x0 - m); x <= Math.min(n - 1, x1 + m); x++) { const i = y * n + x; if (w.water[i] || this.wet[i] || w.hazard[i] === HAZ.FLOOD) return true; } return false; }
-  mark(x0, y0, x1, y1) { this.hard.fill(255); const m = 3, f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / CHUNK))); for (let cy = f(y0 - m); cy <= f(y1 + m); cy++) for (let cx = f(x0 - m); cx <= f(x1 + m); cx++) this.dirty.add(cy * this.nc + cx); if (this.nearWater(x0, y0, x1, y1)) this.waterDirty = true; }
+  mark(x0, y0, x1, y1) { this.hard.fill(255); this.softDirty = true; const m = 3, f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / CHUNK))); for (let cy = f(y0 - m); cy <= f(y1 + m); cy++) for (let cx = f(x0 - m); cx <= f(x1 + m); cx++) this.dirty.add(cy * this.nc + cx); if (this.nearWater(x0, y0, x1, y1)) this.waterDirty = true; }
   flush(max = 3) { let k = 0; for (const c of this.dirty) { if (k++ >= max) return true; this.buildChunk(c); this.dirty.delete(c); } if (this.waterDirty) { this.buildWater(); return true; } return k > 0; }
-  dispose() { for (const c of this.chunks) c.geometry.dispose(); this.water.geometry.dispose(); this.mat.dispose(); this.waterMat.dispose(); this.group.removeFromParent(); }
+  dispose() { for (const c of this.chunks) c.geometry.dispose(); this.water.geometry.dispose(); this.mat.dispose(); this.calmMat.dispose(); this.waterMat.dispose(); this.group.removeFromParent(); }
 }

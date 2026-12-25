@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Writes the list of built files into the service worker, so that parts never opened online still work offline. */
@@ -11,7 +11,7 @@ function offlineList() {
     generateBundle(_, bundle) { files = Object.keys(bundle).filter(f => /\.(js|css)$/.test(f)).sort().map(f => './' + f); },
     closeBundle() {
       const p = join(dir, 'sw.js'); let sw; try { sw = readFileSync(p, 'utf8'); } catch { return; }
-      const html = readFileSync(join(dir, 'index.html'), 'utf8'), id = createHash('sha256').update(files.join() + html).digest('hex').slice(0, 10);
+      const hash = createHash('sha256').update(files.join()); for (const f of readdirSync(dir, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name).sort()) hash.update(f).update(readFileSync(join(dir, f))); const id = hash.digest('hex').slice(0, 10); // page, icons and manifest count too
       writeFileSync(p, sw.replace("'__BUILD__'", JSON.stringify(id)).replace('[/*__FILES__*/]', JSON.stringify(files)));
     },
   };

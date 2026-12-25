@@ -1,6 +1,7 @@
 // Tool index (thumb tabs), drawer with costs and locks, active tool chip, live cost tag, confirm bar.
 import { h, clear, money, isPhone, roving } from './dom.js';
-import { icon, toolIcon } from './icons.js';
+import { icon, toolIcon, toolMark } from './icons.js';
+import { BUILDINGS } from '../core/catalog.js';
 import { GROUPS, SUBHEAD, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
 export class Palette {
   constructor(app) {
@@ -23,6 +24,8 @@ export class Palette {
   toggle(id) { this.open === id ? this.close() : this.show(id); this.app.audio.play('tap'); }
   close() { this.open = null; this.drawer.hidden = true; this.mark(); this.chip(); }
   mark() { for (const b of this.tabs.children) b.setAttribute('aria-selected', String(b.dataset.g === (this.open || (this.app.tool && this.app.tool.id !== 'query' ? groupOfTool(this.app.tool).id : '')))); }
+  /** Lights up a tab for the guide, scrolling the strip until it is in sight. */
+  lead(id) { const b = this.tabs.querySelector(`[data-g=${id}]`); if (!b) return; b.classList.add('pulse'); b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   show(id) { this.app.input?.setPending(null); if (isPhone()) this.app.windows.closeAll(); this.open = id; this.drawer.hidden = false; this.render(); this.chip(); this.app.emit('drawer', id); }
   thumb(t) {
     if (!t.building) return null; if (this.thumbs.has(t.building)) return this.thumbs.get(t.building); let u = null; try { u = this.app.view?.thumbnail?.(t.building) || null; } catch (e) { console.warn('miniatura non disponibile', t.building, e.message); }
@@ -32,11 +35,11 @@ export class Palette {
     const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; this.shown = g.id;
     const list = h('div', { class: 'tools' }); for (const t of toolsOf(g)) {
       if (app.editing && t.id === 'bulldoze') continue; if (t.group !== last) { last = t.group; list.append(h('h3', null, SUBHEAD[t.group] || t.group)); }
-      const lock = lockReason(t, app.game), th = h('span', { class: 'th' }, icon(toolIcon(t), 27)); if (t.building) (this.queue ||= []).push([t, th]);
-      list.append(h('button', { type: 'button', class: 'tool', dataset: { tool: t.id }, 'aria-pressed': String(app.tool === t), 'aria-disabled': lock ? 'true' : null, title: lock || toolDesc(t), onclick: () => { if (lock) { app.audio.play('error'); app.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); } else app.setTool(app.tool === t && t.id !== 'query' ? null : t.id); } }, th, h('span', null, h('b', null, t.name), lock && h('small', null, lock)), h('span', { class: 'cost' }, lock ? icon('lock', 18) : app.editing ? 'Gratis' : costLabel(t).replace(' a casella', ''))));
+      const lock = lockReason(t, app.game), th = h('span', { class: 'th' }, toolMark(t, 27)); if (t.building) (this.queue ||= []).push([t, th]);
+      list.append(h('button', { type: 'button', class: 'tool' + (app.tutorial?.points(t.id) ? ' pulse' : ''), dataset: { tool: t.id }, 'aria-pressed': String(app.tool === t), 'aria-disabled': lock ? 'true' : null, title: lock || toolDesc(t), onclick: () => { if (lock) { app.audio.play('error'); app.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); } else app.setTool(app.tool === t && t.id !== 'query' ? null : t.id); } }, th, h('span', null, h('b', null, t.name), lock && h('small', null, lock)), h('span', { class: 'cost' }, lock ? icon('lock', 18) : app.editing ? 'Gratis' : costLabel(t).replace(' a casella', ''))));
     }
     const t = app.tool && groupOfTool(app.tool) === g ? app.tool : null;
-    clear(this.drawer).append(h('header', null, h('h2', null, g.name), h('button', { type: 'button', class: 'win-x', 'aria-label': 'Chiudi il cassetto', onclick: () => this.close() }, icon('close', 19))), list); if (t) this.drawer.append(this.spec(t)); list.scrollTop = top; this.mark(); if (act) this.drawer.querySelector(`[data-tool="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
+    clear(this.drawer).append(h('header', null, h('h2', null, g.name), h('button', { type: 'button', class: 'win-x', 'aria-label': 'Chiudi il cassetto', onclick: () => this.close() }, icon('close', 19))), g.id === 'opere' && !app.editing ? h('div', { class: 'actions left' }, h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('works') }, 'Grandi opere'), h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('honours') }, 'Lodi')) : '', list); if (t) this.drawer.append(this.spec(t)); list.scrollTop = top; this.mark(); if (act) this.drawer.querySelector(`[data-tool="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
   }
   spec(t) {
     const app = this.app; return h('div', { class: 'spec' }, h('p', null, toolDesc(t)), h('ul', { class: 'facts' }, !app.editing && h('li', null, 'Costo ', h('b', null, costLabel(t))), toolFacts(t).map(([k, v]) => h('li', null, k + ' ', h('b', null, v)))),
@@ -47,16 +50,17 @@ export class Palette {
   chip() {
     const t = this.app.tool, c = this.chipEl; c.hidden = !t || t.id === 'query' || !!this.open && isPhone() || !!this.app.input?.pending || !this.app.playing; if (c.hidden) return;
     const ph = isPhone(), ed = this.app.editing, r = this.app.input.radius; c.classList.toggle('two', ph);
-    clear(c).append(icon(toolIcon(t), 21), h('button', { type: 'button', class: 'chip-name', title: 'Apri il cassetto', onclick: () => this.show(groupOfTool(t).id) }, h('span', null, h('b', null, t.name), !ed && h('small', null, ' ' + (ph ? costLabel(t).replace(' a casella', '') : costLabel(t)))), ph && h('small', { class: 'tip' }, toolDesc(t))),
-      ph && t.mode === 'brush' && h('button', { type: 'button', class: 'ib size', 'aria-label': `Pennello ${r * 2 + 1}, tocca per cambiare`, onclick: () => this.radius((r + 1) % 4) }, `${r * 2 + 1}×${r * 2 + 1}`), ph && !ed && this.app.prevTool && this.app.prevTool !== t && !lockReason(this.app.prevTool, this.app.game) && h('button', { type: 'button', class: 'ib swap', 'aria-label': `Torna a ${this.app.prevTool.name}`, onclick: () => this.app.setTool(this.app.prevTool.id) }, icon(toolIcon(this.app.prevTool), 20)),
+    clear(c).append(toolMark(t, 21), h('button', { type: 'button', class: 'chip-name', title: 'Apri il cassetto', onclick: () => this.show(groupOfTool(t).id) }, h('span', null, h('b', null, t.name), !ed && h('small', null, ' ' + (ph ? costLabel(t).replace(' a casella', '') : costLabel(t)))), ph && h('small', { class: 'tip' }, toolDesc(t))),
+      !ed && this.turns(t) && h('button', { type: 'button', class: 'ib turn', 'aria-label': 'Volta il lotto', title: 'Volta il lotto (V)', onclick: () => { this.app.input.rotate(); this.app.audio.play('tap'); } }, icon('turn', 20)), ph && t.mode === 'brush' && h('button', { type: 'button', class: 'ib size', 'aria-label': `Pennello ${r * 2 + 1}, tocca per cambiare`, onclick: () => this.radius((r + 1) % 4) }, `${r * 2 + 1}×${r * 2 + 1}`), ph && !ed && this.app.prevTool && this.app.prevTool !== t && !lockReason(this.app.prevTool, this.app.game) && h('button', { type: 'button', class: 'ib swap', 'aria-label': `Torna a ${this.app.prevTool.name}`, onclick: () => this.app.setTool(this.app.prevTool.id) }, icon(toolIcon(this.app.prevTool), 20)),
       h('button', { type: 'button', class: 'ib drop', 'aria-label': 'Posa lo strumento', onclick: () => this.app.setTool(null) }, icon('close', 18)));
   }
+  turns(t) { const d = t?.building && BUILDINGS[t.building]; return !!d && d.w !== d.h; }
   size(cmd) { const t = this.app.tool; if (!['rect', 'line'].includes(t?.mode)) return ''; const w = Math.abs(cmd.x1 - cmd.x0) + 1, d = Math.abs(cmd.y1 - cmd.y0) + 1; return t.mode === 'rect' ? `${w}×${d}` : `${w + d - 1} caselle`; }
   tag(o) {
     const el = this.tagEl; if (!o) { el.hidden = true; return; } const { r, cmd } = o, k = this.app.scale || 1, size = this.size(cmd); el.classList.toggle('bad', !r.ok); clear(el).append(this.app.editing ? (size || 'Gratis') : `${money(r.cost || 0)}${size ? ' · ' + size : ''}`, r.error ? h('small', null, r.error) : ''); el.hidden = false; const W = innerWidth / k, x = o.x / k; el.style.left = Math.min(x, W - el.offsetWidth - 22) + 'px'; el.style.top = Math.max(110, o.y / k) + 'px';
   }
   confirm(p) {
     const el = this.confirmEl; if (!p) { if (!el.hidden || this.chipEl.hidden) { el.hidden = true; this.chip(); } return; } if (isPhone()) this.close(); const r = p.result || {}, t = this.app.tool; this.chipEl.hidden = true; el.classList.toggle('bad', !r.ok); el.hidden = false;
-    clear(el).append(h('div', { class: 'what' }, h('b', null, `${t.name}${this.size(p.cmd) ? ' ' + this.size(p.cmd) : ''}`), h('small', null, r.ok ? (this.app.editing ? 'Gratis' : `${money(r.cost)}, in cassa restano ${this.app.game.state.sandbox ? '∞' : money(this.app.game.state.funds - r.cost)}`) : r.error || 'Qui non si può')), h('button', { type: 'button', class: 'btn', onclick: () => this.app.input.setPending(null) }, 'Annulla'), h('button', { type: 'button', class: 'btn btn-main', disabled: !r.ok, onclick: () => this.app.input.confirmPending() }, 'Conferma'));
+    clear(el).append(h('div', { class: 'what' }, h('b', null, `${t.name}${this.size(p.cmd) ? ' ' + this.size(p.cmd) : ''}`), h('small', null, r.ok ? (this.app.editing ? 'Gratis' : `${money(r.cost)}, in cassa restano ${this.app.game.state.sandbox ? '∞' : money(this.app.game.state.funds - r.cost)}`) : r.error || 'Qui non si può')), this.turns(t) && h('button', { type: 'button', class: 'btn', 'aria-label': 'Volta il lotto', onclick: () => this.app.input.rotate() }, icon('turn', 20)), h('button', { type: 'button', class: 'btn', onclick: () => this.app.input.setPending(null) }, 'Annulla'), h('button', { type: 'button', class: 'btn btn-main', disabled: !r.ok, onclick: () => this.app.input.confirmPending() }, 'Conferma'));
   }
 }

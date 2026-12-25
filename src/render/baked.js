@@ -17,6 +17,9 @@ export class Baked {
   refresh(x0 = 0, y0 = 0, x1 = this.n - 1, y1 = this.n - 1) {
     const n = this.n, f = v => Math.max(0, Math.min(this.nb - 1, v / BLOCK | 0)); for (let y = Math.max(0, y0 - 1); y <= Math.min(n - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(n - 1, x1 + 1); x++) { const i = y * n + x, k = this.key(x, y); if (k === this.sig[i]) continue; this.sig[i] = k; for (let b = f(y - REACH); b <= f(y + REACH); b++) for (let a = f(x - REACH); a <= f(x + REACH); a++) this.dirty.add(b * this.nb + a); }
   }
+  // current comes and goes without a word: the whole town is looked over a few rows at a time, not in one picture
+  look() { this.row ??= 0; this.rest = this.n; }
+  sweep(rows = 4) { if (!this.rest) return; const y0 = this.row, y1 = Math.min(this.n, y0 + rows) - 1; this.refresh(0, y0 + 1, this.n - 1, Math.max(y0, y1 - 1)); this.rest = Math.max(0, this.rest - rows); this.row = y1 + 1 >= this.n ? 0 : y1 + 1; }
   bake(bi) {
     const w = this.w, n = this.n, S = BLOCK * RES, F = this.buf.fill(0), X0 = (bi % this.nb) * BLOCK, Y0 = (bi / this.nb | 0) * BLOCK, seen = new Set();
     // splat: fn(distance outside the rectangle) -> amount, accumulated so overlapping shades never exceed one

@@ -3,6 +3,7 @@ import { NET, WATER, DIRS } from './constants.js';
 import { BUILDINGS, TOOLS } from './catalog.js';
 import { hash2 } from './rng.js';
 import { placeNear, wireTo, spine, populate, waterside, attach, joinBlocks, mend } from './planner.js';
+import { street } from './eras.js';
 
 const L = 6; // block pitch: one street and five tiles
 /** Lays everything with ordinary commands, then fills the lots. Works on any map; funds, speed and undo history are left as they were. */
@@ -83,7 +84,7 @@ class Demo {
     for (const at of [this.sites.port, this.sites.airport]) if (at) for (let k = 0; k < at.W * at.H; k++) if (wireTo(g, { x: at.x + k % at.W, y: at.y + ((k / at.W) | 0) }, 60)) break;
     // quays and runways open at once
     g.sim.recomputeUtilities(); g.sim.drain(g.sim.traffic.begin()); for (let k = 0; k < 45; k++) g.sim.special.grow();
-    for (const b of w.buildings.values()) if (BUILDINGS[b.type]?.housing) b.people = Math.round(BUILDINGS[b.type].housing * 0.6);
+    for (const b of w.buildings.values()) if (BUILDINGS[b.type]?.housing) b.people = Math.round(BUILDINGS[b.type].housing * 0.7);
     return { grown };
   }
   streets() {
@@ -96,17 +97,17 @@ class Demo {
   }
   block(c) {
     const { X, Y, h, has } = c, put = (id, x, y) => this.known(id) && this.run('b_' + id, X + x, Y + y), tree = (x, y) => this.g.exec({ tool: 'tree', x0: X + x, y0: Y + y, radius: 0 });
-    if (c.kind === 'square') { put('r_town', 2, 1); for (const [x, y] of [[1, 5], [5, 5]]) put('p_plaza', x, y); put('r_statue', 3, 4); for (const [x, y] of [[1, 2], [5, 2], [1, 4], [5, 4]]) put('p_garden', x, y); return; }
+    if (c.kind === 'square') { put('hw_loggia', 1, 1); put('hw_scalinata', 1, 4); for (const y of [1, 4]) put('p_plaza', 4, y); for (const [x, y] of [[1, 3], [5, 3]]) put('p_garden', x, y); return; }
     if (c.kind === 'park') return this.garden(c);
     if (c.kind === 'big') { // one large building: the rest of the block differs each time
-      const [u, v] = [[1, 1], [2, 1], [1, 2], [2, 2]][(h * 4) | 0]; put(has, u, v);
-      for (let q = 1; q < L; q++) for (const [x, y] of [[q, v === 1 ? 5 : 1], [u === 1 ? 5 : 1, q]]) { const k = hash2(X + x, Y + y, 9); if (k < 0.3) put('p_garden', x, y); else if (k < 0.36) put('p_plaza', x, y); else if (k < 0.7) tree(x, y); }
+      const def = BUILDINGS[has], u = 1 + ((h * 4 | 0) & 1) * (L - 1 - def.w), v = 1 + ((h * 4) >> 1) * (L - 1 - def.h); put(has, u, v);
+      for (let y = 1; y < L; y++) for (let x = 1; x < L; x++) { if (this.w.bld[(Y + y) * this.n + X + x]) continue; const k = hash2(X + x, Y + y, 9); if (k < 0.3) put('p_garden', x, y); else if (k < 0.36) put('p_plaza', x, y); else if (k < 0.7) tree(x, y); }
       return;
     }
     if (has) { // a service takes a corner, lots fill what is left
-      const size = BUILDINGS[has].w, far = L - size, [u, v] = [[1, 1], [far, 1], [1, far], [far, far]][(h * 4) | 0], ok = put(has, u, v);
-      if (ok && size === 3) { const x = u === 1 ? 5 : 1, y = v === 1 ? 5 : 1, extra = [['s_library', x === 5 ? 4 : 1, y === 5 ? 4 : 1], ['s_clinic', x, y], ['p_plaza', x, y], ['p_garden', x, y], has === 'g_incin' ? ['g_recycle', x === 5 ? 4 : 1, y === 5 ? 4 : 1] : ['s_library', x === 5 ? 4 : 1, y === 5 ? 4 : 1]][has === 'g_incin' ? 4 : (hash2(X, Y, 5) * 4) | 0]; put(...extra); }
-    } else if (/^z_[rc]/.test(c.kind) && h > 0.25) { const [x, y] = [[3, 3], [1, 5], [5, 1], [5, 5], [2, 2]][(hash2(X, Y, 3) * 5) | 0]; put(['p_garden', 'p_plaza', 'p_garden', 's_clinic'][(hash2(Y, X, 3) * 4) | 0], x, y); }
+      const { w: W, h: H } = BUILDINGS[has], u = (h * 4 | 0) & 1 ? L - W : 1, v = h >= .5 ? L - H : 1, ok = put(has, u, v);
+      if (ok) { const id = /^g_/.test(has) ? 'g_recycle' : ['s_library', 's_clinic', 'p_plaza', 'p_garden'][(hash2(X, Y, 5) * 4) | 0], e = BUILDINGS[id]; put(id, u === 1 ? L - e.w : 1, v === 1 ? L - e.h : 1); }
+    } else if (/^z_[rc]/.test(c.kind) && h > 0.25) { const [x, y] = [[3, 3], [1, 4], [4, 1], [4, 4], [2, 2]][(hash2(X, Y, 3) * 5) | 0]; put(['p_garden', 'p_plaza', 'p_garden', 's_clinic'][(hash2(Y, X, 3) * 4) | 0], x, y); }
     this.run(c.kind, X + 1, Y + 1, X + L - 1, Y + L - 1);
   }
   /** The great park: four blocks without streets, with a pond, woods, paths and a few attractions. */
@@ -172,16 +173,17 @@ class Demo {
   energy() {
     const { year, town, g, n, w, hub } = this, sideX = Math.cos(this.side), sideY = Math.sin(this.side), away = (x, y) => -((x - hub.x) * sideX + (y - hub.y) * sideY) * 0.35;
     const outside = (id, test = away, opt) => { const d = BUILDINGS[id], at = this.room(d.w, d.h, test, opt); if (!at || !this.run('b_' + id, at.x, at.y)) return 0; if (!this.join(at)) { this.run('bulldoze', at.x, at.y); return 0; } this.sites[id] = at; return d.power; };
-    let need = town.length * 18.5;
+    let need = town.length * 16.5;
     // clean sources first: turbines on falls, mills on the ridges, panels on the plain
-    for (let i = 0, k = 0, bad = 0; i < n * n && k < 3 && bad < 12; i++) if (w.water[i] === WATER.FRESH && !w.isFlat(i % n, (i / n) | 0)) { const at = { x: i % n, y: (i / n) | 0 }; if (this.run('b_pp_hydro', at.x, at.y) && wireTo(g, at, 30)) { k++; need -= 15; i += 3; } else { bad++; this.run('bulldoze', at.x, at.y); } }
-    if (this.known('pp_wind')) for (let k = 0; k < (n > 90 ? 9 : 4); k++) { const last = this.mills?.at(-1), at = this.room(1, 1, (x, y) => (last && Math.max(Math.abs(x - last.x), Math.abs(y - last.y)) < 2 ? null : 30 - this.height(x, y) * 1.5 + (last ? Math.hypot(x - last.x, y - last.y) * 1.2 : 0)), { relief: 0, near: 2, far: 16 }); if (!at || !this.run('b_pp_wind', at.x, at.y)) break; if (!wireTo(g, at, 24)) { this.run('bulldoze', at.x, at.y); break; } (this.mills ??= []).push(at); need -= 2; }
+    for (let i = 0, k = 0, bad = 0; i < n * n && k < 3 && bad < 12; i++) if (w.water[i] === WATER.FRESH && !w.isFlat(i % n, (i / n) | 0)) { const at = { x: i % n, y: (i / n) | 0 }; if (this.run('b_pp_hydro', at.x, at.y) && wireTo(g, at, 30)) { k++; need -= BUILDINGS.pp_hydro.power; i += 3; } else { bad++; this.run('bulldoze', at.x, at.y); } }
+    if (this.known('pp_wind')) for (let k = 0; k < (n > 90 ? 9 : 4); k++) { const last = this.mills?.at(-1), at = this.room(2, 2, (x, y) => (last && Math.max(Math.abs(x - last.x), Math.abs(y - last.y)) < 3 ? null : 30 - this.height(x, y) * 1.5 + (last ? Math.hypot(x - last.x, y - last.y) * 1.2 : 0)), { relief: 1, near: 2, far: 16 }); if (!at || !this.run('b_pp_wind', at.x, at.y)) break; if (!wireTo(g, at, 24)) { this.run('bulldoze', at.x, at.y); break; } (this.mills ??= []).push(at); need -= BUILDINGS.pp_wind.power * .7; }
     if (this.known('pp_solar')) for (let k = 0; k < (n > 90 ? 3 : 1); k++) need -= outside('pp_solar', (x, y) => -away(x, y) * 0.4) * 0.5;
-    if (this.known('pp_tidal')) { const at = placeNear(g, 'pp_tidal', hub.x, hub.y, n, { access: false }); if (at && wireTo(g, at, 40)) need -= 80; }
-    const pick = year >= 2050 ? ['pp_fusion', 'pp_geo'] : year >= 1955 ? ['pp_nuclear', 'pp_gas'] : ['pp_coal', 'pp_oil'];
-    for (let k = 0, bad = 0; need > 0 && k < 14 && bad < 3; k++) { const got = outside(pick[k % pick.length], away, { near: 2, far: 22 }) || outside(pick[0], away, { near: 1, far: 40, relief: 4 }); if (got) need -= got; else bad++; }
+    if (this.known('pp_tidal')) { const at = placeNear(g, 'pp_tidal', hub.x, hub.y, n, { access: false }); if (at && wireTo(g, at, 40)) need -= BUILDINGS.pp_tidal.power; }
+    const pick = year >= 2072 ? ['pp_fusion', 'pp_geo'] : year >= 2045 ? ['pp_geo', 'pp_nuclear'] : year >= 1964 ? ['pp_nuclear', 'pp_gas'] : year >= 1908 ? ['pp_coal', 'pp_oil'] : ['pp_coal', 'pp_coal'];
+    const safe = pick.find(q => q !== 'pp_nuclear'), reactors = [], near = (x, y) => reactors.some(q => Math.hypot(x - q.x, y - q.y) < 16); // never two reactors close enough to share an accident
+    for (let k = 0, bad = 0; need > 0 && k < 14 && bad < 3; k++) { const id = pick[k % pick.length], got = outside(id, id === 'pp_nuclear' ? (x, y) => (near(x, y) ? null : away(x, y)) : away, { near: 2, far: id === 'pp_nuclear' ? 36 : 22 }) || outside(safe, away, { near: 1, far: 40, relief: 4 }); if (got) { need -= got; if (this.sites.pp_nuclear && !reactors.includes(this.sites.pp_nuclear)) reactors.push(this.sites.pp_nuclear); } else bad++; }
     // no room outside: a block of the works gives way
-    while (need > 0) { const c = [...this.lots].reverse().find(q => /^z_i/.test(q.kind) && !q.has) || [...this.lots].reverse().find(q => !q.has); if (!c) break; c.has = pick[0]; this.run('bulldoze', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); this.run('dezone', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); if (!this.run('b_' + pick[0], c.X + 1, c.Y + 1)) continue; spine(g, c.X, c.Y, L); need -= BUILDINGS[pick[0]].power; }
+    while (need > 0) { const c = [...this.lots].reverse().find(q => /^z_i/.test(q.kind) && !q.has) || [...this.lots].reverse().find(q => !q.has); if (!c) break; const id = pick.includes('pp_nuclear') && need > 200 && !near(c.X, c.Y) ? 'pp_nuclear' : safe; c.has = id; this.run('bulldoze', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); this.run('dezone', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); if (!this.run('b_' + id, c.X + 1, c.Y + 1)) continue; spine(g, c.X, c.Y, L); need -= BUILDINGS[id].power; if (id === 'pp_nuclear') reactors.push({ x: c.X, y: c.Y }); }
   }
   waterworks() {
     const { g, hub, n, town } = this, need = town.length * 15; let got = 0;
@@ -189,7 +191,7 @@ class Demo {
     const pumps = Math.max(3, Math.ceil((need - got) / 72)), built = waterside(g, hub.x, hub.y, pumps, { gap: 4, reach: n * 0.6 });
     got += built * 72; for (let k = 0; got < need && k < 60; k++) { const a = k * 2.4, at = placeNear(g, 'w_pump', Math.round(hub.x + Math.cos(a) * n * 0.4), Math.round(hub.y + Math.sin(a) * n * 0.4), 24, { access: false, gap: 3 }); if (at && attach(g, at)) got += 25; }
     const top = this.room(2, 2, (x, y) => 40 - this.height(x, y) * 2, { relief: 0, far: 10 }); for (const p of [top, { x: hub.x + 12, y: hub.y - 12 }]) { const at = p && placeNear(g, 'w_tower', p.x, p.y, 20, { access: false }); if (at) attach(g, at); }
-    if (this.known('w_treat')) for (let k = 0; k < Math.ceil(town.length / 30); k++) { const at = this.room(2, 2, () => k * 2, { far: 8 }); if (at && this.run('b_w_treat', at.x, at.y)) this.join(at); }
+    if (this.known('w_treat')) for (let k = 0; k < Math.ceil(town.length / 30); k++) { const at = this.room(4, 3, () => k * 2, { far: 10 }); if (at && this.run('b_w_treat', at.x, at.y)) this.join(at); }
   }
   /** Zones the first rectangle that ends up with both a street and current; places that cannot be joined are given back. */
   special(tool, sizes, test, opt) {
@@ -246,7 +248,7 @@ class Demo {
     for (const t of tracks) {
       if (!(t.flat ? this.run('rail', t.p, t.at, t.q, t.at) : this.run('rail', t.at, t.p, t.at, t.q))) continue;
       this.sites.rail = t; const mid = t.flat ? this.hub.x : this.hub.y;
-      for (const o of [0, -22, 22]) { const u = Math.max(t.p + 3, Math.min(t.q - 4, mid + o)), at = placeNear(g, 't_rail', t.flat ? u : t.at, t.flat ? t.at : u, 14, { access: false, gap: 12 }); if (at) this.join({ ...at, W: 2, H: 2 }); }
+      for (const o of [0, -22, 22]) { const u = Math.max(t.p + 3, Math.min(t.q - 4, mid + o)), at = placeNear(g, 't_rail', t.flat ? u : t.at, t.flat ? t.at : u, 14, { access: false, gap: 12 }); if (at) this.join({ ...at, W: at.w, H: at.h }); }
       return;
     }
   }
@@ -265,13 +267,17 @@ class Demo {
   }
   seafront() {
     const { g, hub, n } = this;
-    for (const [id, k] of [['p_beach', 5], ['p_marina', 2], ['t_ferry', 2]]) for (let q = 0; q < k; q++) { const at = placeNear(g, id, hub.x + (q % 2 ? 14 : -14), hub.y + (q > 1 ? 14 : -14), n, { access: false, gap: id === 'p_beach' ? 3 : 12 }); if (at) this.join({ ...at, W: BUILDINGS[id].w, H: BUILDINGS[id].h }); }
+    for (const [id, k] of [['p_beach', 5], ['p_marina', 2], ['t_ferry', 2]]) for (let q = 0; q < k; q++) { const at = placeNear(g, id, hub.x + (q % 2 ? 14 : -14), hub.y + (q > 1 ? 14 : -14), n, { access: false, gap: id === 'p_beach' ? 3 : 12 }); if (at) this.join({ ...at, W: at.w, H: at.h }); }
   }
   landmarks() {
-    const { g, hub, n } = this, join = (id, at) => { if (at) { this.sites[id] = at; this.join({ ...at, W: BUILDINGS[id].w, H: BUILDINGS[id].h }); } };
-    const high = this.room(3, 3, (x, y) => 60 - this.height(x, y) * 3, { relief: 2, near: 2, far: 16 }); if (high) join('r_obs', placeNear(g, 'r_obs', high.x, high.y, 8, { access: false }));
-    join('r_villa', placeNear(g, 'r_villa', hub.x + 9, hub.y - 9, 40, { access: false })); join('r_light', placeNear(g, 'r_light', hub.x, hub.y, n, { access: false }));
-    if (this.known('h_terrace') && this.town.length > 60) { const at = this.room(4, 4, () => 0, { near: 1, far: 16 }); if (at && this.run('b_h_terrace', at.x, at.y)) { join('h_terrace', at); attach(g, at); } }
+    const { g, hub, n } = this, join = (id, at) => { if (at) { this.sites[id] = at; this.join({ ...at, W: at.w, H: at.h }); } };
+    const near = (id, dx, dy, r = 40) => placeNear(g, id, hub.x + dx, hub.y + dy, r, { access: false });
+    const high = this.room(4, 3, (x, y) => 60 - this.height(x, y) * 3, { relief: 2, near: 2, far: 16 }); if (high) { join('hw_teatro', placeNear(g, 'hw_teatro', high.x, high.y, 8, { access: false })); join('hw_belvedere', placeNear(g, 'hw_belvedere', high.x + 5, high.y, 10, { access: false })); }
+    join('hw_voci', near('hw_voci', 9, -9)); join('hw_orto', near('hw_orto', -9, 9)); join('hw_ruota', near('hw_ruota', 14, 14)); join('hw_vasche', near('hw_vasche', 0, 0, n)); join('hw_vivaio', near('hw_vivaio', 6, 6, n));
+    // great works: two finished, two with the scaffolding still up
+    if (this.town.length > 60) for (const [id, phase] of [['gw_laguna', 'gw_laguna_4b'], ['gw_gradoni', 'gw_gradoni_4a'], ['gw_deriva', 'gw_deriva_2'], ['gw_saline', 'gw_saline_1']]) {
+      if (!this.known(id)) continue; const at = placeNear(g, id, hub.x, hub.y, n, { access: true }) || near(id, 0, 0, n); if (!at) continue; join(id, at); if (!g.sim.hasRoad(this.w.buildingAt(at.x, at.y))) street(g, at); if (wireTo(g, at, 70)) this.run('pipe', at.x, at.y); g.changeBuilding(this.w.buildingAt(at.x, at.y), { type: phase, pick: phase.at(-1) === 'b' ? 'b' : phase.at(-1) === 'a' ? 'a' : undefined, pace: 2 });
+    }
   }
   /** Homes strung along the roads that leave the town. */
   hamlets() {

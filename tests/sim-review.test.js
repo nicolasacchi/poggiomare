@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { buildDemoCity, SCENARIOS, METRICS, goalLabel } from '../src/core/scenarios.js';
 import { buildingDef } from '../src/core/catalog.js';
+import { GREAT } from '../src/core/great.js';
 import { NET, UNDER, ZONE, HAZ, START_YEARS } from '../src/core/constants.js';
 import { labelPower } from '../src/core/networks.js';
 import { florins } from '../src/core/sim/util.js';
@@ -63,7 +64,7 @@ describe('a state grant', () => {
   let g, before; beforeAll(() => { g = Game.create({ scenario: 'orizzonte' }); before = g.state.funds; g.state.population = 60000; g.sim.game.state.population = 60000; });
   it('is paid once', async () => {
     const { monthlyScenario } = await import('../src/core/scenarios.js'); monthlyScenario(g); monthlyScenario(g);
-    expect(g.state.funds - before).toBe(45000); expect(g.state.unlocked).toContain('h_terrace'); expect(g.state.scenario.given).toEqual([0]);
+    expect(g.state.funds - before).toBe(themes.orizzonte.grants[0].funds); expect(g.state.unlocked).toEqual(expect.arrayContaining(Object.keys(GREAT))); expect(g.state.scenario.given).toEqual([0]);
   });
 });
 
@@ -71,7 +72,7 @@ describe('the demo city', () => {
   const kinds = g => new Set([...g.world.buildings.values()].map(b => b.type));
   let full, info, all;
   beforeAll(() => {
-    full = Game.create({ size: 'large', seed: 7, year: 2000 }); info = buildDemoCity(full); full.runDays(30);
+    full = Game.create({ size: 'large', seed: 7, year: 2008 }); info = buildDemoCity(full); full.runDays(30);
     all = START_YEARS.flatMap(year => [['small', 21], ['medium', 11]].map(([size, seed]) => { const g = Game.create({ size, seed, year }); buildDemoCity(g); return { g, name: `${size} ${seed} ${year}` }; }));
   }, 180000);
   it('shows every kind of transport', () => {
@@ -80,7 +81,7 @@ describe('the demo city', () => {
   });
   it('has a port, an airport, parks, landmarks and mixed power', () => {
     const k = kinds(full); expect(full.world.zone.some(z => z === ZONE.PORT)).toBe(true); expect(full.world.zone.some(z => z === ZONE.AIRPORT)).toBe(true);
-    for (const t of ['z_pier', 'z_runway', 'p_zoo', 'p_arena', 'p_big', 'p_marina', 'r_town', 'r_obs', 'r_light', 'pp_wind', 'pp_solar', 'pp_nuclear', 'h_terrace']) expect(k.has(t), t).toBe(true);
+    for (const t of ['z_pier', 'z_runway', 'p_zoo', 'p_arena', 'p_big', 'p_marina', 'hw_teatro', 'hw_orto', 'hw_vivaio', 'pp_wind', 'pp_solar', 'pp_nuclear', 'gw_laguna_4b', 'gw_gradoni_4a', 'gw_deriva_2']) expect(k.has(t), t).toBe(true);
   });
   it('has a pond that lies flat in the great park', () => {
     const w = full.world, n = w.size, c = info.centre, wet = []; for (let y = c.y - 24; y <= c.y + 24; y++) for (let x = c.x - 24; x <= c.x + 24; x++) if (w.inb(x, y) && w.water[y * n + x] === 2 && Math.max(Math.abs(x - info.park.x), Math.abs(y - info.park.y)) < 6) wet.push([x, y]);

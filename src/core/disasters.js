@@ -1,12 +1,13 @@
-// Fourteen disasters. Hazards live on the map (world.hazard + world.hazardT as a day timer); moving things live in state.disasters.
+// Fourteen troubles of the gulf. Hazards live on the map (world.hazard + world.hazardT as a day timer); moving things live in state.disasters.
 // Everything is plain serialisable data and every random draw comes from game.rng, so a loaded game continues identically.
 import { HAZ, NET, WATER, DIRS, DIFFICULTY } from './constants.js';
-import { DISASTERS, buildingDef } from './catalog.js';
+import { DISASTERS, ORDINANCES, buildingDef } from './catalog.js';
 import { Draft, reshape, tileCorners, neighbours, spanOf } from './terrain.js';
 import { applyDraft } from './commands.js';
+import { florins } from './sim/util.js';
 
 export const UNIT_NAMES = { police: 'Pattuglia', fire: 'Squadra dei pompieri', medic: 'Protezione civile' };
-const NO_UNITS = { police: 'Nessuna pattuglia: serve una stazione di polizia attiva', fire: 'Nessuna squadra: serve una caserma dei pompieri attiva', medic: 'Nessuna squadra di protezione civile disponibile' };
+const NO_UNITS = { police: 'Nessuna pattuglia: serve un posto di polizia attivo', fire: 'Nessuna squadra: serve una caserma dei pompieri attiva', medic: 'Nessuna squadra di protezione civile disponibile' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SOLID = NET.BRIDGE | NET.TUNNEL;
 const DEFS = new Map(), defOf = type => { let d = DEFS.get(type); if (d === undefined) DEFS.set(type, d = buildingDef(type)); return d; }; // the catalog rebuilds grown types on every call
@@ -22,11 +23,11 @@ export class Disasters {
   // ---------------------------------------------------------------- units
   capacity(kind) {
     const s = this.s, f = k => ((s.strikes?.[k] || 0) > 0 ? 0 : clamp((s.funding?.[k] ?? 100) / 100, 0, 1.2));
-    const seen = { s_police: 0, s_fire: 0, s_hospital: 0, s_clinic: 0 }, count = t => seen[t];
-    for (const b of this.w.buildings.values()) if (b.type[0] === 's' && seen[b.type] !== undefined && !b.abandoned) seen[b.type]++;
+    const seen = { s_police: 0, s_fire: 0, s_hospital: 0, s_clinic: 0 }, count = t => seen[t]; let rooms = 0;
+    for (const b of this.w.buildings.values()) if (b.type[0] === 's' && seen[b.type] !== undefined && !b.abandoned) seen[b.type]++; else if (b.type === 'hw_soccorso') rooms = 1;
     if (kind === 'police') return Math.round(count('s_police') * 2 * f('police'));
-    if (kind === 'fire') return Math.round(count('s_fire') * 2 * f('fire')) + (s.ordinances?.volunteer_fire ? 1 : 0);
-    if (kind === 'medic') return 1 + Math.round((count('s_hospital') + count('s_clinic') / 3) * f('health'));
+    if (kind === 'fire') return Math.round(count('s_fire') * 2 * f('fire')) + (ORDINANCES.some(o => o.muster && s.ordinances?.[o.id]) ? 1 : 0);
+    if (kind === 'medic') return 1 + rooms * 2 + Math.round((count('s_hospital') + count('s_clinic') / 3) * f('health'));
     return 0;
   }
   hasEmergency() {
@@ -165,9 +166,9 @@ export class Disasters {
     const sea = w.water.includes(WATER.SEA), fresh = w.water.includes(WATER.FRESH);
     const bag = {
       fire: 2 * this.dry(), flood: fresh || sea ? (0.6 + 2.5 * (s.weather?.wetness ?? 0.3)) : 0, tornado: season === 'summer' || season === 'autumn' ? 1.1 : 0.3, quake: 0.8,
-      storm: sea ? (season === 'winter' || season === 'autumn' ? 1.6 : 0.4) : 0, riot: s.approval < 45 ? (45 - s.approval) / 8 : 0.05 + (s.unemployment > 15 ? 0.6 : 0), plane: has('z_runway') ? 0.7 : 0.05,
-      toxic: (s.industries?.chimica?.size || 0) > 100 ? 0.9 : 0.15, meltdown: 0, volcano: 0.05, landslide: 0.5 + (s.weather?.wetness ?? 0), blackout: has('pp_coal') || has('pp_oil') || has('pp_gas') ? 0.5 : 0.1,
-      meteor: 0.12, crab: sea ? 0.25 : 0,
+      storm: sea ? (season === 'winter' || season === 'autumn' ? 1.6 : 0.4) : 0, riot: s.approval < 45 ? (45 - s.approval) / 8 : 0.05 + (s.unemployment > 15 ? 0.6 : 0),
+      toxic: (s.industries?.saponi?.size || 0) > 100 ? 0.9 : 0.15, meltdown: 0, volcano: 0.05, landslide: (0.5 + (s.weather?.wetness ?? 0)) * (1 - 0.85 * Math.min(1, this.game.sim?.fx?.slide || 0)), blackout: has('pp_coal') || has('pp_oil') || has('pp_gas') ? 0.5 : 0.1,
+      sirocco: season === 'summer' ? 1.3 : season === 'spring' ? 0.4 : 0, bloom: sea ? (season === 'summer' ? 1.2 : 0.25) : 0, adrift: sea ? (season === 'winter' || season === 'autumn' ? 0.7 : 0.35) : 0,
     };
     this.trigger(rng.weighted(Object.keys(bag), t => bag[t]));
   }
@@ -180,13 +181,13 @@ export class Disasters {
       switch (hz[i]) {
         case HAZ.NONE: break;
         case HAZ.FIRE: fires.push(i); break;
-        case HAZ.RUBBLE: if (!w.zone[i] && rng.next() < 0.0015) { this.setHaz(i, 0); if (rng.chance(0.4)) w.trees[i] = 1; } break;
+        case HAZ.RUBBLE: if (w.water[i]) this.setHaz(i, 0); else if (!w.zone[i] && rng.next() < 0.0015) { this.setHaz(i, 0); if (rng.chance(0.4)) w.trees[i] = 1; } break;
         case HAZ.RADIATION: {
           const x = i % n, y = (i / n) | 0;
           if (rng.next() < 0.0003 + 0.05 * this.near('medic', x, y, 3)) this.setHaz(i, 0);
           break;
         }
-        case HAZ.LAVA: if (ht[i] > 1) ht[i]--; else this.setHaz(i, HAZ.RUBBLE); break;
+        case HAZ.LAVA: if (ht[i] > 1) ht[i]--; else this.setHaz(i, w.water[i] ? 0 : HAZ.RUBBLE); break; // what cools in a river sinks
         default: if (ht[i] > 1) ht[i]--; else this.setHaz(i, 0); // flood, riot, toxic fade unless renewed by their disaster
       }
     }
@@ -277,7 +278,7 @@ const START = {
     d.vx = Math.cos(a); d.vy = Math.sin(a);
     const back = x === undefined ? 10 : 0;
     d.x = clamp(c[0] - d.vx * back, 0, n - 1); d.y = clamp(c[1] - d.vy * back, 0, n - 1); d.until = rng.int(10, 18); d.radius = rng.chance(0.3) ? 2 : 1; d.trail = [];
-    d.news = ['Tromba d\'aria in vista', 'Una colonna di vento si è messa in viaggio, con il bucato di mezza città.'];
+    d.news = ['Tromba marina in vista', 'Una colonna di vento si è messa in viaggio, con il bucato di mezza città.'];
   },
   quake(d, x, y) {
     [d.x, d.y] = x === undefined ? (c => [clamp(c[0] + this.rng.int(-12, 12), 0, this.n - 1), clamp(c[1] + this.rng.int(-12, 12), 0, this.n - 1)])(this.centre()) : [x, y];
@@ -290,7 +291,7 @@ const START = {
     let i = x === undefined ? -1 : this.nearestTile(x, y, coast);
     if (x === undefined) { const c = this.centre(); i = this.nearestTile(c[0], c[1], coast); }
     if (i < 0) return 'Serve una costa per una mareggiata';
-    place(d, i, this.n); d.radius = this.rng.int(12, 20); d.until = this.rng.int(4, 7); d.level = w.seaLevel + this.rng.int(1, 2); d.reach = this.rng.int(3, 5);
+    place(d, i, this.n); d.radius = this.rng.int(12, 20); d.until = this.rng.int(4, 7); d.level = w.seaLevel + this.rng.int(1, 2); d.reach = this.rng.int(3, 5); const wall = Math.min(1, this.game.sim?.fx?.surge || 0); if (wall) { d.reach = Math.max(1, Math.round(d.reach * (1 - wall))); if (wall >= 0.5) d.level = w.seaLevel + 1; }
     d.news = ['Mareggiata sul lungomare', 'Le onde salgono a salutare le terrazze. Gli ombrelloni hanno già preso il largo.'];
   },
   riot(d, x, y) {
@@ -302,11 +303,6 @@ const START = {
     crowd.call(this, d);
     d.news = ['Piazza in subbuglio', 'Pentole, fischietti e qualche vetrina rotta: i cittadini chiedono di essere ascoltati.'];
   },
-  plane(d, x, y) {
-    const c = x === undefined ? this.centre() : [x, y], a = this.rng.range(0, Math.PI * 2);
-    d.tx = c[0]; d.ty = c[1]; d.vx = Math.cos(a); d.vy = Math.sin(a); d.x = d.tx - d.vx * 24; d.y = d.ty - d.vy * 24; d.fall = 2; d.altitude = 1; d.radius = 2;
-    d.news = ['Aereo in avaria', 'Un velivolo perde quota sopra i tetti: sgomberate le strade sotto la sua rotta.'];
-  },
   toxic(d, x, y) {
     const b = x === undefined ? this.randomBuilding(q => /^I[LH]/.test(q.type)) : null, c = x !== undefined ? [x, y] : b ? [b.x, b.y] : this.centre(), a = this.rng.range(0, Math.PI * 2);
     d.x = c[0]; d.y = c[1]; d.vx = Math.cos(a); d.vy = Math.sin(a); d.strength = this.rng.int(60, 110); d.radius = 3; d.until = 45;
@@ -315,9 +311,9 @@ const START = {
   },
   meltdown(d, x, y) {
     let best = null, bd = 1e9;
-    for (const b of this.w.buildings.values()) if (b.type === 'pp_nuclear') { const q = x === undefined ? 0 : Math.hypot(b.x + 2 - x, b.y + 2 - y); if (q < bd) { bd = q; best = b; } }
+    for (const b of this.w.buildings.values()) if (b.type === 'pp_nuclear') { const q = x === undefined ? 0 : Math.hypot(b.x + (b.w >> 1) - x, b.y + (b.h >> 1) - y); if (q < bd) { bd = q; best = b; } }
     if (!best) return 'Non ci sono centrali nucleari';
-    d.x = best.x + 2; d.y = best.y + 2; d.radius = this.rng.int(8, 12); d.until = this.rng.int(8, 14); d.a = this.rng.range(0, Math.PI * 2);
+    d.x = best.x + (best.w >> 1); d.y = best.y + (best.h >> 1); d.radius = this.rng.int(8, 12); d.until = this.rng.int(8, 14); d.a = this.rng.range(0, Math.PI * 2);
     this.game.removeBuilding(best.id, { rubble: true });
     fallout.call(this, d, 4, 0.85);
     for (const [i, q] of this.disk(d.x, d.y, 6)) if (q > 2 && this.rng.chance(0.3)) this.ignite(i);
@@ -353,17 +349,25 @@ const START = {
     this.s.blackoutUntil = this.s.totalDays + d.until;
     d.news = ['Buio in tutta la città', 'Salta la rete principale. Una squadra della protezione civile accanto a una centrale dimezza i tempi.'];
   },
-  meteor(d, x, y) {
-    const c = x === undefined ? (q => [clamp(q[0] + this.rng.int(-10, 10), 2, this.n - 3), clamp(q[1] + this.rng.int(-10, 10), 2, this.n - 3)])(this.centre()) : [x, y];
-    d.x = c[0]; d.y = c[1]; d.fall = 3; d.altitude = 1; d.radius = this.rng.int(2, 4); d.until = 5;
-    d.news = ['Una scia nel cielo', 'Gli astronomi hanno calcolato il punto d\'impatto. Purtroppo è qui.'];
+  sirocco(d, x, y) {
+    const c = x === undefined ? this.centre() : [x, y]; d.x = c[0]; d.y = c[1];
+    d.until = this.rng.int(7, 11); d.radius = 0; this.s.siroccoUntil = this.s.totalDays + d.until;
+    d.news = ['Scirocco da sud', 'Aria calda, sabbia rossa e persiane chiuse. Basta una cicca per perdere un bosco: conviene tenere i pompieri pronti.'];
   },
-  crab(d, x, y) {
-    const w = this.w, kind = w.water.includes(WATER.SEA) ? WATER.SEA : WATER.FRESH, c = x === undefined ? this.centre() : [x, y];
-    const i = this.nearestTile(c[0], c[1], j => w.water[j] === kind);
-    if (i < 0) return 'Senza acqua, niente granchio';
-    place(d, i, this.n); d.home = [d.x, d.y]; d.hats = []; d.mood = 20; d.until = 32; d.radius = 1; d.stage = 'wander'; d.facing = 0; d.target = null;
-    d.news = ['Granchio colossale a riva', 'È alto come un campanile, cammina di lato e colleziona cappelli. Pare che prenda per tali anche gli edifici.'];
+  bloom(d, x, y) {
+    const w = this.w, c = x === undefined ? this.centre() : [x, y], i = this.nearestTile(c[0], c[1], j => w.water[j] === WATER.SEA && neighbours(j, this.n).some(k => !w.water[k]));
+    if (i < 0) return 'Senza mare, niente meduse';
+    place(d, i, this.n); d.strength = this.rng.int(75, 120); d.first = d.strength; d.netted = 0; d.radius = 5;
+    d.news = ['Il golfo è pieno di meduse', 'Ombrelloni chiusi e prese d\'acqua intasate. Squadre con le reti sulla riva possono raccoglierle.'];
+  },
+  adrift(d, x, y) {
+    const w = this.w, n = this.n, c = x === undefined ? this.centre() : [x, y], shore = this.nearestTile(c[0], c[1], j => w.water[j] === WATER.SEA && neighbours(j, n).some(k => !w.water[k]));
+    if (shore < 0) return 'Senza mare, niente navi';
+    d.tx = shore % n; d.ty = (shore / n) | 0; let far = -1, fd = -1; // it comes from the open sea, as far as the wind can see
+    for (let k = 0; k < 240; k++) { const i = this.rng.int(n * n); if (w.water[i] !== WATER.SEA) continue; const q = Math.hypot(i % n - d.tx, ((i / n) | 0) - d.ty); if (q <= 40 && q > fd) { fd = q; far = i; } }
+    if (far < 0) far = shore;
+    place(d, far, n); d.sx = d.x; d.sy = d.y; d.until = Math.max(8, Math.min(16, Math.round(fd / 2.2))); d.tow = 0; d.radius = 2; d.x = d.sx; d.y = d.sy;
+    d.news = ['Nave senza timone nel golfo', 'Un mercantile va alla deriva verso la riva. Pompieri sul molo segnato possono lanciargli i cavi e rimorchiarlo.'];
   },
 };
 
@@ -442,22 +446,6 @@ const STEP = {
     for (const [j] of this.disk(d.x, d.y, d.radius)) if (w.bld[j] && rng.chance(0.022 * (units ? 0.25 : 1))) this.ignite(j);
     return false;
   },
-  plane(d) {
-    const n = this.n, w = this.w;
-    d.fall--; d.altitude = Math.max(0, d.fall / 2);
-    d.x = d.tx - d.vx * 12 * d.fall; d.y = d.ty - d.vy * 12 * d.fall;
-    if (d.fall > 0) return false;
-    d.x = d.tx; d.y = d.ty;
-    for (let k = -1; k <= 4; k++) for (let q = -1; q <= 1; q++) {
-      const X = Math.round(d.tx + d.vx * k - d.vy * q), Y = Math.round(d.ty + d.vy * k + d.vx * q);
-      if (!w.inb(X, Y)) continue;
-      const i = Y * n + X;
-      if (q === 0 || this.rng.chance(0.35)) { this.wreck(i, { nets: q === 0 }); } else this.ignite(i);
-    }
-    for (const [i] of this.disk(d.x + d.vx * 2, d.y + d.vy * 2, 4)) if (this.rng.chance(0.22)) this.ignite(i);
-    this.news('L\'aereo è precipitato', 'I pompieri sono attesi sul luogo dell\'impatto.', 'bad', d);
-    return true;
-  },
   toxic(d) {
     const w = this.w, speed = 0.6 + this.wind() * 1.8, a = Math.atan2(d.vy, d.vx) + this.rng.range(-0.3, 0.3);
     d.vx = Math.cos(a); d.vy = Math.sin(a); d.x += d.vx * speed; d.y += d.vy * speed;
@@ -513,66 +501,41 @@ const STEP = {
     this.news('Torna la luce', 'Applausi dai balconi e gelati sciolti per tutti.', 'good', d);
     return true;
   },
-  meteor(d) {
-    const w = this.w, n = this.n;
-    d.fall--; d.altitude = Math.max(0, d.fall / 3);
-    if (d.fall > 0) return false;
-    if (d.hit) return true;
-    d.hit = true;
-    const i = at(d, n);
-    if (w.water[i] === WATER.SEA) { this.trigger('storm', d.x, d.y); return true; }
-    const r = d.radius, t = new Map();
-    for (const [j, q] of this.disk(d.x, d.y, r)) if (q <= r * 0.6 || this.rng.chance(0.8)) this.wreck(j);
-    const depth = r >= 3 ? 2 : 1, floor = Math.max(0, Math.round(this.avg(i)) - depth);
-    for (const [j, q] of this.disk(d.x, d.y, r - 1)) if (q <= r - 1.5) for (const c of tileCorners(j % n, (j / n) | 0, n)) t.set(c, floor);
-    if (t.size) this.terraform(t);
-    for (const [j, q] of this.disk(d.x, d.y, r + 4)) if (q > r && this.rng.chance(0.3)) this.ignite(j);
-    this.news('Impatto!', 'Resta un cratere con vista. L\'ufficio turistico ci sta già pensando.', 'bad', d);
-    return true;
+  sirocco(d) {
+    const w = this.w, n = this.n, ready = this.s.units.fire.length ? 0.5 : 1;
+    if (this.s.disasters.length < 6 && this.rng.chance(0.3 * ready)) {
+      const i = this.randomTile(j => (w.trees[j] || w.bld[j]) && this.rng.next() < 0.15 + w.fireRisk[j] / 255 && this.flammable(j) > 0, 120);
+      if (i >= 0) this.trigger('fire', i % n, (i / n) | 0);
+    }
+    return d.days >= d.until;
   },
-  crab(d) {
-    const w = this.w, n = this.n, rng = this.rng, g = this.game;
-    // jets of water delight it, lemon ices delight it more, sirens annoy it
-    d.mood = clamp(d.mood + Math.min(2, this.near('fire', d.x, d.y, 4)) * 11 + Math.min(2, this.near('medic', d.x, d.y, 4)) * 15 - this.near('police', d.x, d.y, 4) * 5, 0, 100);
-    if (d.stage === 'wander' && (d.mood >= 100 || d.hats.length >= 3 || d.days >= d.until - 8)) {
-      d.stage = 'home';
-      const i = this.nearestTile(d.x, d.y, j => w.water[j] === (w.water[d.home[1] * n + d.home[0]] || WATER.SEA)); // the nearest shore will do
-      if (i >= 0) d.home = [i % n, (i / n) | 0];
+  bloom(d) {
+    const w = this.w, n = this.n, s = this.s, nets = Math.min(4, this.near('fire', d.x, d.y, 6) + this.near('medic', d.x, d.y, 6)), sea = this.game.sim?.fx?.sea || 0;
+    const got = Math.min(d.strength, nets * 7); d.netted += got; d.strength = (d.strength - got) * (0.978 - sea * 0.04);
+    d.radius = d.strength > 70 ? 5 : d.strength > 35 ? 4 : 3;
+    let shut = 0; // intakes and beaches in the swarm stand still until the next tide
+    for (const b of w.buildings.values()) if (defOf(b.type)?.terrain === 'coast' && Math.hypot(b.x + b.w / 2 - d.x, b.y + b.h / 2 - d.y) < d.radius + 1.5) { b.clogged = s.totalDays + 1; shut++; }
+    if (shut) s.tourism = Math.round(s.tourism * (1 - 0.004 * Math.min(5, shut)));
+    if (d.strength < 16 || d.days > 90) {
+      if (d.netted > d.first * 0.5) { const pay = Math.round((300 + (s.population || 0) * 0.02) / 50) * 50; this.game.earn(pay, 'grants'); this.news('Le meduse diventano concime', `Raccolte a cassette e vendute ai vivai per ${florins(pay)}. I bagnini riaprono gli ombrelloni.`, 'good', d); } else this.news('Le meduse hanno preso il largo', 'La corrente ha cambiato idea. Restano molti gelati invenduti.', 'neutral', d);
+      return true;
     }
-    if (d.stage === 'wander' && (!d.target || !w.buildings.has(d.target))) {
-      let best = null, bs = -1e9;
-      for (const b of w.buildings.values()) {
-        const def = defOf(b.type);
-        if (!def || b.w > 3 || def.cat === 'power') continue;
-        const shiny = b.type === 'r_light' ? 60 : def.cat === 'reward' ? 45 : def.cat === 'leisure' ? 30 : def.service === 'culture' ? 22 : b.type[0] === 'C' ? 10 : 2;
-        const s = shiny - Math.hypot(b.x - d.x, b.y - d.y) * 0.9 + rng.next() * 4;
-        if (s > bs) { bs = s; best = b; }
-      }
-      d.target = best ? best.id : null;
+    if (this.rng.chance(0.6)) { // the swarm slides along the coast
+      const o = neighbours(at(d, n), n).filter(j => w.water[j] === WATER.SEA && neighbours(j, n).some(k => !w.water[k] || neighbours(k, n).some(q => !w.water[q]))); if (o.length) place(d, this.rng.pick(o), n);
     }
-    const goal = d.stage === 'home' ? { x: d.home[0], y: d.home[1] } : w.buildings.get(d.target) || { x: d.home[0], y: d.home[1] };
-    for (let k = 0; k < 3; k++) {
-      const dx = goal.x - d.x, dy = goal.y - d.y;
-      if (!dx && !dy) break;
-      if (Math.abs(dx) >= Math.abs(dy)) { d.x += Math.sign(dx); d.facing = 0; } else { d.y += Math.sign(dy); d.facing = 1; } // facing = axis it slides along, always sideways
-      const i = d.y * n + d.x, b = w.buildings.get(w.bld[i]);
-      if (w.trees[i]) { w.trees[i] = 0; this.touch(i); }
-      if (w.net[i] === NET.WIRE) { w.net[i] = 0; this.touch(i); }
-      if (b && b.id !== d.target && b.w === 1 && rng.chance(0.3 * (1 - d.mood / 130))) this.wreck(i, { nets: false });
-      if (b && b.id === d.target && d.stage === 'wander') {
-        const def = defOf(b.type);
-        d.hats.push(b.type); d.target = null; g.removeBuilding(b.id, { rubble: false });
-        this.news('Il granchio ha un cappello nuovo', `Ha provato ${def.name.toLowerCase()}, si è guardato in una vetrina e l'ha tenuto.`, 'bad', d);
-        break;
-      }
-    }
-    if (d.stage !== 'home') return false;
-    if (d.x !== d.home[0] || d.y !== d.home[1]) return d.days > d.until + 90;
-    if (d.mood >= 100) {
-      const gift = Math.round((400 + (this.s.population || 0) * 0.08) / 50) * 50;
-      g.earn(gift, 'grants');
-      this.news('Il granchio saluta e lascia una perla', `Rinfrescato e contento, torna al largo. La perla è stata venduta per ${gift} ƒ.`, 'good', d);
-    } else this.news('Il granchio torna al largo', d.hats.length ? `Se ne va con ${d.hats.length === 1 ? 'un cappello' : d.hats.length + ' cappelli'} e nessuna ricevuta.` : 'Niente di suo gusto, a quanto pare.', 'neutral', d);
+    return false;
+  },
+  adrift(d) {
+    const w = this.w, n = this.n, k = Math.min(1, d.days / d.until);
+    d.tow += Math.min(3, this.near('fire', d.tx, d.ty, 6));
+    d.x = d.sx + (d.tx - d.sx) * k; d.y = d.sy + (d.ty - d.sy) * k;
+    if (d.tow >= 9) { const pay = Math.round((250 + (this.s.population || 0) * 0.015) / 50) * 50; this.game.earn(pay, 'grants'); this.news('Rimorchiata in porto', `I cavi hanno tenuto. L'armatore ringrazia con ${florins(pay)} e una cassa di arance.`, 'good', d); return true; }
+    if (k < 1) return false;
+    const c = this.nearestTile(d.tx, d.ty, j => !w.water[j]), cx = c < 0 ? d.tx : c % n, cy = c < 0 ? d.ty : (c / n) | 0; d.x = d.tx; d.y = d.ty;
+    for (const [i, q] of this.disk(cx, cy, 2)) { if (!w.water[i] && this.rng.chance(q < 1.1 ? 0.9 : 0.5)) this.wreck(i, { nets: this.rng.chance(0.4) }); }
+    for (const [i] of this.disk(cx, cy, 4)) if (this.rng.chance(0.18)) this.ignite(i);
+    this.s.spill = Math.min(36, (this.s.spill || 0) + 14);
+    this.news('Mercantile sugli scogli', 'Prua in strada e nafta in mare. Ci vorrà più di un anno perché l\'acqua torni chiara.', 'bad', d);
     return true;
   },
 };

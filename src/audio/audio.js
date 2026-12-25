@@ -116,6 +116,11 @@ export class AudioEngine {
       case 'good': [523, 659, 784].forEach((f, i) => T(f, t + i * 0.09, 0.35, 0.11, 'triangle')); break;
       case 'bad': [330, 311, 247].forEach((f, i) => T(f, t + i * 0.12, 0.35, 0.12, 'triangle')); break;
       case 'fanfare': [392, 523, 587, 784, 1047].forEach((f, i) => { T(f, t + i * 0.12, 0.6, 0.12, 'triangle'); T(f / 2, t + i * 0.12, 0.6, 0.07, 'sawtooth'); }); break;
+      case 'lode': [587, 740, 880, 1175].forEach((f, i) => { T(f, t + i * 0.16, 0.9, 0.1); T(f * 2.01, t + i * 0.16, 0.5, 0.03); }); break; // small hand bells
+      case 'hammer': for (let i = 0; i < 3; i++) { T(1250 - i * 90, t + i * 0.2, 0.09, 0.12, 'triangle', 700); N(t + i * 0.2, 0.05, 3000, 0.2, 'bandpass'); } T(523, t + 0.65, 0.4, 0.1, 'triangle'); T(784, t + 0.75, 0.5, 0.1, 'triangle'); break;
+      case 'opera': [294, 440, 587, 740, 880].forEach((f, i) => { T(f, t + i * 0.18, 1.6 - i * 0.15, 0.1, 'triangle'); T(f * 1.5, t + i * 0.18 + 0.05, 1.1, 0.04); }); N(t + 0.9, 1.2, 1800, 0.12, 'bandpass'); break;
+      case 'horn': T(116, t, 1.5, 0.3, 'sawtooth', 112); T(147, t + 0.03, 1.4, 0.2, 'sawtooth', 143); break;
+      case 'gust': N(t, 2.4, 620, 0.5, 'bandpass', 1.4).frequency.linearRampToValueAtTime(1300, t + 1.2); break;
       case 'bell': [880, 1320, 1864, 2637].forEach((f, i) => T(f, t, 1.6 - i * 0.3, 0.08 / (i + 1))); break;
       case 'alarm': for (let i = 0; i < 3; i++) { T(440, t + i * 0.5, 0.26, 0.26, 'sawtooth', 660); T(660, t + i * 0.5 + 0.25, 0.25, 0.26, 'sawtooth', 440); } break;
       case 'boom': N(t, 1.6, 420, 1).frequency.exponentialRampToValueAtTime(50, t + 1.4); T(58, t, 1.2, 0.6, 'sine', 26); break;

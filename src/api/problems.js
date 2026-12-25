@@ -1,0 +1,138 @@
+// What is going wrong, in order of importance, why, and which commands would help. Suggestions are tried with a preview before they are given.
+import { NET, UNDER, HAZ, ZONE, ZONE_SECTOR, NEUTRAL_TAX } from '../core/constants.js';
+import { BUILDINGS, TOOLS, buildingDef } from '../core/catalog.js';
+import { conducts } from '../core/networks.js';
+import { councilReport } from '../core/advisors.js';
+import { WHY_TEXT } from '../core/sim/growth.js';
+import { greatOf } from '../core/great.js';
+import { fmt, florins } from '../core/sim/util.js';
+import { monthsLeft } from '../core/scenarios.js';
+import { sitesFor, areasFor, distances, centreOf, homesOf } from './sites.js';
+
+const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
+const SERVICE = { health: ['s_clinic', 's_hospital'], education: ['s_school', 's_library'], police: ['s_police'], fire: ['s_fire'], waste: ['g_recycle', 'g_landfill'], transit: ['t_bus'], traffic: ['t_bus'], pollution: ['p_big'], crime: ['s_police'], fireRisk: ['s_fire'] };
+const POLL = { health: { ids: ['s_clinic', 's_hospital'], why: 'Servono cure vicine alle case.' }, school: { ids: ['s_school'], why: 'Servono aule vicine alle case.' }, crime: { ids: ['s_police'], why: 'Servono pattuglie; anche lavoro e scuole aiutano.' }, fire: { ids: ['s_fire'], why: 'Serve una caserma a distanza utile.' }, leisure: { ids: ['p_plaza', 'p_garden', 'p_big'], why: 'Servono piazze, verde e sport.' }, commute: { ids: ['t_bus'], why: 'Le case sono lontane dal lavoro: fermate, o zone di lavoro più vicine.' }, traffic: { ids: ['t_bus'], why: 'Troppe auto sulle stesse strade: fermate, strade parallele, viali.' }, waste: { ids: ['g_recycle', 'g_landfill'], why: 'I rifiuti restano in strada: serve altra capacità.' }, pollution: { ids: ['p_big'], why: 'Allontana le officine dalle case e pianta alberi.' }, taxes: { tax: true, why: 'Le tasse pesano.' } };
+export const owned = (g, id) => !!TOOLS['b_' + id] && !g.toolLock('b_' + id);
+
+/** Groups tiles that touch and returns them from the largest. */
+function groups(w, test) {
+  const n = w.size, seen = new Uint8Array(n * n), out = [];
+  for (let s = 0; s < n * n; s++) { if (seen[s] || !test(s)) continue; const t = [s]; seen[s] = 1; for (let k = 0; k < t.length; k++) { const i = t[k], x = i % n; for (const j of [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1]) if (j >= 0 && !seen[j] && test(j)) { seen[j] = 1; t.push(j); } } out.push(t); }
+  return out.sort((a, b) => b.length - a.length);
+}
+const box = (t, n) => { let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (const i of t) { const x = i % n, y = (i / n) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return { x0, y0, x1, y1 }; };
+/** Shortest line from a group of tiles to the nearest tile that already has what is missing, tried in order of distance. */
+function joinLine(game, tool, tiles, isSource) {
+  const w = game.world, n = w.size, d = distances(w, isSource), from = [...tiles].filter(i => d[i] > 0).sort((a, b) => d[a] - d[b]).slice(0, 40);
+  for (const s of from) { let i = s; while (d[i] > 0) { const x = i % n; i = [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1].find(j => j >= 0 && d[j] === d[i] - 1); } const cmd = { tool, x0: s % n, y0: (s / n) | 0, x1: i % n, y1: (i / n) | 0 }, p = game.preview(cmd); if (p.ok) return { cmd, cost: p.cost }; }
+  return null;
+}
+/** When every straight way is built up: the shortest way around, over free land, drawn through its corners. */
+function wayAround(game, tiles) {
+  const w = game.world, n = w.size, isRoad = i => !!(w.net[i] & NET.ROAD), d = distances(w, isRoad, i => !w.bld[i] && !w.water[i] && !(w.net[i] & ~NET.WIRE)), s = tiles.filter(i => d[i] > 0).sort((a, b) => d[a] - d[b])[0]; if (s === undefined) return null;
+  const at = i => [i % n, (i / n) | 0], points = [at(s)]; let i = s, dir = 0; while (d[i] > 0) { const x = i % n, near = [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1].filter(j => j >= 0 && d[j] === d[i] - 1), j = near.includes(i + dir) ? i + dir : near[0]; if (dir && j - i !== dir) points.push(at(i)); dir = j - i; i = j; } points.push(at(i));
+  const cmd = { tool: 'road', points }, p = game.preview(cmd); return p.ok ? { cmd, cost: p.cost } : null;
+}
+const build = (cmd, why, cost) => ({ command: 'build', input: cmd, ...(cost === undefined ? {} : { cost }), why });
+function placeOf(game, ids, why, extra = {}) {
+  for (const id of ids) { if (!owned(game, id)) continue; const r = sitesFor(game, 'b_' + id, { limit: 1, ...extra }), s = r.sites[0]; if (s) return build({ tool: 'b_' + id, x0: s.x0, y0: s.y0, ...(s.turn ? { turn: true } : {}) }, `${BUILDINGS[id].name}: ${why}`, s.cost); }
+  return null;
+}
+/** The cheapest straight way from the network of the town to an edge of the map, where a neighbour begins. sides: 0 north, 1 east, 2 south, 3 west. */
+export function borderLine(game, tool, sides = [0, 1, 2, 3]) {
+  const w = game.world, n = w.size, bit = tool === 'rail' ? NET.RAIL : tool === 'highway' ? NET.HIGHWAY : NET.ROAD, from = []; for (let i = 0; i < n * n; i++) if (w.net[i] & bit) from.push(i); let best = null;
+  for (const side of sides) { const far = i => [(i / n) | 0, n - 1 - (i % n), n - 1 - ((i / n) | 0), i % n][side], seen = new Set(); let tries = 0;
+    for (const i of [...from].sort((a, b) => far(a) - far(b))) { const x = i % n, y = (i / n) | 0, lane = side % 2 ? y : x; if (seen.has(lane)) continue; seen.add(lane); if (++tries > 14) break; const cmd = { tool, x0: x, y0: y, x1: [x, n - 1, x, 0][side], y1: [0, y, n - 1, y][side] }, p = game.preview(cmd); if (p.ok && (!best || p.cost < best.cost)) best = { cmd, cost: p.cost, side }; } }
+  return best;
+}
+/** Banks of cells give back what others made: they are no plant to start with. */
+export const stores = b => b.id === 'm_battery';
+const SKY = /^pp_(solar|wind|offshore)$/, share = id => (id === 'pp_solar' ? 0.6 : 0.55);
+/** What one plant gives, and how many like it the gap asks for. */
+const plantWords = (id, need) => { const b = BUILDINGS[id], sky = SKY.test(id), k = Math.ceil(need / (b.power * (sky ? share(id) : 1))); return `${b.power} MW${sky ? ' con tempo buono, molti meno con tempo cattivo' : ''}, ${florins(b.upkeep)} l'anno${k > 1 ? `; ne servono circa ${k} così` : ''}`; };
+/** A town that lives on sun and wind goes dark on a grey day although yesterday it had plenty: say it. */
+function skyNote(game) { let top = 0; for (const b of game.world.buildings.values()) if (SKY.test(b.type) && !b.abandoned) top += BUILDINGS[b.type].power; return top > game.sim.state.power.demand * 0.3 ? ` Sole e vento danno al massimo ${fmt(top)} MW, molti meno nei giorni brutti: tieni un margine o una centrale che lavora sempre.` : ''; }
+/** Plants worth buying now, by total cost over ten years for the power that is missing. */
+export function plantChoice(game, need) {
+  const s = game.state; return Object.values(BUILDINGS).filter(b => b.cat === 'power' && b.power > 0 && !stores(b) && !b.terrain && owned(game, b.id) && b.cost <= s.funds)
+    .map(b => { const k = Math.max(1, Math.ceil(need / (b.power * (b.id === 'pp_wind' ? 0.55 : b.id === 'pp_solar' ? 0.6 : 1)))); return [k * (b.cost + b.upkeep * 10) + (k * b.cost > s.funds * 0.7 ? 1e5 : 0) + b.pollution * 6, b.id]; }).sort((a, b) => a[0] - b[0]).map(q => q[1]).slice(0, 4);
+}
+
+export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
+  const s = game.state, w = game.world, n = w.size, sim = game.sim, out = [], handled = new Set(), pop = s.population, N = n * n;
+  /** fixes: a function, called only for the problems that will be shown, because looking for sites takes time. */
+  const add = (id, severity, title, cause, fixes, where) => out.push({ id, severity: Math.round(severity), title, cause, ...(where ? { where } : {}), fixes });
+  if (s.over) add('over', 100, 'Il mandato è finito', 'La città si può guardare ma non più amministrare.', () => [{ command: 'new_game', input: {}, why: 'ricominciare da un\'altra città' }]);
+  for (const d of s.disasters || []) { const kind = RESPONDER[d.type] || 'medic', err = game.disasters.dispatchError(kind); add(`disaster_${d.id}`, 98, `Emergenza: ${d.name || d.type}`, err ? `In corso. ${err}.` : 'In corso: le squadre limitano i danni.', () => err || !Number.isFinite(d.x) ? [] : [{ command: 'dispatch', input: { unit: kind, x: Math.round(d.x), y: Math.round(d.y) }, why: 'inviare la squadra giusta sul posto' }], Number.isFinite(d.x) ? { x: Math.round(d.x), y: Math.round(d.y) } : undefined); }
+  if (!w.buildings.size && !s.over) { const a = areasFor(game, { w: 13, h: 13, limit: 1 }).sites[0]; add('empty', 95, 'La terra è ancora vuota', 'Per far nascere un paese servono insieme strada, corrente, zone per abitare e lavorare; l\'acqua corrente viene subito dopo.', () => [{ command: 'sites', input: { area: [13, 13] }, why: 'scegliere un luogo ampio e dolce' }, a && build({ tool: 'road', x0: a.x0, y0: a.y0 + 6, x1: a.x1, y1: a.y0 + 6 }, 'una prima strada in mezzo all\'area'), { command: 'guide', input: {}, why: 'leggere le regole essenziali' }], a && { x: a.x0, y: a.y0 }); }
+
+  // --- power: too little, or not connected
+  const P = s.power, wants = i => { const id = w.bld[i]; if (id) { const d = buildingDef(w.buildings.get(id)?.type); return !!d && d.power < 0; } return w.zone[i] > 0 && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE); }, dark = i => !w.powered[i] && wants(i), any = w.zone.some(z => z) || w.buildings.size > 0;
+  if (any && !s.over) {
+    handled.add('power'); const spare = P.capacity - P.demand, lack = P.demand * 1.25 - P.capacity;
+    if (P.capacity <= 0) add('power', 94, 'Nessuna centrale', 'Senza corrente non cresce nulla.', () => plantChoice(game, Math.max(20, P.demand)).slice(0, 2).map(id => placeOf(game, [id], plantWords(id, Math.max(20, P.demand)))));
+    else if (spare < 0 || P.demand > P.capacity * 0.88 && pop > 200) add('power', spare < 0 ? 92 : 64, spare < 0 ? 'Corrente insufficiente' : 'Corrente quasi esaurita', `Domanda ${fmt(P.demand)} MW, capacità ${fmt(P.capacity)} MW.${skyNote(game)}`, () => plantChoice(game, Math.max(10, lack)).slice(0, 2).map(id => placeOf(game, [id], plantWords(id, Math.max(10, lack)))));
+    // separate networks: one without a plant, or one short of power while another has some to spare
+    const nets = P.capacity > 0 && !(s.totalDays < (s.blackoutUntil || 0)) ? groups(w, i => conducts(w, i)).map(t => ({ t, live: t.some(i => w.powered[i]), dark: t.filter(dark).length })) : [], live = nets.filter(q => q.live);
+    const link = (q, to, why) => () => { const goal = new Set(to.flatMap(o => o.t)), j = joinLine(game, 'wire', q.t, i => goal.has(i)); return [j && build(j.cmd, why, j.cost)]; };
+    for (const q of nets.filter(q => !q.live && q.dark).slice(0, 3)) add(`power_gap_${q.t[0]}`, 80 + Math.min(6, q.dark / 6), `${q.dark === 1 ? 'Una casella resta' : `${q.dark} caselle restano`} senza corrente`, 'Non sono collegate a una centrale: la corrente passa per fili, edifici e zone che si toccano, non attraverso una strada senza filo.', link(q, live, 'tirare un filo fino alla rete'), box(q.t, n));
+    const short = live.filter(q => q.dark), rich = live.filter(q => !q.dark); if (short.length && rich.length) add(`power_split_${short[0].t[0]}`, 88, 'Reti elettriche separate', 'Una parte della città è a corto di corrente mentre un\'altra rete, non collegata, ne ha da vendere.', link(short[0], rich, 'unire le due reti con un filo'), box(short[0].t, n));
+  }
+  // --- lots without a street
+  const access = distances(w, i => w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE) && !(w.net[i] & (NET.BRIDGE | NET.TUNNEL))), cut = groups(w, i => w.zone[i] && w.zone[i] < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE) && (access[i] < 0 || access[i] > 3));
+  for (const g of cut.slice(0, 2)) { const b = box(g, n); add(`road_${g[0]}`, 84, `${g.length} caselle di zona lontane da ogni strada`, 'Un lotto si costruisce solo con una strada entro tre caselle.', () => { const j = joinLine(game, 'road', g, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, g), mid = { tool: 'road', x0: b.x0, y0: (b.y0 + b.y1) >> 1, x1: b.x1, y1: (b.y0 + b.y1) >> 1 }, p = j ? null : game.preview(mid); return [j ? build(j.cmd, 'allacciarle alla rete stradale', j.cost) : p?.ok && build(mid, 'una strada in mezzo alla zona', p.cost)]; }, b); }
+
+  // --- water
+  const W = s.water; if (any && pop + w.buildings.size > 0) {
+    handled.add('water'); const thirsty = W.demand > 0 ? (W.shortage ?? 0) : 0, dry = i => { const id = w.bld[i]; if (!id || w.watered[i]) return false; const d = buildingDef(w.buildings.get(id).type); return !!d && d.water < 0; };
+    if (thirsty > 0.04 && W.supply < W.demand || W.supply <= 0 && pop > 100) add('water', W.supply <= 0 ? 74 : 60 + 25 * Math.min(1, thirsty), W.supply <= 0 ? 'Niente acqua corrente' : 'Acqua insufficiente', `Domanda ${fmt(W.demand)}, portata ${fmt(W.supply)}, non serviti ${fmt(W.unserved || 0)}. Le pompe rendono molto di più accanto all'acqua dolce e in basso; devono avere corrente e tubature.`, () => [placeOf(game, ['w_pump'], 'altra portata'), { command: 'sites', input: { tool: 'b_w_pump', limit: 5 }, why: 'confrontare la portata attesa nei vari posti' }]);
+    else if (W.supply > 0 && W.demand > W.supply * 0.92 && pop > 300) add('water', 48, 'Acqua quasi esaurita', `Domanda ${fmt(W.demand)}, portata ${fmt(W.supply)}: la prossima crescita resterebbe a secco.`, () => [placeOf(game, ['w_pump'], 'altra portata')]);
+    if (W.supply > 0) {
+      // pumps and pipes that touch make one network: the ones without a working pump carry nothing
+      const own = new Uint8Array(N), flow = new Uint8Array(N); for (const b of w.buildings.values()) { const d = buildingDef(b.type); if (d.water > 0 || d.storage) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { own[y * n + x] = 1; if (d.water > 0 && b.output > 0) flow[y * n + x] = 1; } }
+      const nets = groups(w, i => !!(w.under[i] & UNDER.PIPE) || own[i] === 1), live = nets.filter(t => t.some(i => flow[i])), size = t => t.filter(i => w.under[i] & UNDER.PIPE).length, main = [...nets].sort((a, b) => size(b) - size(a))[0], wet = new Uint8Array(N); for (const t of live) for (const i of t) wet[i] = 1;
+      const G = groups(w, dry).filter(g => g.length > 3), stray = live.filter(t => t !== main);
+      if (G.length && main && !main.some(i => flow[i]) && stray.length) { const goal = new Set(main); add('water_split', 76, 'Le pompe non raggiungono la rete', `Le tubature principali (${size(main)} caselle) non toccano nessuna pompa che lavora.`, () => { const j = joinLine(game, 'pipe', stray[0], i => goal.has(i)); return [j && build(j.cmd, 'collegare la pompa alla rete', j.cost)]; }, box(stray[0], n)); }
+      else if (G.length && (W.supply >= W.demand || stray.length)) { if (W.supply >= W.demand && thirsty > 0.04 && stray.length) { const goal = new Set(main); add('water_split', 70, 'Reti idriche separate', 'Una pompa ha acqua da vendere ma non è collegata alla rete principale.', () => { const j = joinLine(game, 'pipe', stray[0], i => goal.has(i)); return [j && build(j.cmd, 'unire le due reti', j.cost)]; }, box(stray[0], n)); }
+        for (const g of G.slice(0, 2)) add(`water_gap_${g[0]}`, 50 + Math.min(14, g.length / 6), `${g.length} caselle edificate senza acqua`, 'Le tubature servono fino a tre caselle di distanza, se arrivano da una pompa che lavora.', () => { const j = joinLine(game, 'pipe', g, i => wet[i] === 1); return [j && build(j.cmd, 'portare la tubatura', j.cost)]; }, box(g, n)); }
+    }
+  }
+  // --- money
+  handled.add('budget'); const inc = sim.lastIncome || 0, exp = sim.lastExpense || 0, net = inc - exp;
+  if (!s.sandbox && !s.over) {
+    const fixes = []; if (s.taxes.R <= NEUTRAL_TAX + 1.5) fixes.push({ command: 'set_tax', input: { key: 'R', percent: s.taxes.R + 1 }, why: `un punto vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno, ma frena un poco gli arrivi` });
+    const big = Object.entries(sim.proj.expense).sort((a, b) => b[1] - a[1])[0]; if (s.loanLimit > 0 && s.funds < 2000 && net > 0) fixes.push({ command: 'take_loan', input: { amount: Math.min(3000, s.loanLimit) }, why: `al ${s.loanRate}%: conviene solo per opere che rendono` });
+    if (s.funds < 0) add('red', 93, 'Cassa in rosso', `Saldo ${florins(s.funds)}, da ${s.monthsInRed} mesi. Se dura arriva il commissario e poi finisce il mandato.`, () => fixes);
+    else if (net < 0) { const months = s.funds / (-net / 12); add('deficit', months < 12 ? 78 : months < 36 ? 55 : pop < 400 ? 14 : 34, 'Si spende più di quanto entra', `Perdita di ${florins(-net)} l'anno, cassa per ${months > 99 ? 'più di otto anni' : `${Math.floor(months)} mesi`}. Voce maggiore: ${big ? `${big[0]} ${florins(big[1])}` : 'nessuna'}. In un paese piccolo il rimedio è crescere.`, () => fixes); }
+  }
+  const roadOut = () => { const free = s.neighbors.map((v, i) => (v.links?.road || v.links?.trade?.road ? -1 : i)).filter(i => i >= 0), b = free.length && borderLine(game, 'road', free); return b && build(b.cmd, `strada fino a ${s.neighbors[b.side].name}: commerci e contratti`, b.cost); };
+  // --- what people complain about, with the building that answers
+  if (pop > 250 && !s.over) for (const q of (s.poll?.issues || []).slice(0, 4)) { const cure = POLL[q.id]; if (!cure || q.weight < 0.1) continue; add(`poll_${q.id}`, 22 + Math.min(1, q.weight) * 40 + Math.max(0, 55 - s.approval) * 0.7, `La gente si lamenta: ${q.label.toLowerCase()}`, `Pesa per il ${q.share}% del malcontento; consenso ${Math.round(s.approval)}. ${cure.why}`, () => [cure.tax ? { command: 'set_tax', input: { key: 'R', percent: Math.max(8, s.taxes.R - 1) }, why: 'sollievo subito, meno entrate' } : placeOf(game, cure.ids, cure.why), { command: 'people', input: {}, why: 'leggere tutto il sondaggio' }]); }
+  // --- room to grow
+  const D = s.demand, name = { R: 'case', C: 'botteghe', I: 'officine' }, zt = { R: 'z_rl', C: 'z_cl', I: 'z_il' }; if (any && !s.over) { handled.add('zones');
+    const free = { R: 0, C: 0, I: 0 }; for (let i = 0; i < N; i++) { const z = w.zone[i]; if (z && z < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE)) free[ZONE_SECTOR[z]]++; }
+    for (const k of ['R', 'C', 'I']) { const thin = k === 'R' ? 18 : 9; if (D[k] > 0.12 && free[k] < thin) { add(`room_${k}`, 40 + D[k] * 34, `Richiesta di ${name[k]} senza posto`, `Domanda ${Math.round(D[k] * 100)}%, lotti liberi ${free[k]}.`, () => { const work = k === 'I', homes = work ? homesOf(game) : [], look = (w, h) => areasFor(game, { w, h, limit: work ? 80 : 5, ...(work ? {} : { near: centreOf(game) }) }).sites, all = look(5, 5), some = [...all, ...look(5, 3), ...look(3, 5)].filter(q => q.road_distance <= 3 && !q.beyond_road_reach), calm = q => homes.every(b => Math.max(b.x - q.x1, q.x0 - b.x - b.w + 1, b.y - q.y1, q.y0 - b.y - b.h + 1) > 5), a = some.find(calm) || all.find(calm) || (work && homes.length ? null : some[0] || all[0]); return [a && build({ tool: zt[k], x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1 }, a.road_distance > 1 ? `nuova zona; poi strada (dista ${a.road_distance}) e filo` : 'nuova zona accanto alla strada; controlla poi la corrente', (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1) * TOOLS[zt[k]].cost), { command: 'sites', input: { area: [5, 5] }, why: 'confrontare altri posti' }]; }); } }
+    for (const k of ['R', 'C', 'I']) { const c = s.caps?.[k]; if (c?.limit && c.used > c.limit * 0.94) add(`cap_${k}`, 58, `Tetto raggiunto per ${name[k]}`, k === 'R' ? 'Per crescere ancora servono svago e cultura.' : 'Per crescere ancora servono strade e ferrovie verso i vicini, porto o aeroporto.', () => [k === 'R' ? placeOf(game, ['p_big', 'p_plaza', 'p_garden'], 'svago per i residenti') : roadOut(), k !== 'R' && { command: 'neighbours', input: {}, why: 'vedere quali vicini non sono collegati' }]); }
+  }
+  // --- desk
+  for (const o of s.offers || []) add(`offer_${o.id}`, 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
+  for (const p of s.honours?.proposals || []) add(`honour_${p.id}`, 60, 'Una lode da riscuotere', `Tre opere fra cui scegliere: ${p.options.map(id => BUILDINGS[id]?.name || id).join(', ')}.`, () => p.options.map(id => ({ command: 'choose_honour', input: { proposal: p.id, work: id }, why: BUILDINGS[id]?.desc || id })));
+  for (const b of w.buildings.values()) { const g = greatOf(b.type); if (g && g.done === 2 && !b.pick) add(`choice_${b.id}`, 62, 'Un cantiere aspetta una decisione', buildingDef(b.type).name, () => [{ command: 'choose_work', input: { building: b.id, choice: 'a' }, why: 'prima proposta' }, { command: 'choose_work', input: { building: b.id, choice: 'b' }, why: 'seconda proposta' }], { x: b.x, y: b.y }); }
+  let rubble = 0, first = -1; for (let i = 0; i < N; i++) if (w.hazard[i] === HAZ.RUBBLE) { rubble++; if (first < 0) first = i; } if (rubble) { add('rubble', rubble > 20 ? 50 : 26, `${rubble} caselle di macerie`, 'Occupano terreno e abbassano il pregio.', () => { const p = game.preview({ tool: 'rubble', x0: 0, y0: 0 }); return [p.ok && build({ tool: 'rubble', x0: 0, y0: 0 }, 'sgomberarle tutte', p.cost)]; }, { x: first % n, y: (first / n) | 0 }); }
+  if (s.scenario?.status === 'active') { const miss = s.scenario.goals.filter(g => !g.done); if (miss.length) add('scenario', monthsLeft(game) < 24 ? 72 : 30, `Scenario: ${miss.length} obiettivi da raggiungere`, `Mancano ${monthsLeft(game)} mesi. ${miss.map(g => `${g.label}, ora ${fmt(g.current)}`).join('; ')}.`, () => [{ command: 'scenario', input: {}, why: 'rileggere obiettivi e consigli' }]); }
+  const blame = Object.entries(sim.blame || {}).sort((a, b) => b[1] - a[1])[0]; if (sim.abandonRate > 0.03 && blame) add('abandoned', 56, `Il ${Math.round(sim.abandonRate * 100)}% degli edifici è vuoto`, `Motivo principale: ${WHY_TEXT[blame[0]] || blame[0]}.`, () => [{ command: 'buildings', input: { state: 'abandoned', limit: 10 }, why: 'vedere dove' }]);
+
+  let modern = []; try { modern = sim.modern?.report?.() || []; } catch { /* not there yet */ }
+  if (pop > 400) for (const q of modern) if (q.tone === 'bad') add(`modern_${q.id}`, q.id === 'grid' || q.id === 'data' ? 58 : 34, `${q.title}: ${q.value}`, q.text, () => [q.act?.building ? placeOf(game, [q.act.building], q.title) : q.act?.ordinance ? { command: 'set_ordinance', input: { id: q.act.ordinance, active: true }, why: q.title } : null, { command: 'modern', input: {}, why: 'leggere cause e cifre' }]);
+
+  // --- everything else comes from the council, with a place to put the remedy when there is one
+  let council = []; try { council = councilReport(game); } catch { /* a council without data keeps silent */ }
+  for (const a of council) for (const t of a.tips) {
+    if (t.overlay && handled.has(t.overlay) || t.panel === 'budget' && !/Sciopero/.test(t.text) || ['works', 'honours'].includes(t.panel) || t.priority < 3 || POLL[({ health: 'health', education: 'school', police: 'crime', crime: 'crime', fire: 'fire', fireRisk: 'fire', waste: 'waste', traffic: 'traffic' })[t.overlay]] && t.priority < 6 && s.poll?.issues.some(q => q.weight >= 0.1 && q.id === ({ health: 'health', education: 'school', police: 'crime', crime: 'crime', fire: 'fire', fireRisk: 'fire', waste: 'waste', traffic: 'traffic' })[t.overlay]) || t.tone === 'good' || /Emergenza in corso/.test(t.text)) continue;
+    add(`council_${a.id}_${out.length}`, 8 + t.priority * 7.5, `${a.role}`, t.text, () => {
+      const cures = SERVICE[t.overlay] || [], fixes = []; if (/Sciopero/.test(t.text)) { const d = Object.keys(s.strikes || {})[0]; if (d) fixes.push({ command: 'set_funding', input: { department: d, percent: 100 }, why: 'riportare i fondi al pieno' }); }
+      if (cures.length && t.priority >= 4) fixes.push(placeOf(game, cures, 'dove serve a più persone')); if (/bordo della mappa/.test(t.text)) fixes.push(roadOut()); if (t.overlay) fixes.push({ command: 'map', input: { layers: ['base', t.overlay] }, why: 'vedere dove' }); return fixes;
+    });
+  }
+  out.sort((a, b) => b.severity - a.severity); return { count: out.length, problems: out.slice(0, limit).map(({ fixes, ...p }) => (withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4) } : p)), ...(out.length > limit ? { more: out.length - limit } : {}) };
+}

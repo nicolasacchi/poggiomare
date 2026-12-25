@@ -28,7 +28,7 @@ const KINDS = {
   service: {
     weight: 3, make(sim) {
       const p = sim.state.population; if (p < 900) return null; const b = spot(sim, 'R'); if (!b) return null; const i = b.y * sim.n + b.x, w = sim.world;
-      const pick = w.health[i] < 40 ? ['s_clinic', 'un ambulatorio', 9] : w.education[i] < 40 ? ['s_school', 'una scuola', 13] : w.police[i] < 30 && w.crime[i] > 40 ? ['s_police', 'una stazione di polizia', 13] : null;
+      const pick = w.health[i] < 40 ? ['s_clinic', 'un ambulatorio', 9] : w.education[i] < 40 ? ['s_school', 'una scuola', 13] : w.police[i] < 30 && w.crime[i] > 40 ? ['s_police', 'un posto di polizia', 13] : null;
       return pick ? { title: `Il quartiere chiede ${pick[1]}`, text: `Le firme raccolte sono ${fmt(80 + p * 0.03)}: qui manca ${pick[1]} a distanza ragionevole (entro ${pick[2]} caselle). Promettere vuol dire costruire entro un anno.`, x: b.x, y: b.y, data: { type: pick[0], r: pick[2] } } : null;
     }, yes(sim, o) { promise(sim, o, o.data.type, o.data.r); }, no(sim) { sim.goodwill -= 2.5; },
   },
@@ -64,7 +64,7 @@ export function offersMonth(sim) {
   for (let i = state.pledges.length - 1; i >= 0; i--) {
     const p = state.pledges[i];
     if (p.kind === 'build') {
-      if (near(sim, p.type, p.x, p.y, p.r)) { state.pledges.splice(i, 1); sim.goodwill += 7; sim.report('promiseKept', { x: p.x, y: p.y, name: defOf(p.type).name }, 'good'); }
+      if (near(sim, p.type, p.x, p.y, p.r) || count(sim, p.type) > p.had && near(sim, p.type, p.x, p.y, p.r + 3)) { state.pledges.splice(i, 1); sim.goodwill += 7; sim.report('promiseKept', { x: p.x, y: p.y, name: defOf(p.type).name }, 'good'); }
       else if (state.totalDays >= p.due) { state.pledges.splice(i, 1); sim.goodwill -= 10; sim.report('promiseBroken', { x: p.x, y: p.y, name: defOf(p.type).name }, 'bad'); }
     } else if (state.totalDays >= p.due) {
       let t = 0; for (let k = 0; k < sim.world.trees.length; k += 7) if (sim.world.trees[k]) t++;
@@ -80,11 +80,6 @@ export function pushOffer(sim, kind, o, days = 90) {
   const { state, game } = sim, offer = { id: ++sim.offerSeq, kind, title: o.title, text: o.text, x: o.x, y: o.y, data: o.data || {}, expires: state.totalDays + days, date: { year: state.year, month: state.month, day: state.day } };
   state.offers.push(offer); game.emit('offer', offer); return offer;
 }
-// Reserved for the research campus: prestige and jobs, with a small standing risk.
-KINDS.research = {
-  weight: 0, make: () => null,
-  yes(sim) { sim.unlock('r_research'); sim.earn('grants', 5000); }, no(sim) { sim.goodwill += 3; sim.researchAsk = sim.state.totalDays + 1800; },
-};
 export function answerOffer(sim, id, accept) {
   const { state } = sim, i = state.offers.findIndex(o => o.id === id);
   if (i < 0) return { ok: false, error: 'La proposta non è più valida.' };

@@ -1,5 +1,5 @@
 // Single place where the interface adapts to the exact shape of the core modules.
-import { TOOLS, buildingDef } from '../core/catalog.js';
+import { buildingDef } from '../core/catalog.js';
 import { SCENARIOS, METRICS, goalLabel, monthsLeft } from '../core/scenarios.js';
 import { ACHIEVEMENTS } from '../core/sim/milestones.js';
 import { lockReason } from './catalogue.js';
@@ -32,7 +32,7 @@ const WAY = { road: ['Strada', 'La strada arriva al confine ma non porta a nessu
 export const linkStates = links => Object.entries(WAY).map(([kind, [name, hint]]) => { const state = !links?.[kind] ? 'no' : hint && links.trade && !links.trade[kind] ? 'idle' : 'yes'; return { kind, name, state, word: { no: 'no', idle: 'non ancora collegata alla città', yes: 'sì' }[state], hint: state === 'idle' ? hint : null }; });
 export const api = {
   inspect, whyHere, whyCity,
-  def: buildingDef, lock: lockReason, rewards: () => Object.values(TOOLS).filter(t => t.group === 'reward'), scenarios: () => SCENARIOS, monthsLeft, goalText: goalLabel,
+  def: buildingDef, lock: lockReason, scenarios: () => SCENARIOS, monthsLeft, goalText: goalLabel,
   /** Live goal: measured now, not only at month end. progress 0..1, for both "at least" and "at most" goals. */
   goal(g, q) {
     const value = METRICS[q.metric] ? METRICS[q.metric].get(g) : q.current, done = q.op === '<=' ? value <= q.value : value >= q.value;

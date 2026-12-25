@@ -1,23 +1,25 @@
 // Drinking water: pumps, desalination, towers with real storage, pipes with a three-tile reach, seasons.
 import { UNDER, WATER } from '../constants.js';
 import { defOf, occupancy } from './shared.js';
-import { clamp, clamp01 } from './util.js';
+import { clamp, clamp01, inTurns } from './util.js';
 import { floodAll } from './power.js';
 
 const REACH = 3;
 
 export function pumpOutput(sim, b, d = defOf(b.type)) {
   const { world, state } = sim, n = sim.n;
-  if (!b.powered || b.abandoned) return 0;
-  if (b.type === 'w_desal') return d.water;
+  if ((!b.powered && d.power < 0) || b.abandoned) return 0;
+  if (b.type === 'w_desal') return b.clogged > state.totalDays ? d.water * 0.3 : d.water * (b.legacy || 1);
+  if (b.type === 'w_fog') return d.water * ({ fog: 1.6, rain: 1.2, storm: 1, snow: 0.8, cloudy: 1, wind: 0.55 }[state.weather.type] ?? 0.45) * (0.7 + 0.5 * state.weather.wetness);
+  if (d.cat !== 'water') return d.water * (0.55 + 0.6 * state.weather.wetness); // cisterns and water wheels need no current
   let fresh = 0;
-  for (let y = b.y - 1; y <= b.y + d.h; y++) for (let x = b.x - 1; x <= b.x + d.w; x++)
+  for (let y = b.y - 1; y <= b.y + b.h; y++) for (let x = b.x - 1; x <= b.x + b.w; x++)
     if (world.inb(x, y) && world.water[y * n + x] === WATER.FRESH) fresh++;
   const above = Math.max(0, world.minH(b.x, b.y) - world.seaLevel);
   const table = clamp(1.05 - above * 0.05, 0.35, 1);              // the water table is harder to reach uphill
   const season = 0.55 + 0.7 * state.weather.wetness;              // wetness: rolling rainfall 0..1
   const dirty = 1 - 0.45 * clamp01(world.pollution[b.y * n + b.x] / 200) * (1 - (sim.treatment || 0));
-  return d.water * (table * season + Math.min(3, fresh) * 0.9 * (0.75 + 0.35 * state.weather.wetness)) * dirty;
+  return d.water * (b.legacy || 1) * (table * season + Math.min(3, fresh) * 0.9 * (0.75 + 0.35 * state.weather.wetness)) * dirty;
 }
 export function waterNeed(sim, b, d) {
   if (d.water >= 0 || b.abandoned) return 0;
@@ -36,21 +38,21 @@ function widen(n, comp, q, k, to, tail) {
 }
 // The network that serves a building: the first of its tiles within reach of a pipe.
 function mainOf(b, comp, n) { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const c = comp[y * n + x]; if (c) return c; } return 0; }
-function sumThirst(sim, comp, dem) { let t = 0; for (const b of sim.world.buildings.values()) { const d = defOf(b.type); if (d && d.water < 0) { const w = waterNeed(sim, b, d); dem[mainOf(b, comp, sim.n)] += w; t += w; } } return t; }
+function* sumThirst(sim, comp, dem) { let t = 0; yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.water < 0) { const w = waterNeed(sim, b, d); dem[mainOf(b, comp, sim.n)] += w; t += w; } }); return t; }
 // Shortages hit a stable, spread-out subset of buildings (low pressure), not random flicker.
-function openTaps(sim, comp, ratio) {
+function* openTaps(sim, comp, ratio) {
   const { world, game, n } = sim; let unserved = 0;
-  for (const b of world.buildings.values()) {
-    const d = defOf(b.type); if (!d) continue;
+  yield* inTurns(world.buildings.values(), 400, b => {
+    const d = defOf(b.type); if (!d) return;
     const c = mainOf(b, comp, n), ok = c > 0 && (ratio[c] >= 0.999 || (d.cat === 'service' ? ratio[c] > 0.15 : ((b.x * 73 + b.y * 151) % 97) / 97 < ratio[c] - 0.02));
     if (!ok && d.water < 0) unserved += waterNeed(sim, b, d);
     if (!!b.watered !== ok) { b.watered = ok; game.changeBuilding(b, { watered: ok }); }
-  }
+  });
   return unserved;
 }
-function markWet(sim, comp, wet) {
+function markWet(sim, comp, wet, from, to) {
   const { bld, watered, buildings } = sim.world;
-  for (let i = 0; i < watered.length; i++) { const id = bld[i]; let v = wet[comp[i]]; if (id) { const b = buildings.get(id); v = b && b.watered ? 1 : 0; } watered[i] = v; }
+  for (let i = from; i < to; i++) { const id = bld[i]; let v = wet[comp[i]]; if (id) { const b = buildings.get(id); v = b && b.watered ? 1 : 0; } watered[i] = v; }
 }
 // Pipes, pumps and towers that touch, plus the land they serve. Rebuilt only when one of them has changed.
 function* waterGrid(sim, seeds) {
@@ -81,7 +83,7 @@ export function* waterTask(sim, move = true) {
   const seeds = sim.pSeeds; seeds.length = 0;                      // [tile, flow, building] triples
   for (const b of world.buildings.values()) {
     const d = defOf(b.type);
-    if (!d || d.cat !== 'water' || b.type === 'w_treat') continue;
+    if (!d || !(d.water > 0 || d.storage)) continue;
     b.output = d.water > 0 ? pumpOutput(sim, b, d) : 0;
     seeds.push(b.y * n + b.x, b.output, b);
   }
@@ -98,7 +100,7 @@ export function* waterTask(sim, move = true) {
     sup[c] += seeds[s + 1]; supply += seeds[s + 1];
     if (cap) { b.stored = clamp(b.stored || 0, 0, cap); stored[c] += b.stored; room[c] += cap - b.stored; }
   }
-  const demand = sumThirst(sim, comp, dem);
+  const demand = yield* sumThirst(sim, comp, dem);
   yield;
   const exports = sim.dealFlow('water', 'sell');
   for (let s = 0; s < 4; s++) if (exports[s] > 0) {
@@ -124,10 +126,10 @@ export function* waterTask(sim, move = true) {
     total += b.stored; cap += d.storage;
   }
   yield;
-  const unserved = openTaps(sim, comp, ratio);
+  const unserved = yield* openTaps(sim, comp, ratio);
   yield;
   const wet = sim.cC; wet.length = 0; for (let c = 0; c <= nc; c++) wet.push(c && ratio[c] > 0 && (sup[c] > 0 || stored[c] > 0) ? 1 : 0);
-  markWet(sim, comp, wet);
+  for (let i = 0; i < n * n; i += 4096) { markWet(sim, comp, wet, i, Math.min(n * n, i + 4096)); yield; }
   const W = state.water;
   W.supply = supply; W.demand = demand; W.stored = total; W.storage = cap; W.unserved = unserved; W.shortage = demand > 0 ? unserved / demand : 0;
 }
@@ -135,6 +137,6 @@ export function* waterTask(sim, move = true) {
 // Share of the city's sewage that is treated, 0..1.
 export function treatmentLevel(sim) {
   let k = 0;
-  for (const b of sim.world.buildings.values()) if (b.type === 'w_treat' && b.powered && !b.abandoned) k++;
-  return clamp01(k * 9000 / Math.max(4000, sim.state.population));
+  for (const b of sim.world.buildings.values()) { const d = defOf(b.type), t = d.treat || (b.type === 'w_treat' ? d.capacity : 0); if (t && !b.abandoned && (b.powered || d.power >= 0)) k += t; }
+  return clamp01(k / Math.max(4000, sim.state.population));
 }

@@ -46,7 +46,7 @@ async function tx(mode, fn, again = true) {
 export const isPersistent = async () => !!(await db());
 export function describe(data) {
   const st = data?.state || data || {};
-  return { name: cleanText(st.name || 'Città senza nome', 32), mayor: cleanText(st.mayor, 32), year: num(st.year), month: num(st.month), population: num(st.population), funds: num(st.funds) };
+  return { name: cleanText(st.name || 'Città senza nome', 32), mayor: cleanText(st.mayor, 32), year: num(st.year), month: num(st.month), population: num(st.population), funds: num(st.funds), sandbox: !!st.sandbox };
 }
 /** Stable name of a city among its saves. */
 export const cityKey = st => String(st?.cityId || `${st?.seed}-${fileSlug(st?.name)}`).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);

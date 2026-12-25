@@ -4,7 +4,8 @@ import { Game, flatGame, addSea, addRidge, addRiver, inconsistency, snapshot, RN
 import { World } from '../src/core/world.js';
 import { enforceSlopes, generateTerrain, slopesValid, reshape, Draft } from '../src/core/terrain.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
-import { NET, UNDER, WATER, HAZ, ZONE } from '../src/core/constants.js';
+import { NET, UNDER, WATER, HAZ, ZONE, MAX_TAX } from '../src/core/constants.js';
+import { BUILDINGS } from '../src/core/catalog.js';
 import { encodeArray } from '../src/core/save.js';
 import { labelNetwork } from '../src/core/networks.js';
 
@@ -77,7 +78,7 @@ describe('sites, bridges and tunnels', () => {
   it('builds on ragged shores: foundations reach the seabed', () => {
     addSea(g, 40); for (let y = 0; y <= 64; y++) w.height[y * 65 + 40] = 4;
     w.height[21 * 65 + 40] = 3; w.height[21 * 65 + 39] = 4; w.water[at(39, 20)] = w.water[at(39, 21)] = 0;
-    const r = g.exec({ tool: 'b_p_beach', x0: 38, y0: 20 }); expect(r.ok, r.error).toBe(true); expect(inconsistency(w)).toBe(null); expect(g.undo()).toBe(true);
+    const r = g.exec({ tool: 'b_p_beach', x0: 40 - BUILDINGS.p_beach.w, y0: 20 }); expect(r.ok, r.error).toBe(true); expect(inconsistency(w)).toBe(null); expect(g.undo()).toBe(true);
   });
   it('squares off a sloping river bank for a bridge', () => {
     addRiver(g, 20, 21); for (let y = 11; y <= 64; y++) for (let x = 24; x <= 64; x++) w.height[y * 65 + x] = 6; w.height[11 * 65 + 23] = 6; w.height[11 * 65 + 22] = 5;
@@ -103,7 +104,7 @@ describe('sites, bridges and tunnels', () => {
 describe('utilities refreshed over several frames', () => {
   let toasts, frames;
   beforeEach(() => {
-    toasts = []; g.on('toast', t => toasts.push(t.text)); g.exec({ tool: 'b_pp_coal', x0: 20, y0: 20 }); g.exec({ tool: 'b_s_clinic', x0: 30, y0: 21 }); g.refreshUtilities(); g.setSpeed(0);
+    toasts = []; g.on('toast', t => toasts.push(t.text)); g.exec({ tool: 'b_s_library', x0: 5, y0: 38 }); g.exec({ tool: 'b_pp_coal', x0: 20, y0: 20 }); g.exec({ tool: 'b_s_clinic', x0: 30, y0: 21 }); g.refreshUtilities(); g.setSpeed(0);
     frames = (n = 1, budget = 0) => { for (let k = 0; k < n; k++) g.update(16, budget); };
   });
   const clinic = () => w.buildingAt(30, 21);
@@ -125,15 +126,21 @@ describe('utilities refreshed over several frames', () => {
     for (let k = 0; !done && performance.now() < until; k++) { g.exec({ tool: k % 2 ? 'bulldoze' : 'road', x0: 50, y0: 50 }); frames(); } expect(done).toBeGreaterThan(0);
   });
   it('loses no time and no refresh across a save', () => {
-    g.setSpeed(1); g.exec({ tool: 'wire', x0: 24, y0: 21, x1: 29, y1: 21 }); frames(); const l = Game.load(JSON.parse(JSON.stringify(g.save()))); expect(l.acc).toBe(16); l.setSpeed(0); for (let k = 0; k < 20; k++) l.update(16, 50); expect(l.world.buildingAt(30, 21).powered).toBe(true);
+    g.setSpeed(1); g.exec({ tool: 'wire', x0: 24, y0: 21, x1: 29, y1: 21 }); frames(); const l = Game.load(JSON.parse(JSON.stringify(g.save()))); expect(l.acc).toBe(16); l.setSpeed(0); for (let k = 0; l.utilitiesPending && k < 5000; k++) l.update(16, 50); expect(l.world.buildingAt(30, 21).powered).toBe(true);
   });
 });
 
 describe('neighbours and inspection', () => {
   let toasts, links;
   beforeEach(() => { toasts = []; links = []; g.on('toast', t => toasts.push(t.text)); g.on('link', l => links.push(l)); });
+  it('is silent about a road that serves nobody until a house beside it opens the trade, then speaks once', () => {
+    const road = () => links.filter(l => l.kind === 'road'); g.exec({ tool: 'road', x0: 0, y0: 20, x1: 10, y1: 20 }); g.runDays(2); expect(road()).toEqual([]);
+    g.addBuilding('RL_1', 9, 21, { people: 3 }); g.runDays(32); expect(road()).toHaveLength(1); g.runDays(32); expect(road()).toHaveLength(1);
+    const l = Game.load(JSON.parse(JSON.stringify(g.save()))), again = []; l.on('link', q => again.push(q)); l.runDays(32); expect(again).toEqual([]);
+  });
   it('announces a new link once and names the neighbour on the border', () => {
-    g.exec({ tool: 'road', x0: 0, y0: 20, x1: 10, y1: 20 }); g.update(0); g.update(0);
+    g.addBuilding('RL_1', 9, 21, { people: 3 });
+    g.exec({ tool: 'road', x0: 0, y0: 20, x1: 10, y1: 20 }); for (let k = 0; k === 0 || g.utilitiesPending && k < 5000; k++) g.update(0);
     const name = g.state.neighbors[3].name; expect(links).toEqual([{ side: 3, kind: 'road', name }]); expect(toasts.filter(t => t.includes(name))).toHaveLength(1);
     expect(g.query(0, 20).rows).toContainEqual({ label: 'Confine', value: `${name}, collegato con strada`, tone: 'good' });
   });
@@ -183,7 +190,7 @@ describe('hostile and incomplete saves', () => {
     const l = tamper(o => { Object.assign(o.state, { offers: [null, { id: 1 }], pledges: [null, { kind: 'build', due: 1, x: 1, y: 1, r: 2, type: '__proto__' }], loans: [{}, 4], news: [{ headline: {} }], funds: 1e300, approval: -50 }); o.state.neighbors = [null, { deals: [{ kind: 'x' }] }, 3]; o.state.taxes.R = 900; o.state.scenario = { id: 'x' }; o.world.buildings[0].people = 1e300; o.world.buildings[1].commute = 'a'; });
     const s = l.state; for (const k of ['offers', 'pledges', 'loans', 'news']) expect(s[k]).toEqual([]);
     expect(s.neighbors.map(q => q.side)).toEqual(['N', 'E', 'S', 'W']); expect(s.neighbors.every(q => Array.isArray(q.deals) && !q.deals.length)).toBe(true);
-    expect(s.taxes.R).toBe(20); expect(s.approval).toBe(0); expect(Math.abs(s.funds)).toBeLessThan(1e13); expect(s.scenario).toBe(null);
+    expect(s.taxes.R).toBe(MAX_TAX); expect(s.approval).toBe(0); expect(Math.abs(s.funds)).toBeLessThan(1e13); expect(s.scenario).toBe(null);
     l.runDays(35); expect(Number.isFinite(s.funds)).toBe(true); expect(inconsistency(l.world)).toBe(null);
   }, 30000);
   it('says in the summary whether money is unlimited', () => {

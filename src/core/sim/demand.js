@@ -1,14 +1,12 @@
 // What the region wants from this city, and what the city wants from itself.
-import { INDUSTRY_SECTORS, DIFFICULTY } from '../constants.js';
+import { INDUSTRY_SECTORS, DIFFICULTY, NEUTRAL_TAX } from '../constants.js';
 import { defOf, capacityOf } from './shared.js';
 import { industryClimate } from './industry.js';
 import { clamp, clamp01, lerp, curve } from './util.js';
 
-const LEISURE = { p_garden: 250, p_plaza: 450, p_big: 1500, p_zoo: 9000, p_arena: 16000, p_marina: 6000, p_beach: 3500, s_museum: 5000, s_library: 1500, r_villa: 1000, r_town: 6000, r_statue: 5000, r_obs: 9000, r_light: 9000, r_research: 6000 };
-
 export function* demandTask(sim) {
   const { state, world } = sim, fx = sim.fx, year = state.year;
-  let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, tourism = 0, vacC = 0, vacI = 0, shutC = 0, shutI = 0, culture = 0, k = 0, abandoned = 0, grown = 0;
+  let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, tourism = 0, vacC = 0, vacI = 0, shutC = 0, shutI = 0, culture = 0, k = 0, abandoned = 0, grown = 0, docks = 0;
   const size = sim.sectorSize; for (const s of INDUSTRY_SECTORS) size[s] = 0;
   sim.airPower = 0; sim.portPower = 0;
   for (const b of world.buildings.values()) {
@@ -21,13 +19,13 @@ export function* demandTask(sim) {
       if (d.housing) homes += b.people || 0;
       S += d.jobs || 0;
       const on = d.power >= 0 || b.powered ? 1 : 0.3;
-      if (LEISURE[b.type]) leisure += LEISURE[b.type] * on;
+      if (d.leisure) leisure += d.leisure * on; if (d.docks) docks += d.docks * on;
       if (d.tourism) tourism += d.tourism * on;
       if (d.service === 'culture') culture += on;
     }
-    if ((++k & 1023) === 0) yield;
+    if ((++k & 127) === 0) yield;
   }
-  sim.special.power(sim);
+  yield; sim.special.power(sim); sim.portPower += docks; sim.leisure = leisure;
   const pop = homes, W = pop * sim.workShare, D = DIFFICULTY[state.difficulty].demand, links = sim.linkCount;
   sim.cultureReach = culture * 14000 / Math.max(5000, pop);
   sim.abandonRate = grown ? abandoned / grown : 0;
@@ -38,8 +36,8 @@ export function* demandTask(sim) {
   state.caps.R = { limit: Math.round(limitR), used: Math.round(pop) }; state.caps.C = { limit: Math.round(limitC), used: Math.round(capC) }; state.caps.I = { limit: Math.round(limitI), used: Math.round(capI) };
   const room = (used, lim) => clamp((lim - used) / (lim * 0.12), -0.6, 1);
   // --- the pull of the place
-  const taxR = state.taxes.R, taxC = state.taxes.C, taxI = INDUSTRY_SECTORS.reduce((a, s) => a + (state.taxes.industries[s] ?? state.taxes.I), 0) / 11;
-  const tax = t => t <= 7 ? (7 - t) * 0.022 : -(t - 7) * 0.05 - Math.max(0, t - 11) * 0.06;
+  const taxR = state.taxes.R, taxC = state.taxes.C, taxI = INDUSTRY_SECTORS.reduce((a, s) => a + (state.taxes.industries[s] ?? state.taxes.I), 0) / INDUSTRY_SECTORS.length;
+  const tax = t => t <= NEUTRAL_TAX ? (NEUTRAL_TAX - t) * 0.0155 : -(t - NEUTRAL_TAX) * 0.034 - Math.max(0, t - 16) * 0.045;
   const mood = (state.approval - 50) / 100;
   // growth appetite: young towns are attractive, big cities must earn it
   const zest = lerp(0.4, 0.08, clamp01(Math.log10(Math.max(100, pop)) / 2.6 - 0.77));
@@ -81,6 +79,6 @@ export function* demandTask(sim) {
   // --- visitors
   const coast = sim.coastShare, wx = { summer: 1.35, spring: 1.05, autumn: 0.9, winter: 0.65 }[state.weather.season];
   const pull = tourism * (0.4 + 0.6 * clamp01(state.averages.value / 130)) * clamp(1.3 - state.averages.crime / 130 - state.averages.pollution / 200, 0.2, 1.3);
-  const visitors = pull * 9 * (1 + coast) * wx * (0.5 + 0.12 * links + Math.min(1.4, sim.airPower / 40)) * Math.max(0.2, 1 + fx.tourism) * curve([[1900, 0.25], [1950, 0.6], [1990, 1], [2100, 1.3]], year);
+  const visitors = pull * 9 * (1 + coast) * wx * (state.spill > 0 ? 0.75 : 1) * (0.5 + 0.12 * links + Math.min(1.4, sim.airPower / 40)) * Math.max(0.2, 1 + fx.tourism) * curve([[1900, 0.25], [1950, 0.6], [1990, 1], [2100, 1.3]], year);
   state.tourism = Math.round(state.tourism * 0.6 + visitors * 0.4);
 }

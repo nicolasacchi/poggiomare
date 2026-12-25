@@ -23,7 +23,8 @@ beforeEach(() => {
 });
 
 describe('gesti e comandi', () => {
-  it('centra gli edifici sulla casella toccata', () => expect(buildCmd(TOOLS.b_pp_coal, { x: 5, y: 5 }, { x: 20, y: 30 })).toMatchObject({ x0: 19, y0: 29, x1: 19, y1: 29 }));
+  it('centra gli edifici sulla casella toccata', () => expect(buildCmd(TOOLS.b_pp_coal, { x: 5, y: 5 }, { x: 20, y: 30 })).toMatchObject({ x0: 20 - ((BUILDINGS.pp_coal.w - 1) >> 1), y0: 30 - ((BUILDINGS.pp_coal.h - 1) >> 1) }));
+  it('centra anche il lotto voltato e lo dice al comando', () => expect(buildCmd(TOOLS.b_pp_coal, { x: 5, y: 5 }, { x: 20, y: 30 }, { turn: true })).toMatchObject({ x0: 20 - ((BUILDINGS.pp_coal.h - 1) >> 1), y0: 30 - ((BUILDINGS.pp_coal.w - 1) >> 1), turn: true }));
   it('mantiene i due estremi delle linee', () => expect(buildCmd(TOOLS.road, { x: 1, y: 2 }, { x: 8, y: 4 })).toMatchObject({ tool: 'road', x0: 1, y0: 2, x1: 8, y1: 4 }));
   it('passa i punti e il raggio del pennello', () => expect(buildCmd(TOOLS.tree, { x: 1, y: 1 }, { x: 2, y: 1 }, { points: [{ x: 1, y: 1 }, { x: 2, y: 1 }], radius: 2 })).toMatchObject({ radius: 2, points: [{ x: 1, y: 1 }, { x: 2, y: 1 }] }));
   it('riempie i salti di una pennellata veloce', () => expect(interpolate({ x: 0, y: 0 }, { x: 4, y: 2 })).toHaveLength(4));
@@ -37,11 +38,12 @@ describe('catalogo', () => {
   it('ogni strumento compare in un solo cassetto', () => { const ids = GROUPS.flatMap(g => toolsOf(g).map(t => t.id)); expect(ids.sort()).toEqual(Object.keys(TOOLS).sort()); });
   it('ogni strumento ha icona, descrizione e costo', () => { for (const t of Object.values(TOOLS)) { expect(iconNames, t.id).toContain(toolIcon(t)); expect(toolDesc(t), t.id).toBeTruthy(); expect(costLabel(t)).toBeTruthy(); expect(Array.isArray(toolFacts(t))).toBe(true); } });
   it('spiega perché uno strumento è chiuso', () => {
-    expect(lockReason(TOOLS.b_pp_solar, game)).toMatch('1990'); expect(lockReason(TOOLS.b_r_town, game)).toMatch('10.000'); expect(lockReason(TOOLS.road, game)).toBeNull();
-    game.state.unlocked.push('r_town'); expect(lockReason(TOOLS.b_r_town, game)).toBeNull();
-    game.world.buildings.set(1, { type: 'r_town' }); expect(lockReason(TOOLS.b_r_town, game)).toMatch(/già/);
+    expect(lockReason(TOOLS.b_pp_solar, game)).toMatch(String(BUILDINGS.pp_solar.year)); expect(lockReason(TOOLS.b_hw_teatro, game)).toMatch(/lodi/); expect(lockReason(TOOLS.road, game)).toBeNull();
+    game.state.unlocked.push('hw_teatro'); expect(lockReason(TOOLS.b_hw_teatro, game)).toBeNull();
+    game.world.buildings.set(1, { type: 'hw_teatro' }); expect(lockReason(TOOLS.b_hw_teatro, game)).toMatch(/già/);
+    game.state.year = 1970; expect(lockReason(TOOLS.b_gw_laguna, game)).toMatch(/3 lodi/); game.world.buildings.set(2, { type: 'gw_laguna_2' }); expect(lockReason(TOOLS.b_gw_laguna, game)).toMatch(/già/); // whatever its phase
   });
-  it('la partita libera apre tutto', () => { game.state.sandbox = true; for (const t of Object.values(TOOLS)) if (!t.building) expect(lockReason(t, game)?.startsWith('Disponibile dal') ?? true).toBe(true); expect(lockReason(TOOLS.b_h_terrace, { ...game, state: { ...game.state, year: 2010 } })).toBeNull(); });
+  it('la partita libera apre tutto', () => { game.state.sandbox = true; for (const t of Object.values(TOOLS)) if (!t.building) expect(lockReason(t, game)?.startsWith('Disponibile dal') ?? true).toBe(true); expect(lockReason(TOOLS.b_gw_deriva, { ...game, state: { ...game.state, year: 2010 } })).toBeNull(); });
   it('tutte le ordinanze hanno un gruppo', () => expect(ORDINANCES.every(o => o.group && o.desc)).toBe(true));
   it('gli edifici cresciuti da soli non sono strumenti', () => { for (const b of Object.values(BUILDINGS)) if (b.grown) expect(TOOLS['b_' + b.id]).toBeUndefined(); });
 });

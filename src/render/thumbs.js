@@ -14,5 +14,5 @@ export class Thumbs {
     const cv = document.createElement('canvas'); cv.width = cv.height = size; const x = cv.getContext('2d'), im = x.createImageData(size, size), H = DataUtils.fromHalfFloat, tone = v => { v = Math.max(0, v); v = v < .76 ? v : 1 - .24 * Math.exp(-(v - .76) / .24); return 255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055); };
     for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const s = ((size - 1 - j) * size + i) * 4, d = (j * size + i) * 4, a = H(px[s + 3]); if (a <= 0) continue; for (let k = 0; k < 3; k++) im.data[d + k] = tone(H(px[s + k]) / a); im.data[d + 3] = Math.min(255, a * 255); } x.putImageData(im, 0, 0); g.dispose(); const u = cv.toDataURL('image/png'); this.cache.set(key, u); return u;
   }
-  dispose() { this.cache.clear(); this.mat?.dispose(); this.U?.tNoise.value.dispose(); }
+  dispose() { this.cache.clear(); this.mat?.dispose(); this.U?.tNoise.value.dispose(); this.U?.tPat.value.dispose(); }
 }

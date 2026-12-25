@@ -13,7 +13,7 @@ Obiettivo: profondità completa di un gestionale classico, più funzioni moderne
 ## API Game (`src/core/game.js`)
 ```
 class Game {
-  static create({seed,size:'small|medium|large',year,difficulty,name,mayor,terrain:{hills,water,trees,coast,river},sandbox,scenario}) -> Game
+  static create({seed,size:'small|medium|large',year,era,settle,difficulty,name,mayor,terrain:{hills,water,trees,coast,river},sandbox,scenario}) -> Game
   world; state; rng
   on(event, fn) -> unsubscribe ; emit(event, payload)
   preview(cmd) -> {ok, cost, tiles:[{x,y,ok}], error, warning?}  // never mutates
@@ -22,17 +22,18 @@ class Game {
   update(realMs, budgetMs=6)                              // advances simulation by speed; spreads work across frames; refreshes utilities even while paused
   setSpeed(0..3) ; query(x,y) -> {title, rows:[{label,value,tone}], building, notes[]}
   save() -> plain JSON-able object ; static load(obj) -> Game
+  chooseHonour(id, opera) ; chooseWork(edificio,'a'|'b') ; setWorkPace(edificio, 0..2) ; found()   // lodi, grandi opere, inizio dopo l'editor
   setTax(sector|industry, pct) ; setFunding(dept, pct 0..120) ; setOrdinance(id,bool)
   takeLoan(amount) ; repayLoan(index) ; answerOffer(id,bool) ; triggerDisaster(type,x?,y?)
 }
-cmd = {tool, x0,y0,x1,y1, points?, text?, radius?}   // x1,y1 default to x0,y0. 'place' anchors the footprint NW at x0,y0
+cmd = {tool, x0,y0,x1,y1, points?, text?, radius?, turn?}   // x1,y1 default to x0,y0. 'place' anchors the footprint NW at x0,y0
 ```
 Eventi: `tiles` {x0,y0,x1,y1} (rete/zone/alberi/hazard cambiati), `terrain` {x0,y0,x1,y1}, `building` {op:'add'|'remove'|'change', b}, `day`, `month`, `year`,
 `fields` (mappe dati aggiornate), `news` {id,date,headline,body,tone,x?,y?}, `edition` {date,articles[]}, `toast` {text,tone}, `disaster` {phase:'start'|'move'|'end', d}, `offer` {id,title,text,x?,y?},
-`unlock` {what}, `achievement` {id,name}, `speed`, `funds`, `dispatch`, `scenario` {status}, `gameover`, `weather`,
-`link` {side,kind,name} (nuovo collegamento con un vicino), `signs`, `policy` {kind,key,value}, `command` {tool,cost}, `editor`.
+`unlock` {what}, `achievement` {id,name}, `speed`, `funds`, `dispatch`, `scenario` {status}, `honour` {proposta}, `work` {kind,phase,building}, `gameover`, `weather`,
+`link` {side,kind,name} (collegamento con un vicino che si apre: strada e ferrovia solo quando ci passano davvero le merci, cioè portano a un edificio o a una stazione; anche se ad aprirlo è una casa cresciuta dopo), `signs`, `policy` {kind,key,value}, `command` {tool,cost}, `editor`.
 
-**Annulla**: ultimi 20 comandi di costruzione, entro 30 giorni di gioco, dal più recente, con rimborso intero nel bilancio dell'anno della spesa. Un passo si può annullare solo se le caselle che aveva toccato non sono cambiate da allora (edifici cresciuti, danni, terreno mosso accanto); altrimenti `undo()` dà false con un avviso e resta possibile annullare i passi precedenti. Non si conserva nei salvataggi.
+**Annulla**: ultimi 20 comandi di costruzione, entro 30 giorni di gioco, dal più recente, con rimborso intero nel bilancio dell'anno della spesa. Lo strumento `rubble` sgombera in un solo passo tutte le macerie della città, ovunque si tocchi, e l'anteprima ne dà il costo. Zone, `dezone` e `rubble` si annullano casella per casella: ciò che nel frattempo è stato costruito resta e la sua quota non viene rimborsata. Ogni altro passo si può annullare solo se le caselle che aveva toccato non sono cambiate da allora (edifici cresciuti, danni, terreno mosso accanto); altrimenti `undo()` dà false con un avviso e resta possibile annullare i passi precedenti. Non si conserva nei salvataggi.
 **Linee**: una linea di superficie i cui estremi cadono su un edificio si ferma accanto; un edificio a metà percorso resta un ostacolo. Tram e ciclabili possono seguire la propria strada attraverso un incrocio.
 **Utenze**: dopo una modifica si aggiornano a fette (`sim.requestUtilities` / `pumpUtilities`), prima del giorno successivo; `runDays` le aggiorna in un colpo solo.
 **Salvataggio**: `meta` {name,mayor,year,month,day,population,funds,size,scenario,sandbox,difficulty} riassume la città senza leggere il resto.
@@ -49,9 +50,9 @@ weather{type,temp,wind,season}, active disasters[], units{police,fire,medic: [{x
 4. **Traffico** da viaggi casa-lavoro reali (campionati) con scelta del mezzo, congestione, rumore/inquinamento.
 5. **Utenze**: centrali che invecchiano ed esplodono/vanno sostituite, resa eolica/solare col meteo, distacchi se manca potenza; acqua con stagioni, torri; rifiuti.
 6. **Servizi**: polizia, carcere, pompieri, sanità, scuola, università, cultura, finanziamento per settore, scioperi se tagliato troppo.
-7. **Popolazione**: piramide d'età, istruzione, aspettativa di vita, occupazione; 11 settori industriali con domanda esterna variabile per anno e tasse dedicate.
-8. **Economia**: bilancio annuale con proiezione per voce, autobilancio, tasse, 25 ordinanze, prestiti con interesse in base al merito, accordi coi vicini (energia/acqua/rifiuti), commissariamento dopo debito prolungato.
-9. **Consiglieri** (5, originali), petizioni/offerte, sondaggio di gradimento con problemi principali, giornale cittadino generato, traguardi, premi, habitat.
+7. **Popolazione**: piramide d'età, istruzione, aspettativa di vita, occupazione; 9 mestieri industriali con domanda esterna variabile per anno e tasse dedicate.
+8. **Economia**: bilancio annuale con proiezione per voce, autobilancio, tasse, 27 ordinanze, prestiti con interesse in base al merito, accordi coi vicini (energia/acqua/rifiuti), commissariamento dopo debito prolungato.
+9. **Consiglieri** (5, originali), petizioni/offerte, sondaggio di gradimento con problemi principali, giornale cittadino generato, traguardi, lodi e grandi opere (vedi [`DESIGN.md`](DESIGN.md)).
 10. **Disastri** (14) con propagazione vera, unità d'emergenza da inviare, attivabili/disattivabili.
 11. **Anni e tecnologia** 1900-2150+, sblocchi annunciati. **Meteo e stagioni**, giorno/notte.
 12. **Scenari** (≥6 originali con obiettivi e scadenza), partita libera, sandbox. Tutorial breve.

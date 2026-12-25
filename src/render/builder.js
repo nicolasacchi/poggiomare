@@ -1,6 +1,7 @@
 // Small procedural modelling kit. Everything in the city is made with it: no external assets.
 // Vertex layout (shared by every model so all of them fit in one BatchedMesh):
 //   position f32x3, normal i8x4n, uv f32x2, aCol u8x4n (sRGB + material id), aAcc u8x4n (sRGB accent + style)
+import { HEIGHT_SCALE as HS } from '../core/constants.js';
 import { BufferGeometry, BufferAttribute, Box3, Vector3, Sphere } from 'three';
 
 export const M = {
@@ -220,7 +221,8 @@ export class Builder {
   // remembers where smoke (kind 0) or steam (kind 1) comes out
   smokeAt(x, y, z, r, kind = 0) { const q = this._x(x, y, z); (this.smoke ??= []).push([q[0], q[1], q[2], r * this.sc, kind]); return this; }
   get tris() { return this.i.length / 3; }
-  geometry() {
+  /** above: for what is drawn in map coordinates, a function (x, y, z) => height above the ground; wind, lamps and shade need it. */
+  geometry(above = null) {
     const g = new BufferGeometry(), nv = this.p.length / 3;
     const n8 = new Int8Array(nv * 4), c8 = new Uint8Array(this.c), a8 = new Uint8Array(this.a);
     for (let i = 0; i < nv; i++) for (let k = 0; k < 3; k++) n8[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, this.n[i * 3 + k])) * 127);
@@ -229,6 +231,7 @@ export class Builder {
     g.setAttribute('uv', new BufferAttribute(new Float32Array(this.t), 2));
     g.setAttribute('aCol', new BufferAttribute(c8, 4, true)); g.setAttribute('aAcc', new BufferAttribute(a8, 4, true));
     g.setIndex(new BufferAttribute(new Uint32Array(this.i), 1));
+    if (above) { const h = new Float32Array(nv); for (let i = 0; i < nv; i++) h[i] = above(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); g.setAttribute('aG', new BufferAttribute(h, 1)); }
     const bb = new Box3(); for (let i = 0; i < pos.length; i += 3) bb.expandByPoint(_v.set(pos[i], pos[i + 1], pos[i + 2]));
     if (!nv) bb.set(new Vector3(), new Vector3());
     g.userData.smoke = this.smoke || null; g.boundingBox = bb; g.boundingSphere = bb.getBoundingSphere(new Sphere());
@@ -236,6 +239,8 @@ export class Builder {
   }
 }
 const _v = new Vector3();
+/** Height of the bare ground at a point of the map, without allocating anything. */
+export function groundAt(w, x, z) { const n = w.size, m = n + 1, H = w.height, X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), i = Z * m + X; return ((H[i] * (1 - u) + H[i + 1] * u) * (1 - v) + (H[i + m] * (1 - u) + H[i + m + 1] * u) * v) * HS; }
 /** Nothing to see, but with the attributes of the real thing: three.js picks a shader by them, and the shaders are compiled before the shapes exist. */
 export function blankGeometry() { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(9), 3)); g.setIndex([0, 1, 2]); g.boundingSphere = new Sphere(); return g; }
 // true when a face is too small to matter from afar

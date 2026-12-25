@@ -3,7 +3,7 @@ import { Game } from '../src/core/game.js';
 import { api } from '../src/ui/bridge.js';
 import { SERIES_INFO } from '../src/ui/panels/city.js';
 import { HISTORY_KEYS } from '../src/core/sim/state.js';
-import { STEPS, measure } from '../src/ui/tutorial.js';
+import { STEPS, planFor, measure } from '../src/ui/tutorial.js';
 import { parseImport, wrapExport } from '../src/ui/store.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 
@@ -19,7 +19,7 @@ describe('ponte fra interfaccia e motore', () => {
   it('misura gli obiettivi dello scenario', () => { for (const q of scen.state.scenario.goals) { const r = api.goal(scen, q); expect(r.text).toBeTruthy(); expect(r.progress).toBeGreaterThanOrEqual(0); expect(r.progress).toBeLessThanOrEqual(1); expect(r.done).toBe(r.progress === 1); } });
   it('elenca almeno sei scenari con obiettivi leggibili', () => { expect(api.scenarios().length).toBeGreaterThanOrEqual(6); for (const s of api.scenarios()) for (const g of s.goals) expect(api.goalText(g)).not.toMatch(/undefined/); });
   it('chiede preventivi ai vicini senza errori', () => { for (let i = 0; i < 4; i++) for (const k of ['power', 'water', 'waste']) for (const d of ['buy', 'sell']) { const q = api.quote(demo, i, k, d); expect(q.ok || typeof q.error === 'string').toBeTruthy(); } });
-  it('la guida parte da zero e riconosce una città avviata', () => { const a = { ...measure(empty), camera: 0, budget: false }, b = { ...measure(demo), camera: 99, budget: true }; expect(STEPS.filter(s => s.done(a))).toHaveLength(0); expect(STEPS.filter(s => !s.done(b)).map(s => s.id)).toEqual([]); });
+  it('la guida parte da zero e riconosce una città avviata', () => { const a = { ...measure(empty), camera: 0, budget: false, asked: false }, b = { ...measure(demo), camera: 1, budget: true, asked: true }, first = { ...a, rubble: 9 }; expect(STEPS.filter(s => s.id !== 'rubble' && s.done(a, a))).toHaveLength(0); expect(STEPS.filter(s => !s.done(b, first)).map(s => s.id)).toEqual([]); });
   it('esporta e reimporta la stessa città', () => { const g = Game.load(parseImport(wrapExport(demo.save()))); expect(g.state.population).toBe(demo.state.population); expect(g.world.buildings.size).toBe(demo.world.buildings.size); });
 });
 

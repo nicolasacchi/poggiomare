@@ -4,13 +4,14 @@ import { Mesh, Group } from 'three';
 import { NET, HAZ, ZONE, WATER, HEIGHT_SCALE as HS } from '../core/constants.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { cityMaterial } from './materials.js';
-import { Builder, M, blankGeometry, shade } from './builder.js';
+import { Builder, M, blankGeometry, groundAt, shade } from './builder.js';
+import { lowered, quayY } from './basins.js';
 import { P, tree, bench, umbrella, boat, lamp } from './kit.js';
 
 export const PATCH = 24;
 const h2 = (x, y, k) => { let h = Math.imul(x + 374761, 668265263) ^ Math.imul(y + 1274126, 2147483647) ^ Math.imul(k + 97, 1597334677); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const WAYS = NET.ROAD | NET.HIGHWAY | NET.RAIL | NET.TRAM | NET.BIKE | NET.RAMP, SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const PUBLIC = new Set(['service', 'leisure', 'reward', 'habitat', 'water']), STONES = [0xd6c199, 0xcfb78c, 0xdcc9a6], BUNT = [0xd8517d, 0xefb93c, 0x3aa39b, 0xf7f3ea, 0xe58a3a], CLOTH = [0xf7f3ea, 0x8fc0c8, 0xf0c060, 0xf7f3ea, 0xd9775a, 0xb9cfa6];
+const PUBLIC = new Set(['service', 'leisure', 'honour', 'great', 'water']), STONES = [0xd6c199, 0xcfb78c, 0xdcc9a6], BUNT = [0xd8517d, 0xefb93c, 0x3aa39b, 0xf7f3ea, 0xe58a3a], CLOTH = [0xf7f3ea, 0x8fc0c8, 0xf0c060, 0xf7f3ea, 0xd9775a, 0xb9cfa6];
 export const KINDS = ['main', 'summer', 'feast'];
 
 /** Height of the ground outside each stretch of a building's sides: [{side, k, x0, z0, x1, z1, lo, drop, road}] for the stretches that stand above it. */
@@ -27,7 +28,7 @@ const cat = b => BUILDINGS[b.type]?.cat || BUILDINGS[b.type]?.category || BUILDI
 
 export class Grounds {
   constructor(world, U, scene, terrain) {
-    this.world = world; this.terrain = terrain; this.nc = Math.ceil(world.size / PATCH); this.mat = cityMaterial(U, 'PLAIN'); this.group = new Group(); this.group.name = 'grounds'; scene.add(this.group); this.sets = KINDS.map(() => []); this.show = { main: true, summer: false, feast: false }; this.far = 60; this.off = false; this.year = 2000;
+    this.world = world; this.terrain = terrain; this.nc = Math.ceil(world.size / PATCH); this.mat = cityMaterial(U, 'LAND'); this.group = new Group(); this.group.name = 'grounds'; scene.add(this.group); this.sets = KINDS.map(() => []); this.show = { main: true, summer: false, feast: false }; this.far = 60; this.off = false; this.year = 2000;
     for (let c = 0; c < this.nc * this.nc; c++) KINDS.forEach((k, j) => { const m = new Mesh(blankGeometry(), this.mat); m.name = 'grounds_' + k; m.castShadow = k !== 'feast'; m.receiveShadow = true; m.renderOrder = -1; m.matrixAutoUpdate = m.visible = false; this.group.add(m); this.sets[j].push(m); });
     this.dirty = new Set(this.sets[0].keys()); this.keys = new Array(this.sets[0].length).fill(NaN);
   }
@@ -44,12 +45,22 @@ export class Grounds {
       const i = y * n + x, id = w.bld[i]; if (id) { const q = w.buildings.get(id); if (q && q.x === x && q.y === y) { if (!w.water[i]) this.walls(b, q); if (house(q)) this.washing(b, q); } continue; }
       if (w.water[i]) { this.mooring(b, x, y); continue; } if (w.hazard[i]) continue; const v = w.net[i];
       if (v & NET.ROAD && !(v & (NET.HIGHWAY | NET.BRIDGE | NET.TUNNEL | NET.RAMP | NET.RAIL))) { this.lane(b, fe, x, y); continue; } if (v & ~NET.WIRE) continue;
-      if (w.isFlat(x, y) && this.garden(x, y)) this.plant(b, x, y); else if (this.terrain.shoreKind(x, y) === WATER.SEA && this.free(x, y)) this.beach(su, x, y);
+      if (w.isFlat(x, y) && this.garden(x, y) && this.terrain.shoreKind(x, y) !== WATER.FRESH) this.plant(b, x, y); /* the rounded bank of a pond takes part of the tile */ else if (this.terrain.shoreKind(x, y) === WATER.SEA && this.free(x, y)) this.beach(su, x, y);
     } }
     yield;
-    [b, su, fe].forEach((k, j) => { const m = this.sets[j][c]; m.geometry.dispose(); m.geometry = k.i.length ? k.geometry() : blankGeometry(); m.userData.full = k.i.length > 0; }); this.stale = true;
+    [b, su, fe].forEach((k, j) => { const m = this.sets[j][c]; m.geometry.dispose(); m.geometry = k.i.length ? k.geometry((X, Y, Z) => Y - groundAt(w, X, Z)) : blankGeometry(); m.userData.full = k.i.length > 0; }); this.stale = true;
+  }
+  /** The land behind a lot cut down to the sea: a wall that follows the ground, with a coping. */
+  bank(b, q) {
+    const w = this.world, y0 = quayY(w), col = STONES[h2(q.x, q.y, 3) * 3 | 0], th = .05;
+    for (let s = 0; s < 4; s++) for (let k = 0; k < (s % 2 ? q.h : q.w); k++) {
+      const [nx, nz] = SIDES[s], x0 = s === 1 ? q.x + q.w : q.x + (s === 3 ? 0 : k), z0 = s === 2 ? q.y + q.h : q.y + (s === 0 ? 0 : k), x1 = s % 2 ? x0 : x0 + 1, z1 = s % 2 ? z0 + 1 : z0, a = w.corner(x0, z0) * HS, c = w.corner(x1, z1) * HS; if (Math.max(a, c) < y0 + .03) continue;
+      const m = b.far ? 1 : 4, X = t => x0 + (x1 - x0) * t, Z = t => z0 + (z1 - z0) * t; for (let i = 0; i < m; i++) { const t0 = i / m, t1 = (i + 1) / m, h0 = a + (c - a) * t0, h1 = a + (c - a) * t1, hm = Math.max(h0, h1); if (hm < y0 + .03) continue; const cx = X((t0 + t1) / 2) - nx * th / 2, cz = Z((t0 + t1) / 2) - nz * th / 2, L = 1 / m; b.box(cx, y0 - .5, cz, s % 2 ? th : L, hm + .5 - y0, s % 2 ? L : th, col, { mat: M.STONE }); b.box(cx, hm, cz, s % 2 ? th + .03 : L, .03, s % 2 ? L : th + .03, P.trim); }
+      const e = h2(x0, z0, 5 + s); if (e < .6 && Math.min(a, c) > y0 + .2) b.blob(X(.2 + e) - nx * .07, Math.min(a, c) - .12, Z(.2 + e) - nz * .07, .08, .16, 7, e < .3 ? P.bloom : P.hedge, { mat: M.EVERGREEN, rings: 3 });
+    }
   }
   walls(b, q) {
+    if (lowered(this.world, q)) return this.bank(b, q);
     const T = terraces(this.world, q); if (!T.length) return; const col = STONES[h2(q.x, q.y, 3) * 3 | 0]; let stair = false;
     for (const t of T) {
       const [nx, nz] = SIDES[t.side], cx = (t.x0 + t.x1) / 2 - nx * .018, cz = (t.z0 + t.z1) / 2 - nz * .018, along = t.side % 2 === 0, y0 = t.lo - .12, H = t.Y + .02 - y0; const bar = (y, h, th, len, c, o) => b.box(cx, y, cz, along ? len : th, h, along ? th : len, c, o);

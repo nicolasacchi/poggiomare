@@ -4,7 +4,7 @@ import { SECTOR_INFO } from './sim/industry.js';
 import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { BUDGET_LINES } from './sim/economy.js';
 import { WHY_TEXT } from './sim/growth.js';
-import { ZONE_SECTOR } from './constants.js';
+import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
 import { fmt, florins, elide, at } from './sim/util.js';
 
 export const ADVISORS = [
@@ -27,13 +27,13 @@ export function councilReport(game) {
 
   // --- accounts
   if (s.commissioner) say(conti, 10, 'bad', `Il commissario resta finché il saldo non torna positivo: oggi siamo a ${florins(s.funds)}.`, { panel: 'budget' });
-  else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed === 1 ? 'un mese' : `${s.monthsInRed} mesi`}. A dodici arriva il commissario.`, { panel: 'budget' });
+  else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed === 1 ? 'un mese' : `${s.monthsInRed} mesi`}. A ${DIFFICULTY[s.difficulty].patience[0]} arriva il commissario.`, { panel: 'budget' });
   if (net < 0 && pop > 100) { const [k, v] = worst(sim.proj.expense)[0] || []; const months = s.funds > 0 ? Math.floor(s.funds / (-net / 12)) : 0; say(conti, net < -income * 0.2 ? 8 : 6, 'bad', `Perdiamo ${florins(-net)} l'anno${s.funds > 0 ? ` ${months > 48 ? 'ma la cassa regge ancora per anni' : months < 2 ? 'e la cassa è quasi vuota' : `e la cassa dura circa ${months} mesi`}` : ''}.${k ? ` Voce più pesante: ${BUDGET_LINES.expense[k].toLowerCase()}, ${florins(v)}.` : ''}`, { panel: 'budget' }); }
-  if (s.taxes.R > 9) say(conti, 5, 'bad', `Le tasse residenziali ${at(s.taxes.R)}% frenano gli arrivi: sotto il 9% la domanda respira.`, { panel: 'budget' });
-  else if (net < 0 && s.taxes.R <= 7) say(conti, 4, 'neutral', `Un punto di tassa residenziale vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno.`, { panel: 'budget' });
-  if (debt > 0) { const dear = s.loans.reduce((a, l) => l.rate > a.rate ? l : a, s.loans[0]); say(conti, s.funds > dear.remaining * 1.6 ? 5 : 1, 'neutral', s.funds > dear.remaining * 1.6 ? `Possiamo estinguere il prestito ${at(dear.rate)}%: mancano ${florins(dear.remaining)}.` : `Debito residuo ${florins(debt)}, merito di credito ${s.creditRating}.`, { panel: 'loans' }); }
+  if (s.taxes.R > 13) say(conti, 5, 'bad', `Le tasse sulle case ${at(s.taxes.R)}% frenano gli arrivi: sotto il 13% la domanda respira.`, { panel: 'budget' });
+  else if (net < 0 && s.taxes.R <= NEUTRAL_TAX) say(conti, 4, 'neutral', `Un punto di tassa sulle case vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno.`, { panel: 'budget' });
+  if (debt > 0) { const dear = s.loans.reduce((a, l) => l.rate > a.rate ? l : a, s.loans[0]); say(conti, s.funds > dear.remaining * 1.6 ? 5 : 1, 'neutral', s.funds > dear.remaining * 1.6 ? `Possiamo estinguere il prestito ${at(dear.rate)}%: mancano ${florins(dear.remaining)}.` : `Debito residuo ${florins(debt)}, credito ${s.creditRating}.`, { panel: 'loans' }); }
   if (net > 0 && s.funds > income * 1.5 && pop > 1000) say(conti, 3, 'good', `Avanzo di ${florins(net)} l'anno e ${florins(s.funds)} in cassa: è il momento di investire.`);
-  for (const [k, v] of Object.entries(s.industries)) if (v.size > 60 && v.demand < 0.6 && (s.taxes.industries[k] ?? 7) > 5) { say(conti, 3, 'neutral', `Il settore ${SECTOR_NAMES[k].toLowerCase()} soffre: una tassa più bassa salverebbe una parte dei suoi posti, oggi ${fmt(v.size)}.`, { panel: 'industry' }); break; }
+  for (const [k, v] of Object.entries(s.industries)) if (v.size > 60 && v.demand < 0.6 && (s.taxes.industries[k] ?? NEUTRAL_TAX) > 7) { say(conti, 3, 'neutral', `Il settore ${SECTOR_NAMES[k].toLowerCase()} soffre: una tassa più bassa salverebbe una parte dei suoi posti, oggi ${fmt(v.size)}.`, { panel: 'industry' }); break; }
 
   // --- works, power, water, roads
   if (s.totalDays < (s.blackoutUntil || 0)) say(opere, 9, 'bad', 'Le centrali sono ferme per il guasto: la corrente torna appena i tecnici finiscono.', { overlay: 'power' });
@@ -46,6 +46,11 @@ export function councilReport(game) {
   if (T.congestion > 0.3) say(opere, 6, 'bad', `Strade cariche in media ${at(Math.round(100 * T.congestion))}%. ${s.year < 1930 ? 'Un tram o una seconda via aiuterebbero.' : 'Autobus, tram o metropolitana toglierebbero auto dagli incroci.'}`, { overlay: 'traffic' });
   else if (T.avgCommute > 38) say(opere, 5, 'neutral', `Si impiegano ${Math.round(T.avgCommute)} minuti per andare al lavoro: avvicina le zone o migliora i mezzi.`, { overlay: 'traffic' });
   if (G.uncollected > 5) say(opere, 7, 'bad', `${fmt(G.uncollected)} t di rifiuti al mese restano in strada: ${G.capacity > 0 ? `la capacità è di ${fmt(G.capacity)} t` : 'non c\'è un posto dove portarli'}.`, { overlay: 'waste' });
+  for (const q of sim.works.list()) {
+    if (q.key === 'scelta') say(opere, 8, 'neutral', `${q.name}: il cantiere aspetta una decisione.`, { panel: 'works' });
+    else if (q.key === 'cassa' || q.key === 'strada') say(opere, 7, 'bad', `${q.name}: ${q.status.toLowerCase()}.`, { panel: 'works' });
+    else if (q.key === 'braccia') say(opere, 3, 'neutral', `${q.name}: servono più braccia, i lavori vanno a rilento.`, { panel: 'works' });
+  }
   if (!sim.linkCount && pop > 1500) say(opere, 4, 'neutral', 'Una strada fino al bordo della mappa aprirebbe commerci e contratti coi vicini.');
 
   if (s.strikes.transport) say(opere, 9, 'bad', `Sciopero: ${DEPT_NAMES.transport.toLowerCase()}. I fondi sono ${at(s.funding.transport)}%.`, { panel: 'budget' });
@@ -67,13 +72,15 @@ export function councilReport(game) {
   if (want[1] > 0.35) say(terra, pop < 200 ? 9 : 5, 'good', `C'è forte richiesta di ${name[want[0]]}. ${sim.freeLots[want[0]] < 6 ? 'I lotti liberi sono quasi finiti: apri nuove zone.' : `Restano ${sim.freeLots[want[0]]} caselle libere: controlla strada e corrente.`}`, { overlay: 'zones' });
   for (const k of ['I', 'C']) if (D[k] > 0.3 && sim.freeLots[k] >= 30) {                                   // room and orders, but nobody lives nearby
     const { zone, bld } = game.world; let free = 0, idle = 0; for (let i = 0; i < zone.length; i++) if (!bld[i] && ZONE_SECTOR[zone[i]] === k) { free++; if (sim.traffic.labour(i) < 0.35) idle++; }
-    if (idle > free * 0.4) { say(terra, 7, 'neutral', `${fmt(idle)} ${k === 'I' ? 'lotti industriali restano vuoti' : 'lotti commerciali restano vuoti'}: nei dintorni manca chi ci lavori. Avvicina le case o migliora i mezzi.`, { overlay: 'zones' }); break; }
+    if (idle > free * 0.4) { say(terra, 7, 'neutral', `${fmt(idle)} ${k === 'I' ? 'lotti per officine restano vuoti' : 'lotti per botteghe restano vuoti'}: nei dintorni manca chi ci lavori. Avvicina le case o migliora i mezzi.`, { overlay: 'zones' }); break; }
   }
+  if (s.honours.proposals.length) say(terra, 8, 'good', 'La città ha meritato una lode: c\'è un\'opera da scegliere fra tre.', { panel: 'honours' });
+  else if (pop > 3000 && s.averages.sea > 0 && s.averages.sea < 0.55) say(terra, 5, 'bad', s.year < 1928 ? 'Il mare davanti alla città è torbido: allontana le fabbriche dalla riva.' : 'Il mare davanti alla città è torbido: un depuratore e meno fabbriche sulla riva lo salverebbero.', { overlay: 'pollution' });
   const b = worst(sim.blame)[0];
   if (sim.abandonRate > 0.03 && b) say(terra, 7, 'bad', `${cap(elide(Math.round(sim.abandonRate * 100)))}% degli edifici è vuoto. Motivo principale: ${WHY_TEXT[b[0]] || b[0]}.`, { overlay: 'growth' });
   if (A.pollution > 45) say(terra, 6, 'bad', `L'aria nei quartieri è pesante (indice ${Math.round(A.pollution)} su 255). Alberi, depuratori e industrie più lontane aiutano.`, { overlay: 'pollution' });
   if (A.value > 0 && pop > 300) say(terra, 1, 'neutral', `Valore medio dei terreni: ${Math.round(A.value)} su 255.`, { overlay: 'value' });
-  if (s.eq > 85 && s.year > 1975 && s.industries.siderurgia.size + s.industries.chimica.size > 200 && !s.ordinances.clean_air) say(terra, 3, 'neutral', 'I limiti alle emissioni ridurrebbero lo smog e spingerebbero l\'industria pulita.', { panel: 'ordinances' });
+  if (s.eq > 85 && s.year > 1975 && s.industries.fonderie.size + s.industries.saponi.size > 200 && !s.ordinances.camini) say(terra, 3, 'neutral', 'L\'ordinanza «Camini in ordine» ridurrebbe lo smog e spingerebbe l\'industria pulita.', { panel: 'ordinances' });
 
   if (s.strikes.parks) say(terra, 9, 'bad', `Sciopero: ${DEPT_NAMES.parks.toLowerCase()}. I fondi sono ${at(s.funding.parks)}%.`, { panel: 'budget' });
 
@@ -84,9 +91,9 @@ export function councilReport(game) {
   if (A.fireRisk > 80) say(sicur, 5, 'bad', s.weather.season === 'summer' && s.weather.wetness < 0.4 ? 'Estate secca: il rischio d\'incendio è alto.' : 'Il rischio d\'incendio è alto nelle aree industriali.', { overlay: 'fireRisk' });
   for (const d of ['police', 'fire']) if (s.strikes[d]) say(sicur, 9, 'bad', `Sciopero: ${DEPT_NAMES[d].toLowerCase()}. In caso di emergenza saremo soli.`, { panel: 'budget' });
   if (s.disasters.length) say(sicur, 10, 'bad', 'Emergenza in corso: invia le squadre dove serve.');
-  if (pop > 15000 && !sim.services.prison && A.crime > 35) say(sicur, 4, 'neutral', 'Un penitenziario renderebbe più efficaci le stazioni di polizia.');
+  if (pop > 15000 && !sim.services.prison && A.crime > 35) say(sicur, 4, 'neutral', 'Un penitenziario renderebbe più efficaci i posti di polizia.');
 
-  const calm = ['I conti sono in ordine.', 'Reti e strade reggono bene.', 'La città sta bene e studia.', 'I quartieri crescono con equilibrio.', 'Notte tranquilla, squadre pronte.'];
+  const calm = ['I conti sono in ordine.', 'Reti e strade reggono bene.', 'La città sta bene e studia.', 'I quartieri crescono con garbo.', 'Notte tranquilla, squadre pronte.'];
   out.forEach((a, i) => { a.tips.sort((x, y) => y.priority - x.priority); a.tips = a.tips.slice(0, 5); const t = a.tips[0]; a.mood = !t || t.priority < 4 || t.tone === 'good' ? 1 : t.tone === 'bad' && t.priority >= 6 ? -1 : 0; a.headline = t && t.priority >= 3 ? t.text : calm[i]; });
   return out;
 }

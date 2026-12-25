@@ -69,7 +69,7 @@ export class Traffic {
       if (h && h !== 6) m = 0;                       // fires, floods and rubble close the way
       mask[i] = m;
       if (v & (NET.BRIDGE | NET.TUNNEL)) { const sp = spanAt(world, i % n, (i / n) | 0); if (sp) this.axis[i] = sp.axis ? 2 : 1; }
-      if ((i & 8191) === 8191) yield;
+      if ((i & 2047) === 2047) yield;
     }
     this.stations = 0;
     for (const b of world.buildings.values()) {
@@ -82,9 +82,9 @@ export class Traffic {
           const i = y * n + x;
           if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r && mask[i] & (1 << ROAD) && net[i] & NET.ROAD) { mask[i] |= 1 << BUS; board[i] |= 1 << BUS; }
         }
-        this.stations++; continue;
+        if ((++this.stations & 15) === 0) yield; continue;
       }
-      this.stations++; this.path(b);
+      this.stations++; this.path(b); if ((this.stations & 15) === 0) yield;
       for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
         const i = y * n + x;
         mask[i] |= 1 << WALK;
@@ -109,7 +109,7 @@ export class Traffic {
           const j = yy * n + xx;
           if (access[j] < 0 && !water[j]) { access[j] = access[i]; q[tail++] = j; }
         }
-        if ((k & 2047) === 2047) yield;
+        if ((k & 511) === 511) yield;
       }
       from = to; to = tail;
     }
@@ -119,7 +119,7 @@ export class Traffic {
   *begin() {
     yield* this.graph();
     const { sim, N } = this, { world, state } = sim, T = sim.eff.transport;
-    this.jobs.fill(0); this.sink.fill(0); this.flow.fill(0); this.foot.fill(0); yield;
+    this.jobs.fill(0); this.sink.fill(0); yield; this.flow.fill(0); this.foot.fill(0); yield;
     this.origins.length = this.cum.length = 0;
     let workers = 0, jobs = 0, k = 0; const share = sim.workShare;
     for (const b of world.buildings.values()) {
@@ -128,9 +128,9 @@ export class Traffic {
       const j = d.sector === 'C' || d.sector === 'I' ? capacityOf(b, d) * (d.sector === 'I' ? sim.automation : 1) : d.jobs || 0;
       if (j > 0) { const a = this.accessOf(b); if (a >= 0) { this.jobs[a] += j; jobs += j; } }
       if (d.cat === 'port' || (b.type === 't_rail' && b.powered)) { const a = this.accessOf(b); if (a >= 0) this.sink[a] = 1; }
-      if ((++k & 1023) === 0) yield;
+      if ((++k & 127) === 0) yield;
     }
-    this.left.set(this.jobs);
+    yield; this.left.set(this.jobs);
     for (let s = 0; s < 4; s++) {
       const nb = state.neighbors[s]; let e = 0;
       if (sim.linkTile.road[s] >= 0) { e += Math.min(nb.population * 0.05, 1500); this.sink[sim.linkTile.road[s]] = 1; }
@@ -288,7 +288,7 @@ export class Traffic {
       let q = 0;
       if (a >= 0) { const r = this.search(a, 1, true, 0); if (r.end >= 0) { q = clamp01(1.05 - r.cost / 800); this.trace(r.end, (b.people || 0) * 0.35 * stepN, 0); } }
       b.freight = b.freight === undefined ? q : b.freight * 0.6 + q * 0.4;
-      if ((k & 1) === 1) yield;
+      yield;
     }
   }
   /** New positions opened since the last count: the next employer looks at a district that is already a little emptier. */
@@ -327,16 +327,17 @@ export class Traffic {
         traffic[i] = Math.round(traffic[i] * 0.45 + now * 0.55); sum += traffic[i]; cnt++;
       } else traffic[i] = 0;
       this.footfall[i] = this.footfall[i] * 0.5 + this.foot[i] * 0.5;
-      if ((i & 8191) === 8191) yield;
+      if ((i & 2047) === 2047) yield;
     }
     const ok = stat.trips - stat.isolated - stat.jobless, T = state.transport;
     // Positions filled, read on overlapping 24x24 districts: a sampled trip stands for many commuters who spread over
     // neighbouring workplaces, so single tiles would be noise.
     const n = this.n, S = 8, m = Math.ceil(n / S), cj = this.cj || (this.cj = new Float32Array(m * m)), cl = this.cl || (this.cl = new Float32Array(m * m));
     cj.fill(0); cl.fill(0); const [homes, trips, tripN, ships, shipN] = [0, 0, 0, 0, 0].map(() => new Float32Array(m * m));
-    for (let i = 0; i < N; i++) if (this.jobs[i]) { const c = ((i / n / S) | 0) * m + ((i % n) / S | 0); cj[c] += this.jobs[i]; cl[c] += this.left[i]; }
-    yield;
+    for (let i = 0; i < N; i++) { if (this.jobs[i]) { const c = ((i / n / S) | 0) * m + ((i % n) / S | 0); cj[c] += this.jobs[i]; cl[c] += this.left[i]; } if ((i & 4095) === 4095) yield; }
+    yield; let seen = 0;
     for (const b of world.buildings.values()) {
+      if ((++seen & 127) === 0) yield;
       const d = defOf(b.type); if (!d) continue; const at = ((b.y / S) | 0) * m + (b.x / S | 0);
       if ((d.sector === 'R' || d.housing) && b.people) { homes[at] += b.people * sim.workShare; if (b.commute !== undefined) { trips[at] += b.commute; tripN[at]++; } }
       if (d.sector !== 'C' && d.sector !== 'I') continue; if (d.sector === 'I' && !b.abandoned && b.freight !== undefined) { ships[at] += b.freight; shipN[at]++; }

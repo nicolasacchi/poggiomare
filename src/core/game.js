@@ -1,24 +1,27 @@
 // Game facade: the only object UI, renderer and simulation talk to.
 import { World } from './world.js';
-import { SIZES, DIFFICULTY, DAY_MS, SPEEDS, NET, UNDER, WATER, HAZ, ZONE, HEIGHT_SCALE, INDUSTRY_SECTORS } from './constants.js';
+import { SIZES, DIFFICULTY, DAY_MS, SPEEDS, NET, UNDER, WATER, HAZ, ZONE, HEIGHT_SCALE, INDUSTRY_SECTORS, ERAS, MAX_TAX } from './constants.js';
 import { BUILDINGS, TOOLS, ORDINANCES, DISASTERS, GROW, buildingDef } from './catalog.js';
 import { RNG } from './rng.js';
 import { Emitter } from './emitter.js';
 import { spanAt } from './networks.js';
 import { Draft, generateTerrain, normalizeTerrainOpts, recomputeSea, slopesValid } from './terrain.js';
-import { planCommand, applyDraft, revertJournal, toolLock, siteError, stageBuilding, cleanText } from './commands.js';
+import { florins } from './sim/util.js';
+import { planCommand, applyDraft, revertJournal, revertTiles, toolLock, siteError, stageBuilding, turned, SITE_WATER, cleanText } from './commands.js';
 import { Disasters } from './disasters.js';
 import { saveGame, loadGame } from './save.js';
 import { diagnose } from './inspect.js';
+import { settle, eraOf } from './eras.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
 export const UNDO_LIMIT = 20, UNDO_DAYS = 30;
 const UTIL_PATIENCE = 250; // ms a refresh may be restarted by new edits before it is completed in one go
 const DEPT_KEYS = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks'];
-const ZONE_NAMES = ['Nessuna', 'Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'];
+const ZONE_NAMES = ['Nessuna', 'Case basse', 'Case alte', 'Botteghe', 'Uffici e negozi', 'Officine', 'Fabbriche', 'Porto', 'Aeroporto'];
 const LINK_NAMES = { road: 'strada', rail: 'ferrovia', wire: 'linea elettrica', pipe: 'acquedotto' };
 const HAZ_NAMES = ['', 'Incendio', 'Macerie', 'Radiazioni', 'Allagamento', 'Sommossa', 'Nube tossica', 'Lava'];
+const paints = t => !!t.zone || t.id === 'dezone' || t.id === 'rubble'; // steps made of single tiles, see undo()
 const pct = v => Math.round(v / 2.55);
 const nf = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -27,12 +30,12 @@ export class Game {
   /** Internal: use Game.create or Game.load. */
   constructor(world, state, rng) {
     this.world = world; this.state = state; this.rng = rng;
-    this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false;
-    this.utilSince = 0; this.linksBefore = null; // refresh in progress (start time) and the neighbours' links before the edits it covers
+    this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false; this.pendingEra = null;
+    this.utilSince = 0; this.linked = null; // refresh in progress (start time) and the links with the neighbours the player already knows of
     this.disasters = new Disasters(this);
     this.sim = new Sim(this);
     this.on('month', () => monthlyScenario(this));
-    this.on('day', () => { while (this.undoStack.length && !this.undoable(this.undoStack[0])) this.undoStack.shift(); });
+    this.on('day', () => { this.announceLinks(); while (this.undoStack.length && !this.undoable(this.undoStack[0])) this.undoStack.shift(); });
   }
 
   static create(opts = {}) {
@@ -41,18 +44,18 @@ export class Game {
     const o = { ...opts, ...(scenario ? { size: scenario.size, year: scenario.year, difficulty: scenario.difficulty, seed: scenario.seed, terrain: scenario.terrain, name: opts.name || scenario.city, sandbox: false } : {}) };
     const size = SIZES[o.size] ? o.size : Object.keys(SIZES).find(k => SIZES[k] === o.size) || 'medium';
     const seed = o.seed === undefined || o.seed === null || o.seed === '' ? 1 : typeof o.seed === 'number' ? o.seed : String(o.seed).slice(0, 40);
-    const year = Number.isInteger(o.year) ? Math.max(1900, Math.min(2300, o.year)) : 1950;
+    const era = scenario ? null : eraOf(o.era), year = Number.isInteger(o.year) ? Math.max(1900, Math.min(2300, o.year)) : era?.year ?? 1949;
     const terrain = normalizeTerrainOpts(o.terrain);
     const world = new World(SIZES[size]);
     generateTerrain(world, terrain, seed);
-    const state = createInitialState({ size, seed, year, difficulty: DIFFICULTY[o.difficulty] ? o.difficulty : 'normal', name: cleanText(o.name, 40) || 'Poggiomare', mayor: cleanText(o.mayor, 40) || 'Sindaco', terrain, sandbox: !!o.sandbox, scenario: scenario?.id ?? null });
+    const state = createInitialState({ size, seed, year, difficulty: DIFFICULTY[o.difficulty] ? o.difficulty : 'normal', name: cleanText(o.name, 40) || 'Poggiomare', mayor: cleanText(o.mayor, 40) || 'Sindaco', terrain, sandbox: !!o.sandbox, scenario: scenario?.id ?? null, era: era?.id ?? null, ahead: era?.ahead });
     state.terrain = terrain; state.size = size; state.seed = seed; state.editor = false;
     state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
     const game = new Game(world, state, new RNG('partita:' + seed));
-    if (scenario) setupScenario(game, scenario);
+    if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
-    game.clearUndo();
+    game.clearUndo(); game.knowLinks();
     return game;
   }
 
@@ -95,6 +98,7 @@ export class Game {
   preview(cmd) {
     const p = planCommand(this, cmd), r = { ok: p.ok, cost: p.cost, tiles: p.tiles, error: p.ok ? null : p.error };
     if (p.warning) r.warning = p.warning;
+    if (p.size) Object.assign(r, p.size);
     return r;
   }
   exec(cmd) {
@@ -102,7 +106,7 @@ export class Game {
     if (!p.ok) return { ok: false, cost: p.cost, changed: 0, error: p.error };
     if (p.action?.query) return { ok: true, cost: 0, changed: 0, error: null, query: this.query(p.tiles[0].x, p.tiles[0].y) };
     if (p.action?.dispatch) { this.disasters.dispatch(p.action.dispatch, p.action.x, p.action.y); return { ok: true, cost: 0, changed: 1, error: null }; }
-    const entry = { day: this.state.totalDays, cost: 0, year: this.state.year, journal: null, signs: null };
+    const entry = { day: this.state.totalDays, cost: 0, year: this.state.year, journal: null, signs: null, tiles: paints(TOOLS[cmd.tool]) };
     let changed = 1;
     if (p.action && 'sign' in p.action) {
       const { sign, x, y } = p.action, before = this.world.signs.map(s => ({ ...s })), at = this.world.signs.findIndex(s => s.x === x && s.y === y);
@@ -127,6 +131,15 @@ export class Game {
   undo() {
     if (!this.canUndo()) return false;
     const e = this.undoStack.pop();
+    if (e.journal && e.tiles) { // painted land goes back tile by tile: what has been built meanwhile stays, and is not refunded
+      const [back, all] = revertTiles(this, e.journal);
+      if (back) {
+        if (e.cost) this.refund({ year: e.year, cost: Math.round(e.cost * back / all) });
+        if (back < all) this.toast(`Annullato solo in parte: ${all - back === 1 ? 'una casella è cambiata' : `${nf(all - back)} caselle sono cambiate`} nel frattempo e ${all - back === 1 ? 'resta' : 'restano'} così.`);
+        this.touchUtilities(); return true;
+      }
+      this.toast('Non si può più annullare: da allora qualcosa è cambiato proprio lì', 'bad'); return false;
+    }
     if (e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter) { // only this step is lost: older ones have their own check
       this.toast('Non si può più annullare: da allora qualcosa è cambiato proprio lì', 'bad'); return false;
     }
@@ -156,14 +169,15 @@ export class Game {
    * Grown buildings may stand on ground with 1 step of difference; opts: level, variant, free (default true), and any extra fields.
    */
   addBuilding(type, x, y, opts = {}) {
-    const def = buildingDef(type), w = this.world, s = this.state;
+    let def = buildingDef(type); const w = this.world, s = this.state;
     if (!def || !Number.isInteger(x) || !Number.isInteger(y)) return null;
     const d = new Draft(w);
-    if (siteError(d, def, x, y)) return null;
+    if (opts.turn) def = turned(def);
+    if (siteError(d, def, x, y)) { const t = turned(def); if (opts.turn !== undefined || t === def || siteError(d, t, x, y)) return null; def = t; }
     let lo = 99, hi = 0;
     for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) { lo = Math.min(lo, w.minH(xx, yy)); hi = Math.max(hi, w.maxH(xx, yy)); }
-    if (hi - lo > 1) return null;
-    const { free = true, level = 1, variant, ...extra } = opts;
+    if (hi - lo > 1 && !SITE_WATER[def.terrain]) return null;
+    const { free = true, level = 1, variant, turn, ...extra } = opts;
     const cost = free ? 0 : def.cost;
     if (cost && !s.sandbox && cost > s.funds) return null;
     stageBuilding(d, type, x, y, def.w, def.h, { ...extra, level, ...(variant === undefined ? {} : { variant }) });
@@ -197,8 +211,8 @@ export class Game {
     if (this.state.speed !== v) { this.state.speed = v; this.emit('speed', v); }
     if (!v) this.acc = 0;
   }
-  /** Something that carries power, water or traffic changed. Call it right after the edit: it also remembers which neighbours were linked. */
-  touchUtilities() { this.utilDirty = true; this.linksBefore ??= (this.state.neighbors || []).map(q => ({ ...q.links })); }
+  /** Something that carries power, water or traffic changed. */
+  touchUtilities() { this.utilDirty = true; }
   /** Refreshes the utilities for at most budgetMs; true when they are up to date. Edits made meanwhile start it over, but not forever. */
   pumpUtilities(budgetMs) {
     if (!this.utilDirty && !this.utilSince) return true;
@@ -209,9 +223,17 @@ export class Game {
     return true;
   }
   get utilitiesPending() { return this.utilDirty || !!this.utilSince; }
+  /** A road or a railway counts when goods can really travel on it, a line or a pipe as soon as it reaches the border. */
+  openLinks() { return (this.state.neighbors || []).map(({ links: l }) => Object.fromEntries(Object.keys(LINK_NAMES).map(k => [k, k === 'road' || k === 'rail' ? { there: !!l?.[k], open: !!(l?.trade || l)?.[k] } : { there: !!l?.[k], open: !!l?.[k] }]))); }
+  /** Takes the links as they are, without a word: at the start of a game and after loading one. */
+  knowLinks() { this.linked = this.openLinks().map(q => Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.open]))); }
+  /** Tells once about every link that has opened, also when it is a new house beside an old road that opens it. */
   announceLinks() {
-    const before = this.linksBefore; this.linksBefore = null;
-    if (before) (this.state.neighbors || []).forEach((q, side) => { for (const k in LINK_NAMES) if (q.links?.[k] && !before[side]?.[k]) { this.emit('link', { side, kind: k, name: q.name }); this.toast(`Nuovo collegamento con ${q.name}: ${LINK_NAMES[k]}.`, 'good'); } });
+    if (!this.linked) return;
+    this.openLinks().forEach((q, side) => { for (const k in q) {
+      const known = this.linked[side], { name } = this.state.neighbors[side];
+      if (!q[k].there) known[k] = false; else if (q[k].open && !known[k]) { known[k] = true; this.emit('link', { side, kind: k, name }); this.toast(`Nuovo collegamento con ${name}: ${LINK_NAMES[k]}.`, 'good'); }
+    } });
   }
   /** The whole refresh at once. */
   refreshUtilities() { this.pumpUtilities(1e9); }
@@ -246,6 +268,11 @@ export class Game {
     this.state.editor = !!on; this.clearUndo(); this.emit('editor', this.state.editor);
     return true;
   }
+  /** Ends the shaping of the land and, when an era was chosen, sets its small beginning on it. */
+  found() {
+    this.setEditor(false); const id = this.pendingEra; this.pendingEra = null; if (!id || this.world.buildings.size) return;
+    settle(this, id); this.sim.onNewGame?.(); this.sim.recomputeUtilities?.(); this.clearUndo(); this.knowLinks();
+  }
   /** Rebuilds the map from new options; only while editing. */
   regenerate(options = {}, seed = this.state.seed) {
     if (!this.state.editor) return false;
@@ -266,7 +293,7 @@ export class Game {
 
   // ---------------------------------------------------------------- policy
   setTax(key, value) {
-    const t = this.state.taxes, v = Math.max(0, Math.min(20, Math.round((Number(value) || 0) * 2) / 2));
+    const t = this.state.taxes, v = Math.max(0, Math.min(MAX_TAX, Math.round((Number(value) || 0) * 2) / 2));
     if (key === 'R' || key === 'C' || key === 'I') {
       t[key] = v;
       if (key === 'I') for (const s of INDUSTRY_SECTORS) { t.industries[s] = v; if (this.state.industries[s]) this.state.industries[s].tax = v; }
@@ -294,8 +321,13 @@ export class Game {
   repayLoan(index) { return this.sim.repayLoan(index); }
   answerOffer(id, accept) { return this.sim.answerOffer(id, !!accept); }
   triggerDisaster(type, x, y) { return this.disasters.trigger(type, x, y); }
-  /** Total earthquake effect of ordinances, e.g. -0.45. */
-  quakeFactor() { let v = 0; for (const o of ORDINANCES) if (o.fx.quake && this.state.ordinances?.[o.id]) v += o.fx.quake; return v; }
+  /** Total earthquake effect of ordinances and works, e.g. -0.45. */
+  quakeFactor() { return this.sim.fx?.quake || 0; }
+  /** The three works proposed for a merit: picks one of them. */
+  chooseHonour(proposal, work) { return this.sim.honours.choose(proposal, work); }
+  /** Pace (0 still, 1 quiet, 2 full) and mid-way choice ('a' or 'b') of a great work. */
+  setWorkPace(id, pace) { return this.sim.works.setPace(id, pace); }
+  chooseWork(id, choice) { return this.sim.works.choose(id, choice); }
 
   // ---------------------------------------------------------------- inspect
   query(x, y) {
@@ -315,13 +347,14 @@ export class Game {
         row(g.sector === 'R' ? 'Residenti' : 'Posti di lavoro', `${nf(b.people || 0)} su ${nf(g.people[Math.max(0, Math.min(4, b.level - 1))] * n)}`);
         if (b.sector) row('Settore', b.sector[0].toUpperCase() + b.sector.slice(1));
       } else if (def.jobs) row('Addetti', nf(def.jobs));
-      if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(def.housing)}`);
+      if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(b.homes || def.housing)}`);
+      if (def.cat === 'great') this.sim.works?.describe(b, row, notes);
       if (def.power > 0) row('Potenza', `${nf(b.output ?? def.power)} di ${nf(def.power)} MW`, (b.output ?? def.power) >= def.power * 0.6 ? 'good' : 'bad');
       else if (def.power < 0) row('Corrente', b.powered ? 'Collegata' : 'Assente', b.powered ? 'good' : 'bad');
       if (def.water < 0) row('Acqua', b.watered ? 'Collegata' : 'Assente', b.watered ? 'good' : 'bad');
       if (def.water > 0) row('Acqua prodotta', nf(b.output ?? def.water));
       if (def.radius) row('Raggio di servizio', `${def.radius} caselle`);
-      if (def.upkeep) row('Mantenimento', `${nf(def.upkeep)} ƒ l'anno`);
+      if (def.upkeep) row('Mantenimento', `${florins(def.upkeep)} l'anno`);
       const age = Math.floor(this.sim.ageYears?.(b) ?? (this.state.totalDays - (b.builtDay || 0)) / 360);
       row('Età', age === 1 ? '1 anno' : `${age} anni`, def.life && age > def.life * 0.9 ? 'bad' : 'neutral');
       if (def.life) row('Vita utile', `${def.life} anni`);
@@ -333,7 +366,7 @@ export class Game {
     else if (v & NET.TUNNEL) title = v & NET.RAIL ? 'Galleria ferroviaria' : v & NET.HIGHWAY ? 'Galleria della superstrada' : 'Galleria stradale';
     else if (v & NET.RAMP) title = 'Svincolo';
     else if (v) title = [[NET.HIGHWAY, 'Superstrada'], [NET.ROAD, 'Strada'], [NET.TRAM, 'Tram'], [NET.RAIL, 'Ferrovia'], [NET.BIKE, 'Pista ciclabile'], [NET.WIRE, 'Linea elettrica']].filter(([m]) => v & m).map(([, t]) => t).join(' e ');
-    else if (w.zone[i]) title = 'Zona ' + ZONE_NAMES[w.zone[i]].toLowerCase();
+    else if (w.zone[i]) title = 'Zona: ' + ZONE_NAMES[w.zone[i]].toLowerCase();
     else title = w.trees[i] ? (w.trees[i] > 2 ? 'Bosco' : 'Alberi') : 'Terreno libero';
     if (w.hazard[i]) { row('Emergenza', HAZ_NAMES[w.hazard[i]], 'bad'); if (w.hazard[i] === HAZ.RADIATION) notes.push('La contaminazione svanisce in molti anni; la protezione civile accelera la bonifica.'); }
     if (w.zone[i] && b) row('Zona', ZONE_NAMES[w.zone[i]]);

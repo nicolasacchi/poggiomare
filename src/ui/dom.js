@@ -39,6 +39,8 @@ export const fmt = v => nf.format(Math.round(num(v)));
 export const fmt1 = v => nf1.format(num(v));
 export const money = v => `${num(v) < 0 ? '−' : ''}ƒ\u00a0${nf.format(Math.abs(Math.round(num(v))))}`;
 export const signed = v => `${num(v) >= 0 ? '+' : '−'}ƒ\u00a0${nf.format(Math.abs(Math.round(num(v))))}`;
+/** A figure with its unit, money and percentages the way they are written elsewhere. */
+export const measured = (v, unit) => unit === 'ƒ' ? money(v) : unit === '%' ? pct(v) : fmt(v) + (unit ? '\u00a0' + unit : '');
 export const compact = v => {
   v = num(v); const a = Math.abs(v);
   if (a >= 1e9) return nf1.format(v / 1e9) + ' mrd'; if (a >= 1e6) return nf1.format(v / 1e6) + ' mln';
@@ -96,4 +98,4 @@ export function roving(list, selector = '[role=tab]') {
   });
 }
 export const isPhone = () => matchMedia('(max-width: 720px), (max-height: 500px)').matches;
-export const isCoarse = () => matchMedia('(pointer: coarse)').matches;
+export const isCoarse = () => !!globalThis.matchMedia?.('(pointer: coarse)').matches;

@@ -6,6 +6,9 @@ import { ORDINANCES } from '../src/core/catalog.js';
 import { ZONE, NET } from '../src/core/constants.js';
 import { BUDGET_LINES } from '../src/core/sim/economy.js';
 import { demandTask } from '../src/core/sim/demand.js';
+import { seaTask } from '../src/core/sim/honours.js';
+import { powerTask } from '../src/core/sim/power.js';
+import { waterTask } from '../src/core/sim/water.js';
 import { councilReport } from '../src/core/advisors.js';
 import { StubGame } from './sim_stub.js';
 import { LEVERS, pull, baseCity } from '../scripts/sim_policy.mjs';
@@ -39,6 +42,15 @@ describe('utilities after an edit', () => {
     g.sim.grid.ready = false; g.sim.grid.cond.fill(0); g.sim.mains.ready = false; g.sim.mains.cond.fill(0); g.sim.recomputeUtilities(); whole = picture();
   }, 60000);
   it('reaches the same result in slices, from cache or from scratch', () => { expect(sliced.turns).toBeGreaterThan(3); expect(sliced.map).not.toBe(before); expect(sliced.map).toBe(whole); });
+});
+
+describe('the work of a day', () => {
+  let turns, tiles;
+  beforeAll(() => {
+    const g = Game.create({ size: 'large', seed: 2, year: 2000 }), sim = g.sim; buildDemoCity(g); tiles = g.world.size ** 2; const count = it => { let k = 1; while (!it.next().done) k++; return k; };
+    turns = { census: count(sim.census()), sea: count(seaTask(sim)), begin: count(sim.traffic.begin()), commit: count(sim.traffic.commit()), power: count(powerTask(sim)), water: count(waterTask(sim)) };
+  }, 60000);
+  it('is cut in pieces small enough for a frame, whatever the size of the town', () => { for (const k of ['census', 'commit']) expect(turns[k], k).toBeGreaterThan(tiles / 2048); expect(turns.sea).toBeGreaterThanOrEqual(tiles / 4096); for (const k of ['begin', 'power', 'water']) expect(turns[k], k).toBeGreaterThan(12); });
 });
 
 describe('neighbours', () => {

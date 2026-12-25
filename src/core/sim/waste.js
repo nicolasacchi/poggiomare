@@ -1,7 +1,7 @@
 // Rubbish: tonnes per month produced by lots, handled by recycling first, then incineration, then landfill.
 import { defOf, occupancy } from './shared.js';
 import { clamp01 } from './util.js';
-const LANDFILL_MONTHS = 180; // a landfill can receive its full monthly intake for fifteen years
+const LANDFILL_MONTHS = 210; // 16 tiles x 1600 m² x 9 m of heap hold seventeen years of full intake
 
 export const wasteOf = (sim, b, d) => d.g && !b.abandoned ? d.g.waste * d.w * d.h * 0.34 * (0.5 + 0.2 * (b.level || 1)) * occupancy(b, d) * sim.wasteEra * Math.max(0.2, 1 + sim.fx.waste) : (d.jobs ? d.jobs * 0.01 : 0);
 
@@ -13,7 +13,7 @@ export function* wasteTask(sim) {
   for (const b of world.buildings.values()) {
     const d = defOf(b.type);
     if (!d || d.cat !== 'waste' || b.abandoned) continue;
-    const reach = sim.hasRoad(b), works = reach && (d.waste === 120 || b.powered || b.type === 'g_incin');
+    const reach = sim.hasRoad(b), works = reach && (d.power >= 0 || b.powered);
     const age = d.life && sim.ageYears(b) > d.life ? 0.5 : 1;
     const cap = works ? d.waste * age : 0;
     if (b.type === 'g_landfill') { const room = 1 - (b.fill || 0); const c = room > 0 ? Math.min(cap, room * d.waste * LANDFILL_MONTHS) : 0; fillRate += c; sites.push(b, c, 2); }

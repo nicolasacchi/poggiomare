@@ -1,10 +1,11 @@
 // Every player command. planCommand() validates and computes the complete effect on a Draft without touching the world;
 // preview returns that plan, exec applies the very same plan. There is no second validation path.
 import { NET, UNDER, WATER, HAZ, ZONE, DIRS } from './constants.js';
-import { TOOLS, BUILDINGS, ORDINANCES, BRIDGE_MULT, buildingDef } from './catalog.js';
+import { TOOLS, BUILDINGS, BRIDGE_MULT, buildingDef, earthwork, kindOf } from './catalog.js';
 import { Draft, reshape, RESHAPE_ERRORS, tileCorners, touchesSea, neighbours, spanOf } from './terrain.js';
 import { FAMILIES, STREET, familyOf } from './networks.js';
 import { hash2 } from './rng.js';
+import { florins } from './sim/util.js';
 
 const LINE_BITS = { road: NET.ROAD, highway: NET.HIGHWAY, rail: NET.RAIL, tram: NET.TRAM, bike: NET.BIKE, wire: NET.WIRE };
 const UNDER_BITS = { pipe: UNDER.PIPE, metro: UNDER.METRO };
@@ -12,7 +13,6 @@ export const BRIDGE_MAX = { [NET.ROAD]: 26, [NET.HIGHWAY]: 40, [NET.RAIL]: 28, [
 export const TUNNEL_MAX = 32;
 export const MAX_SIGNS = 100, MAX_TREES = 4, MAX_BRUSH = 8;
 const SPECIAL = NET.BRIDGE | NET.TUNNEL;
-const nf = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 const HAZ_ERROR = {
   [HAZ.FIRE]: 'C\'è un incendio in corso', [HAZ.RADIATION]: 'Area contaminata dalle radiazioni', [HAZ.FLOOD]: 'Area allagata: attendi che l\'acqua si ritiri',
@@ -45,7 +45,7 @@ function normalize(game, cmd) {
   const x0 = cmd.x0 ?? pts?.[0].x, y0 = cmd.y0 ?? pts?.[0].y, x1 = cmd.x1 ?? pts?.at(-1).x ?? x0, y1 = cmd.y1 ?? pts?.at(-1).y ?? y0;
   if (![x0, y0, x1, y1].every(isInt) || (pts && !pts.every(p => isInt(p.x) && isInt(p.y)))) return 'Coordinate non valide';
   const radius = Math.max(0, Math.min(MAX_BRUSH, Math.floor(Number(cmd.radius) || 0)));
-  return { tool, id: cmd.tool, x0, y0, x1, y1, points: pts, text: cmd.text, radius, layer: cmd.layer === 'under' ? 'under' : tool.layer || 'surface' };
+  return { tool, id: cmd.tool, x0, y0, x1, y1, points: pts, text: cmd.text, turn: cmd.turn === undefined || cmd.turn === null ? null : !!cmd.turn, radius, layer: cmd.layer === 'under' ? 'under' : tool.layer || 'surface' };
 }
 
 /** Reasons that make a tool unavailable regardless of position; null when it can be used. Used by the UI to grey out buttons. */
@@ -54,13 +54,12 @@ export function toolLock(game, toolId) {
   if (!tool) return 'Strumento sconosciuto';
   if (s.editor) return tool.group === 'terrain' || tool.id === 'query' ? null : 'Non disponibile nell\'editor del terreno';
   if (s.over) return 'La partita è finita';
-  if ((tool.year || 0) > s.year) return `Disponibile dal ${tool.year}`;
+  if ((tool.year || 0) > s.year && !s.ahead?.includes(tool.building || tool.id)) return `Disponibile dal ${tool.year}`;
   const def = tool.building && BUILDINGS[tool.building];
   if (!def) return null;
-  if (def.offer && !s.sandbox && !(s.unlocked || []).includes(def.id)) return 'Arriva solo con una proposta da accettare';
-  if (def.unlockPop && !s.sandbox && !(s.unlocked || []).some(u => u === def.id || u === tool.id || u?.id === def.id) && (s.population || 0) < def.unlockPop) return `Serve una popolazione di ${nf(def.unlockPop)} abitanti`;
-  if (def.unique) for (const b of game.world.buildings.values()) if (b.type === def.id) return 'Ne esiste già uno in città';
-  if (def.id === 'pp_nuclear' && ORDINANCES.some(o => o.fx.noNuclear && s.ordinances?.[o.id])) return 'Vietato dall\'ordinanza «Comune denuclearizzato»';
+  if (def.unique) for (const b of game.world.buildings.values()) if (kindOf(b.type) === def.id) return 'Ne esiste già uno in città';
+  if (def.honour && !s.sandbox && !(s.unlocked || []).includes(def.id)) return 'Si ottiene con le lodi: la città sceglie una di tre opere';
+  if (def.merits && !s.sandbox && !(s.unlocked || []).includes(def.id) && (s.honours?.merits || 0) < def.merits) return `Servono ${def.merits} lodi: la città ne ha ${s.honours?.merits || 0}`;
   return null;
 }
 
@@ -76,13 +75,13 @@ export function planCommand(game, cmd) {
     case 'brush': planBrush(plan, c); break;
     case 'rect': planRect(plan, c); break;
     case 'line': p = planLine(game, c); break;
-    case 'place': planPlace(plan, c); break;
+    case 'place': p = planPlace(plan, c); break;
   }
   if (lock) { for (const t of p.tiles) t.ok = false; return p.fail(lock); }
   if (!p.ok) { p.error ??= p.firstError || 'Qui non si può'; return p; }
   p.error = null;
   p.cost = game.state.editor || game.state.sandbox ? 0 : Math.round(p.cost);
-  if (p.cost > game.state.funds) return p.fail(`Fondi insufficienti: servono ${nf(p.cost)} ƒ`);
+  if (p.cost > game.state.funds) return p.fail(`Fondi insufficienti: servono ${florins(p.cost)}`);
   return p;
 }
 
@@ -92,6 +91,11 @@ function planPoint(p, c) {
   const { game, draft: d } = p, { x0: x, y0: y } = c, w = game.world, i = w.idx(x, y);
   p.mark(x, y);
   switch (c.id) {
+    case 'rubble': { // wherever the click falls: every heap in town, in one step
+      p.tiles = []; p.seen.fill(0);
+      for (let k = 0, n = w.size; k < n * n; k++) if (d.get('hazard', k) === HAZ.RUBBLE) { d.set('hazard', k, 0); d.set('hazardT', k, 0); p.mark(k % n, (k / n) | 0); p.cost += c.tool.cost; p.ok = true; }
+      if (!p.ok) p.mark(x, y, false, 'In città non ci sono macerie'); return;
+    }
     case 'query': p.ok = true; p.action = { query: true }; return;
     case 'sign': {
       const text = cleanText(c.text), at = w.signs.findIndex(s => s.x === x && s.y === y);
@@ -492,7 +496,7 @@ function planNet(p, c, path, bit) {
           return outward && far ? { q, level: null } : { error: 'Il ponte deve poggiare su due sponde' };
         }
         let lv = edgeLevel(d, path[q], path[o]);
-        if (dig && lv < need && dry && !d.get('water', idx[o])) { const r = squareEdge(d, path[q], path[o], need); if (r) { lv = r.level; p.cost += Math.ceil(r.steps / 4) * 25; } }
+        if (dig && lv < need && dry && !d.get('water', idx[o])) { const r = squareEdge(d, path[q], path[o], need); if (r) { lv = r.level; p.cost += earthwork(r.steps); } }
         if (!d.get('water', idx[o]) && lv >= need && !(d.get('net', idx[o]) & SPECIAL)) return { q, level: lv };
         if (d.get('water', idx[o])) { if (d.get('net', idx[o]) & NET.BRIDGE) return { error: 'Due ponti non possono unirsi sull\'acqua' }; water(o); } else if (++dry > 3) return { error: 'Sponda irregolare: livella il terreno accanto all\'acqua' };
       }
@@ -531,7 +535,7 @@ function planNet(p, c, path, bit) {
       if (!fits(d.shape(x, y), bit, axis, o.needFlat)) {
         const r = grade(d, n, x, y, bit, axis, o.needFlat);
         if (!r.ok) { bad(k, r.error); continue; }
-        p.cost += Math.ceil(r.steps / 4) * 25;
+        p.cost += earthwork(r.steps);
       }
       const sh = d.shape(x, y);
       if (bit !== NET.WIRE && sh.kind !== 'flat' && !(sh.kind === 'slope' && (axis === null || sh.axis === axis))) p.cost += Math.ceil(unit * 0.5); // retaining walls
@@ -587,7 +591,7 @@ function planTunnel(p, c) {
     const [nw, ne, se, sw] = tileCorners(X, Y, n), near = rise > 0 ? (axis ? [nw, ne] : [nw, sw]) : axis ? [sw, se] : [ne, se], far = [nw, ne, se, sw].filter(k => !near.includes(k));
     for (const h of lows) {
       const r = reshape(d, new Map([...near.map(k => [k, h]), ...far.map(k => [k, h + 1])]), { maxChanged: 12, keepWater: true });
-      if (r.ok) { p.cost += Math.ceil(r.steps / 4) * 25; return d.shape(X, Y); }
+      if (r.ok) { p.cost += earthwork(r.steps); return d.shape(X, Y); }
     }
     return null;
   };
@@ -639,52 +643,69 @@ function planTunnel(p, c) {
 export function siteError(d, def, x, y) {
   const n = d.size;
   if (x < 0 || y < 0 || x + def.w > n || y + def.h > n) return 'Fuori dalla mappa';
-  const fall = def.terrain === 'waterfall';
+  const fall = def.terrain === 'waterfall', wet = SITE_WATER[def.terrain] || 0;
   for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) {
-    const i = yy * n + xx, e = tileError(d, i, fall);
+    const i = yy * n + xx, e = tileError(d, i, wet);
     if (e) return e;
   }
   const i = y * n + x;
   if (fall && d.shape(x, y).kind === 'flat') return 'Serve un pendio con acqua dolce: una cascata';
   if (def.terrain === 'coast' && !touchesSea(j => d.get('water', j), n, x, y, def.w, def.h)) return 'Va costruito in riva al mare';
+  if (def.terrain === 'sea' && !nearLand(d, x, y, def.w, def.h)) return 'Va ormeggiato accanto alla riva';
+  if (def.terrain === 'hill') { let t = 0; for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) t += d.shape(xx, yy).min; if (t / (def.w * def.h) < d.sea + HILL) return `Va costruito in alto: almeno ${HILL} livelli sopra il mare`; }
   const around = bit => { for (let yy = y - 1; yy <= y + def.h; yy++) for (let xx = x - 1; xx <= x + def.w; xx++) { const ox = xx < x || xx >= x + def.w, oy = yy < y || yy >= y + def.h; if (ox !== oy && d.inb(xx, yy) && d.get('net', yy * n + xx) & bit) return true; } return false; };
   if ((def.adj === 'rail' || def.id === 't_junction') && !around(NET.RAIL)) return 'Va costruito accanto ai binari';
   if ((def.needsUnder === 'metro' || def.id === 't_junction') && !(d.get('under', i) & UNDER.METRO)) return 'Serve una galleria della metropolitana qui sotto';
   return null;
 }
-function tileError(d, i, wet = false) {
+export const HILL = 3; // levels above the sea
+/** The kind of water some buildings stand on. */
+export const SITE_WATER = { waterfall: WATER.FRESH, sea: WATER.SEA };
+function nearLand(d, x, y, w, h) { for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) if (d.inb(xx, yy) && !d.get('water', yy * d.size + xx)) return true; return false; }
+const turnedDefs = new Map();
+/** The same building seen from its side: front and depth swapped. */
+export function turned(def) { if (def.w === def.h) return def; let t = turnedDefs.get(def.id); if (!t) turnedDefs.set(def.id, t = { ...def, w: def.h, h: def.w }); return t; }
+function tileError(d, i, wet = 0) {
   const e = hazardError(d.get('hazard', i));
   if (e) return e;
   if (d.get('bld', i)) return 'C\'è già un edificio';
   if (d.get('net', i) & ~NET.WIRE) return 'C\'è una linea di trasporto'; // buildings conduct: a lone wire is absorbed
   const w = d.get('water', i);
-  if (wet ? w !== WATER.FRESH : w) return wet ? 'Serve un pendio con acqua dolce: una cascata' : 'Non si può costruire sull\'acqua';
+  if (wet ? w !== wet : w) return wet === WATER.SEA ? 'Va costruito sul mare' : wet ? 'Serve un pendio con acqua dolce: una cascata' : 'Non si può costruire sull\'acqua';
   return null;
 }
 
+/** Places the footprint as asked; when the mayor has not chosen a side, the long side turns by itself if only that way fits. */
 function planPlace(p, c) {
-  const { draft: d, game } = p, n = game.world.size, def = BUILDINGS[c.tool.building], { x0: x, y0: y } = c;
+  const def = BUILDINGS[c.tool.building], a = c.turn ? turned(def) : def;
+  p.size = { w: a.w, h: a.h, turn: a !== def }; placeOn(p, c, a);
+  if (p.ok || c.turn !== null || def.w === def.h) return p;
+  const q = new Plan(p.game, c); q.size = { w: def.h, h: def.w, turn: true }; placeOn(q, c, turned(def));
+  return q.ok ? q : p;
+}
+function placeOn(p, c, def) {
+  const { draft: d, game } = p, n = game.world.size, { x0: x, y0: y } = c, wet = SITE_WATER[def.terrain] || 0;
   let clear = true;
   for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) {
     if (!d.inb(xx, yy)) { clear = false; p.firstError ??= 'Fuori dalla mappa'; continue; }
-    const e = tileError(d, yy * n + xx, def.terrain === 'waterfall');
+    const e = tileError(d, yy * n + xx, wet);
     p.mark(xx, yy, !e, e); if (e) clear = false;
   }
   if (!clear) return;
   const fail = e => { for (const t of p.tiles) t.ok = false; p.error = e; };
   const site = siteError(d, def, x, y);
   if (site) return fail(site);
-  if (def.terrain !== 'waterfall') {
+  if (!wet) {
     const r = def.terrain === 'coast' ? shoreSite(d, x, y, def.w, def.h) : levelSite(d, x, y, def.w, def.h);
     if (!r.ok && !gentle(d, x, y, def.w, def.h)) return fail(r.error); // stepped foundations do when digging is impossible
-    if (r.ok) p.cost += Math.ceil(r.steps / 4) * 25;
+    if (r.ok) p.cost += earthwork(r.steps);
     // digging must not have moved the shoreline away
     const again = siteError(d, def, x, y);
     if (again) return fail(again);
   }
   stageBuilding(d, def.id, x, y, def.w, def.h, {});
   p.cost += def.cost; p.ok = true;
-  if (!['leisure', 'power', 'reward'].includes(def.cat) && !roadNear(d, x, y, def.w, def.h, 3)) p.warning = 'Nessuna strada entro 3 caselle';
+  if (!['leisure', 'power', 'honour'].includes(def.cat) && !roadNear(d, x, y, def.w, def.h, 3)) p.warning = 'Nessuna strada entro 3 caselle';
 }
 function roadNear(d, x, y, w, h, r) {
   for (let yy = y - r; yy < y + h + r; yy++) for (let xx = x - r; xx < x + w + r; xx++) if (d.inb(xx, yy) && d.get('net', yy * d.size + xx) & STREET) return true;
@@ -786,4 +807,13 @@ export function revertJournal(game, j) {
   if (w.nextId === j.nextIdAfter) w.nextId = j.nextId;
   notify(game, j, j.added, j.removed);
   return true;
+}
+/** For steps that only paint tiles (zones, clearing): takes back the tiles nobody has touched since. Returns how many of them out of how many. */
+export function revertTiles(game, j) {
+  const w = game.world, changed = new Set(); let some = 0;
+  j.touched.forEach((i, k) => { if (signature(w, i) !== j.check[k]) changed.add(i); });
+  for (const [l, i, , v] of j.cells) if (w[l][i] !== v) changed.add(i);
+  const cells = j.cells.filter(c => !changed.has(c[1])); for (const [l, i, old] of cells) w[l][i] = old;
+  some = j.touched.length - changed.size; if (some) notify(game, { cells, heights: [] }, [], []);
+  return [some, j.touched.length];
 }

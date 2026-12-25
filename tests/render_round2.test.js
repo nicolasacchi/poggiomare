@@ -73,11 +73,14 @@ describe('gardens, feast and summer', () => {
   it('does not redraw a patch when nothing in it has changed', () => { const q = g.sets[0][0].geometry; g.mark(8, 8, 9, 9); while (g.busy) g.flush(); expect(g.sets[0][0].geometry).toBe(q); w.zone[9 * 32 + 10] = 1; g.mark(10, 9, 10, 9); while (g.busy) g.flush(); expect(g.sets[0][0].geometry).not.toBe(q); });
 });
 
-describe('falling plane', () => {
-  let ev, put, d;
-  beforeEach(() => { put = []; const w = flat(); ev = Object.create(Events.prototype); Object.assign(ev, { actors: new Map(), world: w, acc: {}, p: { spawn() {} }, m: { get: () => 7, put: id => put.push(id), set() {}, lift: {} }, v: { rig: { kick() {} }, calm: false, sky: {} } }); d = { id: 1, type: 'plane', x: 4, y: 4, altitude: 1, fall: 2, vx: 1, vy: 0 }; ev.start(d); Object.assign(d, { x: 10, altitude: .5, fall: 1 }); ev.move(d); Object.assign(d, { x: 16, altitude: 0, fall: 0 }); ev.end(d); });
-  it('finishes its last stretch before the crash, though the disaster has already ended', () => { const a = ev.actors.get(1); expect(a.hit).toBeFalsy(); expect(a.x1).toBeCloseTo(16.5); expect(put).toEqual([]); });
-  it('leaves a smoking tail, then clears it away', () => { const a = ev.actors.get(1); ev.impact(a); expect(a.wreck).toBeGreaterThan(5); ev.smoulder(a, 60, false); expect(ev.actors.size).toBe(0); expect(put).toEqual([7]); });
+describe('a ship adrift', () => {
+  let ev, put, ship;
+  beforeEach(() => { put = []; const w = flat(); let id = 0; ev = Object.create(Events.prototype); Object.assign(ev, { actors: new Map(), world: w, acc: {}, p: { spawn() {} }, m: { get: () => ++id, put: k => put.push(k), set() {}, lift: {} }, v: { rig: { kick() {} }, calm: false, sky: {} } }); ship = { id: 1, type: 'adrift', x: 4, y: 4, tx: 16, ty: 4, days: 0, until: 10, tow: 0 }; ev.start(ship); });
+  it('lies on the rocks where it landed, smoking, and is then cleared away with its tugs', () => {
+    Object.assign(ship, { x: 15, days: 10 }); ev.end(ship); const a = ev.actors.get(1); expect([a.x, a.y]).toEqual([16.5, 4.5]); expect(a.wreck).toBeGreaterThan(5);
+    ev.smoulder(a, 60, false); expect(ev.actors.size).toBe(0); expect(put.sort()).toEqual([1, 2, 3]);
+  });
+  it('leaves no wreck when the tugs brought it in', () => { Object.assign(ship, { x: 9, days: 6, tow: 9 }); ev.end(ship); expect(ev.actors.get(1).wreck).toBeFalsy(); });
 });
 
 describe('heavy industry', () => {

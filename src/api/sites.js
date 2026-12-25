@@ -1,0 +1,77 @@
+// Where can I build this? Sites are ranked with the same measures the simulation will use, and each one is proven with a preview before it is offered.
+import { NET, UNDER, WATER, HAZ } from '../core/constants.js';
+import { BUILDINGS, TOOLS } from '../core/catalog.js';
+import { SITE_WATER, turned } from '../core/commands.js';
+import { touchesSea } from '../core/terrain.js';
+import { conducts } from '../core/networks.js';
+import { plantOutput } from '../core/sim/power.js';
+import { pumpOutput } from '../core/sim/water.js';
+import { defOf } from '../core/sim/shared.js';
+
+const STREETS = NET.ROAD | NET.TRAM | NET.BIKE;
+/** Steps to the nearest tile that passes a test, by breadth over the whole map (4 directions). */
+export function distances(w, test, through = () => true) {
+  const n = w.size, d = new Int16Array(n * n).fill(-1), q = new Int32Array(n * n); let a = 0, b = 0;
+  for (let i = 0; i < n * n; i++) if (test(i)) { d[i] = 0; q[b++] = i; }
+  while (a < b) { const i = q[a++], x = i % n; for (const j of [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1]) if (j >= 0 && d[j] < 0 && through(j)) { d[j] = d[i] + 1; q[b++] = j; } }
+  return d;
+}
+/** Summed table: how many tiles of a rectangle pass a test. */
+function table(n, test) { const S = n + 1, t = new Int32Array(S * S); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) t[(y + 1) * S + x + 1] = (test(y * n + x) ? 1 : 0) + t[y * S + x + 1] + t[(y + 1) * S + x] - t[y * S + x]; return (x, y, w, h) => t[(y + h) * S + x + w] - t[y * S + x + w] - t[(y + h) * S + x] + t[y * S + x]; }
+
+export const homesOf = game => { const out = []; for (const b of game.world.buildings.values()) if (b.people > 0 && !b.abandoned && (defOf(b.type)?.sector === 'R' || defOf(b.type)?.housing)) out.push(b); return out; };
+/** The middle of the town, weighted by people; on an empty map the middle of the widest gentle land. */
+export function centreOf(game) {
+  const w = game.world, n = w.size, H = homesOf(game); if (H.length) { let x = 0, y = 0, t = 0; for (const b of H) { x += b.x * b.people; y += b.y * b.people; t += b.people; } return { x: Math.round(x / t), y: Math.round(y / t), of: 'centro abitato' }; }
+  if (w.buildings.size) { let x = 0, y = 0; for (const b of w.buildings.values()) { x += b.x; y += b.y; } return { x: Math.round(x / w.buildings.size), y: Math.round(y / w.buildings.size), of: 'primi edifici' }; }
+  const good = table(n, i => !w.water[i] && w.isFlat(i % n, (i / n) | 0)), k = Math.min(24, n >> 1); let best = { x: n >> 1, y: n >> 1 }, bs = -1; for (let y = 0; y + k <= n; y += 2) for (let x = 0; x + k <= n; x += 2) { const v = good(x, y, k, k) - Math.hypot(x + k / 2 - n / 2, y + k / 2 - n / 2) * 0.8; if (v > bs) { bs = v; best = { x: x + (k >> 1), y: y + (k >> 1) }; } } return { ...best, of: 'terra più ampia e dolce' };
+}
+/** People within reach of a point who are not yet served. */
+export function thirstOf(game, type) {
+  const d = BUILDINGS[type]; if (!d?.radius) return null; const w = game.world, n = w.size, layer = { health: 'health', school: 'education', college: null, culture: 'education', police: 'police', fire: 'fire' }[d.service];
+  if (layer === undefined) return null; const same = [...w.buildings.values()].filter(b => b.type === type), H = homesOf(game).map(b => { let v = b.people; const twin = same.some(o => Math.hypot(o.x - b.x, o.y - b.y) <= (defOf(o.type).radius || 9) * 0.85); if (twin) v *= 0.15; else if (layer) v *= Math.max(0.1, 1 - w[layer][b.y * n + b.x] / 200); return { x: b.x, y: b.y, v }; });
+  const cells = new Map(), memo = new Map(), r2 = (d.radius * 0.85) ** 2; for (const h of H) { const k = (h.y >> 2) * 256 + (h.x >> 2), c = cells.get(k) || { x: 0, y: 0, v: 0, m: 0 }; c.x += h.x; c.y += h.y; c.m++; c.v += h.v; cells.set(k, c); }
+  const C = [...cells.values()].map(c => ({ x: c.x / c.m, y: c.y / c.m, v: c.v })); // homes gathered in blocks of 4x4: close enough, and quick on a big town
+  return (x, y) => { x |= 0; y |= 0; const k = (y >> 1) * 1024 + (x >> 1); let t = memo.get(k); if (t === undefined) { t = 0; for (const h of C) if ((h.x - x) ** 2 + (h.y - y) ** 2 <= r2) t += h.v; memo.set(k, t); } return t; };
+}
+
+const nearHomes = (w, H) => { const set = new Set(H.map(b => b.y * w.size + b.x)); return distances(w, i => set.has(i)); };
+
+export function sitesFor(game, tool, { near, limit = 5, max_cost, x0 = 0, y0 = 0, x1, y1 } = {}) {
+  const w = game.world, n = w.size, def = BUILDINGS[TOOLS[tool].building], wet = SITE_WATER[def.terrain] || 0, R = { x1: Math.min(x1 ?? n - 1, n - 1), y1: Math.min(y1 ?? n - 1, n - 1) };
+  const taken = table(n, i => w.bld[i] || w.net[i] & ~NET.WIRE || (wet ? w.water[i] !== wet : w.water[i]) || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE)), slope = table(n, i => !w.isFlat(i % n, (i / n) | 0)), zoned = table(n, i => w.zone[i]);
+  const road = distances(w, i => w.net[i] & STREETS), grid = distances(w, i => conducts(w, i)), c = near || centreOf(game), need = thirstOf(game, def.id), pipes = def.water > 0 || def.storage ? distances(w, i => w.under[i] & UNDER.PIPE) : null, dirty = def.pollution > 0 || def.landValue < -8, homes = dirty ? nearHomes(w, homesOf(game)) : null, town = w.buildings.size > 0, roads = road.some(v => v === 0);
+  const fresh = def.cat === 'water' && def.water > 0 && !wet, list = [];
+  for (const d of def.w === def.h ? [def] : [def, turned(def)]) for (let y = y0; y + d.h - 1 <= R.y1; y++) for (let x = x0; x + d.w - 1 <= R.x1; x++) {
+    if (taken(x, y, d.w, d.h)) continue; if (def.terrain === 'coast' && !touchesSea(j => w.water[j], n, x, y, d.w, d.h)) continue; if (def.terrain === 'waterfall' && w.isFlat(x, y)) continue;
+    let rd = 99, gd = 99; for (let b = y; b < y + d.h; b++) for (let a = x; a < x + d.w; a++) { const i = b * n + a; if (road[i] >= 0) rd = Math.min(rd, road[i]); if (grid[i] >= 0) gd = Math.min(gd, grid[i]); }
+    const far = Math.hypot(x + d.w / 2 - c.x, y + d.h / 2 - c.y); let v = -far * (near ? 1.5 : 0.35) - (wet ? 0 : slope(x, y, d.w, d.h) * 2) - zoned(x, y, d.w, d.h) * 1.5;
+    if (roads) v -= rd <= 3 ? 0 : (rd - 3) * 2.5 + 12; if (town && def.power) v -= Math.max(0, gd - 1) * 1.2; if (need) v += Math.min(60, need(x + d.w / 2, y + d.h / 2) / 40);
+    if (dirty) { const close = homes[y * n + x]; if (close >= 0 && close < 16) v -= (16 - close) * 3; }
+    if (fresh) { let k = 0; for (let b = y - 1; b <= y + d.h; b++) for (let a = x - 1; a <= x + d.w; a++) if (w.inb(a, b) && w.water[b * n + a] === WATER.FRESH) k++; v += Math.min(3, k) * 14 - Math.max(0, w.minH(x, y) - w.seaLevel) * 1.5; }
+    if (pipes && pipes[y * n + x] > 1) v -= Math.min(20, pipes[y * n + x]) * 0.8; if (def.id === 'pp_wind' || def.id === 'w_fog') v += (w.minH(x, y) - w.seaLevel) * 3; if (def.landValue > 0 && !need) v += w.density[y * n + x] / 12;
+    list.push([v, x, y, d, rd, gd]);
+  }
+  list.sort((p, q) => q[0] - p[0] || p[2] - q[2] || p[1] - q[1]);
+  const out = [], gap = Math.max(def.w, def.h) + 2; let tries = 0, error = null;
+  for (const [, x, y, d, rd, gd] of list) {
+    if (out.length >= limit || tries >= 260) break; if (out.some(o => Math.max(Math.abs(o.x0 - x), Math.abs(o.y0 - y)) < gap)) continue; tries++;
+    const turn = d !== def, p = game.preview({ tool, x0: x, y0: y, turn }); if (!p.ok) { error ??= p.error; if (/Fondi insufficienti|Disponibile|lodi|Lodi|esiste/.test(p.error)) break; continue; } if (max_cost !== undefined && p.cost > max_cost) continue;
+    const o = { x0: x, y0: y, turn, w: d.w, h: d.h, cost: p.cost, road_distance: rd > 90 ? null : rd, grid_distance: gd > 90 ? null : gd }; if (p.warning) o.warning = p.warning; if (def.power) o.power_joined = gd <= 1; if (need) o.people_reached = Math.round(need(x + d.w / 2, y + d.h / 2));
+    const twin = { ...defOf(def.id) }, b = { type: def.id, x, y, w: d.w, h: d.h, powered: true, builtDay: game.state.totalDays, level: 1 }; if (def.power > 0) o.expected_mw = Math.round(def.cat === 'waste' ? def.power : plantOutput(game.sim, b, twin)); if (def.water > 0) o.expected_water = Math.round(pumpOutput(game.sim, b, twin)); if (pipes && pipes[y * n + x] >= 0) o.pipe_distance = pipes[y * n + x];
+    out.push(o);
+  }
+  return { tool, name: def.name, footprint: [def.w, def.h], price: def.cost, sites: out, candidates: list.length, ...(out.length ? {} : { why_none: error || (list.length ? 'Nessun posto entro il costo richiesto.' : 'Nessuno spazio libero adatto in questa regione.') }) };
+}
+
+/** Free rectangles for a new quarter, gentle and close to a street. */
+export function areasFor(game, { w: W, h: H, near, limit = 5, x0 = 0, y0 = 0, x1, y1 }) {
+  const w = game.world, n = w.size, taken = table(n, i => w.bld[i] || w.zone[i] || w.water[i] || w.net[i] & ~NET.WIRE || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE)), steep = table(n, i => { const x = i % n, y = (i / n) | 0; return w.maxH(x, y) - w.minH(x, y) > 1; }), slope = table(n, i => !w.isFlat(i % n, (i / n) | 0));
+  const road = distances(w, i => w.net[i] & STREETS), c = near || centreOf(game), far = table(n, i => road[i] < 0 || road[i] > 3), roads = road.some(v => v === 0), list = [], X1 = Math.min(x1 ?? n - 1, n - 1), Y1 = Math.min(y1 ?? n - 1, n - 1);
+  for (let y = y0; y + H - 1 <= Y1; y++) for (let x = x0; x + W - 1 <= X1; x++) {
+    if (taken(x, y, W, H)) continue; let rd = 99; for (const [a, b] of [[x, y], [x + W - 1, y], [x, y + H - 1], [x + W - 1, y + H - 1], [x + (W >> 1), y], [x + (W >> 1), y + H - 1], [x, y + (H >> 1)], [x + W - 1, y + (H >> 1)]]) { const v = road[b * n + a]; if (v >= 0) rd = Math.min(rd, v); }
+    list.push([-Math.hypot(x + W / 2 - c.x, y + H / 2 - c.y) * (near ? 1.5 : 0.5) - slope(x, y, W, H) * 0.5 - steep(x, y, W, H) * 3 - (roads ? Math.max(0, rd - 1) * 2 : 0), x, y, rd]);
+  }
+  list.sort((p, q) => q[0] - p[0] || p[2] - q[2] || p[1] - q[1]); const out = []; for (const [, x, y, rd] of list) { if (out.length >= limit) break; if (out.some(o => x < o.x1 + 1 && x + W > o.x0 && y < o.y1 + 1 && y + H > o.y0)) continue; out.push({ x0: x, y0: y, x1: x + W - 1, y1: y + H - 1, sloping_tiles: slope(x, y, W, H), steep_tiles: steep(x, y, W, H), road_distance: rd > 90 ? null : rd, ...(rd <= 3 && far(x, y, W, H) ? { beyond_road_reach: far(x, y, W, H) } : {}), pollution: Math.round(w.pollution[(y + (H >> 1)) * n + x + (W >> 1)] / 2.55) }); }
+  return { area: [W, H], sites: out, candidates: list.length, ...(out.length ? {} : { why_none: 'Nessun rettangolo libero di questa misura: provane uno più piccolo.' }) };
+}

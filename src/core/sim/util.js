@@ -38,6 +38,10 @@ export class SimRng {
 }
 export function hashSeed(v) { let h = 2166136261; for (const c of String(v)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
 
+/** Goes through a collection a few items at a time, yielding between the groups: nothing the size of the town is done in one go. */
+export function* inTurns(items, size, each) { const it = items[Symbol.iterator](); while (some(it, size, each)) yield; }
+function some(it, left, each) { while (left-- > 0) { const r = it.next(); if (r.done) return false; each(r.value); } return true; }
+
 // In-place box blur (separable) of a Float32Array n*n using scratch of same length. Generator: yields between row blocks.
 export function* blur(src, tmp, n, r) {
   const w = 1 / (2 * r + 1);
@@ -45,13 +49,13 @@ export function* blur(src, tmp, n, r) {
     const o = y * n; let s = 0;
     for (let k = -r; k <= r; k++) s += src[o + (k < 0 ? 0 : k > n - 1 ? n - 1 : k)];
     for (let x = 0; x < n; x++) { tmp[o + x] = s * w; const a = x + r + 1, b = x - r; s += src[o + (a > n - 1 ? n - 1 : a)] - src[o + (b < 0 ? 0 : b)]; }
-    if ((y & 31) === 31) yield;
+    if ((y & 15) === 15) yield;
   }
   for (let x = 0; x < n; x++) {
     let s = 0;
     for (let k = -r; k <= r; k++) s += tmp[(k < 0 ? 0 : k > n - 1 ? n - 1 : k) * n + x];
     for (let y = 0; y < n; y++) { src[y * n + x] = s * w; const a = y + r + 1, b = y - r; s += tmp[(a > n - 1 ? n - 1 : a) * n + x] - tmp[(b < 0 ? 0 : b) * n + x]; }
-    if ((x & 31) === 31) yield;
+    if ((x & 15) === 15) yield;
   }
 }
 // Adds a radial bump (linear falloff) to a float field.

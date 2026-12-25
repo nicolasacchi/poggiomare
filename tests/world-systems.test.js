@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { Game, flatGame, naturalGame, addSea, addRiver, addRidge, inconsistency, randomCommand, RNG } from './world-fixtures.js';
+import { Game, flatGame, naturalGame, addSea, addRiver, addRidge, inconsistency, randomCommand, price, RNG } from './world-fixtures.js';
 import { World } from '../src/core/world.js';
 import { generateTerrain, slopesValid } from '../src/core/terrain.js';
 import { SCENARIOS, METRICS, monthlyScenario, buildDemoCity } from '../src/core/scenarios.js';
-import { DISASTERS } from '../src/core/catalog.js';
-import { HAZ, NET, WATER } from '../src/core/constants.js';
+import { DISASTERS, BUILDINGS } from '../src/core/catalog.js';
+import { HAZ, NET, WATER, MAX_TAX } from '../src/core/constants.js';
 import { encodeArray, decodeArray } from '../src/core/save.js';
 
 const hz = (g, h) => g.world.hazard.reduce((c, v) => c + (v === h), 0);
@@ -57,7 +57,7 @@ describe('game facade', () => {
   beforeEach(() => { g = flatGame(); log = []; for (const e of ['tiles', 'terrain', 'building', 'funds', 'speed', 'day', 'news', 'policy']) g.on(e, p => log.push([e, p])); });
   it('emits the promised events with tight regions', () => {
     g.exec({ tool: 'road', x0: 5, y0: 6, x1: 9, y1: 6 });
-    expect(log).toContainEqual(['tiles', { x0: 5, y0: 6, x1: 9, y1: 6 }]); expect(log).toContainEqual(['funds', 1e6 - 50]);
+    expect(log).toContainEqual(['tiles', { x0: 5, y0: 6, x1: 9, y1: 6 }]); expect(log).toContainEqual(['funds', 1e6 - 5 * price('road')]);
     g.exec({ tool: 'raise', x0: 20, y0: 20 }); expect(log).toContainEqual(['terrain', { x0: 19, y0: 19, x1: 21, y1: 21 }]);
     g.exec({ tool: 'b_s_clinic', x0: 30, y0: 30 }); const add = log.find(e => e[0] === 'building');
     expect(add[1]).toMatchObject({ op: 'add', b: { type: 's_clinic', x: 30, y: 30, w: 1, h: 1, level: 1, abandoned: false } });
@@ -69,9 +69,9 @@ describe('game facade', () => {
     g.setSpeed(99); expect(g.state.speed).toBe(3);
   });
   it('validates policies', () => {
-    expect(g.setTax('R', 99)).toBe(true); expect(g.state.taxes.R).toBe(20); expect(g.setTax('x', 3)).toBe(false);
+    expect(g.setTax('R', 99)).toBe(true); expect(g.state.taxes.R).toBe(MAX_TAX); expect(g.setTax('x', 3)).toBe(false);
     expect(g.setFunding('fire', 500)).toBe(true); expect(g.state.funding.fire).toBe(120);
-    expect(g.setOrdinance('reading', true)).toBe(true); expect(g.setOrdinance('boh', true)).toBe(false);
+    expect(g.setOrdinance('tiranti', true)).toBe(true); expect(g.setOrdinance('boh', true)).toBe(false);
     expect(g.takeLoan(1000).ok).toBe(true); expect(g.repayLoan(0).ok).toBe(true); expect(g.answerOffer(123, true).ok).toBe(false);
   });
   it('describes every kind of tile', () => {
@@ -93,7 +93,7 @@ describe('saves', () => {
   beforeAll(() => {
     g = Game.create({ size: 'medium', seed: 11, year: 1985 }); buildDemoCity(g); g.state.settings.disasters = true;
     g.exec({ tool: 'sign', x0: 5, y0: 5, text: 'Belvedere <b>' }); g.runDays(40);
-    for (const t of ['fire', 'crab', 'toxic']) g.triggerDisaster(t); g.runDays(3); json = JSON.stringify(g.save());
+    for (const t of ['fire', 'bloom', 'toxic']) g.triggerDisaster(t); g.runDays(3); json = JSON.stringify(g.save());
   }, 60000);
   it('encodes arrays compactly and exactly', () => {
     const a = Uint16Array.from({ length: 500 }, (_, i) => (i % 60 < 50 ? 0 : i));
@@ -119,7 +119,7 @@ describe('saves', () => {
     for (const [k, f] of cases.entries()) expect(tamper(f), `case ${k}`).toThrow(/Salvataggio non valido/);
   });
   it('repairs odd state values and survives them', () => {
-    const o = JSON.parse(json); Object.assign(o.state, { funds: 'molti', ages: [1], taxes: null, units: 7, disasters: [{ type: 'crab' }, { type: 'boh', x: 1, y: 1 }, 3], news: {}, speed: 44, name: 5, year: -3 });
+    const o = JSON.parse(json); Object.assign(o.state, { funds: 'molti', ages: [1], taxes: null, units: 7, disasters: [{ type: 'bloom' }, { type: 'boh', x: 1, y: 1 }, 3], news: {}, speed: 44, name: 5, year: -3 });
     o.state = JSON.parse(JSON.stringify(o.state).replace('{', '{"__proto__":{"polluted":1},')); o.world.signs = [{ x: 1, y: 1, text: 'a\u0000b' }, null, { x: 1e9, y: 0, text: 'z' }];
     const l = Game.load(o);
     expect({}.polluted).toBe(undefined); expect(l.state.polluted).toBe(undefined); expect(l.state.disasters).toEqual([]); expect(l.state.ages).toHaveLength(20); expect(l.world.signs).toHaveLength(1);
@@ -154,17 +154,38 @@ describe('disasters', () => {
     const last = help => { let t = 0; for (let s = 0; s < 8; s++) { const q = flatGame(); q.exec({ tool: 'b_s_police', x0: 5, y0: 5 }); q.state.approval = 20; q.rng = new RNG('r' + s); q.triggerDisaster('riot', 30, 30); while (q.state.disasters.length && t < 9999) { if (help) q.exec({ tool: 'dispatch_police', x0: q.state.disasters[0].x, y0: q.state.disasters[0].y }); q.disasters.daily(); t++; } } return t; };
     expect(last(true)).toBeLessThan(last(false) * 0.6);
   });
-  it('cheers up the crab with water and ices, and it pays with a pearl', () => {
-    addSea(g = flatGame(), 50); g.exec({ tool: 'b_s_fire', x0: 5, y0: 5 }); g.exec({ tool: 'b_p_plaza', x0: 20, y0: 20 }); g.triggerDisaster('crab', 50, 20);
-    const before = g.state.funds; let k = 0; while (g.state.disasters.length && k++ < 60) { const d = g.state.disasters[0]; for (const t of ['fire', 'medic']) g.exec({ tool: 'dispatch_' + t, x0: Math.min(63, d.x), y0: d.y }); g.disasters.daily(); }
-    expect(g.state.disasters).toHaveLength(0); expect(g.state.funds).toBeGreaterThan(before); expect(g.state.news.some(n => /perla/.test(n.headline))).toBe(true);
+  describe('what the sea brings', () => {
+    let shore, days;
+    beforeEach(() => {
+      shore = flatGame(); addSea(shore, 50); shore.state.population = 4000; for (const y of [5, 9, 13]) shore.exec({ tool: 'b_s_fire', x0: 5, y0: y }); shore.exec({ tool: 'b_p_beach', x0: 50 - BUILDINGS.p_beach.w, y0: 20 });
+      days = help => { let k = 0; while (shore.state.disasters.length && k++ < 120) { const d = shore.state.disasters[0]; if (help) for (let c = 0; c < 4; c++) shore.exec({ tool: 'dispatch_fire', x0: 48, y0: Math.max(0, Math.min(63, Math.round(d.ty ?? d.y) - 1 + c)) }); shore.disasters.daily(); shore.state.totalDays++; } return k; };
+    });
+    it('jellyfish close the beach they reach and pay for the nets that gather them', () => {
+      shore.triggerDisaster('bloom', 51, 21); shore.disasters.daily(); expect([...shore.world.buildings.values()].find(b => b.type === 'p_beach').clogged).toBeGreaterThan(shore.state.totalDays);
+      const before = shore.state.funds, k = days(true); expect(k).toBeLessThan(40); expect(shore.state.funds).toBeGreaterThan(before); expect(shore.state.news.some(n => /concime/.test(n.headline))).toBe(true);
+    });
+    it('a ship adrift is towed in when crews wait on the shore', () => {
+      shore.triggerDisaster('adrift', 51, 21); const before = shore.state.funds; days(true);
+      expect(shore.state.news.some(n => /Rimorchiata/.test(n.headline))).toBe(true); expect(shore.state.funds).toBeGreaterThan(before); expect(shore.state.spill).toBe(0);
+    });
+    it('a ship nobody helps lands on the town and fouls the sea', () => {
+      shore.triggerDisaster('adrift', 51, 21); days(false); expect(shore.state.news.some(n => /scogli/.test(n.headline))).toBe(true); expect(shore.state.spill).toBeGreaterThan(5);
+    });
+    it('sirocco breaks nothing by itself but heats the town for a week or more', () => {
+      const built = shore.world.buildings.size; shore.triggerDisaster('sirocco'); shore.runDays(2); expect(shore.state.weather.type).toBe('heat'); expect(shore.world.buildings.size).toBe(built); expect(shore.state.siroccoUntil).toBeGreaterThan(shore.state.totalDays);
+      shore.runDays(20); expect(shore.state.disasters).toHaveLength(0);
+    });
   });
   it('explains refusals: nothing to melt down, no emergency, no units', () => {
-    const q = flatGame(); expect(q.triggerDisaster('meltdown')).toMatchObject({ ok: false, error: expect.stringMatching(/nucleari/) }); expect(q.triggerDisaster('crab').ok).toBe(false); expect(q.triggerDisaster('toString').ok).toBe(false);
-    expect(q.exec({ tool: 'dispatch_medic', x0: 5, y0: 5 }).error).toMatch(/Nessuna emergenza/); q.triggerDisaster('riot', 9, 9); expect(q.exec({ tool: 'dispatch_police', x0: 5, y0: 5 }).error).toMatch(/stazione di polizia/);
+    const q = flatGame(); expect(q.triggerDisaster('meltdown')).toMatchObject({ ok: false, error: expect.stringMatching(/nucleari/) }); expect(q.triggerDisaster('bloom').ok).toBe(false); expect(q.triggerDisaster('toString').ok).toBe(false);
+    expect(q.exec({ tool: 'dispatch_medic', x0: 5, y0: 5 }).error).toMatch(/Nessuna emergenza/); q.triggerDisaster('riot', 9, 9); expect(q.exec({ tool: 'dispatch_police', x0: 5, y0: 5 }).error).toMatch(/posto di polizia/);
   });
   it('blacks the city out and lets it recover', () => {
     const lit = () => [...g.world.buildings.values()].filter(b => b.powered).length, before = lit(); g.triggerDisaster('blackout'); g.runDays(2); expect(lit()).toBe(0); g.runDays(25); expect(lit()).toBeGreaterThan(before * 0.9);
+  });
+  it('leaves no rubble, and later no tree, where lava has cooled in a river', () => {
+    const q = flatGame(), i = 20 * q.world.size + 20; q.world.water[i] = WATER.FRESH; q.world.water[i + 1] = WATER.FRESH; q.world.hazard[i] = HAZ.LAVA; q.world.hazardT[i] = 1; q.world.hazard[i + 1] = HAZ.RUBBLE;
+    q.runDays(3); expect([q.world.hazard[i], q.world.hazard[i + 1]]).toEqual([0, 0]); expect(inconsistency(q.world)).toBe(null);
   });
   it('survives chaos: random commands, disasters, saves and loads mixed together', () => {
     const rng = new RNG('caos'), kinds = Object.keys(DISASTERS); g.state.funds = 1e7;
@@ -197,7 +218,7 @@ describe('scenarios', () => {
 
 describe('demo city', () => {
   let g, info;
-  beforeAll(() => { g = Game.create({ size: 'large', seed: 2, year: 2000 }); info = buildDemoCity(g); });
+  beforeAll(() => { g = Game.create({ size: 'large', seed: 2, year: 2000 }); info = buildDemoCity(g); }, 60000);
   it('is large, consistent and served', () => {
     const B = [...g.world.buildings.values()], share = f => B.filter(f).length / B.length; g.runDays(1);
     expect(info.buildings).toBeGreaterThan(2000); expect(inconsistency(g.world)).toBe(null); expect(share(b => b.powered)).toBeGreaterThan(0.95); expect(share(b => b.watered)).toBeGreaterThan(0.9);

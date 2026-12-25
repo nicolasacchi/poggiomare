@@ -1,20 +1,18 @@
-// Eleven sectors, each with its own world market by year, skills, dirt and local needs.
+// Nine trades of the gulf, each with its own world market by year, skills, dirt and local needs.
 import { INDUSTRY_SECTORS } from '../constants.js';
 import { clamp, curve } from './util.js';
 
 // market: [year, multiplier] (1 = neutral). skill: eq the sector looks for. dirt: pollution multiplier. shock: how nervous its market is.
 export const SECTOR_INFO = {
-  agroalimentare: { market: [[1900, 1.3], [1950, 1.05], [2000, 0.8], [2060, 0.9], [2150, 1]], skill: 45, dirt: 0.7, shock: 0.4 },
-  tessile:        { market: [[1900, 1.3], [1930, 1.15], [1965, 0.95], [1995, 0.5], [2050, 0.45], [2150, 0.4]], skill: 45, dirt: 0.9, shock: 0.8 },
-  siderurgia:     { market: [[1900, 1.15], [1940, 1.35], [1965, 1.2], [1990, 0.65], [2050, 0.5], [2150, 0.35]], skill: 55, dirt: 1.8, shock: 0.9 },
-  chimica:        { market: [[1900, 0.5], [1940, 0.95], [1970, 1.2], [2010, 0.95], [2060, 0.8], [2150, 0.7]], skill: 80, dirt: 1.7, shock: 0.8 },
-  meccanica:      { market: [[1900, 0.7], [1930, 1.05], [1960, 1.35], [2000, 1.05], [2050, 0.9], [2150, 0.75]], skill: 65, dirt: 1.1, shock: 0.8 },
-  elettronica:    { market: [[1900, 0.02], [1935, 0.2], [1965, 0.7], [1990, 1.3], [2020, 1.4], [2070, 1.3], [2150, 1.15]], skill: 100, dirt: 0.45, shock: 1.1 },
-  cantieristica:  { market: [[1900, 1.1], [1940, 1.25], [1970, 1], [2000, 0.75], [2060, 0.85], [2150, 0.9]], skill: 60, dirt: 1.2, shock: 0.9, needs: 'port' },
-  media:          { market: [[1900, 0.35], [1950, 0.75], [1990, 1.1], [2020, 1.3], [2080, 1.2], [2150, 1.1]], skill: 105, dirt: 0.25, shock: 0.9 },
-  biotecnologie:  { market: [[1900, 0], [1970, 0.08], [1995, 0.55], [2030, 1.3], [2080, 1.6], [2150, 1.7]], skill: 118, dirt: 0.35, shock: 1.1 },
-  turismo:        { market: [[1900, 0.35], [1950, 0.7], [1985, 1.15], [2020, 1.3], [2090, 1.3], [2150, 1.4]], skill: 60, dirt: 0.2, shock: 1, needs: 'tourism' },
-  logistica:      { market: [[1900, 0.5], [1950, 0.75], [1990, 1.05], [2025, 1.35], [2080, 1.2], [2150, 1.05]], skill: 55, dirt: 0.8, shock: 0.6, needs: 'freight' },
+  conserve:  { market: [[1900, 1.25], [1955, 1.1], [1995, 0.75], [2050, 0.95], [2150, 1.05]], skill: 42, dirt: 0.65, shock: 0.5, needs: 'sea' },   // salted fish, tomatoes, lemons
+  telai:     { market: [[1900, 1.3], [1935, 1.1], [1970, 0.85], [2005, 0.45], [2070, 0.6], [2150, 0.65]], skill: 44, dirt: 0.8, shock: 0.8 },     // sails, nets, cloth
+  fornaci:   { market: [[1900, 1.1], [1930, 1], [1962, 1.4], [1990, 0.85], [2040, 0.8], [2150, 0.7]], skill: 48, dirt: 1.5, shock: 0.9 },          // bricks, tiles, glass
+  fonderie:  { market: [[1900, 0.95], [1938, 1.3], [1968, 1.15], [1998, 0.55], [2060, 0.6], [2150, 0.45]], skill: 56, dirt: 1.8, shock: 0.9 },     // anchors, bells, pipes
+  saponi:    { market: [[1900, 0.75], [1945, 1], [1975, 1.15], [2015, 0.95], [2080, 0.9], [2150, 0.8]], skill: 74, dirt: 1.4, shock: 0.7 },        // soap, dyes, medicines
+  cantieri:  { market: [[1900, 1.15], [1945, 1.2], [1978, 0.95], [2008, 0.8], [2060, 1], [2150, 1.05]], skill: 60, dirt: 1.1, shock: 0.9, needs: 'port' },
+  officine:  { market: [[1900, 0.75], [1928, 1.05], [1965, 1.35], [2002, 1.05], [2060, 1], [2150, 0.9]], skill: 64, dirt: 0.95, shock: 0.8 },      // engines and repairs
+  strumenti: { market: [[1900, 0.1], [1938, 0.35], [1972, 0.85], [1996, 1.25], [2030, 1.4], [2090, 1.3], [2150, 1.2]], skill: 98, dirt: 0.35, shock: 1.1 }, // compasses, radios, probes
+  alghe:     { market: [[1900, 0], [1965, 0.1], [2000, 0.5], [2035, 1.2], [2085, 1.55], [2150, 1.7]], skill: 114, dirt: 0.25, shock: 1, needs: 'sea' },
 };
 
 export function updateMarkets(sim) {
@@ -37,13 +35,12 @@ export function updateMarkets(sim) {
 export function sectorAppeal(sim, s, heavy) {
   const { state } = sim, info = SECTOR_INFO[s], row = state.industries[s];
   let k = row.demand * row.demand;
-  k *= clamp(1.55 - (state.taxes.industries[s] ?? state.taxes.I) * 0.075, 0.02, 1.6);
+  k *= clamp(1.55 - (state.taxes.industries[s] ?? state.taxes.I) * 0.0525, 0.02, 1.6);
   k *= state.eq >= info.skill ? 1 : Math.max(0.12, 1 - (info.skill - state.eq) / 45);
   if (info.needs === 'port') k *= sim.portPower > 0 ? 1.4 : 0.15;
-  if (info.needs === 'tourism') k *= clamp(0.25 + state.tourism / 4000, 0.25, 1.6);
-  if (info.needs === 'freight') k *= clamp(0.35 + 0.3 * sim.linkCount + (sim.portPower > 0 ? 0.4 : 0), 0.35, 1.6);
+  if (info.needs === 'sea') k *= sim.coastShare > 0.02 ? 0.55 + 0.75 * (state.averages.sea || 0.5) : 0.3;
   k *= heavy ? (info.dirt > 0.8 ? 1.4 : 0.6) : (info.dirt > 1 ? 0.35 : 1.15);
-  if (state.ordinances.clean_air && info.dirt > 1) k *= 0.75;
+  if (state.ordinances.camini && info.dirt > 1) k *= 0.75;
   return k;
 }
 export function pickSector(sim, heavy) {
@@ -51,7 +48,7 @@ export function pickSector(sim, heavy) {
   for (let i = 0; i < INDUSTRY_SECTORS.length; i++) sum += w[i] = sectorAppeal(sim, INDUSTRY_SECTORS[i], heavy);
   let r = sim.rng.next() * sum;
   for (let i = 0; i < w.length; i++) if ((r -= w[i]) <= 0) return INDUSTRY_SECTORS[i];
-  return 'agroalimentare';
+  return 'conserve';
 }
 // Average pull of the outside market, weighted by appeal: feeds industrial demand.
 export function industryClimate(sim) {

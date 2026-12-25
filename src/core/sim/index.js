@@ -1,11 +1,11 @@
 // The simulation engine. Owns the calendar and spreads every heavy job over many short slices.
-import { DAYS_PER_MONTH, MONTHS_PER_YEAR, INDUSTRY_SECTORS, ZONE_SECTOR, WATER, NET } from '../constants.js';
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR, INDUSTRY_SECTORS, ZONE_SECTOR, WATER, NET, MAX_TAX } from '../constants.js';
 import { BUILDINGS } from '../catalog.js';
 import { findLinks } from './links.js';
 import { Newspaper, disasterName } from '../newspaper.js';
 import { councilReport } from '../advisors.js';
-import { createInitialState, DEPTS, DEPT_NAMES, HISTORY_KEYS } from './state.js';
-import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide, florins } from './util.js';
+import { createInitialState, DEPTS, DEPT_NAMES, SECTOR_NAMES, HISTORY_KEYS } from './state.js';
+import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide, florins, inTurns } from './util.js';
 import { defOf, capacityOf, ordinanceFx, isPlant } from './shared.js';
 import { powerTask, agePlants, plantOutput } from './power.js';
 import { waterTask, pumpOutput } from './water.js';
@@ -21,6 +21,8 @@ import * as eco from './economy.js';
 import { pollMonth } from './approval.js';
 import { offersMonth, answerOffer } from './offers.js';
 import { milestonesMonth, techYear } from './milestones.js';
+import { Honours, seaTask } from './honours.js';
+import { Works } from './works.js';
 import { weatherDay } from './weather.js';
 
 export { createInitialState };
@@ -44,9 +46,9 @@ export class Sim {
     this.services = { healthRatio: 0, schoolRatio: 0, collegeRatio: 0, healthCap: 0, schoolCap: 0, collegeCap: 0, prison: 0 };
     this.proj = { income: {}, expense: {} }; this.lastIncome = 0; this.lastExpense = 0;
     this.linkTile = { road: [-1, -1, -1, -1], rail: [-1, -1, -1, -1], wire: [-1, -1, -1, -1], pipe: [-1, -1, -1, -1] }; this.linkCount = 0;
-    this.traffic = new Traffic(this); this.growth = new Growth(this); this.special = new SpecialZones(this); this.paper = new Newspaper(this);
+    this.traffic = new Traffic(this); this.growth = new Growth(this); this.special = new SpecialZones(this); this.paper = new Newspaper(this); this.honours = new Honours(this); this.works = new Works(this); this.leisure = 0;
     this.know = new Float64Array(20); this.workShare = 0.5; this.waterEvery = 2; this.wasteRatio = 0; this.wasteEra = 1; this.automation = 1; this.pace = 0.24; this.eraEq = 60; this.localTrade = 0.45; this.quota = { R: 90, C: 25, I: 60 };
-    this.cycles = {}; this.marketRef = {}; this.boosts = []; this.anger = {}; this.goodwill = 0; this.crimeWave = 0; this.lastOffer = {}; this.offerSeq = 0; this.researchAsk = 0; this.editionNo = 0;
+    this.cycles = {}; this.marketRef = {}; this.boosts = []; this.anger = {}; this.goodwill = 0; this.crimeWave = 0; this.lastOffer = {}; this.offerSeq = 0; this.editionNo = 0;
     this.flags = { popMark: 0 }; this.scars = 0; this.abandonRate = 0; this.cultureReach = 0; this.airPower = 0; this.portPower = 0; this.coastShare = 0; this.popGrowth = 0; this.oldPlants = 0; this.treatment = 0;
     this.freeLots = { R: 0, C: 0, I: 0 }; this.hasZones = false; this.blame = {}; this.flows = {}; this.count = { recovered: 0, collapsed: 0, abandoned: 0, improved: 0, merged: 0 };
     this.tasks = []; this.current = null; this.inDay = false; this.dirtyUtilities = true; this.utilWanted = false; this.utilJob = null; this.slices = { max: 0, last: 0 };
@@ -68,11 +70,10 @@ export class Sim {
   dealStatus(kind, dir, side, ok) { for (const d of this.state.neighbors[side].deals) if (d.kind === kind && d.dir === dir) d.ok = ok; }
   /** Fraction of earthquake damage avoided thanks to building rules (0..1). */
   quakeResistance() { return clamp01(-this.fx.quake || 0); }
-  /** Reason why a building type is forbidden by an ordinance, or null. */
-  buildBan(type) { ordinanceFx(this.state, this.fx); return type === 'pp_nuclear' && this.fx.noNuclear ? 'L\'ordinanza «Comune denuclearizzato» vieta nuove centrali nucleari.' : null; }
   onDisaster(e) {
     const t = e?.d?.type; if (!t) return;
     // the disaster module already breaks the news: here it only enters the next edition of the paper
+    if (e.phase === 'start') this.honours.struck(this.scars);
     if (e.phase === 'start') this.paper.event('disasterStart', { dis: disasterName(t), x: Math.round(e.d.x), y: Math.round(e.d.y) }, 'bad', true);
     else if (e.phase === 'end') this.paper.event('disasterEnd', { dis: disasterName(t) }, 'neutral', true);
     if (e.phase !== 'move') this.dirtyUtilities = true;
@@ -80,7 +81,7 @@ export class Sim {
 
   // --- lifecycle -----------------------------------------------------------------------------------
   onNewGame() {
-    this.alloc(); const s = this.state;
+    this.alloc(); this.scars = 0; const s = this.state;
     s.lifeExpectancy = eraLife(s.year); s.eq = eraEq(s.year) * 0.92; for (let a = 0; a < 20; a++) this.know[a] = a < 4 ? s.eq * a / 4 : s.eq;
     for (const t of INDUSTRY_SECTORS) s.industries[t].tax = s.taxes.industries[t];
     const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / water.length * 2);
@@ -95,7 +96,7 @@ export class Sim {
       this.drain(this.traffic.begin()); for (let d = 0; d < 26; d++) this.drain(this.traffic.daily()); this.drain(this.traffic.freight()); this.drain(this.traffic.commit());
       for (const task of [densityTask, wasteTask, coverageTask, pollutionTask, valueTask, crimeTask, pollutionTask, valueTask, demandTask, demandTask]) this.drain(task(this));
     }
-    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.refreshBudget(); eco.rateCredit(this); this.census(); s.migration = 0;
+    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.refreshBudget(); eco.rateCredit(this); this.drain(this.census()); s.migration = 0;
     this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   drain(gen) { while (!gen.next().done); }
@@ -114,14 +115,14 @@ export class Sim {
     return false;
   }
   *refreshTask() {
-    this.findLinks(); ordinanceFx(this.state, this.fx); yield;
+    this.findLinks(); ordinanceFx(this.state, this.fx, this.world); yield;
     yield* powerTask(this); yield* waterTask(this, false); yield* this.traffic.graph(); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   findLinks() {
     this.linkCount = findLinks(this);
   }
   monthlyFactors(preview = false) {
-    const { state } = this; ordinanceFx(state, this.fx);
+    const { state } = this; ordinanceFx(state, this.fx, this.world);
     if (this.crimeWave) { this.fx.crime += this.crimeWave; if (!preview) this.crimeWave = Math.max(0, this.crimeWave - 0.012); }
     for (const d of DEPTS) this.eff[d] = state.strikes[d] > 0 ? 0.08 : eco.fundingEffect(state.funding[d] ?? 100);
     this.eraEq = eraEq(state.year); this.localTrade = 0.45 * (1 - clamp01((state.population - 1500) / 7000));   // small towns sell what they make at the market
@@ -175,18 +176,19 @@ export class Sim {
       if (newYear) { const B = s.budget; B.last = { income: round(B.ytd.income), expense: round(B.ytd.expense), year: s.year - 1 }; B.ytd = { income: {}, expense: {} }; }
       eco.publishBudget(this);
     });
-    run(() => { agePlants(this); eco.dealsMonth(this); eco.strikesMonth(this); eco.potholes(this); });
-    run(() => this.census()); run(() => { pollMonth(this); this.stories(); offersMonth(this); milestonesMonth(this); this.keepHistory(); });
+    run(() => agePlants(this)); run(() => { eco.dealsMonth(this); this.works.month(); }); run(() => { eco.strikesMonth(this); eco.potholes(this); });
+    run(() => this.census()); run(() => seaTask(this));
+    run(() => { pollMonth(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); });
     if (newYear) run(() => techYear(this));
     run(() => { if (s.population > 0 && s.month % 3 === 0) this.paper.edition(); });
     run(() => { this.game.emit('month', { year: s.year, month: s.month }); if (newYear) this.game.emit('year', { year: s.year, budget: s.budget }); });
   }
   // Free lots per sector, ageing plants, rubble: numbers advisors and the poll rely on.
-  census() {
-    const { world, n } = this, F = this.freeLots; F.R = F.C = F.I = 0; let scars = 0, zones = false;
-    for (let i = 0; i < n * n; i++) { const z = world.zone[i]; if (z) { zones = true; if (z < 7 && !world.bld[i] && !(world.net[i] & ~NET.WIRE)) F[ZONE_SECTOR[z]]++; } if (world.hazard[i]) scars++; }
-    this.hasZones = zones; this.scars = scars; this.oldPlants = 0;
-    for (const b of world.buildings.values()) { const d = defOf(b.type); if (d && isPlant(d) && d.life && this.ageYears(b) > d.life * 0.9) this.oldPlants++; }
+  *census() {
+    const { world, n } = this, F = { R: 0, C: 0, I: 0 }; let scars = 0, zones = false, old = 0;
+    for (let i = 0; i < n * n; i++) { const z = world.zone[i]; if (z) { zones = true; if (z < 7 && !world.bld[i] && !(world.net[i] & ~NET.WIRE)) F[ZONE_SECTOR[z]]++; } if (world.hazard[i]) scars++; if ((i & 2047) === 2047) yield; }
+    yield* inTurns(world.buildings.values(), 500, b => { const d = defOf(b.type); if (d && isPlant(d) && d.life && this.ageYears(b) > d.life * 0.9) old++; });
+    Object.assign(this.freeLots, F); this.hasZones = zones; this.scars = scars; this.oldPlants = old;
     for (const k in this.blame) if ((this.blame[k] *= 0.8) < 0.3) delete this.blame[k];
   }
   stories() {
@@ -210,9 +212,9 @@ export class Sim {
   signDeal(side, kind, dir) { return eco.signDeal(this, side, kind, dir); }
   cancelDeal(side, i) { return eco.cancelDeal(this, side, i); }
   setTax(key, pct) {
-    const t = this.state.taxes, v = clamp(Math.round(+pct * 10) / 10 || 0, 0, 20);
+    const t = this.state.taxes, v = clamp(Math.round(+pct * 10) / 10 || 0, 0, MAX_TAX);
     if (key === 'R' || key === 'C' || key === 'I') { t[key] = v; if (key === 'I') for (const s of INDUSTRY_SECTORS) t.industries[s] = this.state.industries[s].tax = v; }
-    else if (key in t.industries) { t.industries[key] = this.state.industries[key].tax = v; t.I = Math.round(INDUSTRY_SECTORS.reduce((a, s) => a + t.industries[s], 0) / 1.1) / 10; } else return { ok: false, error: 'Tassa sconosciuta.' };
+    else if (key in t.industries) { t.industries[key] = this.state.industries[key].tax = v; t.I = Math.round(INDUSTRY_SECTORS.reduce((a, s) => a + t.industries[s], 0) / INDUSTRY_SECTORS.length * 10) / 10; } else return { ok: false, error: 'Tassa sconosciuta.' };
     return this.refreshBudget();
   }
   setFunding(dept, pct) { if (!DEPTS.includes(dept)) return { ok: false, error: 'Settore sconosciuto.' }; this.state.funding[dept] = clamp(Math.round(+pct) || 0, 0, 120); this.policyChanged(); return { ok: true }; }
@@ -230,15 +232,15 @@ export class Sim {
     if (b) {
       const d = defOf(b.type), cap = capacityOf(b, d);
       if (d.g) {
-        add(d.sector === 'R' ? 'Residenti' : 'Lavoratori', `${b.people || 0} su ${cap}`); add('Livello', b.level); if (b.sector) add('Settore', b.sector);
+        add(d.sector === 'R' ? 'Residenti' : 'Lavoratori', `${b.people || 0} su ${cap}`); add('Livello', b.level); if (b.sector) add('Settore', SECTOR_NAMES[b.sector] || b.sector);
         if (b.score !== undefined) add('Qualità del posto', `${b.score}/100`, b.score > 55 ? 'good' : b.score < 25 ? 'bad' : undefined);
         if (b.commute !== undefined) add('Viaggio al lavoro', b.commute > 0.7 ? 'comodo' : b.commute > 0.4 ? 'accettabile' : b.commute > 0.15 ? 'lungo' : 'impossibile', b.commute < 0.25 ? 'bad' : b.commute > 0.7 ? 'good' : undefined);
         if (b.why) notes.push(`Problema: ${WHY_TEXT[b.why]}.`); if (b.abandoned) notes.push('Edificio abbandonato: tornerà in uso se il problema si risolve.');
       } else {
-        if (isPlant(d)) { add('Produzione', `${Math.round(b.output ?? plantOutput(this, b, d))} MW su ${d.power}`); if (d.life) add('Età', `${Math.floor(this.ageYears(b))} anni su ${d.life}`, this.ageYears(b) > d.life * 0.9 ? 'bad' : undefined); }
+        if (isPlant(d)) { add('Produzione', `${Math.round(b.output ?? plantOutput(this, b, d))} MW su ${Math.round(d.power * (b.legacy || 1))}`); if (d.life) add('Età', `${Math.floor(this.ageYears(b))} anni su ${d.life}`, this.ageYears(b) > d.life * 0.9 ? 'bad' : undefined); }
         if (d.water > 0) add('Portata', `${Math.round(pumpOutput(this, b, d))} unità`); if (d.storage) add('Riserva', `${Math.round(b.stored || 0)} su ${d.storage}`);
         if (b.type === 'g_landfill') add('Riempimento', `${Math.round((b.fill || 0) * 100)}%`, b.fill > 0.9 ? 'bad' : undefined);
-        if (d.housing) add('Residenti', `${b.people || 0} su ${d.housing}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', florins(d.upkeep));
+        if (d.housing) add('Residenti', `${b.people || 0} su ${cap}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', florins(d.upkeep));
       }
       if (d.power < 0) add('Corrente', b.powered ? 'collegata' : 'assente', b.powered ? 'good' : 'bad'); if (d.water < 0) add('Acqua', b.watered ? 'collegata' : 'assente', b.watered ? 'good' : d.g ? undefined : 'bad');
     } else if (world.zone[i] && world.zone[i] < 7) {
@@ -268,7 +270,7 @@ export class Sim {
     this.dirtyUtilities = false;
   }
 }
-const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'researchAsk', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];
+const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'leisure', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];
 const r2 = v => Math.round(v * 100) / 100;
 const round = o => { const r = {}; for (const k in o) r[k] = Math.round(o[k]); return r; };
 const total = o => { let t = 0; for (const k in o) t += o[k]; return t; };

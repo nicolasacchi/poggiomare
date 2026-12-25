@@ -1,14 +1,17 @@
 // Compact, versioned, validated saves. Layers are run-length encoded and stored as base64; everything else is plain JSON.
 import { World, LAYERS } from './world.js';
-import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER, INDUSTRY_SECTORS } from './constants.js';
-import { buildingDef } from './catalog.js';
+import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER, INDUSTRY_SECTORS, NEUTRAL_TAX, MAX_TAX } from './constants.js';
+import { buildingDef, fitsLot, BUILDINGS } from './catalog.js';
 import { RNG } from './rng.js';
 import { slopesValid } from './terrain.js';
-import { cleanText, MAX_SIGNS, MAX_TREES } from './commands.js';
+import { cleanText, MAX_SIGNS, MAX_TREES, SITE_WATER } from './commands.js';
+import { migrate } from './migrate.js';
+import { PACES } from './great.js';
+import { QUALITY, LEVELS } from './honours.js';
 import { createInitialState } from './sim/index.js';
 import { METRICS } from './scenarios.js';
 
-export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 1;
+export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 2;
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
 export class SaveError extends Error { constructor(m) { super('Salvataggio non valido: ' + m); this.name = 'SaveError'; } }
 const bad = m => { throw new SaveError(m); };
@@ -84,12 +87,18 @@ function tidy(s, fresh) {
   for (const k in s.history) s.history[k] = Array.isArray(s.history[k]) ? s.history[k].map(v => (Number.isFinite(v) ? v : 0)).slice(-1200) : [];
   for (const k in s.strikes) if (!(k in fresh.funding) || !(s.strikes[k] > 0)) delete s.strikes[k];
   for (const g of ['current', 'last', 'ytd']) for (const h of ['income', 'expense']) for (const k in s.budget[g][h]) if (!Number.isFinite(s.budget[g][h][k])) delete s.budget[g][h][k];
-  for (const k of ['R', 'C', 'I']) { within(s.taxes, k, 0, 20, 7); within(s.demand, k, -1, 1, 0); }
-  for (const k in fresh.taxes.industries) { within(s.taxes.industries, k, 0, 20, 7); within(s.industries[k], 'size', 0, 1e9, 0); within(s.industries[k], 'demand', 0, 5, 1); within(s.industries[k], 'tax', 0, 20, 7); }
+  for (const k of ['R', 'C', 'I']) { within(s.taxes, k, 0, MAX_TAX, NEUTRAL_TAX); within(s.demand, k, -1, 1, 0); }
+  for (const k in fresh.taxes.industries) { within(s.taxes.industries, k, 0, MAX_TAX, NEUTRAL_TAX); within(s.industries[k], 'size', 0, 1e9, 0); within(s.industries[k], 'demand', 0, 5, 1); within(s.industries[k], 'tax', 0, MAX_TAX, NEUTRAL_TAX); }
   for (const k in fresh.funding) within(s.funding, k, 0, 120, 100);
   within(s, 'funds', -1e12, 1e12, fresh.funds); within(s, 'population', 0, 1e9, 0); within(s, 'approval', 0, 100, 50); within(s, 'unemployment', 0, 100, 0); within(s, 'eq', 0, 200, 60); within(s, 'tourism', 0, 1e9, 0);
   s.ages = s.ages.map(v => Math.max(0, Math.min(1e9, v)));
   within(s.weather, 'wind', 0, 1, 0.3); within(s.weather, 'rain', 0, 1, 0); within(s.weather, 'wetness', 0, 1, 0.5); within(s.weather, 'temp', -40, 60, 15);
+  s.ahead = s.ahead.filter(q => typeof q === 'string').slice(0, 20); within(s, 'spill', 0, 60, 0); within(s, 'siroccoUntil', 0, 4e6, 0);
+  const h = s.honours, honour = q => typeof q === 'string' && !!BUILDINGS[q]?.honour; within(h, 'merits', 0, 100, 0); within(h, 'seq', 0, 1e6, 0);
+  for (const g of ['held', 'level']) for (const k in h[g]) if (!Object.hasOwn(QUALITY, k) || !(Number.isInteger(h[g][k]) && h[g][k] >= 0 && h[g][k] <= (g === 'level' ? LEVELS.length : 1e4))) delete h[g][k];
+  h.proposals = h.proposals.filter(p => p && typeof p === 'object' && num(p, 'id', 'level', 'day') && Object.hasOwn(QUALITY, p.quality) && Array.isArray(p.options) && p.options.length && p.options.every(honour)).slice(-36); h.chosen = h.chosen.filter(q => q && honour(q.work)).slice(-40);
+  if (h.scar && !(typeof h.scar === 'object' && num(h.scar, 'pop', 'day', 'rubble'))) h.scar = null; if (h.lastScar !== null && !Number.isFinite(h.lastScar)) h.lastScar = null; if (h.lastPraise !== null && !Number.isFinite(h.lastPraise)) h.lastPraise = null;
+  s.unlocked = s.unlocked.filter(q => typeof q === 'string' && (honour(q) || BUILDINGS[q]?.merits));
   const c = s.scenario;
   if (c && !(typeof c === 'object' && str(c, 'id', 'name', 'status') && num(c, 'month') && c.deadline && num(c.deadline, 'year', 'month') && Array.isArray(c.goals) && c.goals.length && c.goals.every(g => g && Object.hasOwn(METRICS, g.metric) && num(g, 'value')))) s.scenario = null;
   return s;
@@ -114,6 +123,7 @@ export function loadGame(obj, Game) {
   if (!obj || typeof obj !== 'object' || obj.format !== SAVE_FORMAT) bad('non è una partita di Poggiomare');
   if (!Number.isInteger(obj.version) || obj.version < 1) bad('versione sconosciuta');
   if (obj.version > SAVE_VERSION) bad('creato da una versione più recente del gioco');
+  obj = migrate(obj);
   const src = obj.world;
   if (!src || typeof src !== 'object' || !Object.values(SIZES).includes(src.size)) bad('dimensione della mappa');
   if (!Number.isInteger(src.seaLevel) || src.seaLevel < 0 || src.seaLevel > 12) bad('livello del mare');
@@ -141,18 +151,22 @@ export function loadGame(obj, Game) {
     const b = plain(raw), { id, x, y } = b;
     if (!Number.isInteger(id) || id < 1 || id > 2e9 || w.buildings.has(id)) bad('identificativo di un edificio');
     if (id < top) bad('ordine degli edifici');
-    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || b.w !== def.w || b.h !== def.h || x + def.w > n || y + def.h > n) bad('posizione di un edificio');
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || !fitsLot(def, b.w, b.h) || x + b.w > n || y + b.h > n) bad('posizione di un edificio');
     if (!Number.isFinite(b.level) || b.level < 1 || b.level > 5) b.level = 1;
     if (!Number.isInteger(b.variant) || b.variant < 0) b.variant = 0;
     for (const k of ['people', 'built', 'builtDay']) if (!Number.isFinite(b[k]) || Math.abs(b[k]) > 1e9) b[k] = 0;
     if (b.people < 0) b.people = 0;
-    for (const k of ['commute', 'fill', 'freight', 'stress', 'empty', 'score', 'wear', 'output', 'stored', 'burn']) if (k in b && !(Number.isFinite(b[k]) && Math.abs(b[k]) < 1e9)) delete b[k];
+    for (const k of ['commute', 'fill', 'freight', 'stress', 'empty', 'score', 'wear', 'output', 'stored', 'burn', 'spent', 'clogged']) if (k in b && !(Number.isFinite(b[k]) && Math.abs(b[k]) < 1e9)) delete b[k];
+    if ('homes' in b && !(def.cat === 'great' && Number.isInteger(b.homes) && b.homes > 0 && b.homes <= 65000)) delete b.homes;
+    if ('legacy' in b && !(b.legacy > 1 && b.legacy <= 6)) delete b.legacy;
+    if ('pace' in b && !PACES[b.pace]) delete b.pace; if ('pick' in b && b.pick !== 'a' && b.pick !== 'b') delete b.pick; if ('site' in b && typeof b.site !== 'string') delete b.site;
+    if ('progress' in b && !(b.progress >= 0 && b.progress < 1)) b.progress = 0; if ('asked' in b && !(Number.isInteger(b.asked) && b.asked >= 0)) delete b.asked;
     if ('why' in b && typeof b.why !== 'string') delete b.why;
     if ('sector' in b && !INDUSTRY_SECTORS.includes(b.sector)) delete b.sector;
     for (const k of ['abandoned', 'powered', 'watered']) b[k] = !!b[k];
     for (let yy = y; yy < y + b.h; yy++) for (let xx = x; xx < x + b.w; xx++) {
       const i = yy * n + xx;
-      if (w.bld[i] || w.net[i] || (w.water[i] && !(def.terrain === 'waterfall' && w.water[i] === WATER.FRESH))) bad('edifici sovrapposti');
+      if (w.bld[i] || w.net[i] || (w.water[i] && w.water[i] !== SITE_WATER[def.terrain])) bad('edifici sovrapposti');
       w.bld[i] = id;
     }
     w.buildings.set(id, b); top = id;
@@ -187,13 +201,13 @@ export function loadGame(obj, Game) {
     game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(compact(plain(obj.sim)), fresh) : null);
   } catch { bad('dati della simulazione'); }
   // Undelivered utility changes are recomputed only when they were pending, so that a round trip is exact.
-  game.utilDirty = obj.utilDirty !== false;
+  game.utilDirty = obj.utilDirty !== false; game.knowLinks();
   return game;
 }
 
 const NEEDS = { // numeric fields each evolving disaster relies on
   fire: [], flood: ['base', 'peak', 'until', 'level'], tornado: ['vx', 'vy', 'until', 'radius'], quake: ['until', 'shock'], storm: ['radius', 'until', 'level', 'reach'], riot: ['crowd', 'until', 'radius'],
-  plane: ['tx', 'ty', 'vx', 'vy', 'fall'], toxic: ['vx', 'vy', 'strength', 'until'], meltdown: ['radius', 'until', 'a'], volcano: ['until', 'grow'], landslide: ['until'], blackout: ['until'], meteor: ['fall', 'radius'], crab: ['mood', 'until'],
+  toxic: ['vx', 'vy', 'strength', 'until'], meltdown: ['radius', 'until', 'a'], volcano: ['until', 'grow'], landslide: ['until'], blackout: ['until'], sirocco: ['until'], bloom: ['strength', 'first', 'netted'], adrift: ['tx', 'ty', 'sx', 'sy', 'until', 'tow'],
 };
 function validDisaster(d, n) {
   if (!Object.hasOwn(NEEDS, d.type) || !Number.isInteger(d.id) || !Number.isInteger(d.days)) return false;
@@ -202,9 +216,9 @@ function validDisaster(d, n) {
   const tile = i => Number.isInteger(i) && i >= 0 && i < n * n, on = Number.isInteger(d.x) && Number.isInteger(d.y) && d.x >= 0 && d.y >= 0 && d.x < n && d.y < n;
   if (d.type === 'volcano') return on && Array.isArray(d.flows) && d.flows.every(tile);
   if (d.type === 'landslide') return Array.isArray(d.path) && d.path.length > 0 && d.path.every(tile);
-  if (d.type === 'crab') return on && Array.isArray(d.hats) && d.hats.every(t => typeof t === 'string') && Array.isArray(d.home) && d.home.length === 2 && tile(d.home[1] * n + d.home[0]) && d.home[0] < n;
+  if (d.type === 'bloom') return on && d.first > 0;
   if (d.type === 'riot') return on;
-  if (d.type === 'plane') return d.tx >= 0 && d.ty >= 0 && d.tx < n && d.ty < n && d.fall <= 10;
+  if (d.type === 'adrift') return d.tx >= 0 && d.ty >= 0 && d.tx < n && d.ty < n && d.until > 0;
   if (d.type === 'flood') return on && d.peak <= 6;
   if (d.type === 'storm') return d.reach <= 12;
   return true;

@@ -2,16 +2,22 @@
 // Per instance colour texel = (seed, construction cut height, state bits, 1).
 // Every instance picks its own level of detail from its distance, near ones first so hidden walls are rejected early;
 // the shadow pass always uses the simplest silhouettes.
-import { BatchedMesh, Matrix4, Vector4 } from 'three';
+import { BatchedMesh, Matrix4, Vector3, Vector4 } from 'three';
 import { HEIGHT_SCALE as HS, HAZ, NET } from '../core/constants.js';
 import { cityMaterial } from './materials.js';
 import { Builder } from './builder.js';
 import { buildModel, modelKey, eraOf } from './models.js';
+import { BUILDINGS } from '../core/catalog.js';
+import { isDock, lowered, quayY, BASIN_OPEN } from './basins.js';
 
-const DONE = 1000, FACE_WATER = new Set(['p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'w_desal']), FIXED = new Set(['z_runway', 'pp_hydro']);
-const _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
+const DONE = 1000, FACE_WATER = new Set(['p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
+const facesWater = t => FACE_WATER.has(t) || t.startsWith('gw_laguna') || t.startsWith('gw_saline');
+const ONE = [1, 1, 1], _s = new Vector3(), _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
 // six frustum planes (normalised) of a view-projection matrix
 function planes(e) { for (let k = 0; k < 6; k++) { const r = k >> 1, s = k & 1 ? 1 : -1; let a = e[3] + s * e[r], b = e[7] + s * e[4 + r], c = e[11] + s * e[8 + r], d = e[15] + s * e[12 + r]; const l = Math.hypot(a, b, c); _pl[k * 4] = a / l; _pl[k * 4 + 1] = b / l; _pl[k * 4 + 2] = c / l; _pl[k * 4 + 3] = d / l; } }
+// Tall houses take their form from the place and not from the simulation's dice, which put five equal towers in a row: lots of one size that touch, corners included, never look alike.
+const FORMS = [0, 5, 2, 7, 3, 6, 1, 4];
+export const tallLook = b => FORMS[(b.x / b.w | 0) + (b.y / b.h | 0) * 3 & 7];
 export class Buildings {
   constructor(world, U, scene, startYear, year = startYear, lazy = false) {
     this.world = world; this.U = U; this.startYear = startYear; this.year = year; this.items = new Map(); this.models = new Map(); this.growing = new Set(); this.lodAt = [36, 78]; this.order = []; this.missing = new Map(); this.counts = [0, 0, 0]; this.onDust = null; this.smoke = [];
@@ -32,43 +38,54 @@ export class Buildings {
   }
   geo(key, b, era, lod) {
     let m = this.models.get(key); if (!m) this.models.set(key, m = { g: [-1, -1, -1], h: 1, r: 1, cy: .5, smoke: null, refs: 0 }); if (m.g[lod] >= 0) return m;
-    const g = buildModel(b.type, b.level, b.variant || 0, era, lod), M = this.mesh, nv = g.attributes.position.count, ni = g.index.count;
+    const g = buildModel(b.type, b.level, this.variantOf(b), era, lod), M = this.mesh, nv = g.attributes.position.count, ni = g.index.count;
     if (M._geometryInitialized !== false && (nv > M.unusedVertexCount || ni > M.unusedIndexCount)) { if (this.used() > 9e5) this.prune(); if (nv > M.unusedVertexCount || ni > M.unusedIndexCount) { const v = M.geometry.attributes.position.count, i = M.geometry.index.count; M.setGeometrySize(Math.ceil(Math.max(v * 1.7, v + nv)), Math.ceil(Math.max(i * 1.7, i + ni))); } }
     m.g[lod] = M.addGeometry(g); const B = g.boundingBox; if (lod < 2) { m.h = B.max.y; m.r = Math.hypot(Math.max(B.max.x, -B.min.x), (B.max.y - B.min.y) / 2, Math.max(B.max.z, -B.min.z)); m.cy = (B.max.y + B.min.y) / 2; } if (lod === 0 || !m.smoke && lod < 2) m.smoke = g.userData.smoke; g.dispose(); return m;
   }
   used() { return this.mesh._nextVertexStart; }
   prune() { for (const [k, m] of this.models) if (m.refs <= 0) { for (const g of m.g) if (g >= 0) this.mesh.deleteGeometry(g); this.models.delete(k); } this.mesh.optimize(); }
   eraFor(b) { return eraOf(this.startYear + (b.builtDay ?? b.built ?? 0) / 360); }
+  variantOf(b) { if (/^[RC]H_/.test(b.type)) return tallLook(b); if (!isDock(b.type)) return b.variant || 0; return !lowered(this.world, b) ? 0 : this.seaAhead(b) ? 1 | BASIN_OPEN : 1; }
+  /** Does the front of the lot look on water for most of its length? */
+  seaAhead(b) { const w = this.world, d = [2, 1, 0, 3][Math.round(this.facing(b) / (Math.PI / 2)) & 3], L = d % 2 ? b.h : b.w; let k = 0; for (let i = 0; i < L; i++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + i, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + i; if (w.inb(x, y) && w.water[y * w.size + x]) k++; } return k * 2 >= L; }
   facing(b) {
-    if (FIXED.has(b.type)) return 0; const w = this.world, n = w.size, sc = [0, 0, 0, 0], wat = FACE_WATER.has(b.type);
-    for (let d = 0; d < 4; d++) for (let k = 0; k < (d % 2 ? b.h : b.w); k++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + k, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + k; if (!w.inb(x, y)) continue; const i = y * n + x; if (wat ? w.water[i] : w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE)) sc[d]++; if (b.type === 't_rail' && w.net[i] & NET.RAIL) sc[d] += 4; }
-    const order = [2, 1, 3, 0]; let best = 2, bs = 0; for (const d of order) if (sc[d] > bs) { bs = sc[d]; best = d; } return [Math.PI, Math.PI / 2, 0, -Math.PI / 2][best];
+    if (FIXED.has(b.type)) return 0; const w = this.world, n = w.size, sc = [0, 0, 0, 0], wat = facesWater(b.type), float = b.type.startsWith('gw_deriva'), D = BUILDINGS[b.type], free = !D || D.w === D.h || b.w === b.h, along = !free && b.w === D.w ? 0 : 1;
+    for (let d = 0; d < 4; d++) if (free || d % 2 === along) for (let k = 0; k < (d % 2 ? b.h : b.w); k++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + k, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + k; if (!w.inb(x, y)) continue; const i = y * n + x; if (float ? !w.water[i] : wat ? w.water[i] : w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE)) sc[d]++; if (b.type === 't_rail' && w.net[i] & NET.RAIL) sc[d] += 4; }
+    if (b.type.startsWith('gw_gradoni')) { // terraces look down the slope, whatever side the road is on
+      const out = [0, 0, 0, 0]; for (let d = 0; d < 4; d++) { const L = d % 2 ? b.h : b.w; for (let k = 0; k <= L; k++) for (let e = 1; e <= 3; e++) { const x = d === 1 ? b.x + b.w + e : d === 3 ? b.x - e : b.x + k, y = d === 0 ? b.y - e : d === 2 ? b.y + b.h + e : b.y + k; out[d] += w.corner(Math.max(0, Math.min(n, x)), Math.max(0, Math.min(n, y))) / (L + 1); } }
+      for (let d = 0; d < 4; d++) sc[d] = free || d % 2 === along ? 100 + (out[(d + 2) % 4] - out[d]) * 4 + Math.min(1, sc[d]) : 0;
+    }
+    const order = [2, 1, 3, 0]; let best = free || !along ? 2 : 1, bs = 0; for (const d of order) if (sc[d] > bs) { bs = sc[d]; best = d; } return [Math.PI, Math.PI / 2, 0, -Math.PI / 2][best];
   }
   stateOf(b) { const w = this.world, n = w.size; let fire = false; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (w.hazard[y * n + x] === HAZ.FIRE) fire = true; return (b.powered === false ? 0 : 1) | (b.abandoned ? 2 : 0) | (fire ? 4 : 0) | (this.selected === b.id ? 16 : 0); }
   add(b, animate = true) {
-    if (this.items.has(b.id)) this.remove(b.id); const era = this.eraFor(b), key = modelKey(b.type, b.level, b.variant || 0, era), m = this.geo(key, b, era, 1), M = this.mesh;
+    if (this.items.has(b.id)) this.remove(b.id); const era = this.eraFor(b), key = modelKey(b.type, b.level, this.variantOf(b), era), m = this.geo(key, b, era, 1), M = this.mesh;
     if (M.instanceCount >= M.maxInstanceCount) M.setInstanceCount(Math.ceil(M.maxInstanceCount * 1.7)); m.refs++;
-    let top = 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) top = Math.max(top, this.world.maxH(x, y));
-    const id = M.addInstance(m.g[1]), rot = this.facing(b), cx = b.x + b.w / 2, cz = b.y + b.h / 2, y = top * HS; _m.makeRotationY(rot).setPosition(cx, y, cz); M.setMatrixAt(id, _m);
-    const it = { id, b, key, era, m, cx, cz, y, rot, h: m.h, seed: (b.id * .618034) % 1, cut: animate ? .02 : DONE, state: this.stateOf(b), level: b.level }; this.items.set(b.id, it); this.write(it); if (animate) { this.growing.add(it); this.onDust?.(it, .5); } this.smokeDirty = true; return it;
+    const id = M.addInstance(m.g[1]), rot = this.facing(b), cx = b.x + b.w / 2, cz = b.y + b.h / 2, y = this.seat(b), sc = this.fit(b, rot); this.place(id, cx, y, cz, rot, sc);
+    const it = { id, b, key, era, m, cx, cz, y, rot, sc, h: m.h * sc[1], seed: (b.id * .618034) % 1, cut: animate ? .02 : DONE, state: this.stateOf(b), level: b.level }; this.items.set(b.id, it); this.write(it); if (animate) { this.growing.add(it); this.onDust?.(it, .5); } this.smokeDirty = true; return it;
   }
+  /** Height of the lot: its highest corner, the water for what floats, the quay for harbours and beaches. */
+  seat(b) { const w = this.world; if (lowered(w, b)) return quayY(w); let top = 0, wet = false; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { top = Math.max(top, w.maxH(x, y)); wet ||= w.water[y * w.size + x] === 1; } return wet ? Math.max(top * HS, w.seaLevel * HS - .09) : top * HS; }
+  /** Buildings of older saves stand on lots of another size: the model is stretched to theirs. */
+  fit(b, rot) { const D = BUILDINGS[b.type]; if (!D || D.w * D.h === b.w * b.h && (b.w === D.w || b.w === D.h)) return ONE; const q = Math.abs(Math.sin(rot)) > .5, x = (q ? b.h : b.w) / D.w, z = (q ? b.w : b.h) / D.h; return [x, Math.min(x, z), z]; }
+  place(id, x, y, z, rot, sc) { _m.makeRotationY(rot); if (sc !== ONE) _m.scale(_s.set(...sc)); this.mesh.setMatrixAt(id, _m.setPosition(x, y, z)); }
   write(it) { this.mesh.setColorAt(it.id, _q.set(it.seed, it.cut, it.state, 1)); }
   remove(id, dust) { const it = this.items.get(id); if (!it) return; this.mesh.deleteInstance(it.id); it.m.refs--; this.items.delete(id); this.growing.delete(it); this.smokeDirty = true; if (dust) this.onDust?.(it, 1); }
   change(b) {
-    const it = this.items.get(b.id); if (!it) return this.add(b); const era = this.eraFor(b), key = modelKey(b.type, b.level, b.variant || 0, era);
-    if (key !== it.key || it.b !== b) { const up = key !== it.key && !b.abandoned; const prev = it.h; this.remove(b.id); const n = this.add(b, up); if (up) { n.cut = Math.min(prev * .55, n.h * .5); this.write(n); } return n; }
+    const it = this.items.get(b.id); if (!it) return this.add(b); const era = this.eraFor(b), key = modelKey(b.type, b.level, this.variantOf(b), era);
+    if (key !== it.key || it.b !== b) { const up = key !== it.key && !b.abandoned && !(isDock(b.type) && it.key.startsWith(b.type + '|')); const prev = it.h; this.remove(b.id); const n = this.add(b, up); if (up) { n.cut = Math.min(prev * .55, n.h * .5); this.write(n); } return n; }
     const s = this.stateOf(b); if (s !== it.state) { it.state = s; this.write(it); this.smokeDirty = true; } return it;
   }
   // re-read state (power, fire) for a region or everything
   refresh(x0 = 0, y0 = 0, x1 = 1e9, y1 = 1e9) { for (const it of this.items.values()) { const b = it.b; if (b.x > x1 || b.y > y1 || b.x + b.w <= x0 || b.y + b.h <= y0) continue; const s = this.stateOf(b); if (s !== it.state) { it.state = s; this.write(it); this.smokeDirty = true; } } }
-  reseat(x0, y0, x1, y1) { for (const it of this.items.values()) { const b = it.b; if (b.x > x1 + 1 || b.y > y1 + 1 || b.x + b.w < x0 - 1 || b.y + b.h < y0 - 1) continue; let top = 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) top = Math.max(top, this.world.maxH(x, y)); const r = this.facing(b); if (top * HS !== it.y || r !== it.rot) { it.y = top * HS; it.rot = r; _m.makeRotationY(r).setPosition(it.cx, it.y, it.cz); this.mesh.setMatrixAt(it.id, _m); this.smokeDirty = true; } } }
+  reseat(x0, y0, x1, y1) { for (const it of this.items.values()) { const b = it.b; if (b.x > x1 + 1 || b.y > y1 + 1 || b.x + b.w < x0 - 1 || b.y + b.h < y0 - 1) continue; if (isDock(b.type) && modelKey(b.type, b.level, this.variantOf(b), it.era) !== it.key) { this.change(b); continue; } const top = this.seat(b), r = this.facing(b); if (top !== it.y || r !== it.rot) { it.y = top; it.rot = r; it.sc = this.fit(b, r); this.place(it.id, it.cx, top, it.cz, r, it.sc); this.smokeDirty = true; } } }
   select(id) { if (this.selected === id) return; const a = this.selected; this.selected = id; for (const k of [a, id]) { const it = this.items.get(k); if (it) { it.state = this.stateOf(it.b); this.write(it); } } }
   setLod(near, mid) { this.lodAt = [near, mid]; }
   // models requested by the last frames are built a few at a time
   build(ms = 3) { let far = false; if (!this.missing.size) return far; const t = performance.now(); for (const [k, [it, l]] of this.missing) { this.missing.delete(k); if (this.models.get(it.key) === it.m) { this.geo(it.key, it.b, it.era, l); far ||= l === 2; } if (performance.now() - t > ms) break; } return far; } // true when the silhouettes used by the shadow map changed
   update(dt, speed = 1) {
     if (this.growing.size) for (const it of this.growing) { const v = Math.max(.22, it.h * .42) * dt * (.6 + speed * .55); it.cut += v; if (it.cut >= it.h + .1) { it.cut = DONE; this.growing.delete(it); this.smokeDirty = true; } this.write(it); }
-    if (this.smokeDirty) { this.smokeDirty = false; this.smoke.length = 0; for (const it of this.items.values()) if (it.m.smoke && it.cut === DONE && it.state & 1 && !(it.state & 2)) { const c = Math.cos(it.rot), s = Math.sin(it.rot); for (const q of it.m.smoke) this.smoke.push([it.cx + q[0] * c + q[2] * s, it.y + q[1], it.cz - q[0] * s + q[2] * c, q[3], q[4], 0]); } }
+    if (this.smokeDirty) { this.smokeDirty = false; this.smoke.length = 0; for (const it of this.items.values()) if (it.m.smoke && it.cut === DONE && it.state & 1 && !(it.state & 2)) { const c = Math.cos(it.rot), s = Math.sin(it.rot); for (const q of it.m.smoke) { const x = q[0] * it.sc[0], z = q[2] * it.sc[2]; this.smoke.push([it.cx + x * c + z * s, it.y + q[1] * it.sc[1], it.cz - x * s + z * c, q[3], q[4], 0]); } } }
     return this.build() || this.growing.size > 0;
   }
   heightAt(x, y) { const b = this.world.buildingAt(x, y), it = b && this.items.get(b.id); return it ? it.y + it.h * .92 : 0; }

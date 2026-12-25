@@ -5,7 +5,7 @@ const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.chil
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
-    addEventListener('resize', () => { this.app.fit?.(); for (const w of this.open.values()) this.place(w); });
+    addEventListener('resize', () => { this.app.fit?.(); for (const w of this.open.values()) { if (!isPhone()) this.untuck(w); this.place(w); } });
   }
   /** The registers live in their own file, fetched when idle or at the first request. */
   load() { return this.loading ||= this.loader().catch(e => { this.loading = null; console.warn('registri non caricati', e); this.app.toast({ text: 'Non riesco ad aprire i registri: controlla la connessione.', tone: 'bad' }); throw e; }); }
@@ -14,7 +14,7 @@ export class Windows {
   /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
   show(id, arg, inline) {
     const def = inline || this.defs.get(id); if (!def) { if (!this.loaded) this.load().then(() => { this.loaded = true; if (this.defs.has(id)) this.show(id, arg); }, () => {}); return null; }
-    if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
+    if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.untuck(w); this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);
     const tid = nextId('wt'), title = h('h2', { id: tid }, def.title), body = h('div', { class: 'win-body' }); body.append = (...k) => add(body, k); // nested arrays and false are welcome in build()
     const el = h('section', { class: `win win-${id}${def.modal ? ' is-modal' : ''}${def.cls ? ' ' + def.cls : ''}`, role: 'dialog', 'aria-modal': def.modal ? 'true' : null, 'aria-labelledby': tid, tabindex: -1, style: { '--w': (def.width || 460) + 'px' } },
@@ -69,6 +69,15 @@ export class Windows {
     if (focus && w.from?.isConnected) w.from.focus?.({ preventScroll: true });
     return true;
   }
+  /** On a phone a sheet covers the map: a link to a place folds it to its title, one tap away, instead of losing it. */
+  tuck() {
+    if (!isPhone()) return; let kept = null; for (const w of [...this.open.values()].reverse()) if (kept || w.def.modal) this.close(w.id, false); else kept = w;
+    if (!kept || kept.tab) return; const w = kept; w.el.classList.add('tucked'); w.tab = h('button', { type: 'button', class: 'tuck-tab', 'aria-label': `Riapri ${w.title.textContent}`, onclick: () => this.untuck(w) }, 'Riapri'); w.title.after(w.tab);
+  }
+  untuck(w) { if (!w.tab) return; w.tab.remove(); w.tab = null; w.el.classList.remove('tucked'); w.el.focus({ preventScroll: true }); }
+  /** Sheets that really cover the map. */
+  get covering() { return [...this.open.values()].filter(w => !w.tab).length; }
+  dropTucked() { for (const w of [...this.open.values()]) if (w.tab) this.close(w.id, false); }
   closeAll() { for (const id of [...this.open.keys()]) this.close(id, false); }
   closeTop() { const t = [...this.open.values()].filter(w => !w.def.locked).sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; return t ? this.close(t.id) : false; }
   get modal() { return [...this.open.values()].some(w => w.def.modal); }
