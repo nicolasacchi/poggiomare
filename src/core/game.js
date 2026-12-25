@@ -13,7 +13,8 @@ import { diagnose } from './inspect.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
-export const UNDO_LIMIT = 60;
+export const UNDO_LIMIT = 20, UNDO_DAYS = 30;
+const UTIL_PATIENCE = 250; // ms a refresh may be restarted by new edits before it is completed in one go
 const DEPT_KEYS = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks'];
 const ZONE_NAMES = ['Nessuna', 'Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'];
 const LINK_NAMES = { road: 'strada', rail: 'ferrovia', wire: 'linea elettrica', pipe: 'acquedotto' };
@@ -27,10 +28,11 @@ export class Game {
   constructor(world, state, rng) {
     this.world = world; this.state = state; this.rng = rng;
     this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false;
+    this.utilSince = 0; this.linksBefore = null; // refresh in progress (start time) and the neighbours' links before the edits it covers
     this.disasters = new Disasters(this);
     this.sim = new Sim(this);
     this.on('month', () => monthlyScenario(this));
-    this.on('day', () => this.clearUndo());
+    this.on('day', () => { while (this.undoStack.length && !this.undoable(this.undoStack[0])) this.undoStack.shift(); });
   }
 
   static create(opts = {}) {
@@ -121,19 +123,29 @@ export class Game {
     if (p.warning) r.warning = p.warning;
     return r;
   }
-  /** Reverts the last command of the current day and refunds it. False when there is nothing (or it is no longer possible). */
+  /** Reverts the last command of the past month and refunds it. False when there is nothing, or when the tiles it touched have changed since. */
   undo() {
+    if (!this.canUndo()) return false;
     const e = this.undoStack.pop();
-    if (!e) return false;
-    if (e.day !== this.state.totalDays || (e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter)) {
-      this.clearUndo(); this.toast('Non si può più annullare: la città è cambiata', 'bad'); return false;
+    if (e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter) { // only this step is lost: older ones have their own check
+      this.toast('Non si può più annullare: da allora qualcosa è cambiato proprio lì', 'bad'); return false;
     }
     if (e.signs) { this.world.signs = e.signs; this.emit('signs', e.signs); this.emit('tiles', { x0: 0, y0: 0, x1: 0, y1: 0 }); }
-    if (e.cost) this.charge(-e.cost);
+    if (e.cost) this.refund(e);
     if (e.journal) this.touchUtilities();
     return true;
   }
-  canUndo() { const e = this.undoStack.at(-1); return !!e && e.day === this.state.totalDays; }
+  undoable(e) { return this.state.totalDays - e.day <= UNDO_DAYS; }
+  canUndo() { const e = this.undoStack.at(-1); return !!e && !this.state.over && this.undoable(e); }
+  /** Gives the money back, in the books of the year it was spent in. */
+  refund({ cost, year }) {
+    const s = this.state, closed = year !== s.year;
+    if (!closed) return this.charge(-cost);
+    s.funds += cost;
+    const e = s.budget?.last?.year === year ? s.budget.last.expense : null;
+    if (e?.construction) { e.construction = Math.round(e.construction - cost); if (!e.construction) delete e.construction; }
+    this.emit('funds', s.funds);
+  }
   clearUndo() { this.undoStack.length = 0; }
   /** Why a tool cannot be used right now (year, population, ordinance, uniqueness), or null. */
   toolLock(id) { return toolLock(this, id); }
@@ -185,22 +197,32 @@ export class Game {
     if (this.state.speed !== v) { this.state.speed = v; this.emit('speed', v); }
     if (!v) this.acc = 0;
   }
-  touchUtilities() { this.utilDirty = true; }
-  refreshUtilities() {
-    if (!this.utilDirty) return;
-    this.utilDirty = false;
-    const near = this.state.neighbors || [], before = near.map(q => ({ ...q.links }));
-    this.sim.recomputeUtilities?.();
-    near.forEach((q, side) => { for (const k in LINK_NAMES) if (q.links?.[k] && !before[side][k]) { this.emit('link', { side, kind: k, name: q.name }); this.toast(`Nuovo collegamento con ${q.name}: ${LINK_NAMES[k]}.`, 'good'); } });
+  /** Something that carries power, water or traffic changed. Call it right after the edit: it also remembers which neighbours were linked. */
+  touchUtilities() { this.utilDirty = true; this.linksBefore ??= (this.state.neighbors || []).map(q => ({ ...q.links })); }
+  /** Refreshes the utilities for at most budgetMs; true when they are up to date. Edits made meanwhile start it over, but not forever. */
+  pumpUtilities(budgetMs) {
+    if (!this.utilDirty && !this.utilSince) return true;
+    if (this.utilDirty) { this.utilDirty = false; this.utilSince ||= clock(); this.sim.requestUtilities(); }
+    if (!this.sim.pumpUtilities(clock() - this.utilSince > UTIL_PATIENCE ? 1e9 : budgetMs)) return false;
+    this.utilSince = 0;
+    this.announceLinks();
+    return true;
   }
+  get utilitiesPending() { return this.utilDirty || !!this.utilSince; }
+  announceLinks() {
+    const before = this.linksBefore; this.linksBefore = null;
+    if (before) (this.state.neighbors || []).forEach((q, side) => { for (const k in LINK_NAMES) if (q.links?.[k] && !before[side]?.[k]) { this.emit('link', { side, kind: k, name: q.name }); this.toast(`Nuovo collegamento con ${q.name}: ${LINK_NAMES[k]}.`, 'good'); } });
+  }
+  /** The whole refresh at once. */
+  refreshUtilities() { this.pumpUtilities(1e9); }
   /** Advances by real milliseconds, never working much longer than budgetMs. */
   update(realMs, budgetMs = 6) {
     const s = this.state, t0 = clock();
     if (s.editor) return;
-    if (this.utilDirty) this.refreshUtilities();
-    if (s.over || !s.speed) return;
     // a slow device or a hidden tab must not accumulate an endless backlog
-    this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
+    if (s.speed && !s.over) this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
+    if (!this.pumpUtilities(budgetMs)) return; // before the pause check: what is built while paused lights up at once
+    if (s.over || !s.speed) return;
     while (this.acc >= DAY_MS) {
       const left = budgetMs - (clock() - t0);
       if (left <= 0) return;

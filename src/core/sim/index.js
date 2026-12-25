@@ -5,7 +5,7 @@ import { findLinks } from './links.js';
 import { Newspaper, disasterName } from '../newspaper.js';
 import { councilReport } from '../advisors.js';
 import { createInitialState, DEPTS, DEPT_NAMES, HISTORY_KEYS } from './state.js';
-import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide } from './util.js';
+import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide, florins } from './util.js';
 import { defOf, capacityOf, ordinanceFx, isPlant } from './shared.js';
 import { powerTask, agePlants, plantOutput } from './power.js';
 import { waterTask, pumpOutput } from './water.js';
@@ -238,7 +238,7 @@ export class Sim {
         if (isPlant(d)) { add('Produzione', `${Math.round(b.output ?? plantOutput(this, b, d))} MW su ${d.power}`); if (d.life) add('Età', `${Math.floor(this.ageYears(b))} anni su ${d.life}`, this.ageYears(b) > d.life * 0.9 ? 'bad' : undefined); }
         if (d.water > 0) add('Portata', `${Math.round(pumpOutput(this, b, d))} unità`); if (d.storage) add('Riserva', `${Math.round(b.stored || 0)} su ${d.storage}`);
         if (b.type === 'g_landfill') add('Riempimento', `${Math.round((b.fill || 0) * 100)}%`, b.fill > 0.9 ? 'bad' : undefined);
-        if (d.housing) add('Residenti', `${b.people || 0} su ${d.housing}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', `${d.upkeep} ƒ`);
+        if (d.housing) add('Residenti', `${b.people || 0} su ${d.housing}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', florins(d.upkeep));
       }
       if (d.power < 0) add('Corrente', b.powered ? 'collegata' : 'assente', b.powered ? 'good' : 'bad'); if (d.water < 0) add('Acqua', b.watered ? 'collegata' : 'assente', b.watered ? 'good' : d.g ? undefined : 'bad');
     } else if (world.zone[i] && world.zone[i] < 7) {
@@ -253,7 +253,7 @@ export class Sim {
     // finish the running day first, so that a save is always a clean midnight
     while (this.inDay) this.step(1e9);
     const T = this.traffic, keep = {}; for (const k of KEEP) keep[k] = this[k];
-    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, origins: T.origins, cum: T.cum, sink: sparse(T.sink), left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
+    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, origins: T.origins, cum: T.cum, sink: sparse(T.sink), left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
   }
   restore(o) {
     this.alloc(); if (!o) { this.onNewGame(); return; }
@@ -263,6 +263,7 @@ export class Sim {
     this.rng.s = o.rng >>> 0;
     Object.assign(T, { tripNo: t.tripNo, offset: t.offset, ext: t.ext.slice(), month: t.month, weight: t.weight, workers: t.workers, jobTotal: t.jobTotal, carShare: t.carShare, carCost: t.carCost, transitK: t.transitK, origins: t.origins.slice(), cum: t.cum.slice() });
     T.cj = t.cj ? Float32Array.from(t.cj) : null; T.cl = t.cl ? Float32Array.from(t.cl) : null;
+    for (const k in T.mem) if (t.mem?.[k]?.length === T.mem[k].length) T.mem[k].set(t.mem[k]); T.outlets = t.outlets || 0;
     T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
     this.dirtyUtilities = false;
   }

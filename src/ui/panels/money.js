@@ -1,7 +1,6 @@
 // Budget, taxes, loans, ordinances.
 import { h, fmt, money as ƒ, signed, slider, toggle, btn, roving } from '../dom.js';
-import { dataTable } from '../charts.js';
-import { sum, netYear, annuity } from '../economy.js';
+import { sum, netYear, running, annuity } from '../economy.js';
 import { ORDINANCES } from '../../core/catalog.js';
 import { INDUSTRY_SECTORS } from '../../core/constants.js';
 import { BUDGET_LINES } from '../../core/sim/economy.js';
@@ -12,16 +11,23 @@ const forecast = (cost, income, pop) => { const th = pop / 1000, v = Math.round(
 export function money(app) {
   const W = app.windows, G = () => app.game, S = () => app.game.state;
   const links = () => h('div', { class: 'actions left' }, btn('Tasse', () => W.show('taxes')), btn('Prestiti', () => W.show('loans')), btn('Ordinanze', () => W.show('ordinances')));
+  // The sheet is built once and then only its numbers change: every live text is a node with the function that writes it. A different set of lines builds it again.
+  const amount = (B, when, side, k) => B[when][side]?.[k] || 0, line = (side, k) => { const B = S().budget; return amount(B, 'current', side, k) || amount(B, 'last', side, k) || amount(B, 'ytd', side, k); };
+  const lines = side => { const names = { ...BUDGET_LINES[side] }, B = S().budget; for (const o of [B.ytd, B.current, B.last]) for (const k in o[side]) names[k] ||= 'Altre voci'; return Object.keys(names).filter(k => line(side, k)).map(k => [k, names[k]]); };
+  const shape = () => [lines('income').map(l => l[0]).join(), lines('expense').map(l => l[0]).join(), S().commissioner, S().funds < 0, Object.keys(S().strikes || {}).join(), S().sandbox, S().settings.autoBudget, S().settings.autoReplace].join('|');
   W.define('budget', {
     title: 'Bilancio comunale', icon: 'coins', width: 600, live: 'month',
-    build(b) {
-      const st = S(), B = st.budget, out = h('div'), v = (o, k) => o?.[k] || 0;
-      const head = () => { const n = netYear(S().budget.current); return statBox([['Cassa', st.sandbox ? 'Illimitata' : ƒ(S().funds), S().funds < 0 && 'bad'], ['Saldo previsto', signed(n), n < 0 ? 'bad' : 'good'], ['Cassa a fine anno', st.sandbox ? '∞' : ƒ(S().funds + n - netYear(S().budget.ytd)), S().funds + n < 0 && 'bad'], ['Merito di credito', S().creditRating || 'n.d.']]); };
-      out.append(head()); if (st.commissioner) out.append(h('p', { class: 'note bad' }, 'La città è commissariata. Riporta la cassa in positivo per riavere pieni poteri.')); else if (st.funds < 0) out.append(h('p', { class: 'note bad' }, `Cassa in rosso da ${st.monthsInRed} mesi. Al dodicesimo arriva il commissario.`));
-      for (const [d, left] of Object.entries(st.strikes || {})) out.append(h('p', { class: 'note warn' }, `${DEPT_NAMES[d] || d}: sciopero per altri ${left} giorni. Riporta i fondi sopra l’80%.`));
-      const table = (side, name) => { const names = { ...BUDGET_LINES[side], ...(side === 'expense' ? { construction: BUDGET_LINES.expense.construction || 'Costruzioni' } : {}) }; for (const o of [B.ytd, B.current, B.last]) for (const k in o[side]) names[k] ||= 'Altre voci'; const keys = Object.keys(names).filter(k => v(B.current[side], k) || v(B.last[side], k) || v(B.ytd[side], k)); const t = dataTable([name, 'Finora', 'Previsto', 'Anno scorso'], [...keys.map(k => [names[k], ƒ(v(B.ytd[side], k)), ƒ(v(B.current[side], k)), ƒ(v(B.last[side], k))]), ['Totale', ƒ(sum(B.ytd[side])), ƒ(sum(B.current[side])), ƒ(sum(B.last[side]))]]); t.querySelector('tbody tr:last-child').className = 'total'; return t; };
-      const fund = h('div', null, h('h3', { class: 'sec' }, 'Fondi ai settori'), DEPTS.map(d => slider({ label: DEPT_NAMES[d], hint: `Previsti ${ƒ(v(B.current.expense, d))}`, min: 0, max: 120, step: 5, value: st.funding[d], format: x => x + '%', onChange: x => { G().setFunding(d, x); out.firstChild.replaceWith(head()); } })), h('p', null, h('small', null, 'Sotto l’80% crescono malumore e scioperi. Sopra il 100% il servizio migliora di poco.')));
-      b.append(out, fund, h('h3', { class: 'sec' }, 'Entrate'), table('income', 'Voce'), h('h3', { class: 'sec' }, 'Uscite'), table('expense', 'Voce'), toggle({ label: 'Approva il bilancio da solo', desc: 'Se spento, ogni gennaio il gioco si ferma su questo registro.', value: st.settings.autoBudget, onChange: x => { S().settings.autoBudget = x; } }), 'autoReplace' in st.settings && toggle({ label: 'Rinnova gli impianti scaduti', desc: 'Le centrali a fine vita vengono ricostruite a prezzo pieno.', value: st.settings.autoReplace, onChange: x => { S().settings.autoReplace = x; } }), links());
+    refresh(w) { if (w.shape !== shape()) return W.render(w); for (const f of w.cells) f(); },
+    build(b, _, w) {
+      const cells = w.cells = [], live = (tag, write, tone) => { const n = document.createTextNode(''), el = h(tag, null, n); cells.push(() => { const t = write(); if (n.data !== t) n.data = t; const c = tone?.() || ''; if (el.className !== c) el.className = c; }); return el; }; w.shape = shape();
+      const st = S(), left = () => { const B = S().budget; return S().funds + netYear(B.current) - netYear(B.ytd); };
+      const head = [['Cassa', () => (st.sandbox ? 'Illimitata' : ƒ(S().funds)), () => S().funds < 0 && 'tone-bad'], ['Gestione dell’anno', () => signed(running(S().budget.current)), () => (running(S().budget.current) < 0 ? 'tone-bad' : 'tone-good')], ['Cassa a fine anno', () => (st.sandbox ? '∞' : ƒ(left())), () => !st.sandbox && left() < 0 && 'tone-bad'], ['Merito di credito', () => S().creditRating || 'n.d.']];
+      const table = (side, name) => { const cols = [['ytd', 'Finora'], ['current', 'Previsto'], ['last', 'Anno scorso']], row = (title, read, cls) => h('tr', { class: cls }, h('th', { scope: 'row' }, title), cols.map(([when]) => live('td', () => ƒ(read(when))))); return h('div', { class: 'table-wrap', tabindex: 0, role: 'region', 'aria-label': name }, h('table', null, h('thead', null, h('tr', null, h('th', { scope: 'col' }, name), cols.map(([, t]) => h('th', { scope: 'col' }, t)))), h('tbody', null, lines(side).map(([k, t]) => row(t, when => amount(S().budget, when, side, k))), row('Totale', when => sum(S().budget[when][side]), 'total')))); };
+      b.append(h('div', { class: 'stats' }, head.map(([t, write, tone]) => h('div', null, h('small', null, t), live('b', write, tone)))), st.commissioner ? h('p', { class: 'note bad' }, 'La città è commissariata. Riporta la cassa in positivo per riavere pieni poteri.') : st.funds < 0 && h('p', { class: 'note bad' }, live('span', () => `Cassa in rosso da ${S().monthsInRed} mesi. Al dodicesimo arriva il commissario.`)),
+        Object.keys(st.strikes || {}).map(d => h('p', { class: 'note warn' }, live('span', () => `${DEPT_NAMES[d] || d}: sciopero per altri ${S().strikes[d]} giorni. Riporta i fondi sopra l’80%.`))), links(),
+        h('h3', { class: 'sec' }, 'Fondi ai settori'), DEPTS.map(d => { const hint = live('span', () => `Previsti ${ƒ(amount(S().budget, 'current', 'expense', d))}`), el = slider({ label: DEPT_NAMES[d], hint, min: 0, max: 120, step: 5, value: st.funding[d], format: x => x + '%', onChange: x => { G().setFunding(d, x); for (const f of cells) f(); } }); cells.push(() => { if (+el.input.value !== S().funding[d]) el.set(S().funding[d]); }); return el; }), h('p', null, h('small', null, 'Sotto l’80% crescono malumore e scioperi. Sopra il 100% il servizio migliora di poco.')),
+        h('h3', { class: 'sec' }, 'Entrate'), table('income', 'Voce'), h('h3', { class: 'sec' }, 'Uscite'), table('expense', 'Voce'), toggle({ label: 'Approva il bilancio da solo', desc: 'Se spento, ogni gennaio il gioco si ferma su questo registro.', value: st.settings.autoBudget, onChange: x => { S().settings.autoBudget = x; w.shape = shape(); } }), 'autoReplace' in st.settings && toggle({ label: 'Rinnova gli impianti scaduti', desc: 'Le centrali a fine vita vengono ricostruite a prezzo pieno.', value: st.settings.autoReplace, onChange: x => { S().settings.autoReplace = x; w.shape = shape(); } }));
+      for (const f of cells) f();
     },
   });
   W.define('taxes', {

@@ -53,9 +53,10 @@ describe('neighbours', () => {
 
 describe('workplaces', () => {
   let save, full, empty, shut, razed, before, after, town;
-  const demandWith = change => { const g = Game.load(JSON.parse(save)); for (const b of [...g.world.buildings.values()]) if (/^[CI][LH]_/.test(b.type)) change(b, g); for (let k = 0; k < 10; k++) g.sim.drain(demandTask(g.sim)); return g.sim.pull; };
+  const demandWith = (change, fewer = false) => { const g = Game.load(JSON.parse(save)); for (const b of [...g.world.buildings.values()]) if (/^[CI][LH]_/.test(b.type)) { if (fewer && b.id % 3 === 0) g.removeBuilding(b.id); else change(b, g); } // with a third fewer firms there is demand to cool
+     for (let k = 0; k < 10; k++) g.sim.drain(demandTask(g.sim)); return g.sim.pull; };
   beforeAll(() => {
-    save = baseCity(); full = demandWith(b => { b.fill = 0.98; }); empty = demandWith(b => { b.fill = 0.3; }); shut = demandWith(b => { b.fill = 0.98; if (b.id % 12 === 0) b.abandoned = true; }); razed = demandWith((b, g) => { b.fill = 0.98; if (b.id % 12 === 0) g.removeBuilding(b.id); });
+    save = baseCity(); full = demandWith(b => { b.fill = 0.98; }, true); empty = demandWith(b => { b.fill = 0.3; }, true); shut = demandWith(b => { b.fill = 0.98; if (b.id % 12 === 0) b.abandoned = true; }); razed = demandWith((b, g) => { b.fill = 0.98; if (b.id % 12 === 0) g.removeBuilding(b.id); });
     town = Game.load(JSON.parse(save)); const T = town.sim.traffic, i = [...town.world.buildings.values()].find(b => sectorOf(b) === 'I'), at = i.y * town.world.size + i.x; before = T.labour(at); T.opened(at, 5000); after = T.labour(at);
   }, 120000);
   it('without hands cool the demand for more', () => { expect(empty.I).toBeLessThan(full.I); expect(empty.C).toBeLessThanOrEqual(full.C); });

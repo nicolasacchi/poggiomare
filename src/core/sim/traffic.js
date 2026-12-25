@@ -38,6 +38,7 @@ export class Traffic {
     this.q = new Int32Array(N); this.free = new Uint8Array(N);
     this.origins = []; this.cum = []; 
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
+    const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
     this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 };
   }
   resetStats() { this.stat = { trips: 0, cost: 0, isolated: 0, jobless: 0, external: 0, modes: new Float64Array(MODES) }; }
@@ -290,10 +291,25 @@ export class Traffic {
       if ((k & 1) === 1) yield;
     }
   }
-  // Share of the jobs around a tile that found a worker last month (0..1); an empty district has nothing against it.
   /** New positions opened since the last count: the next employer looks at a district that is already a little emptier. */
   opened(i, jobs) { if (!this.cj) return; const n = this.n, c = ((i / n / 8) | 0) * Math.ceil(n / 8) + ((i % n) / 8 | 0); this.cj[c] += jobs; this.cl[c] += jobs; }
-  labour(i) { const m = Math.ceil(this.n / 8); return this.cj ? this.district(i, m, 8, 1) : 1; }
+  labour(i) { if (!this.cj) return 1; const r = this.district(i, this.m, 8, -1); return r < 0 ? this.recall('work', i) : r; }
+  /** What the 8x8 district of a tile was like for the last who settled there: work (jobs that found hands), ship (freight), trip (commute from its homes). */
+  recall(what, i) { return this.mem[what][((i / this.n / 8) | 0) * this.m + ((i % this.n) / 8 | 0)]; }
+  // An emptied district keeps its bad name for a while, instead of luring the next builder into the same mistake. It fades
+  // with time, and faster when homes now stand within reach or a new way out of town has opened.
+  *learn(homes, trips, tripN, ships, shipN) {
+    const { m, mem, cj, sim } = this, outlets = sim.linkCount + (sim.portPower > 0 ? 1 : 0) + (this.stations || 0) * 0.01, opened = outlets > this.outlets; this.outlets = outlets;
+    for (let c = 0; c < m * m; c++) {
+      const cx = c % m, cy = (c / m) | 0; let j = 0, near = 0, all = 0;
+      for (let y = Math.max(0, cy - 2); y <= Math.min(m - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(m - 1, cx + 2); x++) { const k = y * m + x; near += homes[k]; all += cj[k]; if (Math.abs(x - cx) < 2 && Math.abs(y - cy) < 2) j += cj[k]; }
+      if (j > 60) mem.work[c] += (this.district((cy * 8) * this.n + cx * 8, m, 8, 0) - mem.work[c]) * 0.5; else mem.work[c] += (1 - mem.work[c]) * (0.012 + 0.05 * clamp01((near - all) / (near + all + 60)));
+      if (tripN[c]) mem.trip[c] += (trips[c] / tripN[c] - mem.trip[c]) * 0.5; else mem.trip[c] += (0.65 - mem.trip[c]) * (0.02 + 0.12 * clamp01((all - near) / (near + all + 60)));
+      if (shipN[c]) mem.ship[c] += (ships[c] / shipN[c] - mem.ship[c]) * 0.5; else mem.ship[c] = opened ? Math.max(0.5, mem.ship[c]) : mem.ship[c] + (0.5 - mem.ship[c]) * 0.01;
+      if ((c & 63) === 63) yield;
+    }
+  }
+  /** Share of the positions around a tile that were taken; `none` when there are too few to tell. */
   district(a, m, S, none = 0) {
     const n = this.n, cx = ((a % n) / S) | 0, cy = ((a / n) / S) | 0; let j = 0, l = 0;
     for (let y = Math.max(0, cy - 1); y <= Math.min(m - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(m - 1, cx + 1); x++) { j += this.cj[y * m + x]; l += this.cl[y * m + x]; }
@@ -317,14 +333,17 @@ export class Traffic {
     // Positions filled, read on overlapping 24x24 districts: a sampled trip stands for many commuters who spread over
     // neighbouring workplaces, so single tiles would be noise.
     const n = this.n, S = 8, m = Math.ceil(n / S), cj = this.cj || (this.cj = new Float32Array(m * m)), cl = this.cl || (this.cl = new Float32Array(m * m));
-    cj.fill(0); cl.fill(0);
+    cj.fill(0); cl.fill(0); const [homes, trips, tripN, ships, shipN] = [0, 0, 0, 0, 0].map(() => new Float32Array(m * m));
     for (let i = 0; i < N; i++) if (this.jobs[i]) { const c = ((i / n / S) | 0) * m + ((i % n) / S | 0); cj[c] += this.jobs[i]; cl[c] += this.left[i]; }
     yield;
     for (const b of world.buildings.values()) {
-      const d = defOf(b.type); if (!d || (d.sector !== 'C' && d.sector !== 'I')) continue;
+      const d = defOf(b.type); if (!d) continue; const at = ((b.y / S) | 0) * m + (b.x / S | 0);
+      if ((d.sector === 'R' || d.housing) && b.people) { homes[at] += b.people * sim.workShare; if (b.commute !== undefined) { trips[at] += b.commute; tripN[at]++; } }
+      if (d.sector !== 'C' && d.sector !== 'I') continue; if (d.sector === 'I' && !b.abandoned && b.freight !== undefined) { ships[at] += b.freight; shipN[at]++; }
       const a = this.accessOf(b), f = a >= 0 ? this.district(a, m, S) : 0;
       b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
     }
+    if (stat.trips) yield* this.learn(homes, trips, tripN, ships, shipN);
     if (stat.trips) {
       const sh = T.shares; for (const k in sh) sh[k] = 0;
       for (let m = 0; m < MODES; m++) if (ok) sh[MODE_NAMES[m]] += stat.modes[m] / ok;

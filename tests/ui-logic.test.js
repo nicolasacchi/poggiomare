@@ -7,7 +7,7 @@ import { niceTicks, thin } from '../src/ui/charts.js';
 import { cleanText, compact, money, signed } from '../src/ui/dom.js';
 import { parseImport, wrapExport, sanitizeSettings, safeThumb, fileSlug, describe as describeSave, DEFAULTS, cityKey, stale } from '../src/ui/store.js';
 import { netYear, annuity, sum } from '../src/ui/economy.js';
-import { moodOf, composeBar, MODES } from '../src/audio/audio.js';
+import { moodOf, composeBar, arrange, SECTION, MODES } from '../src/audio/audio.js';
 import { toolIcon, iconNames } from '../src/ui/icons.js';
 import { seedFrom, suggestName } from '../src/ui/title.js';
 import { pickNotices, NEWS_GAP } from '../src/ui/notices.js';
@@ -19,7 +19,7 @@ let game, bars;
 beforeEach(() => {
   game = { world: new World(64), state: createInitialState({ seed: 3, year: 1950 }) };
   const m = moodOf({ approval: 75, population: 9000, hour: 12 }); let st = { bar: 0 }, k = 1; const rnd = () => (k = (k * 16807) % 2147483647) / 2147483647;
-  bars = Array.from({ length: 64 }, () => { const b = composeBar(m, st, rnd); st = { bar: st.bar + 1, next: b.next, last: b.last }; return b; });
+  bars = Array.from({ length: 64 }, () => { const b = composeBar(m, st, rnd); st = { bar: st.bar + 1, next: b.next, last: b.last, ideas: b.ideas }; return b; });
 });
 
 describe('gesti e comandi', () => {
@@ -64,6 +64,9 @@ describe('dati di origine esterna', () => {
 describe('musica generativa', () => {
   it('segue l’umore della città', () => { expect(moodOf({ approval: 80 }).mode).toBe('bright'); expect(moodOf({ approval: 80, hour: 23 }).mode).toBe('calm'); expect(moodOf({ disasters: 1 }).mode).toBe('tense'); expect(moodOf({ disasters: 1 }).bpm).toBeGreaterThan(moodOf({}).bpm); });
   it('resta nella scala e nel registro', () => { const m = moodOf({ approval: 75, hour: 12 }); for (const b of bars) for (const n of b.notes) { expect(MODES[m.mode]).toContain((((n.midi - m.root) % 12) + 12) % 12); expect(n.midi).toBeGreaterThan(48); expect(n.midi).toBeLessThan(96); } });
+  it('anche basso e quinte stanno nella scala', () => { for (const mode of Object.keys(MODES)) for (let next = 0; next < 7; next++) { const b = composeBar({ mode, root: 52, density: 0.6 }, { bar: 2, next }, () => 0.4); for (const m of [b.bass, b.fifth, ...b.chord]) expect(MODES[mode], `${mode} ${next}`).toContain((((m - 52) % 12) + 12) % 12); } });
+  it('la risposta riprende il ritmo della proposta', () => { const beat = b => b.notes.map(n => n.step).join(); for (let k = 0; k < 64; k += 8) if (bars[k].notes.length) { expect(beat(bars[k + 2])).toBe(beat(bars[k])); expect(beat(bars[k + 6])).toBe(beat(bars[k])); } });
+  it('cambia tonalità e accompagnamento nel tempo', () => { const l = Array.from({ length: 5 * SECTION }, (_, i) => arrange(i)); expect(new Set(l.map(a => a.key)).size).toBeGreaterThanOrEqual(4); expect(new Set(l.map(a => a.figure + a.lead)).size).toBeGreaterThan(8); expect(l.filter(a => a.rest).length / l.length).toBeCloseTo(1 / 6, 1); });
   it('non ripete sempre la stessa battuta', () => expect(new Set(bars.map(b => JSON.stringify(b.notes))).size).toBeGreaterThan(40));
 });
 

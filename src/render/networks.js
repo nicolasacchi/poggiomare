@@ -3,7 +3,7 @@
 import { BufferGeometry, BufferAttribute, Mesh, Group, Sphere, MeshBasicMaterial } from 'three';
 import { HEIGHT_SCALE as HS, NET, UNDER, DIRS, WATER } from '../core/constants.js';
 import { patched, cityMaterial } from './materials.js';
-import { Builder, M, W } from './builder.js';
+import { Builder, M, W, blankGeometry } from './builder.js';
 import { P } from './palette.js';
 import { CHUNK } from './terrain.js';
 import { neighborMask, spanAt, isTunnelMouth } from '../core/networks.js';
@@ -33,7 +33,7 @@ const ROAD_FRAG = /* glsl */`
     col=mix(col,vec3(.62,.60,.54),kerb*(hm>0?0.:1.)); col=mix(col,as,r); al=max(al,r);
     if(uEra>=1925.&&!ramp&&hm==0&&far<1.){ float fade=1.-far; vec3 wh=vec3(.82,.81,.76);
       if(n<3&&tm==0&&lm==0) col=mix(col,wh,(1.-smoothstep(.009,.009+a,d))*step(.45,fract(s*4.+.2))*fade);
-      if(n>=3&&tm==0){ vec2 c=abs(p-.5); float k=max(c.x,c.y), o=min(c.x,c.y); bool on=armOn(p,rm); if(on&&o<hw-.02){ float zb=bandAA2(k,.375,.455,a)*step(.42,fract(o*2.*5.5+.25)); col=mix(col,wh,zb*fade); } } }
+      if(n>=3&&tm==0){ vec2 c=abs(p-.5); float k=max(c.x,c.y), o=min(c.x,c.y); bool on=armOn(p,rm); if(on&&o<hw-.02){ float zb=bandAA2(k,.375,.455,a)*mix(step(.42,fract(o*2.*5.5+.25)),.58,smoothstep(.018,.040,a)); col=mix(col,wh,zb*fade); } } }
     if(ramp){ float ch=step(.5,fract((p.x+p.y)*5.)); col=mix(col,vec3(.85,.72,.25),ch*(1.-smoothstep(.02,.02+a,abs(d-hw+.03)))*(1.-far)); }
   }
   if(bm>0){ vec3 q=arms(p,bm); float d=q.x; vec3 bk=lin(vec3(.74,.33,.24))*grain; if(rm>0){ float m=bandAA2(d,.215,.285,a); col=mix(col,bk,m*.9); } else { float m=1.-smoothstep(.17-a,.17+a,d); col=mix(col,lin(vec3(.80,.74,.60)),m); al=max(al,m); m=1.-smoothstep(.13-a,.13+a,d); col=mix(col,bk,m); col=mix(col,vec3(.85),(1.-smoothstep(.007,.007+a,d))*step(.5,fract(q.y*6.))*(1.-far)); } }
@@ -45,7 +45,7 @@ const ROAD_FRAG = /* glsl */`
     float rl=1.-smoothstep(.014,.014+a,abs(d-.10)); col=mix(col,lin(vec3(.74,.72,.70)),rl*mix(1.,.5,far)); }
   }
   if(al<.01) discard;
-  vec4 T=texture2D(tTile,(floor(vW.xz)+.5)/uSize); float hz=floor(T.g*255.+.5); if(hz==2.) col=mix(col,lin(vec3(.5,.44,.36))*grain,.7*step(.42,n1.g)); if(hz==7.) al*=.15; if(hz==4.) col*=.6;
+  if(uHaz>.5){ float hz=floor(texture2D(tTile,(floor(vW.xz)+.5)/uSize).g*255.+.5); if(hz==2.) col=mix(col,lin(vec3(.5,.44,.36))*grain,.7*step(.42,n1.g)); if(hz==7.) al*=.15; if(hz==4.) col*=.6; }
   col=mix(col,vec3(.84,.88,.94),uSnow*.55*smoothstep(.25,.7,n1.g+.15)); col*=1.-uWet*.32;
   vec4 bk=texture2D(tBake,vW.xz/uSize); col*=1.-bk.r*.55*(1.-uOver); emi+=col*(townLight(bk)+vec3(.10,.085,.07)*uNight); // shade of the houses, pools under the lamps
   if(uWet>.05){ vec3 V=normalize(cameraPosition-vW); col=mix(col,uSky*.6,uWet*.22*smoothstep(.45,.6,n2.r)); }
@@ -71,19 +71,19 @@ vec3 arms(vec2 p,int m){
 }`;
 
 export class Networks {
-  constructor(world, U, scene, terrain) {
+  constructor(world, U, scene, terrain, lazy = false) {
     this.world = world; this.U = U; this.terrain = terrain; this.group = new Group(); this.group.name = 'networks'; scene.add(this.group);
     this.roadMat = patched(U, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, 'road', {
       vPars: 'attribute vec4 aN0; attribute vec4 aN1; varying vec2 vUvT; varying vec4 vN0; varying vec3 vN1;', vMain: 'vUvT=uv; vN0=aN0; vN1=aN1.xyz;', fPars: ROAD_PARS, fMain: ROAD_FRAG });
     this.propMat = cityMaterial(U, 'PLAIN');
     this.nc = Math.ceil(world.size / CHUNK); this.roads = []; this.props = []; this.fine = []; this.lamps = []; this.fineAt = 80;
     for (let i = 0; i < this.nc * this.nc; i++) {
-      const r = new Mesh(new BufferGeometry(), this.roadMat), p = new Mesh(new BufferGeometry(), this.propMat); r.renderOrder = 1; r.receiveShadow = true; p.castShadow = p.receiveShadow = true; r.matrixAutoUpdate = p.matrixAutoUpdate = false; r.visible = p.visible = false;
-      const f = new Mesh(new BufferGeometry(), this.propMat); f.castShadow = f.receiveShadow = true; f.matrixAutoUpdate = f.visible = false; this.group.add(r, p, f); this.roads.push(r); this.props.push(p); this.fine.push(f); this.lamps.push([]);
+      const r = new Mesh(blankGeometry(), this.roadMat), p = new Mesh(blankGeometry(), this.propMat); r.renderOrder = 1; p.renderOrder = -1; r.receiveShadow = true; p.castShadow = p.receiveShadow = true; r.matrixAutoUpdate = p.matrixAutoUpdate = false; r.visible = p.visible = false;
+      const f = new Mesh(blankGeometry(), this.propMat); f.castShadow = f.receiveShadow = true; f.renderOrder = -1; f.matrixAutoUpdate = f.visible = false; this.group.add(r, p, f); this.roads.push(r); this.props.push(p); this.fine.push(f); this.lamps.push([]);
     }
     this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(this.under); this.underDirty = true;
     const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
-    this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); this.flush(Infinity);
+    this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); if (!lazy) this.flush(Infinity);
   }
   // connection mask N1 E2 S4 W8
   mask(x, y, bit) {

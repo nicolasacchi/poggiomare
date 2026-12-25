@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { StubGame, smallTown } from './sim_stub.js';
 import { ORDINANCES } from '../src/core/catalog.js';
 import { FX_KEYS } from '../src/core/sim/shared.js';
@@ -27,7 +27,19 @@ describe('a living town', () => {
     const save = g.sim.serialize(), state = structuredClone(g.state), h = new StubGame(); h.world = structuredCloneWorld(g.world); h.state = state; h.sim = new Sim(h); h.sim.restore(save);
     g.months(3); h.months(3); expect(h.state.population).toBe(g.state.population); expect(h.state.funds).toBe(g.state.funds); expect(h.state.demand).toEqual(g.state.demand);
   });
-  it('never works long past its slice', { retry: 3 }, () => { let worst = 0, over = 0, k = 0; for (let d = 0; d < 60; d++) { let done = false; while (!done) { const t = performance.now(); done = g.sim.step(4); const e = performance.now() - t; worst = Math.max(worst, e); if (e > 8) over++; k++; } } expect(over / k).toBeLessThan(0.02); });
+});
+
+// The month is cut into indivisible pieces; a slice can only overrun its budget by one of them. The same town does the same pieces every time,
+// so each is timed in four identical runs and its best time counts: a busy machine spoils some runs, never the same piece in all of them.
+describe('the monthly work', () => {
+  const RUNS = 4, cpu = () => { const u = process.threadCpuUsage ? process.threadCpuUsage() : process.cpuUsage(); return (u.user + u.system) / 1000; };
+  let runs, best;
+  beforeAll(() => {
+    runs = Array.from({ length: RUNS }, () => { const g = smallTown(), t = []; g.months(14); for (let d = 0; d < 60; d++) for (let done = false; !done;) { const from = cpu(); done = g.sim.step(0); t.push(cpu() - from); } return t; });
+    best = runs[0].map((_, k) => Math.min(...runs.map(r => r[k])));
+  }, 60000);
+  it('is made of the same pieces every time', () => { expect(new Set(runs.map(r => r.length)).size).toBe(1); expect(best.length).toBeGreaterThan(300); });
+  it('has no piece long enough to spoil a frame', () => { expect(Math.max(...best)).toBeLessThan(4); });
 });
 function structuredCloneWorld(w) { const o = Object.create(Object.getPrototypeOf(w)); for (const k in w) o[k] = structuredClone(w[k]); return o; }
 

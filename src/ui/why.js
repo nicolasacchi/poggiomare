@@ -1,0 +1,72 @@
+// Pure: why does this place, or the whole town, not grow? A checklist in the order in which things must be put right, each with the tool or the register that helps.
+import { NET, ZONE, ZONE_SECTOR, HAZ } from '../core/constants.js';
+import { GROW, buildingDef } from '../core/catalog.js';
+const NAME = { R: 'residenziale', C: 'commerciale', I: 'industriale' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
+const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
+const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
+/** Is there a street within three steps? Measured on the map as it is now, so that it is right even while the clock is stopped. */
+export function streetNear(w, x, y, reach = 3) {
+  for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) if (w.inb(x + i, y + j)) { const v = w.net[w.idx(x + i, y + j)]; if (v & (NET.ROAD | NET.RAMP) && !(v & (NET.BRIDGE | NET.TUNNEL))) return true; }
+  return false;
+}
+const plants = w => { let k = 0; for (const b of w.buildings.values()) if ((buildingDef(b.type)?.power || 0) > 0 && !b.abandoned) k++; return k; };
+/** The reasons behind a weak demand, strongest first. */
+export function demandReasons(g, s) {
+  const st = g.state, out = [], tax = s === 'I' ? st.taxes.I : st.taxes[s], c = st.caps?.[s], W = st.population * (g.sim?.workShare ?? 0.5), jobs = (st.jobs.C || 0) + (st.jobs.I || 0) + (st.jobs.S || 0);
+  if (c?.limit && c.used > c.limit * 0.92) out.push([{ R: 'La città ha raggiunto il tetto di abitanti: parchi, piazze, stadi e musei lo alzano.', C: 'Il commercio ha riempito il suo mercato: servono strade verso i vicini o un aeroporto.', I: 'L’industria ha riempito il suo mercato: servono collegamenti con i vicini o un porto.' }[s], s === 'R' ? tool('b_p_big', 'Parco urbano') : panel('neighbors', 'Vicini')]);
+  if (tax > 9) out.push([`La tassa ${NAME[s]} è al ${String(tax).replace('.', ',')}%: sopra il 9% scoraggia chi vorrebbe venire.`, panel('taxes', 'Tasse')]);
+  if (s === 'R' && st.population > 100 && (st.unemployment > 9 || jobs < W * 0.92)) out.push(['Manca il lavoro: chi arriverebbe non saprebbe dove impiegarsi. Aggiungi zone commerciali e industriali.', tool('z_il', 'Industriale leggera')]);
+  if (s !== 'R' && jobs > W * 1.1) out.push(['Ci sono già più posti che lavoratori: prima servono case.', tool('z_rl', 'Residenziale bassa')]);
+  if (s === 'R' && (st.averages?.crime || 0) > 95) out.push(['La criminalità media è alta e tiene lontane le famiglie.', map('crime', 'Mappa criminalità')]);
+  if (s === 'R' && (st.averages?.pollution || 0) > 85) out.push(['L’aria della città è cattiva e tiene lontane le famiglie.', map('pollution', 'Mappa inquinamento')]);
+  if (s === 'R' && (st.transport?.failed || 0) > 0.2) out.push(['Molti non riescono a raggiungere il lavoro: controlla che i quartieri siano uniti dalle strade.', map('traffic', 'Mappa traffico')]);
+  if (st.commissioner) out.push(['La città è commissariata e nessuno si fida a investire.', panel('budget', 'Bilancio')]);
+  if (!out.length) out.push([`Per ora ${FEW[s]} cercano posto. La domanda si muove ogni mese: aggiungi gli altri tipi di zona e abbi pazienza.`, panel('industry', 'Domanda')]);
+  return out;
+}
+/** {title, verdict, tone, items:[{id, state:'ok'|'warn'|'bad', title, text?, act?}]}, or null where nothing is supposed to grow. */
+export function whyHere(g, x, y) {
+  const w = g.world, st = g.state, i = w.idx(x, y), b = w.buildingAt(x, y), z = w.zone[i], def = b && buildingDef(b.type), gr = def && GROW[def.grow], s = gr ? gr.sector : !b && z && z < ZONE.PORT ? ZONE_SECTOR[z] : null; if (!s) return null;
+  const items = [], add = (id, state, title, text, act) => items.push({ id, state, title, text, act }), dense = gr ? def.grow[1] === 'H' : DENSE.has(z), P = st.power, wet = b ? !!b.watered : w.watered[i] === 1;
+  if (!b && w.net[i] & ~NET.WIRE) return null;
+  const hz = w.hazard[i]; if (hz === HAZ.RUBBLE) add('rubble', 'warn', 'Ci sono macerie', 'Se la zona è richiesta le sgombera chi arriva. Per fare prima, demoliscile.', tool('bulldoze', 'Demolisci')); else if (hz) add('hazard', 'bad', 'Emergenza in corso', 'Si costruisce solo quando il pericolo è passato.', panel('disasters', 'Emergenze'));
+  if (!b && w.maxH(x, y) - w.minH(x, y) > 1) add('slope', 'bad', 'Terreno troppo ripido', 'Porta l’area alla stessa quota.', tool('level', 'Livella'));
+  const near = b ? (() => { for (let j = 0; j < b.h; j++) for (let k = 0; k < b.w; k++) if (streetNear(w, b.x + k, b.y + j)) return true; return false; })() : streetNear(w, x, y);
+  near ? add('road', 'ok', 'Una strada è vicina') : add('road', 'bad', 'Nessuna strada vicina', 'Serve una strada entro tre caselle. La superstrada non basta: ci si entra solo dagli svincoli.', tool('road', 'Strada'));
+  const lit = b ? !!b.powered : w.powered[i] === 1;
+  if (lit) add('power', 'ok', 'La corrente arriva'); else if (!plants(w)) add('power', 'bad', 'In città non c’è una centrale', 'Costruiscine una e portala fin qui con la linea elettrica.', { group: 'power', label: 'Energia' }); else if (P.unserved > 0 && P.demand > P.supply * 0.98) add('power', 'bad', 'La potenza non basta per tutti', 'Le centrali sono al limite e chi è lontano resta al buio. Costruiscine un’altra.', { group: 'power', label: 'Energia' }); else add('power', 'bad', 'La corrente non arriva fin qui', 'La centrale c’è, ma manca il collegamento: tira una linea fino a questa zona. Tra lotti vicini passa da sola.', tool('wire', 'Linea elettrica'));
+  if (wet) add('water', 'ok', 'L’acqua arriva'); else add('water', dense || b && b.level >= 2 ? 'bad' : 'warn', 'Manca l’acqua corrente', dense ? 'Senza acqua i palazzi non salgono oltre il primo livello.' : 'Senza acqua le case si fermano al secondo livello.', tool('pipe', 'Tubature'));
+  const dem = st.demand[s]; if (dem > 0.02) add('demand', 'ok', `La domanda ${NAME[s]} c’è`); else { const [t, a] = demandReasons(g, s)[0]; add('demand', !b || dem < -0.35 ? 'bad' : 'warn', `Domanda ${NAME[s]} ${dem < -0.12 ? 'in calo' : 'ferma'}`, t, a); }
+  if (s !== 'R' && st.population > 0) { const hands = g.sim.traffic?.labour?.(i) ?? 1; if (b ? (b.fill ?? 1) < 0.4 : hands < 0.5) add('workers', 'bad', 'Non si trovano lavoratori', 'Servono case da cui si arrivi qui in un tempo ragionevole.', tool('z_rl', 'Residenziale bassa')); }
+  if (s === 'R' && b?.commute !== undefined && b.commute < 0.25) add('commute', b.commute < 0.14 ? 'bad' : 'warn', 'Il lavoro è troppo lontano', 'Avvicina negozi e fabbriche, oppure offri autobus, tram o treni.', map('transit', 'Mappa trasporti'));
+  if (s === 'I' && b?.freight !== undefined && Math.max(b.freight, g.sim.localTrade || 0) < 0.25) add('freight', 'warn', 'Le merci non trovano sbocco', 'Collega la zona a un vicino, a una ferrovia con stazione o a un porto.', panel('neighbors', 'Vicini'));
+  const F = [['pollution', s !== 'I' && w.pollution[i] > 60, w.pollution[i] > 120, w.pollution[i] > 120 ? 'Aria inquinata' : 'L’aria potrebbe essere più pulita', 'Allontana le fabbriche, pianta alberi, limita le emissioni.', map('pollution', 'Mappa inquinamento')], ['crime', w.crime[i] > 70, w.crime[i] > 130, w.crime[i] > 130 ? 'Zona poco sicura' : 'Potrebbe essere più sicura', 'Una stazione di polizia vicina cambia le cose.', tool('b_s_police', 'Stazione di polizia')], ['waste', w.waste[i] > 80, w.waste[i] > 120, 'Rifiuti in strada', 'Aumenta la capacità di smaltimento.', { group: 'water', label: 'Acqua e rifiuti' }], ['value', s !== 'I' && w.value[i] < 75, false, 'Luogo di poco pregio', 'Giardini, piazze e servizi lo rendono più ambito.', tool('b_p_garden', 'Giardinetto')]];
+  for (const [id, on, hard, t, txt, act] of F) if (on) add(id, hard ? 'bad' : 'warn', t, txt, act);
+  if (s === 'R' && b?.level >= 3 && w.education[i] < 40) add('school', 'warn', 'La scuola è lontana', 'Senza scuola le case si fermano al terzo livello.', tool('b_s_school', 'Scuola'));
+  if (s === 'R' && b?.level >= 4 && w.health[i] < 30) add('health', 'warn', 'Le cure sono lontane', 'Senza un medico vicino le case si fermano al quarto livello.', tool('b_s_clinic', 'Ambulatorio'));
+  if (dense && st.year < 1950 && b?.level >= (st.year < 1925 ? 3 : 4)) add('era', 'warn', 'La tecnica dell’epoca non permette palazzi più alti', `Si potrà salire dal ${st.year < 1925 ? 1925 : 1950}.`);
+  const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]);
+  const bad = items.filter(q => q.state === 'bad').length, warn = items.filter(q => q.state === 'warn').length, stop = !st.speed && !bad; let verdict;
+  if (b?.abandoned) verdict = bad ? 'Edificio abbandonato: tornerà in uso quando i problemi in rosso saranno risolti.' : 'Edificio abbandonato, ma i problemi sono risolti: presto qualcuno lo riaprirà.';
+  else if (b && b.level >= 5 && !bad) verdict = 'Ha raggiunto il livello più alto: meglio di così non può andare.';
+  else if (bad) verdict = b ? 'Finché resta un problema in rosso questo edificio non migliora e, col tempo, può svuotarsi.' : 'Qui non costruirà nessuno finché resta un problema in rosso.';
+  else if (stop) verdict = 'È tutto pronto, ma il calendario è fermo: fai scorrere il tempo.';
+  else if (warn) verdict = b ? 'Può crescere, ma questi difetti lo trattengono.' : 'Si può costruire, ma la zona attira poco.';
+  else verdict = b ? 'Nulla lo trattiene. I cantieri sono pochi alla volta: crescerà nei prossimi mesi.' : 'Tutto a posto. I cantieri aprono pochi alla volta: aspetta qualche settimana.';
+  return { title: b ? def.name : `Zona ${NAME[s]}`, verdict, tone: bad ? 'bad' : warn ? 'warn' : 'ok', items, stop };
+}
+/** The same for the town as a whole. */
+export function whyCity(g) {
+  const w = g.world, st = g.state, items = [], add = (id, state, title, text, act, at) => items.push({ id, state, title, text, act, at }); let zoned = 0, free = 0, dark = 0, cut = 0, darkAt = null, cutAt = null, lots = 0, dry = 0, left = 0; const has = { R: 0, C: 0, I: 0 };
+  for (let i = 0; i < w.zone.length; i++) { const z = w.zone[i]; if (!z || z >= ZONE.PORT) continue; zoned++; has[ZONE_SECTOR[z]]++; if (w.bld[i] || w.net[i] & ~NET.WIRE || w.water[i]) continue; const x = i % w.size, y = (i / w.size) | 0; if (!w.powered[i]) { dark++; darkAt ||= { x, y }; } if (streetNear(w, x, y)) free++; else { cut++; cutAt ||= { x, y }; } } // a plot nobody can reach is not room to grow
+  for (const b of w.buildings.values()) { if (!buildingDef(b.type)?.grow) continue; lots++; if (b.abandoned) left++; if (!b.watered) dry++; }
+  if (!zoned) add('zones', 'bad', 'Non ci sono zone', 'Case, negozi e fabbriche li costruiscono i cittadini, ma solo dove lo permetti tu: disegna le zone.', tool('z_rl', 'Residenziale bassa'));
+  else { const miss = ['R', 'C', 'I'].filter(k => !has[k]); if (miss.length) add('mix', 'bad', `Manca la zona ${miss.map(k => NAME[k]).join(' e ')}`, 'Chi abita cerca lavoro, chi lavora cerca casa: servono tutti e tre i tipi.', tool({ R: 'z_rl', C: 'z_cl', I: 'z_il' }[miss[0]], { R: 'Residenziale bassa', C: 'Commerciale bassa', I: 'Industriale leggera' }[miss[0]])); if (free < 4 && zoned > 8) add('room', 'warn', 'Le zone sono quasi piene', 'Aggiungi altre zone, oppure trasforma quelle basse in alte.', { group: 'zone', label: 'Zone' }); }
+  if (zoned && !plants(w)) add('plant', 'bad', 'Non c’è una centrale', 'Senza corrente nessuno costruisce.', { group: 'power', label: 'Energia' }); else if (st.power.unserved > 0 && st.power.demand <= st.power.supply * 0.98) add('loose', 'warn', 'Qualcuno è senza corrente', 'La potenza c’è, ma alcuni edifici non sono allacciati: manca un tratto di linea.', map('power', 'Mappa elettricità')); else if (st.power.unserved > 0) add('power', 'bad', 'La potenza non basta', `Mancano circa ${Math.ceil(st.power.unserved)} MW.`, { group: 'power', label: 'Energia' });
+  if (cut > 2) add('cut', 'bad', 'Zone lontane dalle strade', `${cut} caselle non hanno una strada entro tre passi.`, tool('road', 'Strada'), cutAt); if (dark > 2 && plants(w)) add('dark', 'bad', 'Zone senza corrente', `${dark} caselle libere non sono allacciate.`, map('power', 'Mappa elettricità'), darkAt);
+  if (lots > 10 && dry > lots * 0.3) add('dry', 'warn', 'Molti edifici senza acqua', 'Case e palazzi si fermano ai primi livelli.', map('water', 'Mappa acqua')); if (left > 3) add('left', 'warn', `${left} edifici abbandonati`, 'Tocca uno di loro e apri «Perché non cresce?» per sapere che cosa è andato storto.', map('growth', 'Mappa crescita'));
+  for (const s of ['R', 'C', 'I']) if (st.demand[s] <= 0.05 && has[s]) { const [t, a] = demandReasons(g, s)[0]; add('demand' + s, 'warn', `Domanda ${NAME[s]} debole`, t, a); }
+  if (st.population > 300 && st.approval < 40) add('mood', 'warn', 'I cittadini sono scontenti', 'Il malumore frena gli arrivi.', panel('approval', 'Consenso')); if (st.funds < 0) add('red', 'warn', 'Cassa in rosso', 'Dopo dodici mesi arriva il commissario.', panel('budget', 'Bilancio'));
+  const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]); const bad = items.some(q => q.state === 'bad'), stop = !st.speed && !bad;
+  return { title: st.name, tone: bad ? 'bad' : items.length ? 'warn' : 'ok', items, stop, verdict: bad ? 'Comincia dai problemi in rosso: bloccano tutto il resto.' : stop ? 'Il calendario è fermo: la città cresce solo quando il tempo scorre.' : items.length ? 'La città può crescere, ma qualcosa la rallenta.' : 'Nulla la trattiene. I cantieri aprono pochi alla volta: dai tempo al tempo.' };
+}

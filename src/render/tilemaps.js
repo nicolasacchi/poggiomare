@@ -22,7 +22,7 @@ export class TileMaps {
       b[k + 1] = (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP)) && !(net & NET.TUNNEL) ? 235 : bd ? (bd.powered !== false && !bd.abandoned && w.powered[i] ? 120 : 0) : 0;
       b[k + 2] = w.hazard[i] === HAZ.RUBBLE || w.hazard[i] === HAZ.FIRE ? 255 : w.pollution[i] >> 1; b[k + 3] = w.traffic[i];
     }
-    this.tile.needsUpdate = true; this.soft.needsUpdate = true;
+    this.U.uHaz.value = w.hazard.some(v => v) ? 1 : 0; this.tile.needsUpdate = true; this.soft.needsUpdate = true;
   }
   setOverlay(id) { this.overlay = id; const f = isFieldOverlay(id) ? LinearFilter : NearestFilter; if (this.over.magFilter !== f) { this.over.dispose(); this.over.magFilter = this.over.minFilter = f; } this.paint(); }
   paint() {

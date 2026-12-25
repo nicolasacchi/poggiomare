@@ -380,8 +380,16 @@ function planLine(game, c) {
   };
   if (c.id === 'tunnel') { const p = new Plan(game, c); planTunnel(p, c); return p; }
   let first = null;
-  for (const path of linePaths(game, c)) { const p = make(path); if (p.ok) return p; first ??= p; }
+  for (const path of linePaths(game, c)) { const p = make(LINE_BITS[c.id] ? offBuildings(game.world, path) : path); if (p.ok) return p; first ??= p; }
   return first;
+}
+/** A line drawn from door to door starts and stops beside the buildings its ends lie on. A path entirely indoors is left whole, to be refused. */
+function offBuildings(w, path) {
+  const built = q => w.bld[q.y * w.size + q.x];
+  let a = 0, b = path.length;
+  while (a < b && built(path[a])) a++;
+  while (b > a && built(path[b - 1])) b--;
+  return a < b ? path.slice(a, b) : path;
 }
 
 function planUnder(p, c, path) {
@@ -426,7 +434,7 @@ function overlay(d, n, i, bit, axis) {
   const mine = familyOf(bit), others = FAMILIES.filter(f => f !== mine && v & f);
   if (!others.length) return {};
   if (v & NET.RAMP) return { error: 'Uno svincolo occupa già questa casella' };
-  if (others.length > 1 || v & mine) return { error: 'Qui c\'è già un incrocio' };
+  if (others.length > 1) return { error: 'Qui c\'è già un incrocio' }; // a tram or a cycle lane may still follow its street across one
   if (axis === -1) return { error: 'Non si può curvare sopra un\'altra linea' };
   const run = familyAxes(d, n, i, others[0]), own = axis === null ? (run === 1 ? 2 : run === 2 ? 1 : 0) : axis === 0 ? 1 : 2;
   if (run === 3 || run & own) return { error: 'Gli incroci devono essere ad angolo retto' };
@@ -762,6 +770,10 @@ export function revertJournal(game, j) {
   for (const [l, i, , v] of j.cells) if (w[l][i] !== v) return false;
   for (const [c, , h] of j.heights) if (w.height[c] !== h) return false;
   for (const b of j.added) if (w.buildings.get(b.id) !== b) return false;
+  if (j.heights.length) { // a quake or a landslide next door may have moved the ground around: putting ours back must not open a cliff
+    const s = w.size + 1, back = new Map(j.heights.map(([c, old]) => [c, old]));
+    for (const [c, h] of back) for (const q of neighbours(c, s)) if (Math.abs(h - (back.get(q) ?? w.height[q])) > 1) return false;
+  }
   for (const [l, i, old] of j.cells) w[l][i] = old;
   for (const [c, old] of j.heights) w.height[c] = old;
   for (const b of j.added) w.buildings.delete(b.id);

@@ -10,13 +10,16 @@ import { Palette } from './palette.js';
 import { Input } from './input.js';
 import { Title, randomSeed } from './title.js';
 import { Tutorial } from './tutorial.js';
+import { Loader, painted } from './loader.js';
 import { GROUPS, lockReason } from './catalogue.js';
-import { setColourSafe } from './mapdraw.js';
+import { setColourSafe, tintLayer } from './mapdraw.js';
+/** Who goes first to each kind of trouble. The drawer still offers the others. */
+export const RESPONDER = { fire: 'fire', plane: 'fire', volcano: 'fire', riot: 'police' };
 const HOURS = { auto: null, day: 13, sunset: 18.6, night: 22.5 };
 export class App {
   constructor() {
     this.canvas = document.getElementById('gl'); this.ui = document.getElementById('ui'); this.subs = new Map(); this.settings = loadSettings(); this.game = this.view = this.tool = null; this.playing = this.editing = this.panMode = this.underground = this.photo = false; this.overlay = 'none';
-    this.audio = new AudioEngine(this.settings); this.windows = new Windows(this.ui, this); this.hud = new Hud(this); this.palette = new Palette(this); this.input = new Input(this, this.canvas); this.tutorial = new Tutorial(this); this.title = new Title(this); this.windows.loader = () => import('./panels/index.js').then(m => m.registerPanels(this)); this.applySettings(false);
+    this.audio = new AudioEngine(this.settings); this.windows = new Windows(this.ui, this); this.hud = new Hud(this); this.palette = new Palette(this); this.input = new Input(this, this.canvas); this.tutorial = new Tutorial(this); this.title = new Title(this); this.loader = new Loader(this); this.windows.loader = () => import('./panels/index.js').then(m => m.registerPanels(this)); this.applySettings(false);
     this.last = performance.now(); this.t = { hud: 0, map: 0, slow: 0 }; addEventListener('resize', () => this.view?.resize()); addEventListener('orientationchange', () => setTimeout(() => this.view?.resize(), 250));
     const first = () => this.audio.start(); addEventListener('pointerdown', first, { capture: true }); addEventListener('keydown', first, { capture: true });
     addEventListener('keydown', e => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) document.body.classList.add('kbd'); }); addEventListener('pointerdown', () => document.body.classList.remove('kbd'), { capture: true });
@@ -32,16 +35,26 @@ export class App {
   setPlaying(v) { this.playing = v; this.hud.visible(v); this.palette.visible(v); if (!v) this.tutorial.stop(false); }
 
   // ---- life cycle
+  /** Opens a town behind the progress page: make(E) returns the Game. One at a time; what fails leaves the previous screen as it was. */
+  async begin(name, make, opts = {}, after) {
+    if (this.opening) return null; this.opening = true; const L = this.loader, was = this.playing, hold = v => { this.playing = v; }; L.open(name);
+    try {
+      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); await L.step(0.12, opts.wait || 'Preparo il territorio'); hold(false); const g = await make(E); await L.step(0.4, 'Disegno la città'); this.attach(g, opts); hold(false);
+      const v = this.view; v.onProgress = (p, t) => L.set(0.4 + 0.6 * p, t); while (v.job && !v.lost) { v.update(16); await painted(); } v.onProgress = null; await L.step(1); hold(true); this.last = performance.now(); L.close(); after?.(g); return g;
+    } catch (e) { if (this.game && was) hold(true); else { this.setPlaying(false); this.title.show(); } throw e; } finally { this.opening = false; L.close(); }
+  }
   attach(game, { editing = false, tutorial = false } = {}) {
     this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.game = window.__game = game; this.editing = editing; document.body.classList.toggle('editing', editing); this.input.reset(); this.setPhoto(false); this.tool = null; this.overlay = 'none'; this.hud.fresh(); this.notes = null; this.lastNews = -Infinity; this.lastThumb = ''; this.autoSlot = undefined; this.saveFailed = false; game.state.cityId ||= Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-    if (!this.view) { this.view = new this.E.View(this.canvas, game, { quality: this.settings.quality, reducedMotion: this.settings.reducedMotion }); window.__view = this.view; this.view.resize(); } else this.view.setGame(game);
+    if (!this.view) { this.view = new this.E.View(this.canvas, game, { quality: this.settings.quality, reducedMotion: this.settings.reducedMotion }); window.__view = this.view; this.view.resize(); } else this.view.setGame(game); tintLayer(this.view.maps);
     this.view.setOverlay('none'); this.setUnderground(false); this.applySettings(false); this.title.hide(); this.setPlaying(true); this.listen(game); this.palette.close(); this.hud.update(); this.last = performance.now(); this.canvas.focus({ preventScroll: true });
     if (editing) this.startEditor(); else { this.editorBar?.remove(); if (tutorial && !this.settings.tutorialDone) this.guide(); } this.emit('game', game);
   }
   /** The clock waits while a newcomer learns to build. */
   guide() { this.game.setSpeed(0); this.tutorial.start(); this.hud.update(); }
-  start(opts, { editor = false, tutorial = true } = {}) { const g = this.E.Game.create(opts); g.state.settings.disasters = this.settings.disasters; this.attach(g, { editing: editor, tutorial }); if (!editor && opts.scenario) this.windows.show('scenario'); return g; }
-  async load(data) { const { Game } = await this.engine(), g = Game.load(data); g.state.settings ||= {}; g.setSpeed(0); this.attach(g); this.lookAgain(g.state.camera); if (g.state.over) this.overNote(); else this.toast({ text: `Bentornato a ${g.state.name}. Il calendario è fermo.`, tone: 'good', action: 'Avvia', onAction: () => this.setSpeed(1), ms: 9000 }); return g; }
+  start(opts, { editor = false, tutorial = true, prepare } = {}) { return this.begin(opts.name || 'Nuova città', async E => { const g = E.Game.create(opts); g.state.settings.disasters = this.settings.disasters; await prepare?.(g); return g; }, { editing: editor, tutorial }, () => { if (!editor && opts.scenario) this.windows.show('scenario'); }); }
+  load(data) {
+    return this.begin(cleanText(data?.state?.name, 32) || 'Città salvata', E => { const g = E.Game.load(data); g.state.settings ||= {}; g.setSpeed(0); return g; }, { wait: 'Rileggo i registri' }, g => { this.lookAgain(g.state.camera); if (g.state.over) this.overNote(); else this.toast({ text: `Bentornato a ${g.state.name}. Il calendario è fermo.`, tone: 'good', action: 'Avvia', onAction: () => this.setSpeed(1), ms: 9000 }); });
+  }
   /** The point of view travels with the city. */
   notch() { const q = this.view?.rig?.goal, r = v => Math.round(v * 100) / 100; if (q && this.game && [q.x, q.z, q.d, q.yaw, q.pitch].every(Number.isFinite)) this.game.state.camera = { x: r(q.x), y: r(q.z), d: r(q.d), yaw: r(q.yaw), pitch: r(q.pitch) }; }
   lookAgain(c) { const v = this.view, q = v?.rig?.goal; if (!q || !c || ![c.x, c.y, c.d, c.yaw, c.pitch].every(Number.isFinite)) return; const n = this.game.world.size, in01 = t => Math.max(0, Math.min(n, t)); v.rotateBy(c.yaw - q.yaw); v.tiltBy(c.pitch - q.pitch); v.focus(in01(c.x), in01(c.y), { animate: false, dist: Math.max(7, c.d) }); }
@@ -57,8 +70,8 @@ export class App {
   listen(g) {
     const on = (e, f) => this.off.push(g.on(e, f)), T = (kind, t) => this.notice(kind, t);
     on('toast', p => { T('toast', p); if (p.tone === 'bad') this.audio.play('error'); }); on('news', n => T('news', { text: n.headline, tone: n.tone, x: n.x, y: n.y }));
-    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play('boom'); if (g.state.speed > 1) g.setSpeed(1); T('disaster', { text: `${this.disasterName(d)}!`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', x: d.x, y: d.y }); if (phase !== 'move') this.hud.pins(); });
-    on('offer', o => { this.audio.play('bell'); T('offer', { text: o.title, action: 'Leggi', onAction: () => this.windows.show('offers'), ms: 12000 }); this.windows.refresh('offer'); }); on('unlock', u => { this.audio.play('good'); const t = this.unlockName(u); if (t) T('unlock', { text: `Novità: ${t}`, name: t, tone: 'good' }); this.palette.open && this.palette.render(); });
+    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play('boom'); if (g.state.speed > 1) g.setSpeed(1); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', x: d.x, y: d.y }); if (phase !== 'move') this.hud.pins(); });
+    on('offer', o => { this.windows.refresh('offer'); if (this.windows.open.has('offers')) return; this.audio.play('bell'); T('offer', { slot: 'offer', text: o.title, action: 'Leggi', onAction: () => this.windows.show('offers'), ms: 12000 }); }); on('unlock', u => { this.audio.play('good'); const t = this.unlockName(u); if (t) T('unlock', { text: `Novità: ${t}`, name: t, tone: 'good' }); this.palette.open && this.palette.render(); });
     on('achievement', a => { this.audio.play('fanfare'); T('achievement', { text: `Traguardo raggiunto: ${a.name}`, name: a.name, tone: 'good', action: 'Vedi', onAction: () => this.windows.show('achievements') }); });
     on('scenario', ({ status }) => { if (status === 'won' || status === 'lost') { g.setSpeed(0); this.audio.play(status === 'won' ? 'fanfare' : 'bad'); this.windows.show('scenario'); } }); on('gameover', p => { g.setSpeed(0); this.audio.play('bad'); this.windows.show('gameover', p || {}); });
     on('speed', () => this.hud.update()); on('funds', () => { this.t.hud = 1e3; }); on('month', () => { this.windows.refresh('month'); if (this.palette.open) this.palette.months(); this.months = (this.months || 0) + 1; if (this.settings.autosave && this.months % this.settings.autosave === 0) this.autosave(); }); on('year', () => { this.audio.play('bell'); this.windows.refresh('year'); if (!g.state.settings.autoBudget) { g.setSpeed(0); this.windows.show('budget'); } });
@@ -67,9 +80,13 @@ export class App {
   /** Things that happen in the same instant are weighed together, so that one event leaves one slip. */
   notice(kind, t) {
     (this.notes ||= []).push({ ...t, kind }); if (this.notes.length > 1) return;
-    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.open.size > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
+    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: this.game.state.offers?.length || 0, muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.open.size > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
   }
-  rescue() { if (isPhone()) this.windows.closeAll(); this.palette.show('emergency'); }
+  /** One tap from the alarm to the crew: the right team is in hand and the map is on the spot. The drawer opens only if that team does not exist. */
+  rescue() {
+    const d = this.game.state.disasters.find(q => Number.isFinite(q.x)), kind = RESPONDER[d?.type] || 'medic'; if (isPhone()) this.windows.closeAll(); if (!d || lockReason(TOOLS['dispatch_' + kind], this.game)) { this.palette.show('emergency'); return; }
+    this.setTool('dispatch_' + kind); this.view.focus(d.x + 0.5, d.y + 0.5, { animate: !this.settings.reducedMotion });
+  }
   overNote() { this.toast({ text: 'Il mandato è finito: puoi guardare la città, non più amministrarla.', tone: 'warn', action: 'Titolo', onAction: () => this.toTitle(true) }); }
   disasterName(d) { return DISASTERS[d?.type]?.name || 'Emergenza'; }
   unlockName(u) { return u?.name || TOOLS['b_' + u?.what]?.name || TOOLS[u?.what]?.name || ''; }
@@ -77,7 +94,7 @@ export class App {
   // ---- commands
   setTool(id) {
     const t = id ? TOOLS[id] : null; if (t && t.id !== 'query' && this.game.state.over) return this.overNote(); if (t && !this.editing) { const lock = lockReason(t, this.game); if (lock) { this.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); return; } }
-    this.input.setPending(null); this.input.kc = null; this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
+    this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query') this.prevTool = this.tool; this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
   }
   async commit(cmd) {
     const t = TOOLS[cmd.tool]; if (t.id === 'sign') { const old = this.game.world.signs.find(q => q.x === cmd.x0 && q.y === cmd.y0), text = await this.windows.confirm({ title: old ? 'Modifica il cartello' : 'Nuovo cartello', icon: 'sign', ok: 'Pianta', input: { label: 'Testo del cartello', value: old?.text, max: 40, placeholder: 'Per esempio: Belvedere' }, text: 'Lascia vuoto per rimuoverlo.' }); if (text == null) return false; cmd.text = cleanText(text, 40); }
@@ -87,7 +104,7 @@ export class App {
     const t = TOOLS[cmd.tool], r = this.game.exec(cmd); if (!r.ok) { this.audio.play('error'); this.toast({ text: r.error || 'Qui non si può costruire.', tone: 'warn' }); return false; }
     this.audio.play(soundForTool(t)); this.emit('exec', { tool: t, cmd, result: r }); this.hud.update(); if (t.group === 'reward' || t.building && this.palette.open) this.palette.render(); if (t.building && t.group === 'reward') this.setTool(null); this.hud.tools(); return true;
   }
-  undo() { const ok = this.game.undo(); this.audio.play(ok ? 'undo' : 'error'); this.toast({ text: ok ? 'Ultima costruzione annullata e rimborsata.' : 'Niente da annullare: si può solo nello stesso giorno.', tone: ok ? 'info' : 'warn' }); this.hud.update(); this.hud.tools(); return ok; }
+  undo() { const had = this.game.canUndo(), ok = this.game.undo(); this.audio.play(ok ? 'undo' : 'error'); if (ok || !had) this.toast({ text: ok ? 'Ultima costruzione annullata e rimborsata.' : 'Niente da annullare: si può tornare indietro solo sulle costruzioni dell’ultimo mese.', tone: ok ? 'info' : 'warn' }); this.hud.update(); this.hud.tools(); return ok; }
   query(x, y) { this.windows.load().then(() => { if (!this.windows.open.has('query')) { const p = this.view.worldToScreen(x + 0.5, y + 0.5); if (!isPhone() && p.x < 460) this.windows.pos.set('query', { x: innerWidth - (this.palette.open ? 850 : 500), y: 104 }); else this.windows.pos.delete('query'); } this.windows.show('query', { x, y }); this.reveal(x, y); }); this.view.setCursor({ tiles: [{ x, y, ok: true }], ok: true, tool: 'query' }); this.emit('query'); }
   /** Slides the map just enough to keep a tile clear of the open sheet and of the top bars. Zoom does not change. */
   reveal(x, y) {
@@ -96,6 +113,8 @@ export class App {
     const to = side ? { x: r.left > innerWidth - r.right ? r.left / 2 : (r.right + innerWidth) / 2, y: hid ? innerHeight * 0.55 : p.y } : { x: Math.max(60, Math.min(innerWidth - 60, p.x)), y: (top + Math.max(top + 40, r.top)) / 2 };
     const g = v.pick(to.x, to.y), c = v.pick(innerWidth / 2, innerHeight / 2); if (g && c) v.focus(c.x + 0.5 + x - g.x, c.y + 0.5 + y - g.y, { animate: !this.settings.reducedMotion, dist: v.rig?.goal.d });
   }
+  /** Follows a link of the handbook or of a diagnosis: {tool|group|panel|overlay}. On a phone the sheet makes room. */
+  go(l) { if (!l) return; if (!l.panel && isPhone()) this.windows.closeAll(); if (l.tool) this.setTool(l.tool); else if (l.group) this.palette.show(l.group); else if (l.panel) this.windows.show(l.panel, l.arg); else if (l.overlay) this.setOverlay(l.overlay); }
   jump(x, y) { if (isPhone()) this.windows.closeAll(); this.view.focus(x + 0.5, y + 0.5, { animate: !this.settings.reducedMotion }); }
   setSpeed(n) { if (this.editing) return; if (n && this.game.state.over) return this.overNote(); if (n) this.lastSpeed = n; this.game.setSpeed(n); this.audio.play('tap'); this.hud.update(); this.emit('speed', n); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }
@@ -108,17 +127,17 @@ export class App {
     if (/^Digit\d$/.test(e.code) && !this.editing) { const g = GROUPS[(+e.code[5] + 9) % 10]; if (g) this.palette.toggle(g.id); return true; } if (this.editing && !['BracketLeft', 'BracketRight'].includes(e.code)) return false;
     const st = this.game.state, W = w => () => this.windows.toggle(w), K = {
       Space: () => this.setSpeed(st.speed ? 0 : this.lastSpeed || 1), Comma: () => this.setSpeed(Math.max(0, st.speed - 1)), Period: () => this.setSpeed(Math.min(3, st.speed + 1)), KeyU: () => this.setUnderground(!this.underground), KeyZ: () => this.undo(), KeyX: () => this.setTool('bulldoze'), KeyI: () => this.setTool('query'), KeyP: () => this.setPhoto(true),
-      KeyB: W('budget'), KeyM: W('datamap'), KeyG: W('graphs'), KeyN: W('news'), KeyC: W('advisors'), KeyO: W('offers'), KeyH: W('shortcuts'), KeyL: W('saves'), KeyT: W('taxes'),
+      KeyB: W('budget'), KeyM: W('datamap'), KeyG: W('graphs'), KeyN: W('news'), KeyC: W('advisors'), KeyO: W('offers'), KeyH: W('help'), KeyL: W('saves'), KeyT: W('taxes'),
       BracketLeft: () => { this.palette.radius(this.input.radius - 1); }, BracketRight: () => { this.palette.radius(this.input.radius + 1); },
-    }; const f = e.key === '?' ? W('shortcuts') : K[e.code]; if (!f) return false; f(); return true;
+    }; const f = e.key === '?' ? W('help') : K[e.code]; if (!f) return false; f(); return true;
   }
 
   // ---- persistence
   thumb() { try { const src = this.view?.screenshot(); if (!src) return Promise.resolve(''); return new Promise(res => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 312; c.height = 198; const r = Math.max(312 / i.width, 198 / i.height); c.getContext('2d').drawImage(i, (312 - i.width * r) / 2, (198 - i.height * r) / 2, i.width * r, i.height * r); res(c.toDataURL('image/jpeg', 0.75)); }; i.onerror = () => res(''); i.src = src; }); } catch { return Promise.resolve(''); } }
   async save(id = `c-${Date.now().toString(36)}`, auto = false) { try { this.notch(); const data = this.game.save(), rec = await putSave(id, data, await this.thumb(), auto); this.emit('saved', rec); return rec; } catch (e) { console.warn('salvataggio non riuscito', e); this.toast({ text: 'Salvataggio non riuscito: libera spazio o esporta la città in un file.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity() }); return null; } }
   exportCity() { download(`${fileSlug(this.game.state.name)}-${this.game.state.year}.json`, wrapExport(this.game.save())); }
-  /** Text size asked by the player, held back only where the top bars would run into each other. */
-  fit() { const ph = isPhone(), k = this.scale = ph ? this.settings.uiScale : Math.min(this.settings.uiScale, Math.max(1, innerWidth / 860)); this.ui.style.setProperty('--ui', k); document.body.classList.toggle('tight', !ph && innerWidth / k <= 1120); }
+  /** Text size asked by the player, held back over the map, where the bars would hide the town: sheets take the whole of it (--uiw). */
+  fit() { const ph = isPhone(), k = this.scale = Math.min(this.settings.uiScale, ph ? 1.3 : Math.min(1.3, Math.max(1, innerWidth / 860))); document.body.classList.toggle('huge', this.settings.uiScale >= 1.5); this.ui.style.setProperty('--ui', this.scale); this.ui.style.setProperty('--uiw', this.settings.uiScale / this.scale); document.body.classList.toggle('tight', !ph && innerWidth / k <= 1120); }
   async quickSave() {
     if (this.editing) return; const r = await this.save(`q-${cityKey(this.game.state)}`); if (!r) return; this.audio.play('coin'); this.windows.refresh('saves');
     if (await isPersistent()) { this.toast({ text: 'Città salvata.', tone: 'good' }); navigator.storage?.persist?.().catch(() => {}); } else this.toast({ text: 'Copia tenuta solo finché la pagina resta aperta: il browser non conserva dati.', tone: 'warn', action: 'Esporta', onAction: () => this.exportCity() });

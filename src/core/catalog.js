@@ -7,7 +7,7 @@ const B = (id, name, cat, size, cost, upkeep, extra = {}) =>
 export const BUILDINGS = Object.fromEntries([
   // --- energy
   B('pp_coal','Centrale a carbone','power',4,4000,300,{power:200,pollution:60,landValue:-25,jobs:80,life:50,desc:'Economica e potente, ma sporca.'}),
-  B('pp_oil','Centrale a olio','power',4,6600,420,{power:220,pollution:40,landValue:-20,jobs:70,life:50,desc:'Meno fumo del carbone, costi più alti.'}),
+  B('pp_oil','Centrale a gasolio','power',4,6600,420,{power:220,pollution:40,landValue:-20,jobs:70,life:50,desc:'Meno fumo del carbone, costi più alti.'}),
   B('pp_gas','Centrale a gas','power',4,2400,260,{power:60,pollution:18,landValue:-12,jobs:40,life:50,year:1950,desc:'Compatta e relativamente pulita.'}),
   B('pp_hydro','Turbina idroelettrica','power',1,400,20,{power:20,life:0,terrain:'waterfall',desc:'Va posta su un pendio con acqua dolce. Non invecchia.'}),
   B('pp_wind','Mulino eolico','power',1,150,8,{power:4,life:0,year:1980,desc:'Rende di più in quota e con il vento.'}),
@@ -59,7 +59,7 @@ export const BUILDINGS = Object.fromEntries([
   B('h_terrace','Habitat Terrazze','habitat',4,100000,0,{power:-60,water:-60,pollution:10,housing:15000,jobs:4000,year:2000,unlockPop:120000,desc:'Una collina abitata di giardini pensili.'}),
   B('h_coral','Habitat Corallo','habitat',4,120000,0,{power:-80,water:-40,housing:25000,jobs:8000,year:2050,unlockPop:120000,desc:'Rami abitati ispirati alla barriera.'}),
   B('h_sail','Habitat Vela','habitat',4,150000,0,{power:-90,water:-80,pollution:4,housing:40000,jobs:14000,year:2100,unlockPop:120000,desc:'Una vela alta mezzo chilometro.'}),
-  B('h_seed','Habitat Seme','habitat',4,200000,0,{power:-120,water:-100,housing:65000,jobs:20000,year:2150,unlockPop:120000,desc:'Autosufficiente, forse pronto a partire.'}),
+  B('h_seed','Habitat Seme','habitat',4,200000,0,{power:-120,water:-100,housing:65000,jobs:20000,year:2150,unlockPop:120000,desc:'Orti a spirale sotto una cupola chiara.'}),
   // --- grown in special zones (not directly placeable)
   B('z_runway','Pista','airport',1,0,0,{power:-1,grown:true}),
   B('z_terminal','Terminal','airport',2,0,0,{power:-4,jobs:60,grown:true}),
@@ -81,13 +81,17 @@ export const GROW = {
   IH: { sector:'I', sizes:[1,2,3], people:[25,45,70,100,140], power:5, water:5, pollution:24, waste:4 },
 }; // people/power/water/pollution/waste are PER TILE of footprint
 
+const grown = new Map(); // definitions of grown types are built once and shared, so they are read only
 export function buildingDef(type) {
-  if (BUILDINGS[type]) return BUILDINGS[type];
+  if (Object.hasOwn(BUILDINGS, type)) return BUILDINGS[type];
+  const known = grown.get(type); if (known) return known;
   const m = /^([RCI][LH])_(\d)$/.exec(type);
   if (!m) return null;
   const g = GROW[m[1]], s = +m[2];
   const names = { RL:'Case basse', RH:'Condominio', CL:'Botteghe', CH:'Uffici', IL:'Officine', IH:'Stabilimento' };
-  return { id:type, name:names[m[1]], cat:'grow', grow:m[1], w:s, h:s, cost:0, upkeep:0, power:-g.power*s*s, water:-g.water*s*s, pollution:g.pollution, landValue:0, year:1900, jobs:0, desc:'' };
+  if (!g.sizes.includes(s)) return null;
+  const def = Object.freeze({ id:type, name:names[m[1]], cat:'grow', grow:m[1], w:s, h:s, cost:0, upkeep:0, power:-g.power*s*s, water:-g.water*s*s, pollution:g.pollution, landValue:0, year:1900, jobs:0, desc:'' });
+  grown.set(type, def); return def;
 }
 
 // Tools. mode: 'brush' (paint), 'line' (L-shaped drag), 'rect' (drag area), 'place' (footprint), 'point'.

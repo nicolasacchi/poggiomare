@@ -102,9 +102,9 @@ export function saveGame(game) {
   for (const k of STORED) layers[k] = encodeArray(w[k]);
   return {
     format: SAVE_FORMAT, version: SAVE_VERSION,
-    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.size, scenario: s.scenario?.id ?? null },
+    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.size, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty },
     world: { size: w.size, seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(w.height), layers, buildings: [...w.buildings.values()].map(b => plain(b)), signs: w.signs.map(q => ({ ...q })) },
-    state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilDirty, sim,
+    state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
   };
 }
 

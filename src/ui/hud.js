@@ -5,8 +5,10 @@ import { MONTH_NAMES } from '../core/constants.js';
 import { OVERLAYS } from '../core/catalog.js';
 import { paintMap, MAP_META } from './mapdraw.js';
 import { legendStops } from '../render/overlay.js';
-import { netYear } from './economy.js';
+import { running } from './economy.js';
 const SPEEDS = [['pause', 'Pausa'], ['slow', 'Lenta'], ['play', 'Normale'], ['fast', 'Veloce']];
+/** Pure: demand -1..1 as whole arrows, -3..3. */
+export const pullOf = v => { const a = Math.abs(v || 0); return a < 0.06 ? 0 : Math.sign(v) * (a > 0.55 ? 3 : a > 0.25 ? 2 : 1); };
 export class Hud {
   constructor(app) {
     this.app = app; const ui = app.ui, ib = (ic, label, fn, x = {}) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick: fn, ...x }, icon(ic));
@@ -18,7 +20,7 @@ export class Hud {
     this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, h('span', { class: 'when' }, this.date, this.sky)), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns.map(b => (b.classList.add('full'), b)), this.bPlay, this.bRate), this.menu);
     const vit = (cls, label, win) => { const b = h('b'), em = h('em'), el = h('button', { type: 'button', class: 'vit ' + cls, onclick: () => app.windows.toggle(win) }, h('small', null, label), b, em); el.b = b; el.em = em; return el; };
     this.funds = vit('v-fund', 'Cassa', 'budget'); this.pop = vit('v-pop', 'Abitanti', 'population'); this.appr = vit('v-app', 'Consenso', 'approval'); this.wx = vit('v-wx', 'Meteo', 'stats'); this.pop.em.remove(); this.appr.em.remove(); this.wx.em.remove();
-    this.bars = ['R', 'C', 'I'].map(k => { const i = h('i'); const d = h('div', null, i, h('span', null, k)); d.i = i; return d; });
+    this.bars = ['house', 'shop', 'works'].map(k => h('div', null, icon(k, 19), h('span', { class: 'pull' }, h('i'), h('i'), h('i')))); // who would like to come: arrows up, arrows down, or a flat line
     this.dem = h('button', { type: 'button', class: 'vit v-dem', onclick: () => app.windows.toggle('industry') }, h('div', { class: 'demand', 'aria-hidden': 'true' }, this.bars), this.demSr = h('span', { class: 'sr' }));
     this.vitals = h('div', { id: 'vitals', class: 'hud', role: 'group', 'aria-label': 'Stato della città' }, this.funds, this.pop, this.dem, this.appr, this.wx);
     this.deskBtns = {}; const desk = [['budget', 'coins', 'Bilancio'], ['datamap', 'map', 'Mappe dei dati'], ['graphs', 'chart', 'Grafici', 'opt'], ['advisors', 'bubble', 'Consiglieri'], ['news', 'news', 'Giornale'], ['offers', 'scroll', 'Proposte e petizioni'], ['menu', 'menu', 'Tutti i registri']];
@@ -47,10 +49,10 @@ export class Hud {
       this.spd = st.speed; const k = this.rate = st.speed || this.app.lastSpeed || 1; this.speedBtns.forEach((b, i) => A(b, 'aria-pressed', st.speed === i)); this.bPlay.replaceChildren(icon(st.speed ? 'pause' : 'slow')); A(this.bPlay, 'aria-label', st.speed ? 'Ferma il tempo' : 'Avvia il tempo'); C(this.bPlay, 'stopped', !st.speed); C(this.city, 'stopped', !st.speed);
       this.bRate.replaceChildren(h('span', { class: 'gear', 'aria-hidden': 'true' }, [1, 2, 3].map(i => h('i', { class: i <= k ? 'on' : '' })))); A(this.bRate, 'aria-label', `Velocità ${SPEEDS[k][1].toLowerCase()}, tocca per cambiare`);
     }
-    const net = netYear(st.budget?.current); T(this.funds.b, st.sandbox ? 'ƒ ∞' : Math.abs(st.funds) > 999999 ? 'ƒ ' + compact(st.funds) : money(st.funds)); C(this.funds.b, 'neg', st.funds < 0); T(this.funds.em, `${net >= 0 ? '▲' : '▼'} ${Math.abs(net) > 99999 ? 'ƒ ' + compact(Math.abs(net)) : signed(net)}`); C(this.funds.em, 'neg', net < 0); A(this.funds, 'title', 'Saldo previsto a fine anno: ' + signed(net));
+    const net = running(st.budget?.current); T(this.funds.b, st.sandbox ? 'ƒ ∞' : Math.abs(st.funds) > 999999 ? 'ƒ ' + compact(st.funds) : money(st.funds)); C(this.funds.b, 'neg', st.funds < 0); T(this.funds.em, `${net >= 0 ? '▲' : '▼'} ${Math.abs(net) > 99999 ? 'ƒ ' + compact(Math.abs(net)) : signed(net)}`); C(this.funds.em, 'neg', net < 0); A(this.funds, 'title', 'Gestione dell’anno, senza le costruzioni: ' + signed(net));
     T(this.pop.b, fmt(st.population)); T(this.appr.b, st.population ? Math.round(st.approval) + '%' : '–'); C(this.appr.b, 'neg', st.population > 0 && st.approval < 35);
-    const dk = ['R', 'C', 'I'].map(k => Math.round(clamp(st.demand[k] || 0, -1, 1) * 48)); if (this.dk !== dk.join()) {
-      this.dk = dk.join(); dk.forEach((v, i) => { const b = this.bars[i].i; C(this.bars[i], 'down', v < 0); b.style.cssText = `height:${Math.abs(v)}%;background:${v < 0 ? 'var(--bad)' : ['#2f8f57', '#1d6fae', '#c98a1f'][i]};${v < 0 ? 'top' : 'bottom'}:50%`; });
+    const dk = ['R', 'C', 'I'].map(k => pullOf(st.demand[k])); if (this.dk !== dk.join()) {
+      this.dk = dk.join(); dk.forEach((v, i) => { this.bars[i].className = v > 0 ? 'up' : v < 0 ? 'down' : 'flat'; [...this.bars[i].lastChild.children].forEach((a, k) => C(a, 'on', k < Math.abs(v))); });
       const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Residenziale ${word(st.demand.R)}, commerciale ${word(st.demand.C)}, industriale ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
     }
     const w = st.weather || {}, deg = Math.round(w.temp ?? 0) + '°'; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); this.skyT = h('b'); this.sky.replaceChildren(icon(weatherIcon(w.type), 15), this.skyT); } T(this.wx.b, deg); T(this.skyT, deg); const wl = `${w.label || ''}, ${w.seasonLabel || ''}`; A(this.wx, 'title', wl); A(this.wx, 'aria-label', `Meteo: ${wl}, ${deg.slice(0, -1)} gradi`); A(this.sky, 'title', wl);
@@ -81,10 +83,11 @@ export class Hud {
   showLegend(id) {
     const m = MAP_META[id]; this.legend.hidden = !m || !this.app.playing; if (!m) return; clear(this.legend).append(h('header', null, icon('map', 20), h('span', null, OVERLAYS[id]), h('button', { type: 'button', class: 'ib', 'aria-label': 'Chiudi la mappa dei dati', onclick: () => this.app.setOverlay('none') }, icon('close', 18))), legendBody(id));
   }
-  toast({ text, tone, x, y, action, onAction, ms }) {
+  toast({ text, tone, x, y, action, onAction, ms, slot }) {
     if (!text) return; const same = [...this.toasts.children].find(t => t.dataset.text === text); if (same) { clearTimeout(same.timer); same.timer = setTimeout(() => same.remove(), 4000); return; }
-    const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}`, dataset: { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
-    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.open.size || this.app.tutorial?.el ? 1 : 2) : 3)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
+    if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); // news on the same matter takes the place of the old slip
+    const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}`, dataset: slot ? { text, slot } : { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
+    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.open.size || this.app.tutorial?.el ? 1 : 2) : 2)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
   }
 }
 export const legendBody = (id, m = MAP_META[id]) => m.cat ? h('ul', { class: 'cats' }, m.cat.map(([n, c]) => h('li', null, h('i', { class: 'sw', style: { '--c': c } }), n))) : h('div', null, h('div', { class: 'ramp', style: { background: `linear-gradient(90deg,${legendStops(id, 8).join(',')})` } }), h('div', { class: 'ramp-l' }, h('span', null, m.lo), h('span', null, m.hi)));

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { flatGame, naturalGame, addSea, addRiver, addRidge, snapshot, inconsistency, randomCommand, RNG } from './world-fixtures.js';
 import { NET, UNDER, WATER, HAZ, ZONE } from '../src/core/constants.js';
 import { TOOLS, BUILDINGS } from '../src/core/catalog.js';
+import { UNDO_LIMIT, UNDO_DAYS } from '../src/core/game.js';
 import { spanAt, bridgeDeck, isTunnelMouth, edgeConnections, neighborMask, roadDistance, labelNetwork, labelPower, roadNeighbors, findRoadAccess } from '../src/core/networks.js';
 
 let g, w, at;
@@ -18,6 +19,13 @@ describe('lines', () => {
     g.exec({ tool: 'b_s_clinic', x0: 14, y0: 10 });
     expect(g.exec({ tool: 'road', x0: 10, y0: 10, x1: 16, y1: 13 }).ok).toBe(true);
     expect(w.net[at(10, 13)]).toBe(NET.ROAD);
+  });
+  it('stops beside the buildings its ends lie on', () => {
+    g.exec({ tool: 'b_s_school', x0: 5, y0: 9 }); g.exec({ tool: 'b_s_clinic', x0: 20, y0: 10 });
+    const c = { tool: 'road', x0: 6, y0: 10, x1: 20, y1: 10 }, p = g.preview(c); expect(p).toMatchObject({ ok: true, cost: 120 }); expect(p.tiles.map(t => t.x)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(g.exec({ ...c, tool: 'wire' }).ok).toBe(true); expect(g.exec({ tool: 'rail', x0: 6, y0: 14, points: [[6, 14], [20, 14], [20, 10]] }).ok).toBe(true); expect(w.net[at(20, 11)]).toBe(NET.RAIL);
+    expect(g.preview({ tool: 'road', x0: 5, y0: 9, x1: 7, y1: 9 })).toMatchObject({ ok: false, error: 'Un edificio blocca il percorso' }); // nothing outside
+    expect(g.preview({ tool: 'road', x0: 2, y0: 10, x1: 9, y1: 10 }).ok).toBe(false); // in the middle it is still an obstacle
   });
   it('only charges missing tiles and refuses a complete duplicate', () => {
     g.exec({ tool: 'road', x0: 10, y0: 10, x1: 14, y1: 10 });
@@ -36,6 +44,12 @@ describe('lines', () => {
     expect(g.exec({ tool: 'tram', x0: 5, y0: 5, x1: 12, y1: 9 }).ok).toBe(true);
     expect(g.exec({ tool: 'bike', x0: 5, y0: 5, x1: 12, y1: 9 }).ok).toBe(true);
     expect(w.net[at(12, 5)]).toBe(NET.ROAD | NET.TRAM | NET.BIKE);
+  });
+  it('lets trams and cycle lanes follow their street over a level crossing and under a highway', () => {
+    g.exec({ tool: 'road', x0: 10, y0: 5, x1: 10, y1: 25 }); g.exec({ tool: 'rail', x0: 5, y0: 10, x1: 15, y1: 10 }); g.exec({ tool: 'highway', x0: 5, y0: 15, x1: 15, y1: 15 }); g.exec({ tool: 'wire', x0: 5, y0: 20, x1: 15, y1: 20 });
+    for (const tool of ['tram', 'bike']) expect(g.exec({ tool, x0: 10, y0: 5, x1: 10, y1: 25 })).toMatchObject({ ok: true });
+    expect(w.net[at(10, 10)]).toBe(NET.ROAD | NET.TRAM | NET.BIKE | NET.RAIL); expect(labelNetwork(w, NET.TRAM).count).toBe(1);
+    expect(g.preview({ tool: 'tram', x0: 9, y0: 10, x1: 11, y1: 10 }).ok).toBe(false); // never along the rails
   });
   it('joins highways to streets only through ramps', () => {
     g.exec({ tool: 'highway', x0: 5, y0: 10, x1: 20, y1: 10 }); g.exec({ tool: 'road', x0: 12, y0: 5, x1: 12, y1: 15 });
@@ -248,20 +262,42 @@ describe('fuzzing every tool', () => {
   }, 120000);
   it('undoes a whole session back to the start', () => {
     const q = naturalGame(9), rng = new RNG('sessione'), first = snapshot(q);
-    let n = 0; while (n < 55) if (q.exec(randomCommand(rng, q.world.size, Object.keys(TOOLS).filter(t => t !== 'query'))).ok) n++;
+    let n = 0; while (n < UNDO_LIMIT) if (q.exec(randomCommand(rng, q.world.size, Object.keys(TOOLS).filter(t => t !== 'query'))).ok) n++;
     while (q.canUndo()) expect(q.undo()).toBe(true);
     expect(snapshot(q)).toEqual(first);
   });
 });
 
 describe('undo limits', () => {
-  it('forgets commands when the day changes, and refuses when the city changed', () => {
-    g.exec({ tool: 'z_rl', x0: 5, y0: 5, x1: 8, y1: 8 });
-    g.addBuilding('RL_1', 5, 5);
-    expect(g.undo()).toBe(false); expect(w.zone[at(5, 5)]).toBe(ZONE.R_LOW);
-    g.exec({ tool: 'road', x0: 5, y0: 20, x1: 8, y1: 20 }); g.runDays(1);
-    expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false);
+  const road = (y, x1 = 8) => g.exec({ tool: 'road', x0: 5, y0: y, x1, y1: y });
+  let toasts;
+  beforeEach(() => { toasts = []; g.on('toast', t => toasts.push(t.text)); });
+  it('works for a month and then forgets', () => {
+    road(20); g.runDays(UNDO_DAYS - 5); const f = g.state.funds; road(30); expect(g.undo()).toBe(true); expect(g.undo()).toBe(true); expect(w.net.every(v => !v)).toBe(true); expect(g.state.funds).toBeCloseTo(f + 40, 6);
+    road(20); g.runDays(UNDO_DAYS); expect(g.canUndo()).toBe(true); g.runDays(1); expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); expect(w.net[at(5, 20)]).toBe(NET.ROAD);
   });
+  it('keeps the last steps only', () => {
+    for (let k = 0; k < UNDO_LIMIT + 5; k++) road(10 + k); let n = 0; while (g.undo()) n++; expect(n).toBe(UNDO_LIMIT); expect(w.net[at(5, 14)]).toBe(NET.ROAD); expect(w.net[at(5, 15)]).toBe(0);
+  });
+  it('refuses a step whose tiles have changed, tells why, and still offers the older ones', () => {
+    road(20); g.exec({ tool: 'z_rl', x0: 5, y0: 5, x1: 8, y1: 8 }); g.addBuilding('RL_1', 5, 5);
+    expect(g.undo()).toBe(false); expect(toasts.at(-1)).toMatch(/proprio lì/); expect(w.zone[at(5, 5)]).toBe(ZONE.R_LOW); expect(w.buildings.size).toBe(1);
+    expect(g.undo()).toBe(true); expect(w.net[at(5, 20)]).toBe(0);
+  });
+  it('survives a disaster elsewhere but not on the spot', () => {
+    road(20); road(40); for (let x = 5; x < 9; x++) g.disasters.wreck(at(x, 40)); w.trees[at(60, 5)] = 3; g.triggerDisaster('fire', 60, 5);
+    expect(g.undo()).toBe(false); expect(g.undo()).toBe(true); expect(w.net[at(6, 20)]).toBe(0);
+  });
+  it('never opens a cliff when the ground beside has moved meanwhile', () => {
+    g.exec({ tool: 'raise', x0: 20, y0: 20 }); g.disasters.terraform(new Map([[20 * 65 + 23, 7]])); expect(inconsistency(w)).toBe(null);
+    g.undo(); expect(inconsistency(w)).toBe(null);
+  });
+  it('gives the money back in the books of the year it came from', () => {
+    Object.assign(g.state, { month: 11, day: 25 }); road(20); g.runDays(10); expect(g.state.year).toBe(2001);
+    const f = g.state.funds, spent = g.state.budget.last.expense.construction, ytd = JSON.stringify(g.state.budget.ytd); expect(spent).toBe(40);
+    expect(g.undo()).toBe(true); expect(g.state.funds).toBeCloseTo(f + 40, 6); expect(g.state.budget.last.expense.construction ?? 0).toBe(0); expect(JSON.stringify(g.state.budget.ytd)).toBe(ytd);
+  });
+  it('is closed when the game is over', () => { road(20); g.state.over = true; expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); });
   it('can place every building somewhere on a prepared site', () => {
     g.state.population = 200000; g.state.year = 2200; g.state.unlocked.push('r_research'); addSea(g, 56);
     for (const y of [4, 5]) w.under.fill(UNDER.METRO, at(0, y), at(40, y)); g.exec({ tool: 'rail', x0: 0, y0: 9, x1: 40, y1: 9 });

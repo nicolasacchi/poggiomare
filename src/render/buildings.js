@@ -5,6 +5,7 @@
 import { BatchedMesh, Matrix4, Vector4 } from 'three';
 import { HEIGHT_SCALE as HS, HAZ, NET } from '../core/constants.js';
 import { cityMaterial } from './materials.js';
+import { Builder } from './builder.js';
 import { buildModel, modelKey, eraOf } from './models.js';
 
 const DONE = 1000, FACE_WATER = new Set(['p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'w_desal']), FIXED = new Set(['z_runway', 'pp_hydro']);
@@ -12,10 +13,10 @@ const _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
 // six frustum planes (normalised) of a view-projection matrix
 function planes(e) { for (let k = 0; k < 6; k++) { const r = k >> 1, s = k & 1 ? 1 : -1; let a = e[3] + s * e[r], b = e[7] + s * e[4 + r], c = e[11] + s * e[8 + r], d = e[15] + s * e[12 + r]; const l = Math.hypot(a, b, c); _pl[k * 4] = a / l; _pl[k * 4 + 1] = b / l; _pl[k * 4 + 2] = c / l; _pl[k * 4 + 3] = d / l; } }
 export class Buildings {
-  constructor(world, U, scene, startYear, year = startYear) {
+  constructor(world, U, scene, startYear, year = startYear, lazy = false) {
     this.world = world; this.U = U; this.startYear = startYear; this.year = year; this.items = new Map(); this.models = new Map(); this.growing = new Set(); this.lodAt = [36, 78]; this.order = []; this.missing = new Map(); this.counts = [0, 0, 0]; this.onDust = null; this.smoke = [];
     this.mat = cityMaterial(U, 'BLD'); const big = world.buildings.size > 150 ? 5 : 1; /* enlarging it later copies everything again */ this.mesh = new BatchedMesh(256, 60000 * big, 100000 * big, this.mat); this.mesh.sortObjects = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.name = 'buildings'; this.mesh.renderOrder = -2; scene.add(this.mesh); this.mesh._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera);
-    for (const b of world.buildings.values()) this.add(b, false);
+    this.mesh._initColorsTexture(); this.mesh._initializeGeometry(new Builder().box(0, 0, 0, 1, 1, 1, 0).geometry()); /* so that the shader compiled ahead of time is the one used later */ if (!lazy) for (const b of world.buildings.values()) this.add(b, false);
   }
   // lists what the camera sees, nearest first, straight into the multi-draw buffers
   draw(cam, geometry, shadow) {

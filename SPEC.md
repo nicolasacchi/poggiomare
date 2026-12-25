@@ -16,10 +16,10 @@ class Game {
   static create({seed,size:'small|medium|large',year,difficulty,name,mayor,terrain:{hills,water,trees,coast,river},sandbox,scenario}) -> Game
   world; state; rng
   on(event, fn) -> unsubscribe ; emit(event, payload)
-  preview(cmd) -> {ok, cost, tiles:[{x,y,ok}], error}     // never mutates
+  preview(cmd) -> {ok, cost, tiles:[{x,y,ok}], error, warning?}  // never mutates
   exec(cmd) -> {ok, cost, changed, error}                 // charges funds, emits events, pushes undo
-  undo() -> bool                                          // last build commands, same day only, refund
-  update(realMs)                                          // advances simulation by speed; spreads work across frames
+  undo() -> bool ; canUndo()                              // vedi «Annulla»
+  update(realMs, budgetMs=6)                              // advances simulation by speed; spreads work across frames; refreshes utilities even while paused
   setSpeed(0..3) ; query(x,y) -> {title, rows:[{label,value,tone}], building, notes[]}
   save() -> plain JSON-able object ; static load(obj) -> Game
   setTax(sector|industry, pct) ; setFunding(dept, pct 0..120) ; setOrdinance(id,bool)
@@ -29,7 +29,13 @@ cmd = {tool, x0,y0,x1,y1, points?, text?, radius?}   // x1,y1 default to x0,y0. 
 ```
 Eventi: `tiles` {x0,y0,x1,y1} (rete/zone/alberi/hazard cambiati), `terrain` {x0,y0,x1,y1}, `building` {op:'add'|'remove'|'change', b}, `day`, `month`, `year`,
 `fields` (mappe dati aggiornate), `news` {id,date,headline,body,tone,x?,y?}, `edition` {date,articles[]}, `toast` {text,tone}, `disaster` {phase:'start'|'move'|'end', d}, `offer` {id,title,text,x?,y?},
-`unlock` {what}, `achievement` {id,name}, `speed`, `funds`, `dispatch`, `scenario` {status}, `gameover`, `weather`.
+`unlock` {what}, `achievement` {id,name}, `speed`, `funds`, `dispatch`, `scenario` {status}, `gameover`, `weather`,
+`link` {side,kind,name} (nuovo collegamento con un vicino), `signs`, `policy` {kind,key,value}, `command` {tool,cost}, `editor`.
+
+**Annulla**: ultimi 20 comandi di costruzione, entro 30 giorni di gioco, dal più recente, con rimborso intero nel bilancio dell'anno della spesa. Un passo si può annullare solo se le caselle che aveva toccato non sono cambiate da allora (edifici cresciuti, danni, terreno mosso accanto); altrimenti `undo()` dà false con un avviso e resta possibile annullare i passi precedenti. Non si conserva nei salvataggi.
+**Linee**: una linea di superficie i cui estremi cadono su un edificio si ferma accanto; un edificio a metà percorso resta un ostacolo. Tram e ciclabili possono seguire la propria strada attraverso un incrocio.
+**Utenze**: dopo una modifica si aggiornano a fette (`sim.requestUtilities` / `pumpUtilities`), prima del giorno successivo; `runDays` le aggiorna in un colpo solo.
+**Salvataggio**: `meta` {name,mayor,year,month,day,population,funds,size,scenario,sandbox,difficulty} riassume la città senza leggere il resto.
 
 `game.state` (serializzabile): name, mayor, seed, year, month(0-11), day(1-30), totalDays, speed, funds, difficulty, sandbox, taxes{R,C,I,industries{}}, funding{police,fire,health,school,college,culture,transport,parks},
 ordinances{}, loans[{amount,rate,year,remaining}], demand{R,C,I} (-1..1), population, jobs{C,I}, unemployment, approval(0..100), eq (istruzione), lifeExpectancy, ages[20], industries{sector:{size,demand,tax}},

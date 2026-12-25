@@ -5,9 +5,9 @@ import { NET, HAZ } from '../core/constants.js';
 import { lampSpots } from './lamps.js';
 export const RES = 4; const BLOCK = 8, REACH = 2;
 export class Baked {
-  constructor(world, U, buildings) {
+  constructor(world, U, buildings, lazy = false) {
     this.w = world; this.b = buildings; const n = this.n = world.size, s = n * RES; this.tex = new DataTexture(new Uint8Array(s * s * 4), s, s, RGBAFormat, UnsignedByteType); this.tex.magFilter = LinearFilter; this.tex.minFilter = LinearMipmapLinearFilter; this.tex.generateMipmaps = true; U.tBake.value = this.tex;
-    this.sig = new Uint16Array(n * n).fill(65535); this.nb = Math.ceil(n / BLOCK); this.dirty = new Set(); this.buf = new Float32Array(3 * (BLOCK * RES) ** 2); this.lamps = []; this.refresh(); this.flush(Infinity);
+    this.sig = new Uint16Array(n * n).fill(65535); this.nb = Math.ceil(n / BLOCK); this.dirty = new Set(); this.buf = new Float32Array(3 * (BLOCK * RES) ** 2); this.lamps = []; if (!lazy) { this.refresh(); this.flush(Infinity); }
   }
   // no current anywhere in town: the lamps of lonely roads go out with everything else
   blackout() { let any = false; for (const b of this.w.buildings.values()) { if (b.powered !== false) return false; any = true; } return any; }

@@ -17,7 +17,7 @@ const KINDS = {
       const all = []; for (let s = 0; s < 4; s++) for (const k of ['power', 'water', 'waste']) for (const d of ['sell', 'buy']) { const S = sim.state[k]; if (d === 'buy' && !(k === 'waste' ? S.uncollected > 5 : S.unserved > 1)) continue; const q = dealQuote(sim, s, k, d); if (q.ok) all.push(q); }
       if (!all.length) return null; const q = sim.rng.pick(all), town = sim.state.neighbors[q.side].name, what = { power: 'corrente', water: 'acqua', waste: 'rifiuti' }[q.kind];
       const text = q.kind === 'waste' ? (q.dir === 'sell' ? `${town} vorrebbe affidarci ${q.amount} t di rifiuti al mese e pagherebbe ${florins(q.price)} l'anno.` : `${town} può smaltire ${q.amount} t al mese dei nostri rifiuti per ${florins(q.price)} l'anno.`)
-        : q.dir === 'sell' ? `${town} ha sete delle nostre riserve: ${q.amount} ${q.unit} per ${florins(q.price)} l'anno, contratto decennale. Se non consegniamo, scatta la penale.` : `${town} offre ${q.amount} ${q.unit} per ${florins(q.price)} l'anno, contratto decennale.`;
+        : q.dir === 'sell' ? `${town} vuole comprare da noi ${q.amount} ${q.unit} per ${florins(q.price)} l'anno, contratto decennale. Se non consegniamo, scatta la penale.` : `${town} offre ${q.amount} ${q.unit} per ${florins(q.price)} l'anno, contratto decennale.`;
       return { title: `Contratto con ${town}: ${what}`, text, data: q };
     }, yes(sim, o) { const { side, kind, dir } = o.data, q = dealQuote(sim, side, kind, dir); if (!q.ok) return q; return signDeal(sim, side, kind, dir, { ...o.data, ok: true }); },
   },

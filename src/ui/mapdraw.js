@@ -1,12 +1,17 @@
 // 2D nautical-chart painter shared by title preview, minimap and data maps.
 import { NET } from '../core/constants.js';
 import { overlayColor, LEGENDS, ZONE_COLORS } from '../render/overlay.js';
-const css = v => '#' + v.toString(16).padStart(6, '0');
+export const css = v => '#' + v.toString(16).padStart(6, '0');
 export const ZONE_COL = ZONE_COLORS.map(css);
+const ZONE_NAMES = ['Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'];
+const UTILITY_NAMES = { power: ['Alimentato', 'Edificio al buio', 'Zona al buio', 'Linea staccata'], water: ['Servito', 'Edificio a secco', 'Zona a secco', 'Tubo vuoto'] };
+/** The renderer's colours of the two networks, in the order of their names, and the ones told apart by lightness as well as by hue. */
+export const PLAIN = { power: [0xf2c448, 0xbe3a2e, 0xd6a08c, 0x78645a], water: [0x4a96d0, 0xbe3a2e, 0xd6a08c, 0x78645a] };
+export const SAFE_NET = { power: [0xf9d93c, 0x091467, 0x6fb1ca, 0xa04428], water: [0x4569dc, 0x2e0709, 0xcbde98, 0xa86c8b] };
+export const SAFE_ZONES = [0, 0x5a96cf, 0x1b2b9d, 0xf5f133, 0xdf5e02, 0xfea686, 0x490042, 0x7f676a, 0xc7ffff], PLAIN_ZONES = [...ZONE_COLORS];
 const cat = (...a) => ({ cat: a }), f = (lo, hi) => ({ field: true, lo, hi });
 export const MAP_META = {
-  zones: cat(...['Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'].map((n, i) => [n, ZONE_COL[i + 1]])),
-  power: cat(['Alimentato', '#f2c448'], ['Edificio al buio', '#be3a2e'], ['Zona al buio', '#d6a08c'], ['Linea staccata', '#78645a']), water: cat(['Servito', '#4a96d0'], ['Edificio a secco', '#be3a2e'], ['Zona a secco', '#d6a08c'], ['Tubo vuoto', '#78645a']),
+  zones: cat(...ZONE_NAMES.map((n, i) => [n, ZONE_COL[i + 1]])), power: cat(...UTILITY_NAMES.power.map((n, i) => [n, css(PLAIN.power[i])])), water: cat(...UTILITY_NAMES.water.map((n, i) => [n, css(PLAIN.water[i])])),
   traffic: f('Scorrevole', 'Bloccato'), pollution: f('Aria pulita', 'Malsana'), value: f('Economico', 'Pregiato'), crime: f('Sicuro', 'Pericoloso'), police: f('Scoperto', 'Presidiato'), fire: f('Scoperto', 'Presidiato'), fireRisk: f('Basso', 'Alto'), health: f('Assente', 'Ottima'), education: f('Assente', 'Ottima'),
   density: f('Rado', 'Affollato'), growth: f('Declino', 'Crescita'), transit: f('Lontano', 'Ben servito'), waste: f('Pulito', 'Sporco'),
 };
@@ -14,7 +19,18 @@ export const rgb = hx => { const n = parseInt(hx.slice(1), 16); return [n >> 16,
 export function rampAt(ramp, t) { const x = Math.max(0, Math.min(0.9999, t)) * (ramp.length - 1), i = x | 0, k = x - i, a = rgb(ramp[i]), b = rgb(ramp[i + 1]); return [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * k); }
 // Colour-blind safe ramps: monotone lightness, blue-yellow axis only. Installed into the renderer's shared legend table.
 const SAFE = ['#fdf3c4', '#e5c35e', '#a99a62', '#5b6b84', '#12305e'], SAFE_DIV = ['#a8520c', '#e8a860', '#ece4d2', '#7fb0cf', '#174f86'], base = Object.fromEntries(Object.entries(LEGENDS).map(([k, l]) => [k, l.ramp]));
-export function setColourSafe(on) { for (const k in LEGENDS) LEGENDS[k].ramp = on ? t => rampAt(k === 'growth' ? SAFE_DIV : SAFE, t) : base[k]; }
+export function setColourSafe(on) {
+  for (const k in LEGENDS) LEGENDS[k].ramp = on ? t => rampAt(k === 'growth' ? SAFE_DIV : SAFE, t) : base[k];
+  safe = on; (on ? SAFE_ZONES : PLAIN_ZONES).forEach((c, i) => { ZONE_COLORS[i] = c; ZONE_COL[i] = css(c); ZRGB[i] = rgb(ZONE_COL[i]); }); MAP_META.zones.cat.forEach((q, i) => { q[1] = ZONE_COL[i + 1]; }); for (const k of ['power', 'water']) MAP_META[k].cat.forEach((q, i) => { q[1] = css((on ? SAFE_NET : PLAIN)[k][i]); });
+}
+let safe = false; const SWAP = Object.fromEntries(['power', 'water'].map(k => [k, new Map(PLAIN[k].map((c, i) => [c, rgb(css(SAFE_NET[k][i]))]))]));
+/** The renderer's colour of a tile, translated when safe colours are asked for. */
+export function tint(mode, c) { const to = safe && SWAP[mode]?.get(c[0] << 16 | c[1] << 8 | c[2]); if (to) { c[0] = to[0]; c[1] = to[1]; c[2] = to[2]; } return c; }
+/** The city's own data layer goes through the same translation: `maps` is the renderer's TileMaps, new with every town. */
+export function tintLayer(maps) {
+  if (!maps?.paint || maps.tinted) return; maps.tinted = true; const paint = maps.paint.bind(maps), c = [0, 0, 0];
+  maps.paint = () => { paint(); if (!safe || !SWAP[maps.overlay]) return; const d = maps.over.image.data; for (let i = 0; i < d.length; i += 4) { c[0] = d[i]; c[1] = d[i + 1]; c[2] = d[i + 2]; tint(maps.overlay, c); d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; } maps.over.needsUpdate = true; };
+}
 const ZRGB = ZONE_COL.map(rgb), LAYER = typeof document === 'undefined' ? null : document.createElement('canvas'), oc = [0, 0, 0, 0]; let ctx, img;
 const surface = N => { if (LAYER.width !== N || !img || img.width !== N) { LAYER.width = LAYER.height = N; ctx = LAYER.getContext('2d'); img = ctx.createImageData(N, N); } return img.data; };
 /** Paint the whole world, then scale. mode: overlay id; contours: the slower drawn chart of the title and the preview. */
@@ -39,7 +55,7 @@ function tiles(w, mode) {
       if (net & NET.HIGHWAY) { r = g = 52; b = 60; } else if (net & (NET.ROAD | NET.RAMP)) { r = 104; g = 100; b = 98; } else if (net & NET.RAIL) { r = 92; g = 62; b = 48; } else if (net & NET.TRAM) { r = 128; g = 92; b = 72; }
       if (hazard[i]) { r = 214; g = 52; b = 30; }
     } else {
-      overlayColor(w, mode, i, oc); const f = wet && !net && !bld ? 0.12 : oc[3] / 255 * 0.92; r = r * (1 - f) + oc[0] * f; g = g * (1 - f) + oc[1] * f; b = b * (1 - f) + oc[2] * f;
+      overlayColor(w, mode, i, oc); if (safe) tint(mode, oc); const f = wet && !net && !bld ? 0.12 : oc[3] / 255 * 0.92; r = r * (1 - f) + oc[0] * f; g = g * (1 - f) + oc[1] * f; b = b * (1 - f) + oc[2] * f;
       if (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP) && mode !== 'traffic') { r *= 0.8; g *= 0.8; b *= 0.8; }
     }
     d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;

@@ -6,7 +6,8 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 export const nowMs = () => performance.now();
 export const fmt = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-export const florins = n => `${fmt(n)} ƒ`;
+/** Same shape as the interface: symbol first, unbreakable space, minus sign before everything. */
+export const florins = n => `${Math.round(n) < 0 ? '−' : ''}ƒ\u00a0${fmt(Math.abs(n))}`;
 // Italian article before a percentage: il 7, l'8, l'11, l'80.
 const vowel = n => n === 1 || n === 8 || n === 11 || (n >= 80 && n < 90);
 export const elide = n => (n === 0 ? 'lo 0' : vowel(n) ? `l'${n}` : `il ${n}`);

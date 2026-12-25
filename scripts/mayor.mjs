@@ -7,7 +7,8 @@ import { placeNear, wireTo } from '../src/core/scenarios.js';
 const L = 6, ZK = [null, 'R', 'R', 'C', 'C', 'I', 'I', 'P', 'A'];
 const slots = () => ({ 4: [[1, 1]], 3: [[1, 1]], 2: [[4, 1], [1, 4], [4, 4]], 1: [[4, 3], [5, 3], [3, 4], [3, 5]] });
 export class Mayor {
-  /** opts: clean (no fuel plants), green (parks, treatment, trees), tourist, rails, frugal, air, port, habitat, thrift (florins never spent) */
+  /** opts: clean (no fuel plants), green (parks, treatment, trees), tourist, rails, frugal, air, port, habitat, thrift (florins never spent),
+   *  noCoal, buffer (how much homes shun works), unsafe(block) (no homes there), reckless (borrows at once, spends to the last coin, services late) */
   constructor(game, opts = {}) {
     this.g = game; this.o = opts; this.w = game.world; this.n = game.world.size; this.cells = new Map(); this.fail = {}; this.note = [];
     this.survey(); if (!this.town.length) this.found();
@@ -65,7 +66,7 @@ export class Mayor {
   frontier() { return [...this.cells.values()].filter(c => c.ok && !c.kind && this.around(c).some(o => o.kind)); }
   open(kind, forced = null, value = null) {
     const k = kind[0], list = forced ? [forced] : this.frontier(); if (!list.length) { const far = this.jump() || this.terrace(); if (!far) return null; list.push(far); }
-    const v = value || (c => { let v = this.dist(c) + c.rough * 0.03 + c.wet; if (k === 'I' || k === 'B') v -= this.out(c) * 1.1; else if (k === 'R') v += Math.max(0, this.out(c)) * 0.9; if (this.around(c).some(o => o.kind === 'I' || o.kind === 'B') && (k === 'R' || k === 'S')) v += 2.5; if (this.around(c).some(o => o.kind === 'R') && (k === 'I' || k === 'B')) v += 2.5; return v; });
+    const v = value || (c => { let v = this.dist(c) + c.rough * 0.03 + c.wet; if (k === 'I' || k === 'B') v -= this.out(c) * 1.1; else if (k === 'R') v += Math.max(0, this.out(c)) * 0.9; if (this.around(c).some(o => o.kind === 'I' || o.kind === 'B') && (k === 'R' || k === 'S')) v += this.o.buffer ?? 2.5; if (this.around(c).some(o => o.kind === 'R') && (k === 'I' || k === 'B')) v += this.o.buffer ?? 2.5; if ('RSB'.includes(k) && this.o.unsafe?.(c, this)) v += 40; return v; });
     list.sort((p, q) => v(p) - v(q)); const c = list[0], { X, Y } = c;
     if (c.relief && c.relief <= 3 && this.cash > 4000) this.g.exec({ tool: 'level', x0: X + 3, y0: Y + 3, x1: X + 5, y1: Y + 5 });
     c.kind = k; this.town.push(c); this.streets(c);
@@ -133,7 +134,7 @@ export class Mayor {
   power() {
     const s = this.s, y = s.year, need = Math.max(20, s.power.demand), f = this.cash, pick = [];
     if (this.o.clean) { if (y >= 2020 && f > 9800) pick.push('pp_geo'); if (y >= 1955 && this.o.nuclear) pick.push('pp_nuclear'); if (y >= 1990) pick.push('pp_solar'); if (y >= 1980) for (let k = 0; k < 6 && f > 900; k++) this.mill(); }
-    else { if (y >= 2050 && need > 900 && f > 45000) pick.push('pp_fusion'); if (y >= 2020 && f > 9800) pick.push('pp_geo'); if (y >= 1955 && need > 260 && f > 16500) pick.push('pp_nuclear'); if (y >= 1950 && need < 45 && s.difficulty !== 'hard') pick.push('pp_gas'); pick.push('pp_coal'); if (y >= 1950) pick.push('pp_gas'); }
+    else { if (y >= 2050 && need > 900 && f > 45000) pick.push('pp_fusion'); if (y >= 2020 && f > 9800) pick.push('pp_geo'); if (y >= 1955 && need > 260 && f > 16500) pick.push('pp_nuclear'); if (y >= 1950 && need < 45 && s.difficulty !== 'hard') pick.push('pp_gas'); pick.push(this.o.noCoal ? (y >= 1950 ? 'pp_gas' : 'pp_oil') : 'pp_coal'); if (y >= 1950) pick.push('pp_gas'); }
     for (const p of pick) if (this.far(p, 200)) { this.g.refreshUtilities(); return true; } return false;
   }
   mill() { // windmills on the highest free ground by the city
@@ -169,13 +170,14 @@ export class Mayor {
     for (let k = 0; k < 2 + pop / 8000 && W.demand > W.supply * (W.storage ? 0.9 : 0.82) && this.cash > 500; k++) if (!this.water()) break;
     if (pop > 20000 && this.count('w_tower') < pop / 25000 && this.cash > 3000) this.serve('w_tower');
     if (pop > 900 && s.waste.uncollected + (s.waste.produced > s.waste.capacity * 0.95 ? 5 : 0) > 3) this.far(y >= 1970 ? (this.cash > 3500 ? 'g_recycle' : 'g_landfill') : 'g_landfill', 400) || (y >= 1970 && this.far('g_landfill', 300));
-    if (pop > 500 && !saving) this.civic(net);
+    if (pop > (o.reckless ? 4000 : 500) && !saving) this.civic(net);
+    if (o.reckless) while (s.loans.length < 3 && s.funds < 3000 && s.loanLimit >= 5000 && g.takeLoan(5000).ok);
     if (!saving) this.links(pop);
     if (o.air !== false && pop > 25000 && !this.airport && this.cash > 14000) this.field(8, 2, 1);
     if (o.port && !this.docks && this.cash > 9000) this.harbour();
     if (o.special) o.special(this);
     // --- land: a block at a time, for the sector that asks loudest
-    const F = sim.freeLots, dense = pop > (o.denseAt ?? 2500) && W.supply > W.demand, keep = 700 + Math.max(0, -net) * 1.5, lim = 10 + pop / 1500, most = 1 + pop / 7000;
+    const F = sim.freeLots, dense = pop > (o.denseAt ?? 2500) && W.supply > W.demand, keep = o.reckless ? 0 : 700 + Math.max(0, -net) * 1.5, lim = 10 + pop / 1500, most = 1 + pop / 7000;
     for (const k of saving ? [] : ['R', 'C', 'I'].sort((a, b) => D[b] - D[a])) for (let t = 0; t < most; t++) if (D[k] > 0.15 && F[k] < lim * (t + 1) && this.cash > keep + 500) { if (!this.open(dense && k !== 'I' ? k + 'H' : k)) break; F[k] += 25; }
     // promote old low blocks once people crowd in
     if (dense && s.month % 2 === 0) for (let t = 0; t < 1 + pop / 10000; t++) { const c = this.town.filter(q => (q.kind === 'R' || q.kind === 'C' || (q.kind === 'I' && o.heavy)) && !q.high && D[q.kind] > 0.1).sort((p, q) => this.dist(p) - this.dist(q))[0]; if (!c || this.cash < keep + 600) break; this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_ih' }[c.kind], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }

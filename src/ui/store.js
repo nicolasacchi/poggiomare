@@ -6,8 +6,8 @@ export const DEFAULTS = {
   quality: 'auto', master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.6, muted: false, uiScale: 1, reducedMotion: false, cvd: false, disasters: true,
   autosave: 6, edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false,
 };
-const RANGES = { master: [0, 1], music: [0, 1], sfx: [0, 1], ambience: [0, 1], uiScale: [0.85, 1.3], autosave: [0, 24] };
-const ENUMS = { quality: ['auto', 'low', 'medium', 'high'], confirmBuild: ['touch', 'always', 'never'], dayNight: ['auto', 'day', 'sunset', 'night'] };
+const RANGES = { master: [0, 1], music: [0, 1], sfx: [0, 1], ambience: [0, 1], uiScale: [0.85, 2], autosave: [0, 24] };
+const ENUMS = { quality: ['auto', 'low', 'medium', 'high'], confirmBuild: ['touch', 'dear', 'always', 'never'], dayNight: ['auto', 'day', 'sunset', 'night'] };
 export function sanitizeSettings(raw) {
   const out = { ...DEFAULTS };
   if (raw && typeof raw === 'object') for (const k in DEFAULTS) {

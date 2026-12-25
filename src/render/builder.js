@@ -187,7 +187,9 @@ export class Builder {
   }
   blob(x, y, z, r, h, seg, col, o = {}) { // closed rounded volume, y = bottom
     if (this.far && Math.max(r, h) * this.sc < .13) return this;
-    const n = this.hi ? (o.rings ?? 4) : this.far ? 2 : 3, pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI * k / n; pr.push([Math.sin(t) * r, h / 2 - Math.cos(t) * h / 2]); }
+    // from afar a crown needs its shoulder more than its underside, which nobody sees: with evenly spaced rings it turned into a flat hexagon
+    if (this.far) return this.lathe(x, y, z, [[r * .95, h * .2], [r * .80, h * .70], [0, h]], Math.min(seg, 6), col, o); if (!this.hi) return this.lathe(x, y, z, [[r * .84, h * .12], [r, h * .45], [r * .64, h * .85], [0, h]], Math.min(seg, 9), col, o);
+    const n = Math.max(4, o.rings ?? 4), pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI * k / n; pr.push([Math.sin(t) * r, h / 2 - Math.cos(t) * h / 2]); }
     return this.lathe(x, y, z, pr, seg, col, o);
   }
   // beam between two points
@@ -234,6 +236,8 @@ export class Builder {
   }
 }
 const _v = new Vector3();
+/** Nothing to see, but with the attributes of the real thing: three.js picks a shader by them, and the shaders are compiled before the shapes exist. */
+export function blankGeometry() { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(9), 3)); g.setIndex([0, 1, 2]); g.boundingSphere = new Sphere(); return g; }
 // true when a face is too small to matter from afar
 function small(a, b, c, d, k) { const p = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), q = Math.hypot(d[0] - b[0], d[1] - b[1], d[2] - b[2]); return Math.max(p, q) * k < .15; }
 export function shade(c, f) { const k = v => Math.max(0, Math.min(255, Math.round(v * f))); return k(c >> 16 & 255) << 16 | k(c >> 8 & 255) << 8 | k(c & 255); }

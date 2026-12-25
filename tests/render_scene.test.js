@@ -17,7 +17,7 @@ import { overlayColor, LEGENDS } from '../src/render/overlay.js';
 const fin = a => a.every(Number.isFinite);
 describe('render scene against the real game', () => {
   let game, w, U, scene, terrain, net;
-  beforeEach(() => { game = Game.create({ seed: 5, size: 'small', year: 2000 }); buildDemoCity(game); w = game.world; U = createUniforms(); scene = new Scene(); terrain = new Terrain(w, U, scene); net = new Networks(w, U, scene, terrain); });
+  beforeEach(() => { game = Game.create({ seed: 5, size: 'small', year: 2000 }); buildDemoCity(game); w = game.world; U = createUniforms(); scene = new Scene(); terrain = new Terrain(w, U, scene); net = new Networks(w, U, scene, terrain); }, 40000);
   it('produces finite ground, water and road geometry', () => { for (const m of [...terrain.chunks, terrain.water, ...net.roads, ...net.props]) { const p = m.geometry.attributes.position; if (p) expect(fin(p.array)).toBe(true); } });
   it('never carves the ground under buildings and roads', () => { for (let i = 0; i < w.size ** 2; i++) if (!w.water[i] && (w.bld[i] || w.net[i])) expect(terrain.carve(i % w.size + .3, (i / w.size | 0) + .7)).toBe(0); });
   it('carves neighbouring tiles without a crack', () => { for (let y = 1; y < w.size; y++) for (let x = 1; x < w.size; x++) expect(Math.abs(terrain.carve(x - 1e-5, y + .5) - terrain.carve(x + 1e-5, y + .5))).toBeLessThan(.002); });

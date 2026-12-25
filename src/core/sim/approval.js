@@ -4,8 +4,12 @@ export const ISSUES = {
   power: 'Mancanza di corrente', water: 'Acqua insufficiente', taxes: 'Tasse troppo alte', jobs: 'Disoccupazione', crime: 'Criminalità', pollution: 'Aria inquinata', traffic: 'Traffico', commute: 'Lavoro lontano o irraggiungibile',
   health: 'Cure mediche carenti', school: 'Scuole insufficienti', fire: 'Pochi pompieri', waste: 'Rifiuti per strada', leisure: 'Pochi svaghi e verde', strikes: 'Scioperi nei servizi', homes: 'Case introvabili', blight: 'Edifici abbandonati', disaster: 'Danni e macerie',
 };
+export const NEUTRAL = 60; // what createInitialState starts from
 export function pollMonth(sim) {
-  const { state } = sim, A = state.averages, T = state.transport, pop = state.population, big = clamp01(Math.log10(Math.max(10, pop) / 300) / 2);
+  const { state } = sim;
+  // nobody to ask: the last opinion fades to a neutral one
+  if (!(state.population > 0)) { state.approval = Math.round((state.approval + (NEUTRAL - state.approval) * 0.28) * 10) / 10; sim.goodwill = 0; state.poll = { issues: [], trend: 0, satisfied: Math.round(state.approval) }; return; }
+  const A = state.averages, T = state.transport, pop = state.population, big = clamp01(Math.log10(Math.max(10, pop) / 300) / 2);
   const w = {
     power: clamp01(state.power.shortage || 0) * 3.4 * clamp01(state.power.unserved / 12) + (state.power.capacity <= 0 && pop > 20 ? 1 : 0),
     water: clamp01(state.water.shortage || 0) * 1.6 * (0.3 + 0.7 * big),

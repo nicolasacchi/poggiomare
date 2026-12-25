@@ -18,7 +18,7 @@ export class Windows {
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);
     const tid = nextId('wt'), title = h('h2', { id: tid }, def.title), body = h('div', { class: 'win-body' }); body.append = (...k) => add(body, k); // nested arrays and false are welcome in build()
     const el = h('section', { class: `win win-${id}${def.modal ? ' is-modal' : ''}${def.cls ? ' ' + def.cls : ''}`, role: 'dialog', 'aria-modal': def.modal ? 'true' : null, 'aria-labelledby': tid, tabindex: -1, style: { '--w': (def.width || 460) + 'px' } },
-      h('header', { class: 'win-head' }, def.icon && icon(def.icon, 26), title, !def.locked && h('button', { type: 'button', class: 'win-x', 'aria-label': `Chiudi ${def.title}`, onclick: () => this.close(id) }, icon('close', 20))), body);
+      h('header', { class: 'win-head' }, def.icon && icon(def.icon, 26), title, def.help && h('button', { type: 'button', class: 'win-q', 'aria-label': `Spiegazione: ${def.title}`, title: 'Come funziona', onclick: () => this.show('help', { topic: def.help, back: isPhone() ? id : null }) }, icon('help', 20)), !def.locked && h('button', { type: 'button', class: 'win-x', 'aria-label': `Chiudi ${def.title}`, onclick: () => this.close(id) }, icon('close', 20))), body);
     const w = { id, def, el, body, title, arg, from: document.activeElement };
     if (def.modal) { w.scrim = h('div', { class: 'scrim', onpointerdown: () => { if (!def.locked && !def.sticky) this.close(id); } }); this.root.append(w.scrim); }
     this.root.append(el); this.open.set(id, w); this.drag(w);
@@ -45,7 +45,7 @@ export class Windows {
   front(w) { if (w.scrim) w.scrim.style.zIndex = ++this.z; w.el.style.zIndex = ++this.z; }
   place(w) {
     const { el, def, id } = w; if (isPhone() || def.modal) { el.style.left = el.style.top = ''; return; }
-    const r = el.getBoundingClientRect(), k = this.app.scale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
+    const r = el.getBoundingClientRect(), k = this.app.settings.uiScale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
     const n = [...this.open.keys()].indexOf(id), p = this.pos.get(id) || { x: 28 + n * 34, y: 104 + n * 26 };
     el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 76, Math.max(76, H - bh - 24)) + 'px';
   }
@@ -53,7 +53,7 @@ export class Windows {
     const head = w.el.querySelector('.win-head'); let s0 = null;
     head.addEventListener('pointerdown', e => {
       if (e.target.closest('button') || w.def.modal && !isPhone()) return;
-      const k = this.app.scale || 1; s0 = { x: e.clientX, y: e.clientY, l: parseFloat(w.el.style.left) || 0, t: parseFloat(w.el.style.top) || 0, k, sheet: isPhone() }; head.setPointerCapture(e.pointerId);
+      const k = this.app.settings.uiScale || 1; s0 = { x: e.clientX, y: e.clientY, l: parseFloat(w.el.style.left) || 0, t: parseFloat(w.el.style.top) || 0, k, sheet: isPhone() }; head.setPointerCapture(e.pointerId);
     });
     head.addEventListener('pointermove', e => {
       if (!s0) return; const dx = (e.clientX - s0.x) / s0.k, dy = (e.clientY - s0.y) / s0.k;

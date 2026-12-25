@@ -6,7 +6,7 @@ import { GROW, BUILDINGS } from '../src/core/catalog.js';
 import { NET } from '../src/core/constants.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 import { flatGame } from './world-fixtures.js';
-import { Governor, LADDER } from '../src/render/quality.js';
+import { Governor, ladder, firstRung } from '../src/render/quality.js';
 import { buildModel } from '../src/render/models.js';
 import { createUniforms } from '../src/render/materials.js';
 import { Buildings } from '../src/render/buildings.js';
@@ -20,7 +20,7 @@ describe('automatic quality', () => {
   let g; beforeEach(() => { g = new Governor(0); });
   it('gives up one rung at a time under load', () => { let seen = [g.rung]; for (let t = 0; t < 9000; t += 40) if (g.sample(40)) seen.push(g.rung); expect(seen.slice(0, 3)).toEqual([0, 1, 2]); });
   it('climbs back to the best quality once the load is gone', () => { let cost = 45; for (let t = 0; t < 12000; t += cost) { g.sample(cost); cost = 45 - g.rung * 6; } expect(g.rung).toBeGreaterThan(0); feed(g, 12, 180); expect(g.rung).toBe(0); });
-  it('does not stay on the lowest quality when lowering it changes nothing', () => { feed(g, 40, 20); expect(g.rung).toBeLessThan(LADDER.length - 1); });
+  it('does not stay on the lowest quality when lowering it changes nothing', () => { feed(g, 40, 20); expect(g.rung).toBeLessThan(g.steps.length - 1); });
   it('ignores pauses such as a hidden tab', () => { for (let i = 0; i < 50; i++) g.sample(900); expect(g.rung).toBe(0); });
 });
 

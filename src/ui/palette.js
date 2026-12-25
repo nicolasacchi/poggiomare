@@ -48,7 +48,8 @@ export class Palette {
     const t = this.app.tool, c = this.chipEl; c.hidden = !t || t.id === 'query' || !!this.open && isPhone() || !!this.app.input?.pending || !this.app.playing; if (c.hidden) return;
     const ph = isPhone(), ed = this.app.editing, r = this.app.input.radius; c.classList.toggle('two', ph);
     clear(c).append(icon(toolIcon(t), 21), h('button', { type: 'button', class: 'chip-name', title: 'Apri il cassetto', onclick: () => this.show(groupOfTool(t).id) }, h('span', null, h('b', null, t.name), !ed && h('small', null, ' ' + (ph ? costLabel(t).replace(' a casella', '') : costLabel(t)))), ph && h('small', { class: 'tip' }, toolDesc(t))),
-      ph && t.mode === 'brush' && h('button', { type: 'button', class: 'ib size', 'aria-label': `Pennello ${r * 2 + 1}, tocca per cambiare`, onclick: () => this.radius((r + 1) % 4) }, `${r * 2 + 1}×${r * 2 + 1}`), h('button', { type: 'button', class: 'ib', 'aria-label': 'Posa lo strumento', onclick: () => this.app.setTool(null) }, icon('close', 18)));
+      ph && t.mode === 'brush' && h('button', { type: 'button', class: 'ib size', 'aria-label': `Pennello ${r * 2 + 1}, tocca per cambiare`, onclick: () => this.radius((r + 1) % 4) }, `${r * 2 + 1}×${r * 2 + 1}`), ph && !ed && this.app.prevTool && this.app.prevTool !== t && !lockReason(this.app.prevTool, this.app.game) && h('button', { type: 'button', class: 'ib swap', 'aria-label': `Torna a ${this.app.prevTool.name}`, onclick: () => this.app.setTool(this.app.prevTool.id) }, icon(toolIcon(this.app.prevTool), 20)),
+      h('button', { type: 'button', class: 'ib drop', 'aria-label': 'Posa lo strumento', onclick: () => this.app.setTool(null) }, icon('close', 18)));
   }
   size(cmd) { const t = this.app.tool; if (!['rect', 'line'].includes(t?.mode)) return ''; const w = Math.abs(cmd.x1 - cmd.x0) + 1, d = Math.abs(cmd.y1 - cmd.y0) + 1; return t.mode === 'rect' ? `${w}×${d}` : `${w + d - 1} caselle`; }
   tag(o) {

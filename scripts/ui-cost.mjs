@@ -6,6 +6,6 @@ console.log(await p.evaluate(async () => {
   const a = window.__app, out = {}, med = (n, f, pre) => { const t = []; for (let i = 0; i < n; i++) { pre?.(i); const s = performance.now(); f(i); t.push(performance.now() - s); } t.sort((x, y) => x - y); return `${t[n >> 1].toFixed(2)} ms, 90% sotto ${t[(n * 0.9) | 0].toFixed(2)}`; }, stale = () => { if (a.hud.base) a.hud.base.at = -1e9; };
   a.setSpeed(0); a.hud.paint(); out['HUD, niente di nuovo'] = med(80, () => a.hud.update()); out['HUD, giorno nuovo'] = med(80, () => a.hud.update(), i => { a.game.state.day = 1 + i % 28; a.game.state.funds += 13; });
   out['minimappa ridipinta'] = med(40, () => a.hud.paint(), stale); a.overlay = 'traffic'; out['minimappa, traffico'] = med(40, () => a.hud.paint(), stale); a.overlay = 'none'; out['minimappa, sola cornice'] = med(40, () => a.hud.paint());
-  for (const id of ['stats', 'budget', 'advisors', 'menu']) { await a.windows.show(id); await new Promise(r => setTimeout(r, 200)); out['finestra ' + id] = med(20, () => a.windows.render(a.windows.open.get(id), true)); a.windows.closeAll(); }
+  for (const id of ['stats', 'budget', 'advisors', 'menu']) { await a.windows.show(id); await new Promise(r => setTimeout(r, 200)); const w = a.windows.open.get(id); out['finestra ' + id] = med(20, () => { w.def.refresh ? w.def.refresh(w) : a.windows.render(w, true); w.el.offsetHeight; }); if (w.def.refresh) out['finestra ' + id + ', rifatta'] = med(20, () => { a.windows.render(w); w.el.offsetHeight; }); a.windows.closeAll(); }
   return out;
 })); await br.close(); await srv.close();

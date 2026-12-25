@@ -10,6 +10,11 @@ export function buildCmd(tool, a, b, { points, radius = 0, text } = {}) {
   if (tool.mode === 'brush') { cmd.points = points?.length ? points.map(p => ({ x: p.x, y: p.y })) : [{ x: b.x, y: b.y }]; cmd.radius = radius; }
   if (text != null) cmd.text = text; return cmd;
 }
+/** Pure: does a tap fall on the area waiting for a yes? Its tiles count, and also its corners and the part already built, which the preview leaves out. */
+export function onChosen(cmd, tiles, mode, t) {
+  if (mode === 'brush') return false; if (tiles.some(q => q.x === t.x && q.y === t.y) || t.x === cmd.x0 && t.y === cmd.y0 || t.x === cmd.x1 && t.y === cmd.y1) return true;
+  return mode === 'rect' && t.x >= Math.min(cmd.x0, cmd.x1) && t.x <= Math.max(cmd.x0, cmd.x1) && t.y >= Math.min(cmd.y0, cmd.y1) && t.y <= Math.max(cmd.y0, cmd.y1);
+}
 const ON_LAND = new Set(['road', 'highway', 'rail', 'tram', 'bike', 'wire']);
 /** Pure: a line drawn from the power plant to the houses starts beside the plant, not under it. Ends that lie on a building walk along the line to its first free tile. */
 export function dockEnds(cmd, built) {
@@ -49,7 +54,9 @@ export class Input {
   get view() { return this.app.view; } get tool() { return this.app.tool; }
   dispose() { this.cleanup.forEach(f => f()); this.cleanup = []; }
   drawing(e) { return this.tool && !NAVIGATE.has(this.tool.id) && !(e.pointerType !== 'mouse' && this.app.panMode); }
-  needConfirm(type) { const c = this.app.settings.confirmBuild; return this.tool.mode !== 'point' && (c === 'always' || c === 'touch' && type !== 'mouse'); }
+  needConfirm(type, r) { const c = this.app.settings.confirmBuild; if (this.tool.mode === 'point') return false; return c === 'always' || type !== 'mouse' && (c === 'touch' || c === 'dear' && this.dear(r)); }
+  /** Worth a second thought: what cannot be done, what knocks things down, what takes a real bite out of the till. */
+  dear(r) { return !r?.ok || this.tool.group === 'bulldoze' || r.cost > Math.max(300, this.app.game.state.funds * 0.03); }
   down(e) {
     if (!this.app.playing) return; this.app.audio.start(); this.el.focus({ preventScroll: true }); try { this.el.setPointerCapture(e.pointerId); } catch { /* already released */ }
     if (e.isPrimary && this.pts.size) { this.pts.clear(); this.g = null; clearTimeout(this.lt); } // the system can swallow the end of a gesture: a new first finger starts clean
@@ -60,7 +67,8 @@ export class Input {
     if (e.pointerType === 'mouse' && e.button !== 0 || !this.drawing(e) || !tile) { this.g = { kind: e.pointerType === 'mouse' && e.button !== 0 && (e.shiftKey || e.altKey) || e.button === 0 && e.altKey ? 'orbit' : 'pan', button: e.button, tile }; }
     else { this.g = { kind: 'tool', a: tile, b: tile, points: [tile], type: e.pointerType }; this.preview(); }
     if (e.pointerType !== 'mouse' && this.g.kind !== 'tool') this.lt = setTimeout( // with a tool in hand a still finger is aiming, not asking
-      () => { if (p.moved || !this.pts.has(p.id) || this.pts.size > 1) return; this.g = { kind: 'done' }; this.show(this.pending?.cmd || null); if (tile) { if (this.app.settings.haptics) navigator.vibrate?.(18); this.app.query(tile.x, tile.y); } }, LONG);
+      () => requestAnimationFrame(() => setTimeout(() => { if (p.moved || !this.pts.has(p.id) || this.pts.size > 1) return; // after a slow frame the finger's moves are still queued: let them in first
+        this.g = { kind: 'done' }; this.show(this.pending?.cmd || null); if (tile) { if (this.app.settings.haptics) navigator.vibrate?.(18); this.app.query(tile.x, tile.y); } })), LONG);
   }
   pair() { return [...this.pts.values()].slice(0, 2).map(p => ({ x: p.x, y: p.y })); }
   move(e) {
@@ -89,14 +97,14 @@ export class Input {
     if (g?.kind === 'pinch') { if (!this.pts.size) this.g = null; else this.g = { kind: 'done' }; return; }
     if (this.pts.size) return; this.g = null; if (!g) return;
     if (g.kind === 'pan') { if (!p.moved && g.tile) { if (p.type === 'mouse' && g.button === 2) this.app.escape(); else if (g.button !== 1) this.app.query(g.tile.x, g.tile.y); } return; }
-    if (g.kind !== 'tool') return; const cmd = this.cmd(g);
-    if (this.needConfirm(p.type)) this.setPending(cmd); else { this.app.commit(cmd); this.show(null); this.done = p.type === 'mouse' ? g.b : null; }
+    if (g.kind !== 'tool') return; const held = this.pending; if (held?.result?.ok && !p.moved && onChosen(held.cmd, held.result.tiles, this.tool.mode, g.a)) { this.confirmPending(); return; } // a tap on the chosen area says yes
+    const cmd = this.cmd(g); if (this.needConfirm(p.type, this.app.settings.confirmBuild === 'dear' ? this.app.game.preview(cmd) : null)) this.setPending(cmd); else { this.app.commit(cmd); this.show(null); this.done = p.type === 'mouse' ? g.b : null; }
   }
   cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (this.pts.size) this.g = { kind: 'done' }; else { this.g = null; this.show(this.pending?.cmd || null); } }
   reset() { this.pts.clear(); clearTimeout(this.lt); this.g = null; this.kc = null; this.setPending(null); }
   cmd(g) { const w = this.app.game.world; return dockEnds(buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius }), (x, y) => w.bld[w.idx(x, y)] > 0); }
   /** The tile under a point. The view aims at walls and roofs when nobody holds a tool, at the ground while one is in use: a finger has no hover to tell it. */
-  aim(x, y) { const v = this.view, t = this.tool; if (t && !NAVIGATE.has(t.id) && !v.cursor?.data?.tool) v.setCursor({ tiles: [], ok: true, tool: t.id }); return v.pick(x, y); }
+  aim(x, y) { const t = this.tool; return this.view.pick(x, y, { solid: !t || NAVIGATE.has(t.id) }); }
   preview() { this.want = this.cmd(this.g); }
   setPending(cmd) { this.pending = cmd ? { cmd } : null; this.want = undefined; this.show(cmd); this.app.palette?.confirm(this.pending); }
   async confirmPending() { const c = this.pending?.cmd; if (!c) return; if (await this.app.commit(c)) this.setPending(null); else if (this.pending?.cmd === c && this.tool) this.setPending(c); }
@@ -104,7 +112,8 @@ export class Input {
   show(cmd) {
     if (!this.view) return; if (!cmd || !this.tool) { this.view.setCursor(null); this.app.palette?.tag(null); this.last = null; return; }
     const r = this.app.game.preview(cmd); this.last = r; const ok = r.ok; this.view.setCursor({ tiles: r.tiles?.length ? r.tiles : [{ x: cmd.x0, y: cmd.y0, ok }], ok, tool: cmd.tool });
-    if (this.pending) this.pending.result = r; const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
+    if (this.pending?.cmd === cmd) this.pending.result = r; // not the trace of a finger that is tapping meanwhile
+    const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
     this.app.palette?.tag(this.pending || !pos ? null : { r, cmd, x: pos.x, y: pos.y });
   }
   hover() { this.dirtyHover = false; const t = this.aim(this.mouse.x, this.mouse.y); if (this.done && t && t.x === this.done.x && t.y === this.done.y) return; this.done = null; if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }

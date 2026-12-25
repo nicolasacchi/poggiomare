@@ -1,11 +1,13 @@
 // Technology announcements, civic honours, unlocks.
 import { BUILDINGS, TOOLS, ORDINANCES } from '../catalog.js';
 import { pushOffer } from './offers.js';
-import { fmt } from './util.js';
+import { fmt, florins } from './util.js';
 
 const has = (sim, f) => { for (const b of sim.world.buildings.values()) if (f(b)) return true; return false; };
+/** A few disconnected sheds in a big city do not leave it in the dark. */
+const lit = s => s.state.power.unserved < Math.max(1, s.state.power.demand * 0.02);
 export const ACHIEVEMENTS = [
-  { id: 'lampione', name: 'Il primo lampione', desc: 'Accendi la corrente per cento abitanti.', test: s => s.state.population >= 100 && s.state.power.unserved < 1 },
+  { id: 'lampione', name: 'Il primo lampione', desc: 'Accendi la corrente per cento abitanti.', test: s => s.state.population >= 100 && lit(s) },
   { id: 'borgo', name: 'Un borgo sul colle', desc: 'Duemila abitanti.', test: s => s.state.population >= 2000 },
   { id: 'cittadina', name: 'Campane e semafori', desc: 'Diecimila abitanti.', test: s => s.state.population >= 10000 },
   { id: 'citta', name: 'Città di mare e di vento', desc: 'Cinquantamila abitanti.', test: s => s.state.population >= 50000 },
@@ -16,7 +18,7 @@ export const ACHIEVEMENTS = [
   { id: 'longeva', name: 'Nonni in bicicletta', desc: 'Aspettativa di vita oltre gli 85 anni.', test: s => s.state.population > 3000 && s.state.lifeExpectancy >= 85 },
   { id: 'rotaie', name: 'Si parte dal binario uno', desc: 'Un viaggio su tre con i mezzi pubblici.', test: s => { const t = s.state.transport.shares; return s.state.population > 5000 && t.bus + t.tram + t.rail + t.metro + t.ferry > 0.33; } },
   { id: 'pedali', name: 'Tutti in sella', desc: 'Il 15% dei viaggi in bici.', test: s => s.state.population > 3000 && s.state.transport.shares.bike >= 0.15 },
-  { id: 'rinnovabile', name: 'Sole, vento e onde', desc: 'Corrente per diecimila abitanti senza combustibili.', test: s => s.state.population >= 10000 && s.state.power.unserved < 1 && !has(s, b => ['pp_coal', 'pp_oil', 'pp_gas', 'pp_nuclear', 'g_incin'].includes(b.type)) },
+  { id: 'rinnovabile', name: 'Sole, vento e onde', desc: 'Corrente per diecimila abitanti senza combustibili.', test: s => s.state.population >= 10000 && lit(s) && !has(s, b => ['pp_coal', 'pp_oil', 'pp_gas', 'pp_nuclear', 'g_incin'].includes(b.type)) },
   { id: 'tesoro', name: 'Il forziere del comune', desc: 'Centomila fiorini in cassa senza debiti.', test: s => !s.state.sandbox && s.state.funds >= 100000 && !s.state.loans.length },
   { id: 'amato', name: 'Mai così applauditi', desc: 'Gradimento oltre 90 con cinquemila abitanti.', test: s => s.state.population > 5000 && s.state.approval >= 90 },
   { id: 'vicini', name: 'Buon vicinato', desc: 'Contratti attivi con due vicini.', test: s => s.state.neighbors.filter(n => n.deals.length).length >= 2 },
@@ -31,7 +33,7 @@ export function milestonesMonth(sim) {
   if (state.commissioner) sim.flags.wasRuled = true; else if (sim.flags.wasRuled) sim.flags.cured = true;
   for (const a of ACHIEVEMENTS) if (!state.achievements.includes(a.id) && a.test(sim)) { state.achievements.push(a.id); sim.goodwill += 3; game.emit('achievement', { id: a.id, name: a.name, desc: a.desc }); sim.report('achievement', { name: a.name }, 'good'); }
   for (const b of Object.values(BUILDINGS)) if (b.unlockPop && !state.unlocked.includes(b.id) && state.population >= b.unlockPop && state.year >= b.year) {
-    if (b.offer) { if ((sim.researchAsk || 0) <= state.totalDays && !state.offers.some(o => o.kind === 'research')) { sim.researchAsk = state.totalDays + 1800; pushOffer(sim, 'research', { title: 'Un polo di ricerca avanzata', text: 'L\'ateneo nazionale cerca una sede per laboratori ad alta energia: 5.000 ƒ di contributo, trecento posti di lavoro e un rischio piccolo, ma non nullo, di incidenti.', data: {} }, 180); } }
+    if (b.offer) { if ((sim.researchAsk || 0) <= state.totalDays && !state.offers.some(o => o.kind === 'research')) { sim.researchAsk = state.totalDays + 1800; pushOffer(sim, 'research', { title: 'Un polo di ricerca avanzata', text: `L'ateneo nazionale cerca una sede per laboratori ad alta energia: ${florins(5000)} di contributo, trecento posti di lavoro e un rischio piccolo, ma non nullo, di incidenti.`, data: {} }, 180); } }
     else sim.unlock(b.id);
   }
   // the price of advanced research

@@ -6,7 +6,7 @@ import { buildModel } from './models.js';
 
 const _v = new Vector4(), _c = new Color();
 export class Movers {
-  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; scene.add(this.mesh); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; this.on = []; this.lift = []; }
+  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; this.mesh.renderOrder = -1; scene.add(this.mesh); this.mesh._initColorsTexture(); this.mesh._initializeGeometry(moveGeometry('car')); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; this.on = []; this.lift = []; }
   geo(k) {
     let g = this.geos.get(k); if (g !== undefined) return g; const src = MOVE[k] ? moveGeometry(k) : buildModel(k.slice(4), 2, 1, 1, 1), M = this.mesh, nv = src.attributes.position.count, ni = src.index.count;
     if (M._geometryInitialized && (nv > M.unusedVertexCount || ni > M.unusedIndexCount)) M.setGeometrySize(M.geometry.attributes.position.count * 2 + nv, M.geometry.index.count * 2 + ni); g = M.addGeometry(src); src.dispose(); this.geos.set(k, g); return g;

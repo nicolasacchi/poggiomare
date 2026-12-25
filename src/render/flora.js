@@ -8,14 +8,15 @@ import { tree, P, M } from './kit.js';
 const C = 16;
 const h2 = (x, y, k) => { let h = Math.imul(x + 374761, 668265263) ^ Math.imul(y + 1274126, 2147483647) ^ Math.imul(k + 97, 1597334677); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const SP = { cypress: b => tree.cypress(b, 0, 0, 0, .62), pine: b => tree.pine(b, 0, 0, 0, .66), olive: b => tree.olive(b, 0, 0, 0, .42), leaf: b => tree.leaf(b, 0, 0, 0, .54), scrub: b => { b.blob(0, -.03, 0, .12, .17, 6, 0x7c9148, { mat: M.EVERGREEN, rings: 3 }); b.blob(.11, -.02, .05, .08, .12, 5, 0x9aa65c, { mat: M.EVERGREEN, rings: 3 }); b.blob(-.06, -.02, .10, .06, .09, 5, 0xc9b355, { mat: M.EVERGREEN, rings: 3 }); }, palm: b => tree.palm(b, 0, 0, 0, .66), rock: b => { b.lathe(0, -.04, 0, [[.14, 0], [.11, .09], [.03, .15], [0, .155]], 6, 0xc3b390, { smooth: false }); b.lathe(.13, -.04, .06, [[.07, 0], [.05, .06], [0, .08]], 5, 0xb5a27e, { smooth: false }); } };
-// silhouettes for the far view: a dozen triangles each
-const spire = (b, r, h, c, y = 0) => b.lathe(0, y, 0, [[r * .55, 0], [r, h * .3], [0, h]], 4, c, { mat: M.EVERGREEN }), dot = (b, x, y, z, r, h, c, mat = M.EVERGREEN) => { b.lathe(x, y, z, [[0, 0], [r, h * .5], [0, h]], 5, c, { mat }); };
+// silhouettes for the far view: under twenty triangles each, open below, rounded at the shoulder so that a wood does not look like a heap of dice
+const spire = (b, r, h, c, y = 0) => b.lathe(0, y, 0, [[r * .8, 0], [r, h * .3], [0, h]], 5, c, { mat: M.EVERGREEN }), dot = (b, x, y, z, r, h, c, mat = M.EVERGREEN) => { b.lathe(x, y + h * .2, z, [[r, 0], [r * .80, h * .48], [0, h * .8]], 6, c, { mat }); };
 const FAR = { cypress: b => spire(b, .085, .62, P.cypress), pine: b => { dot(b, .04, .30, .02, .30, .26, P.pine); }, olive: b => dot(b, 0, .06, 0, .20, .30, P.olive), leaf: b => dot(b, 0, .10, 0, .20, .42, P.leaf, M.LEAF), scrub: b => dot(b, .02, -.05, .02, .15, .19, 0x86955a), palm: b => dot(b, .04, .42, .01, .22, .20, 0x6f9440), rock: b => b.lathe(0, -.04, 0, [[.15, 0], [.06, .13], [0, .15]], 4, 0xc3b390, { smooth: false }) };
+const MID = { scrub: b => b.blob(.02, -.04, .02, .15, .17, 6, 0x86955a, { mat: M.EVERGREEN, rings: 2 }) };
 export const SPECIES = Object.keys(SP);
 export class Flora {
   constructor(world, U, scene) {
     this.world = world; this.scene = scene; this.mat = cityMaterial(U, 'INST'); this.nc = Math.ceil(world.size / C); this.density = 1; this.lodAt = [30, 90]; this.draws = []; this.meshes = []; this.vis = '';
-    for (const s of SPECIES) { this.meshes.push([0, 1, 2].map(l => { const b = new Builder(l); (l === 2 && FAR[s] || SP[s])(b); const m = new InstancedMesh(b.geometry(), this.mat, 16); m.setColorAt(0, _w); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = l < 2; m.name = 'flora_' + s; scene.add(m); this.draws.push(m); return m; })); }
+    for (const s of SPECIES) { this.meshes.push([0, 1, 2].map(l => { const b = new Builder(l); (l === 2 && FAR[s] || l === 1 && MID[s] || SP[s])(b); const m = new InstancedMesh(b.geometry(), this.mat, 16); m.setColorAt(0, _w); m.count = 0; m.visible = false; m.frustumCulled = false; m.renderOrder = -1; m.castShadow = true; m.receiveShadow = l < 2; m.name = 'flora_' + s; scene.add(m); this.draws.push(m); return m; })); }
     this.chunks = Array.from({ length: this.nc * this.nc }, () => null); this.dirty = new Set(this.chunks.keys()); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
   }
   build(ci) {

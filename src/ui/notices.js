@@ -3,9 +3,17 @@ const RANK = { disaster: 5, offer: 4, achievement: 3, calm: 3, toast: 2, unlock:
 export const NEWS_GAP = 9000;
 const join = l => l.length < 3 ? l.join(' e ') : `${l[0]}, ${l[1]} e ${l.length === 3 ? l[2] : `altre ${l.length - 2}`}`;
 const merge = (list, kind, one, many) => { const m = list.filter(n => n.kind === kind); if (m.length < 2) return list; const { x, y, ...first } = m[0]; return [...list.filter(n => n.kind !== kind), { ...first, text: `${many}: ${join(m.map(n => n.name || n.text))}` }]; };
-/** list: [{kind,text,name?,tone,x?,y?}] raised in the same instant. ctx: {now, lastNews, busy, muted}. Returns the notices to show, most important first. */
-export function pickNotices(list, { now = 0, lastNews = -Infinity, busy = false, muted = false } = {}) {
-  let out = list.filter(n => n.text);
+const LINK = /^Nuovo collegamento con (.+): (.+)\.$/, NUM = ['', 'Una', 'Due', 'Tre', 'Quattro', 'Cinque', 'Sei'];
+/** Two proposals or two new roads out of town in the same instant are one piece of news. */
+function gather(list, desk) {
+  const offers = list.filter(n => n.kind === 'offer'), n = Math.max(offers.length, desk), links = list.filter(q => LINK.test(q.text)); let out = list;
+  if (offers.length && n > 1) out = [...out.filter(q => q.kind !== 'offer'), { ...offers[0], text: `${NUM[n] || n} proposte ti aspettano sulla scrivania` }];
+  if (links.length > 1) out = [...out.filter(q => !links.includes(q)), { ...links[0], text: `Nuovi collegamenti: ${join(links.map(q => { const [, who, what] = LINK.exec(q.text); return `${who} (${what})`; }))}.` }];
+  return out;
+}
+/** list: [{kind,text,name?,tone,x?,y?}] raised in the same instant. ctx: {now, lastNews, busy, muted, desk: proposals waiting}. Returns the notices to show, most important first. */
+export function pickNotices(list, { now = 0, lastNews = -Infinity, busy = false, muted = false, desk = 0 } = {}) {
+  const over = new Set(list.filter(n => n.kind === 'calm' && n.slot).map(n => n.slot)); let out = gather(list.filter(n => n.text && !(n.kind === 'disaster' && over.has(n.slot))), desk); // no call for help once it is over
   if (out.some(n => n.kind === 'disaster')) out = out.filter(n => n.kind === 'disaster' || n.kind === 'offer'); // the alarm already tells the story
   if (out.some(n => n.kind === 'toast' && n.text.startsWith('Novità'))) out = out.filter(n => n.kind !== 'unlock');
   out = merge(merge(out, 'unlock', 'Novità', 'Novità'), 'achievement', 'Traguardo raggiunto', 'Traguardi raggiunti');

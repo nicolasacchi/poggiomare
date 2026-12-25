@@ -16,11 +16,11 @@ export class Growth {
     const { sim } = this, { world, state } = sim;
     const val = world.value[i] / 255, pol = world.pollution[i] / 255, cri = world.crime[i] / 255, tr = world.traffic[i] / 255, was = world.waste[i] / 255;
     const edu = world.education[i] / 255, hea = world.health[i] / 255, den = world.density[i] / 255, bus = world.transit[i] / 255;
-    const go = b?.commute ?? 0.65;
+    const go = b?.commute ?? sim.traffic.recall('trip', i);
     let s;
     if (sector === 'R') s = 0.23 + val * 0.92 + edu * 0.16 + hea * 0.14 + bus * 0.08 + (go - 0.55) * 0.35 - Math.max(0, pol - 0.06) * 1.15 - cri * 0.55 - was * 0.5;
     else if (sector === 'C') s = 0.18 + val * 0.62 + den * 0.35 + bus * 0.12 + Math.min(0.2, sim.traffic.footfall[this.near(i)] / 4000) + (state.eq - sim.eraEq) * 0.0025 + Math.min(0.08, state.tourism / 40000) - Math.max(0, pol - 0.12) * 0.6 - cri * 0.5 - was * 0.4;
-    else s = 0.4 + (state.eq - sim.eraEq) * 0.0035 + (Math.max(b?.freight ?? 0.5, sim.localTrade) - 0.4) * 0.42 + world.fire[i] / 255 * 0.1 + bus * 0.05 - cri * 0.4 - was * 0.25 + (sim.portPower > 0 ? 0.05 : 0) + (this.sectorPull(b) - 1) * 0.2;
+    else s = 0.4 + (state.eq - sim.eraEq) * 0.0035 + (Math.max(b?.freight ?? sim.traffic.recall('ship', i), sim.localTrade) - 0.4) * 0.42 + world.fire[i] / 255 * 0.1 + bus * 0.05 - cri * 0.4 - was * 0.25 + (sim.portPower > 0 ? 0.05 : 0) + (this.sectorPull(b) - 1) * 0.2;
     if (tr > 0.75) s -= 0.05;
     return clamp01(s);
   }
@@ -79,6 +79,8 @@ export class Growth {
     const dense = z === ZONE.R_HIGH || z === ZONE.C_HIGH || z === ZONE.I_HIGH;
     let p = dem * (0.35 + s) * sim.pace * (dense && !world.watered[i] ? 0.35 : 1);
     if (sector !== 'R') p *= clamp((sim.traffic.labour(i) - 0.35) * 3, 0, 1);          // employers look for hands nearby
+    if (sector === 'I') p *= clamp((Math.max(sim.traffic.recall('ship', i), sim.localTrade) - 0.1) * 6, 0, 1);   // and for a way out for their goods
+    if (sector === 'R') p *= clamp((sim.traffic.recall('trip', i) - 0.14) * 8, 0, 1);  // families ask the neighbours how long the ride is
     if (!rng.chance(clamp(p, 0, 0.75))) return;
     const kind = KIND[z];
     let w = 1;
@@ -105,14 +107,15 @@ export class Growth {
     const linked = sim.traffic.accessOf(b) >= 0, s = this.score(sector, i, b);
     if (b.stress === undefined) b.stress = 0;
     if (sector === 'I' && !b.sector) b.sector = pickSector(sim, d.grow === 'IH');
-    // --- what is going wrong
+    // --- what is going wrong (nobody commutes from or ships out of an empty building: there the neighbourhood tells)
+    const trip = b.abandoned ? sim.traffic.recall('trip', i) : b.commute, ship = b.abandoned ? sim.traffic.recall('ship', i) : b.freight;
     let pain = 0, why = '';
     const add = (v, w) => { if (v > 0) { if (v > pain) why = w; pain = Math.max(pain, v) + Math.min(pain, v) * 0.5; } };
     if (!b.powered) add(1.3, 'power');
     if (!linked) add(1.6, 'road');
     if (d.grow[1] === 'H' && !b.watered && (b.level > 1 || state.totalDays > 720)) add(0.55, 'water');
-    if (sector === 'R' && b.commute !== undefined && b.commute < 0.14) add(0.7, 'commute');
-    if (sector === 'I' && Math.max(b.freight ?? 1, sim.localTrade) < 0.1) add(0.35, 'freight');
+    if (sector === 'R' && trip !== undefined && trip < 0.14) add(0.7, 'commute');
+    if (sector === 'I' && Math.max(ship ?? 1, sim.localTrade) < 0.1) add(0.35, 'freight');
     if (s < 0.09) add(0.9, sector === 'I' ? 'market' : world.pollution[i] > 90 ? 'pollution' : world.crime[i] > 90 ? 'crime' : 'value');
     if (dem < -0.35) add((-dem - 0.35) * 1.5, 'demand');
     if (world.waste[i] > 120) add(0.4, 'waste');
@@ -122,9 +125,9 @@ export class Growth {
     if (b.abandoned) {
       b.empty = (b.empty || 0) + 1;
       if (pain < 0.2 && dem > 0.08 && rng.chance(0.12 + 0.3 * dem)) {
-        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; game.changeBuilding(b, { abandoned: false, level: Math.max(1, b.level - 1) });
+        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; delete b.commute; delete b.freight; game.changeBuilding(b, { abandoned: false, level: Math.max(1, b.level - 1) });
         b.people = Math.round(capacityOf(b) * 0.4); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b)); this.mark(b, 30); sim.count.recovered++;
-      } else if (b.empty > 60 && rng.chance(0.05)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: true }); sim.count.collapsed++; }
+      } else if (b.empty > 30 && rng.chance(0.1)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
       return;
     }
     if (b.stress > 15 && rng.chance(0.18 * pain)) {

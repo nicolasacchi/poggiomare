@@ -7,7 +7,7 @@ const ctx = await b.newContext(phone ? { viewport: { width: 390, height: 844 }, 
 const p = await ctx.newPage(); const errs = [];
 p.on('console', m => m.type() === 'error' && errs.push(m.text())); p.on('pageerror', e => errs.push(String(e)));
 await p.goto(`http://localhost:${port}/?autostart=1&demo=1&seed=7&size=${size}`);
-await p.waitForSelector('html[data-ready]', { timeout: 60000 });
+await p.waitForSelector('html[data-ready]', { state: 'attached', timeout: 60000 });
 await p.waitForTimeout(4000);
 const fps = () => p.evaluate(() => new Promise(r => { let n = 0; const t = performance.now(); const f = () => { n++; const d = performance.now() - t; d > 4000 ? r({ fps: +(n / d * 1000).toFixed(1), ...window.__view.stats() }) : requestAnimationFrame(f); }; f(); }));
 await p.evaluate(() => { window.__app.setSpeed(2); window.__view.setTimeOfDay(11); });

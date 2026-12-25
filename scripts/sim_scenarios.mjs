@@ -8,8 +8,13 @@ import { Mayor, line } from './mayor.mjs';
 
 const clean = m => { const { g, w } = m, s = g.state; let p = 0; for (const b of w.buildings.values()) if (/^pp_(hydro|wind|solar|tidal|geo)$/.test(b.type)) p += BUILDINGS[b.type].power * ({ pp_solar: 0.55, pp_wind: 0.5 }[b.type] || 0.95); return { p, need: s.power.demand }; };
 export const PLANS = {
-  ginestra: { opts: { tourist: true, maxTax: 9 }, special(m) { if (m.s.population > 900 && m.count('p_beach') < 3 && m.cash > 1500) seaside(m, 'p_beach'); } },
-  ciminiere: { opts: { green: true, laws: ['clean_air', 'smoke_det'], heavy: false } },
+  ginestra: { opts: { tourist: true, maxTax: 9, laws: ['tourism_ad'] }, special(m) { const lidos = m.count('p_beach') + m.count('p_marina'); if (m.s.population > 900 && lidos < 6 && m.cash > 1500) seaside(m, lidos % 3 === 2 && m.cash > 3000 ? 'p_marina' : 'p_beach'); else if (m.s.population > 2500 && !m.count('s_museum') && m.cash > 3500) m.serve('s_museum'); } },
+  ciminiere: { opts: { green: true, laws: ['clean_air', 'smoke_det'], heavy: false, noCoal: true, buffer: 8 }, special(m) {
+    const coal = [...m.w.buildings.values()].filter(b => b.type === 'pp_coal'), P = m.s.power; // new plants first, then the old ones go
+    if (coal.length) { if (P.capacity - BUILDINGS.pp_coal.power > P.demand * 1.05) m.ex('bulldoze', coal[0].x, coal[0].y); else if (m.cash > 2500 && m.s.population > 1500) m.power(); }
+    // the smokiest homes make room for trees or works
+    const { w, n } = m, bad = new Map(); for (const b of m.homes()) if (w.pollution[b.y * n + b.x] > 38) { const c = m.at(Math.floor((b.x - m.town[0].X) / 6) + m.town[0].a, Math.floor((b.y - m.town[0].Y) / 6) + m.town[0].b); if (c?.kind === 'R') bad.set(c, (bad.get(c) || 0) + b.people); }
+    const worst = [...bad].sort((p, q) => q[1] - p[1])[0]; if (worst && m.s.population > 6000 && m.cash > 3000 && m.s.month % 2 === 0) { const c = m.convert(q => q === worst[0], 'I', () => 0); if (c) m.ex('z_il', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); } } },
   lampara: { opts: { clean: true, green: true, laws: ['insulation', 'recycling'] }, special(m) {
     const { p, need } = clean(m), old = [...m.w.buildings.values()].filter(b => /^(pp_coal|pp_oil|pp_gas|g_incin)$/.test(b.type));
     if (old.length && p < need * 1.35 + 30 && m.cash > 1800) m.power(); if (!old.length && p < 175 && m.cash > 2500) m.power();
@@ -17,9 +22,11 @@ export const PLANS = {
   cambiali: { opts: { frugal: true, minTax: 8, maxTax: 10, thrift: 300 }, special(m) {
     const s = m.s, debt = s.loans.reduce((t, l) => t + l.remaining, 0), net = m.g.sim.lastIncome - m.g.sim.lastExpense;
     const share = net < 600 && s.funds < 3000 ? 80 : 100; for (const d in s.funding) if (s.funding[d] !== share) m.g.setFunding(d, share); for (let i = 0; i < s.loans.length; i++) if (s.funds > s.loans[i].remaining + 2500) { m.g.repayLoan(i); break; }
-    const urgent = s.power.unserved > 2 || s.averages.health < 40 || s.waste.uncollected > 5; const years = net > 0 ? (debt + 6000 - s.funds) / net : 99; m.o.thrift = !urgent && monthsLeft(m.g) / 12 < years * 1.3 + 1 && s.population > 5000 ? s.funds - 500 : 300;
+    const urgent = s.power.unserved > 2 || s.averages.health < 40 || s.waste.uncollected > 5; const years = net > 0 ? (debt + 6000 - s.funds) / net : 99; m.o.thrift = !urgent && (years < 5 || monthsLeft(m.g) / 12 < years * 1.3 + 1) && s.population > 5000 ? s.funds - 500 : 300;
     if (s.averages.health < 40 && !m.count('s_hospital') && !m.count('s_clinic')) m.serve(s.funds > 1600 ? 's_hospital' : 's_clinic', 100); } },
-  brontolona: { opts: { green: false, laws: ['volunteer_fire', 'seismic'] }, special(m) { while (m.s.population > 2500 && m.count('s_hospital') < 2 && m.cash > 1200 && m.serve('s_hospital')); } },
+  brontolona: { opts: { laws: ['volunteer_fire', 'seismic'], unsafe: (c, m) => { const p = m.s.scenario.spot; return Math.hypot(c.X + 3 - p.x, c.Y + 3 - p.y) < 19; } }, special(m) {
+    const sc = m.s.scenario, low = sc.goals.find(q => q.metric === 'sheltered'); if (low.current < 92 && m.s.population > 1500 && m.cash > 1200) m.serve(m.s.averages.fire < m.s.averages.health ? 's_fire' : m.s.population > 2500 ? 's_hospital' : 's_clinic');
+    if (m.cash > 1500) for (const c of m.town) if (c.kind === 'R' && m.o.unsafe(c, m)) { m.convert(q => q === c, 'I', () => 0); m.ex('z_il', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); break; } } },
   binari: { opts: { laws: ['reading', 'evening_school'] }, special: rails },
   chele: { opts: { laws: ['tourism_ad', 'festival'] }, special(m) { const c = m.cash; if (m.count('p_beach') < 6 && c > 1500) seaside(m, 'p_beach'); else if (m.count('p_marina') < 3 && c > 2500) seaside(m, 'p_marina'); else if (m.count('s_museum') < 2 && c > 4000 && m.s.population > 3000) m.serve('s_museum'); else if (!m.count('p_zoo') && c > 6000) m.serve('p_zoo'); else if (!m.count('p_arena') && c > 9000) m.serve('p_arena'); } },
   orizzonte: { opts: { port: true, green: true, laws: ['clean_air', 'festival'] }, special(m) { const s = m.s; if (s.unlocked.some(u => u.startsWith('h_')) && m.o.minTax !== 8.5 && !m.count('h_terrace') && !m.count('h_coral')) { m.o.minTax = 8.5; for (const k of ['R', 'C', 'I']) m.g.setTax(k, 8.5); }

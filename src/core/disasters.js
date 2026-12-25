@@ -117,7 +117,6 @@ export class Disasters {
     if (typeof err === 'string') { this.flush(); return { ok: false, error: err }; }
     const text = d.news; delete d.news;
     this.s.disasters.push(d);
-    this.game.clearUndo?.();
     this.flush();
     this.game.emit('disaster', { phase: 'start', d });
     if (text) this.game.emit('toast', { text: `${text[0]}. ${text[1]}`, tone: 'bad', x: Math.round(d.x), y: Math.round(d.y) }); // the newspaper files its own article
