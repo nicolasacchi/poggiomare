@@ -1,0 +1,63 @@
+# Poggiomare: specifica
+
+City builder **originale** (nome, stile, testi, musica, edifici nostri): colline e golfo mediterraneo, diorama low-poly dai colori caldi.
+Non usare nomi, testi, grafica, layout di interfaccia, personaggi, scenari o musica di giochi esistenti. Interfaccia in italiano, valuta fiorini (ƒ).
+Obiettivo: profondità completa di un gestionale classico, più funzioni moderne; fluido su desktop e telefono.
+
+## Regole
+- JavaScript ES modules, Vite, three r188. Nessuna risorsa esterna a runtime (niente CDN, font remoti, immagini scaricate): tutto procedurale.
+- `src/core/**` è puro (niente DOM/three), deterministico con RNG a seme, testabile in Node.
+- Contratto dati: `src/core/constants.js`, `catalog.js`, `world.js`. Si possono estendere in modo additivo, non rompere.
+- Coordinate: tile (x,y) copre [x,x+1]×[y,y+1]; mondo three: X=x, Z=y, Y=quota*HEIGHT_SCALE.
+
+## API Game (`src/core/game.js`)
+```
+class Game {
+  static create({seed,size:'small|medium|large',year,difficulty,name,mayor,terrain:{hills,water,trees,coast,river},sandbox,scenario}) -> Game
+  world; state; rng
+  on(event, fn) -> unsubscribe ; emit(event, payload)
+  preview(cmd) -> {ok, cost, tiles:[{x,y,ok}], error}     // never mutates
+  exec(cmd) -> {ok, cost, changed, error}                 // charges funds, emits events, pushes undo
+  undo() -> bool                                          // last build commands, same day only, refund
+  update(realMs)                                          // advances simulation by speed; spreads work across frames
+  setSpeed(0..3) ; query(x,y) -> {title, rows:[{label,value,tone}], building, notes[]}
+  save() -> plain JSON-able object ; static load(obj) -> Game
+  setTax(sector|industry, pct) ; setFunding(dept, pct 0..120) ; setOrdinance(id,bool)
+  takeLoan(amount) ; repayLoan(index) ; answerOffer(id,bool) ; triggerDisaster(type,x?,y?)
+}
+cmd = {tool, x0,y0,x1,y1, points?, text?, radius?}   // x1,y1 default to x0,y0. 'place' anchors the footprint NW at x0,y0
+```
+Eventi: `tiles` {x0,y0,x1,y1} (rete/zone/alberi/hazard cambiati), `terrain` {x0,y0,x1,y1}, `building` {op:'add'|'remove'|'change', b}, `day`, `month`, `year`,
+`fields` (mappe dati aggiornate), `news` {id,date,headline,body,tone,x?,y?}, `edition` {date,articles[]}, `toast` {text,tone}, `disaster` {phase:'start'|'move'|'end', d}, `offer` {id,title,text,x?,y?},
+`unlock` {what}, `achievement` {id,name}, `speed`, `funds`, `dispatch`, `scenario` {status}, `gameover`, `weather`.
+
+`game.state` (serializzabile): name, mayor, seed, year, month(0-11), day(1-30), totalDays, speed, funds, difficulty, sandbox, taxes{R,C,I,industries{}}, funding{police,fire,health,school,college,culture,transport,parks},
+ordinances{}, loans[{amount,rate,year,remaining}], demand{R,C,I} (-1..1), population, jobs{C,I}, unemployment, approval(0..100), eq (istruzione), lifeExpectancy, ages[20], industries{sector:{size,demand,tax}},
+power{supply,demand}, water{supply,demand,stored}, waste{capacity,produced,stored}, tourism, cityValue, budget{current,last,ytd: {income{},expense{}}}, history{key:[mensile,...]}, neighbors[4]{name,side,population,links{road,rail,wire,pipe},deals[]},
+weather{type,temp,wind,season}, active disasters[], units{police,fire,medic: [{x,y}]}, offers[], news[], achievements[], unlocked[], scenario{id,goals[],deadline,status}, settings{autoBudget,disasters}.
+
+## Funzioni richieste
+1. **Terreno**: generatore a seme con colline, golfi, fiumi, cascate, boschi; editor pre-partita gratuito; alza/abbassa/livella che rispetta l'invariante; acqua, alberi.
+2. **Zone** R/C/I basse e alte, porto, aeroporto. Crescita per domanda, valore, servizi, accesso ai trasporti (≤3 tile), energia, acqua; 5 livelli, fusione in lotti 2x2/3x3, abbandono e recupero. Bonifica, epoche estetiche.
+3. **Reti**: strade, superstrade+svincoli, ferrovia, tram, ciclabili, metropolitana, gallerie, ponti, linee elettriche, tubature, incroci (strada×rotaia, filo×strada…), collegamenti ai vicini al bordo mappa. L'energia passa anche fra edifici/zone contigui.
+4. **Traffico** da viaggi casa-lavoro reali (campionati) con scelta del mezzo, congestione, rumore/inquinamento.
+5. **Utenze**: centrali che invecchiano ed esplodono/vanno sostituite, resa eolica/solare col meteo, distacchi se manca potenza; acqua con stagioni, torri; rifiuti.
+6. **Servizi**: polizia, carcere, pompieri, sanità, scuola, università, cultura, finanziamento per settore, scioperi se tagliato troppo.
+7. **Popolazione**: piramide d'età, istruzione, aspettativa di vita, occupazione; 11 settori industriali con domanda esterna variabile per anno e tasse dedicate.
+8. **Economia**: bilancio annuale con proiezione per voce, autobilancio, tasse, 25 ordinanze, prestiti con interesse in base al merito, accordi coi vicini (energia/acqua/rifiuti), commissariamento dopo debito prolungato.
+9. **Consiglieri** (5, originali), petizioni/offerte, sondaggio di gradimento con problemi principali, giornale cittadino generato, traguardi, premi, habitat.
+10. **Disastri** (14) con propagazione vera, unità d'emergenza da inviare, attivabili/disattivabili.
+11. **Anni e tecnologia** 1900-2150+, sblocchi annunciati. **Meteo e stagioni**, giorno/notte.
+12. **Scenari** (≥6 originali con obiettivi e scadenza), partita libera, sandbox. Tutorial breve.
+13. **Interfaccia**: mappa dati, minimappa, grafici storici, finestra popolazione, industrie, vicini, statistiche, ispeziona, cartelli, annulla, salvataggi multipli+autosalvataggio+export/import, scorciatoie, vista sotterranea, foto, impostazioni qualità/audio/accessibilità.
+14. **Mobile**: tocco un dito = strumento o pan, due dita = pan/zoom/rotazione, conferma prima di costruire, bersagli ≥44px, safe-area, verticale e orizzontale.
+
+## Prestazioni
+Mappa 128² con città piena: ≤250 draw call, istanze per i modelli, qualità adattiva; tick di simulazione mai >8 ms per frame (lavoro spezzato).
+
+## Proprietà dei file e interfacce
+- **Mondo/comandi** (agente A): `src/core/{game,terrain,commands,networks,save,rng,emitter,disasters,scenarios}.js`. `game.js` importa `Sim` da `./sim/index.js`.
+- **Simulazione** (agente B): `src/core/sim/*.js` + `src/core/{advisors,newspaper}.js`. Esporta `class Sim { constructor(game); step(budgetMs):avanza al massimo un giorno, spezzando i lavori lunghi; onNewGame(); recomputeUtilities(); serialize(); restore(obj) }` e `createInitialState(opts)`. Usa `game.addBuilding(type,x,y,{level,variant,free})`, `game.removeBuilding(id,{rubble})`, `game.changeBuilding(b,patch)`, `game.emit`, `game.rng` (A li fornisce). A chiama `sim.step` da `update`, gestisce `day/month/year`? NO: è **Sim** che avanza calendario ed emette day/month/year; a ogni giorno chiama `game.disasters.daily()`.
+- **Rendering** (agente C): `src/render/*.js`. Esporta `class View { constructor(canvas, game, opts); setGame(game); update(dtMs); resize(); dispose(); pick(clientX,clientY)->{x,y}|null (tile); setCursor({tiles,ok,label}|null); setOverlay(id); setUnderground(bool); setQuality('low'|'medium'|'high'|'auto'); setTimeOfDay(h|null); focus(x,y,{animate}); pan(dx,dy px); zoomBy(f, cx, cy); rotateBy(rad); tiltBy(rad); rotateStep(±1); screenshot()->dataURL; stats()->{fps,drawCalls,triangles}; getViewQuad()->[{x,y}x4]; thumbnail(buildingType)->dataURL }`. La View non ascolta input.
+- **Interfaccia/input/audio** (agente D): `index.html`, `src/main.js`, `src/ui/*`, `src/audio/*`, manifest+service worker+icone SVG originali. Traduce i gesti in chiamate a View e Game. In `main.js` espone `window.__game`, `window.__view` per i test. Parametri URL: `?autostart=1&seed=..&size=..&quality=low&demo=1`.
+- Ognuno testa la propria parte con stub finché le altre non esistono; non modificare file altrui: segnala nel rapporto finale.
