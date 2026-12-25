@@ -1,0 +1,7 @@
+// node scripts/render_shot.mjs <port> <jobs.json|-> : drives render_harness.html and saves pictures under shots/
+import { chromium } from 'playwright'; import fs from 'fs';
+const [port, file] = process.argv.slice(2), jobs = JSON.parse(fs.readFileSync(file === '-' ? 0 : file, 'utf8')); const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'] });
+for (const s of jobs) { const p = await b.newPage({ viewport: s.vp || { width: 1280, height: 800 }, deviceScaleFactor: s.dpr || 1 }); const seen = new Set(); p.on('console', m => { if (['error', 'warning'].includes(m.type())) { const t = m.text().slice(0, 900); if (!seen.has(t)) { seen.add(t); console.log(m.type(), t); } } }); p.on('pageerror', e => { const t = (e.stack || e).toString().slice(0, 600); if (!seen.has(t)) { seen.add(t); console.log('PAGEERROR', t); } });
+  await p.goto(`http://localhost:${port}/render_harness.html?${s.q || ''}`); try { await p.waitForFunction('window.__ready', null, { timeout: 60000 }); } catch { console.log('not ready'); }
+  for (const t of s.steps) { if (t.js) { const r = await p.evaluate(t.js); if (r !== undefined && r !== null) console.log(t.name || '', JSON.stringify(r)); } await p.waitForTimeout(t.wait ?? 900); if (t.name) { await p.screenshot({ path: `shots/${t.name}.png` }); if (!t.quiet) console.log(t.name, JSON.stringify(await p.evaluate('window.__view.stats()'))); } } await p.close(); }
+await b.close();

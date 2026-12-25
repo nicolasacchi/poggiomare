@@ -1,0 +1,89 @@
+// Window manager: draggable paper sheets on desktop, bottom sheets on phones, modal dialogs with focus trap.
+import { h, add, focusables, isPhone, clamp, nextId } from './dom.js';
+import { icon } from './icons.js';
+export class Windows {
+  constructor(root, app) {
+    this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
+    addEventListener('resize', () => { for (const w of this.open.values()) this.place(w); });
+  }
+  define(id, def) { this.defs.set(id, def); }
+  toggle(id, arg) { return this.open.has(id) && !arg ? this.close(id) : this.show(id, arg); }
+  /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
+  show(id, arg, inline) {
+    const def = inline || this.defs.get(id); if (!def) return null;
+    if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
+    if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);
+    const tid = nextId('wt'), title = h('h2', { id: tid }, def.title), body = h('div', { class: 'win-body' }); body.append = (...k) => add(body, k); // nested arrays and false are welcome in build()
+    const el = h('section', { class: `win win-${id}${def.modal ? ' is-modal' : ''}${def.cls ? ' ' + def.cls : ''}`, role: 'dialog', 'aria-modal': def.modal ? 'true' : null, 'aria-labelledby': tid, tabindex: -1, style: { '--w': (def.width || 460) + 'px' } },
+      h('header', { class: 'win-head' }, def.icon && icon(def.icon, 26), title, !def.locked && h('button', { type: 'button', class: 'win-x', 'aria-label': `Chiudi ${def.title}`, onclick: () => this.close(id) }, icon('close', 20))), body);
+    const w = { id, def, el, body, title, arg, from: document.activeElement };
+    if (def.modal) { w.scrim = h('div', { class: 'scrim', onpointerdown: () => { if (!def.locked && !def.sticky) this.close(id); } }); this.root.append(w.scrim); }
+    this.root.append(el); this.open.set(id, w); this.drag(w);
+    el.addEventListener('pointerdown', () => this.front(w));
+    el.addEventListener('keydown', e => this.keys(e, w));
+    this.render(w); this.front(w); this.place(w);
+    (el.querySelector('[data-autofocus]') || el).focus({ preventScroll: true });
+    this.app.audio?.play('paper'); this.app.emit('window', { id, open: true }); return w;
+  }
+  render(w) {
+    const top = w.body.scrollTop, key = document.activeElement && w.body.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.id : null;
+    w.body.replaceChildren(); w.def.build(w.body, w.arg, w); w.body.scrollTop = top;
+    if (key) w.body.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  keys(e, w) {
+    if (e.key === 'Escape' && !w.def.locked) { e.preventDefault(); e.stopPropagation(); this.close(w.id); return; }
+    if (e.key === 'Tab' && w.def.modal) {
+      const f = focusables(w.el); if (!f.length) return e.preventDefault();
+      const a = document.activeElement;
+      if (e.shiftKey && (a === f[0] || a === w.el)) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && a === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+    }
+  }
+  front(w) { if (w.scrim) w.scrim.style.zIndex = ++this.z; w.el.style.zIndex = ++this.z; }
+  place(w) {
+    const { el, def, id } = w; if (isPhone() || def.modal) { el.style.left = el.style.top = ''; return; }
+    const r = el.getBoundingClientRect(), k = this.app.settings.uiScale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
+    const n = [...this.open.keys()].indexOf(id), p = this.pos.get(id) || { x: 28 + n * 34, y: 104 + n * 26 };
+    el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 76, Math.max(76, H - bh - 24)) + 'px';
+  }
+  drag(w) {
+    const head = w.el.querySelector('.win-head'); let s0 = null;
+    head.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || w.def.modal && !isPhone()) return;
+      const k = this.app.settings.uiScale || 1; s0 = { x: e.clientX, y: e.clientY, l: parseFloat(w.el.style.left) || 0, t: parseFloat(w.el.style.top) || 0, k, sheet: isPhone() }; head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', e => {
+      if (!s0) return; const dx = (e.clientX - s0.x) / s0.k, dy = (e.clientY - s0.y) / s0.k;
+      if (s0.sheet) { w.el.style.transform = `translateY(${Math.max(0, dy)}px)`; return; }
+      this.pos.set(w.id, { x: s0.l + dx, y: s0.t + dy }); this.place(w);
+    });
+    const end = e => { if (s0?.sheet) { w.el.style.transform = ''; if ((e.clientY - s0.y) > 90 && !w.def.locked && e.type === 'pointerup') this.close(w.id); } s0 = null; };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+  }
+  close(id, focus = true) {
+    const w = this.open.get(id); if (!w) return false;
+    this.open.delete(id); w.el.remove(); w.scrim?.remove(); w.def.onClose?.(w); this.app.emit('window', { id, open: false });
+    if (focus && w.from?.isConnected) w.from.focus?.({ preventScroll: true });
+    return true;
+  }
+  closeAll() { for (const id of [...this.open.keys()]) this.close(id, false); }
+  closeTop() { const t = [...this.open.values()].filter(w => !w.def.locked).sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; return t ? this.close(t.id) : false; }
+  get modal() { return [...this.open.values()].some(w => w.def.modal); }
+  /** Live refresh; skipped while the user is manipulating a control inside the sheet. */
+  refresh(when) {
+    for (const w of this.open.values()) {
+      if (w.def.live !== when) continue;
+      const a = document.activeElement; if (w.body.contains(a) && a.matches('input[type=range]:active,input[type=text],select,textarea')) continue;
+      if (w.def.refresh) w.def.refresh(w); else this.render(w);
+    }
+  }
+  confirm({ title, text, ok = 'Conferma', cancel = 'Annulla', danger, input, icon: ic }) {
+    return new Promise(res => {
+      let val = null; const field = input && h('input', { type: 'text', class: 'field', maxlength: input.max || 40, value: input.value || '', 'aria-label': input.label, placeholder: input.placeholder || '', 'data-autofocus': true });
+      const done = v => { val = v; this.close('confirm'); };
+      this.show('confirm', null, {
+        title, icon: ic, modal: true, width: 400, onClose: () => res(val),
+        build: b => b.append(h('form', { onsubmit: e => { e.preventDefault(); done(input ? field.value : true); } }, text && h('p', { class: 'lead' }, text), field || '', h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => done(input ? null : false) }, cancel), h('button', { type: 'submit', class: 'btn ' + (danger ? 'btn-danger' : 'btn-main'), 'data-autofocus': !input }, ok)))),
+      });
+    });
+  }
+}

@@ -1,0 +1,19 @@
+import './ui/styles.css';
+import { h } from './ui/dom.js';
+function fatal(title, text) {
+  document.body.append(h('div', { class: 'fatal', role: 'alert' }, h('h1', null, title), h('p', { class: 'lead' }, text), h('p', null, h('button', { type: 'button', class: 'btn btn-main', onclick: () => location.reload() }, 'Ricarica'))));
+}
+function hasWebGL() { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } }
+async function boot() {
+  if (!hasWebGL()) { fatal('Qui la mappa non si può disegnare', 'Il browser non offre WebGL 2. Aggiornalo o attiva l’accelerazione grafica, poi ricarica.'); return; }
+  const { App } = await import('./ui/app.js'), app = window.__app = new App(), q = new URLSearchParams(location.search);
+  if (['low', 'medium', 'high', 'auto'].includes(q.get('quality'))) { app.settings.quality = q.get('quality'); app.applySettings(false); }
+  if (q.get('autostart') === '1' || q.get('demo') === '1') {
+    const { seedFrom } = await import('./ui/title.js'), size = ['small', 'medium', 'large'].includes(q.get('size')) ? q.get('size') : 'medium', demo = q.get('demo') === '1';
+    app.start({ seed: seedFrom(q.get('seed') ?? '42'), size, year: +q.get('year') || (demo ? 2000 : 1950), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', sandbox: demo, terrain: {} }, { tutorial: false });
+    if (demo) { const { buildDemoCity } = await import('./core/scenarios.js'); buildDemoCity(app.game); app.game.runDays(60); app.windows.closeAll(); app.hud.update(); }
+  }
+  document.documentElement.dataset.ready = '1';
+}
+boot().catch(e => { console.error(e); fatal('Il gioco non è partito', 'Qualcosa si è rotto durante l’avvio. Le città salvate sono al sicuro.'); });
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(e => console.warn('uso offline non disponibile', e)));

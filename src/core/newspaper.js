@@ -1,0 +1,112 @@
+// "Il Grecale": the city paper. Articles are written from what really happened; editions add columns computed from live figures.
+import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
+import { MONTH_NAMES } from './constants.js';
+import { DISASTERS } from './catalog.js';
+import { fmt, florins, elide } from './sim/util.js';
+
+export const PAPER_NAME = 'Il Grecale';
+const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
+// Each event has several headline/body pairs. {x} placeholders come from the event data plus city, mayor, year.
+export const TEMPLATES = {
+  plantOld: [['{name}: le caldaie tossiscono', 'I tecnici danno all\'impianto altri {years} anni di vita, a voler essere gentili.'], ['Centrale stanca, tecnici preoccupati', '{name}: secondo la perizia restano circa {years} anni. Il comune valuta la sostituzione.']],
+  plantReplaced: [['Macchine nuove alla centrale', '{name} rimessa a nuovo per {cost}. Gli operai hanno conservato la vecchia sirena.'], ['Turno di notte, turbine nuove', 'Spesi {cost} per sostituire gli impianti: {name} riparte da zero.']],
+  plantExplodes: [['Boato all\'alba: salta la centrale', '{name} ha ceduto dopo anni di avvisi. Vetri rotti in tutto il quartiere.'], ['La centrale non ha aspettato la riunione', 'Esplosione all\'impianto: {name} è fuori uso e la zona è isolata.']],
+  landfillFull: [['La discarica ha finito lo spazio', 'I camion fanno la fila al cancello: serve un altro sito o meno rifiuti.'], ['Una collina che nessuno voleva', 'Il cumulo ha raggiunto il limite. Gli autisti chiedono dove andare.']],
+  sectorUp: [['{sectorName}: ordini a pieno ritmo', 'I mercati chiedono di più e i cancelli restano aperti anche di sabato.'], ['Buon vento per il settore {sectorLow}', 'Le ditte cittadine cercano personale e spazi.']],
+  sectorDown: [['{sectorName}: magazzini pieni', 'La domanda cala e qualche azienda rinvia le assunzioni.'], ['Il settore {sectorLow} tira la cinghia', 'Commesse in calo: i sindacati chiedono un incontro in comune.']],
+  portProblem: [['Porto sulla carta', 'Le gru non arrivano: {why}.'], ['Bitte senza navi', 'La zona portuale resta vuota perché {why}.']],
+  airProblem: [['Aeroporto, decollo rinviato', 'I lavori sono fermi: {why}.'], ['Per ora volano solo i gabbiani', 'Zona aeroportuale ferma: {why}.']],
+  loanPaid: [['Ultima rata, brindisi in ragioneria', 'Estinto il prestito da {amount}.']],
+  loanTaken: [['La banca apre il cassetto', 'Il comune ottiene {amount} al {rate}% di interesse.'], ['Nuovo prestito per {city}', 'Firmati {amount}: le rate dureranno vent\'anni.']],
+  inTheRed: [['Casse comunali in rosso', 'Il saldo segna {funds}. Senza rimedi arriverà un commissario.'], ['In ragioneria finisce l\'inchiostro nero', 'Conti a {funds}: servono entrate o tagli.']],
+  commissionerIn: [['Il commissario ha già le chiavi', 'Tasse al nove per cento e servizi ridotti finché i conti non tornano.']],
+  commissionerOut: [['Conti a posto, il commissario saluta', 'Il consiglio riprende i pieni poteri. Lascia una pianta e un lungo promemoria.']],
+  mandateOver: [['Sciolto il consiglio comunale', 'Dopo un debito senza fine, {mayor} lascia il municipio.']],
+  dealSigned: [['Stretta di mano con {town}', 'Firmato il contratto per {kindName}.'], ['{town} e {city}, affari di confine', 'L\'accordo riguarda {kindName} e durerà dieci anni.']],
+  dealBroken: [['Contratto saltato con {town}', 'La penale costa {fee}.']],
+  dealEnded: [['Scade l\'accordo con {town}', 'Il contratto per {kindName} è arrivato a termine senza rinnovo.']],
+  strikeStarts: [['Braccia incrociate: {deptName}', 'I fondi sono scesi troppo e il servizio si ferma.'], ['Sciopero: {deptName}', 'Presidio sotto il municipio con caffè e striscioni.']],
+  strikeEnds: [['Si torna al lavoro: {deptName}', 'Rientra lo sciopero, restano le richieste.']],
+  roadCollapse: [['Cede l\'asfalto', 'Una strada senza manutenzione è sprofondata nella notte.'], ['Voragine in strada', 'Il cratere ha già un soprannome, la riparazione no.']],
+  dryness: [['Fontane al minimo', 'Piove poco e le pompe rendono meno: le torri piezometriche fanno la differenza.'], ['Il torrente è un sentiero', 'La siccità riduce la portata degli acquedotti.']],
+  promiseKept: [['Promessa mantenuta', '{name}: il quartiere ringrazia con una tavolata in strada.']],
+  promiseBroken: [['Promessa dimenticata', '{name}: è passato un anno e non si è visto un mattone.']],
+  forestLost: [['Tagliati i boschi, tagliato il contributo', 'La regione ritira i fondi promessi per gli alberi.']],
+  offerYes: [['Il municipio dice sì', '«{title}»: la proposta è accolta.']],
+  offerNo: [['Il municipio dice no', '«{title}»: la proposta torna al mittente.']],
+  achievement: [['{city} festeggia: {name}', 'La giunta appende una nuova targa nell\'atrio.'], ['Una targa in più: {name}', 'Traguardo raggiunto, banda in piazza alle sei.']],
+  labAccident: [['Nube dal polo di ricerca', 'Un esperimento è sfuggito di mano: finestre chiuse nei dintorni.']],
+  popMark: [['Siamo in {n}', 'L\'anagrafe di {city} supera quota {n} abitanti.'], ['Quota {n}', 'La nuova residente numero {n} ha tre giorni e dorme molto.']],
+  tech: [['Novità: {name}', 'Da quest\'anno {city} può costruirlo. Gli uffici tecnici hanno già finito i lucidi.'], ['Arriva il futuro: {name}', 'Il progetto è disponibile dal {year}.']],
+  techLaw: [['Nuova ordinanza possibile: {name}', 'Il consiglio può adottarla da quest\'anno.']],
+  unlock: [['Un dono alla città: {name}', 'Il progetto è pronto e non costa nulla: manca solo il posto giusto.']],
+  blight: [['Persiane chiuse in {n} edifici', 'La causa più citata dai proprietari: {cause}.'], ['Vetrine vuote, {n} indirizzi spenti', 'Chi se ne va racconta che {cause}.']],
+  blackout: [['Serata a lume di candela', 'Le centrali non bastano: una parte di {city} resta al buio.'], ['Corrente a turni', 'Manca il {pct}% dell\'energia richiesta.']],
+  thirst: [['Rubinetti a singhiozzo', 'All\'acquedotto manca il {pct}% dell\'acqua richiesta.']],
+  jam: [['In coda con filosofia', 'Il viaggio medio verso il lavoro dura {min} minuti.']],
+  disasterStart: [['Emergenza: {dis}', 'Le squadre di soccorso sono in allerta in tutta la città.'], ['{dis}: {city} trattiene il fiato', 'Il municipio invita a seguire le indicazioni dei soccorritori.']],
+  disasterEnd: [['Fine dell\'emergenza', '{dis}: si contano i danni e si ringraziano le squadre.']],
+};
+// Days before the same recurring story may return (default 25).
+const ECHO = { blight: 240, blackout: 60, thirst: 150, jam: 360, dryness: 180, portProblem: 180, airProblem: 180, roadCollapse: 90, inTheRed: 60 };
+// Events that enter the edition without an instant flash.
+const QUIET = new Set(['offerYes', 'offerNo', 'techLaw']);
+
+const fill = (t, d) => t.replace(/\{(\w+)\}/g, (_, k) => (d[k] ?? '…'));
+export class Newspaper {
+  constructor(sim) { this.sim = sim; this.pool = []; this.seq = 0; this.last = {}; this.columns = []; }
+  serialize() { return { seq: this.seq, pool: this.pool, last: this.last }; }
+  restore(o) { if (o) { this.seq = o.seq || 0; this.pool = o.pool || []; this.last = o.last || {}; } }
+  expand(d) {
+    const s = this.sim.state;
+    return { city: s.name, mayor: s.mayor, year: s.year, sectorName: SECTOR_NAMES[d.sector], sectorLow: (SECTOR_NAMES[d.sector] || '').toLowerCase(), deptName: DEPT_NAMES[d.dept]?.toLowerCase(), kindName: KIND[d.kind], ...d };
+  }
+  event(type, data = {}, tone = 'neutral', silent = false) {
+    const set = TEMPLATES[type]; if (!set) return null;
+    const s = this.sim.state, key = type + (ECHO[type] ? '' : data.x ?? '') + (data.sector ?? data.dept ?? data.name ?? '');
+    if (s.totalDays - (this.last[key] ?? -999) < (ECHO[type] || 25)) return null;       // no echo of the same story
+    this.last[key] = s.totalDays;
+    const [h, b] = this.sim.rng.pick(set), d = this.expand(data);
+    const a = { id: ++this.seq, date: { year: s.year, month: s.month, day: s.day }, type, headline: fill(h, d), body: fill(b, d), tone };
+    if (data.x !== undefined) { a.x = data.x; a.y = data.y; }
+    this.pool.push(a); if (this.pool.length > 24) this.pool.shift();
+    if (silent) return a;
+    s.news.push(a); if (s.news.length > 200) s.news.splice(0, s.news.length - 200);   // newest last
+    if (!QUIET.has(type)) this.sim.game.emit('news', a);
+    return a;
+  }
+  // Columns written from current numbers: every sentence is checked against the state.
+  column() {
+    const { sim } = this, s = sim.state, r = sim.rng, A = s.averages, out = [], add = (headline, body, tone = 'neutral') => out.push({ headline, body, tone });
+    const top = s.poll.issues[0];
+    if (top) add(r.pick(['Sondaggio: di cosa si parla al bar', 'La voce del mercato', 'Il termometro di piazza']), `Il gradimento del municipio è ${elide(Math.round(s.approval)).replace(/^il /, 'al ').replace(/^l'/, 'all\'')}%. Il problema più citato è «${top.label.toLowerCase()}», con ${elide(top.share)}% delle risposte.`, s.approval >= 55 ? 'good' : s.approval < 40 ? 'bad' : 'neutral');
+    else if (s.population > 100) add('Sondaggio: nessuno si lamenta', `Gradimento al ${Math.round(s.approval)}%. L'intervistatore ha dovuto insistere per avere una critica.`, 'good');
+    const w = s.weather;
+    add(r.pick(['Il tempo', 'Cielo e mare', 'Dal belvedere']), `${w.seasonLabel}, ${w.label.toLowerCase()}, ${w.temp} gradi. ${w.wetness < 0.4 ? 'I pozzi sono bassi: meglio non sprecare acqua.' : w.wind > 0.7 ? 'Vento teso: ottimo per i mulini, meno per i cappelli.' : w.rain ? 'Ombrello consigliato.' : 'Panchine al sole contese dal primo mattino.'}`);
+    if (s.population > 300) {
+      if (s.unemployment > 10) add('Cercasi lavoro', `La disoccupazione è al ${Math.round(s.unemployment)}%. All'ufficio di collocamento la fila gira l'angolo.`, 'bad');
+      else if (s.demand.R > 0.4) add('Cercasi casa', 'Le stanze in affitto spariscono in un pomeriggio: servono nuovi quartieri.', 'neutral');
+      if ((s.transport.avgCommute || 0) > 0) add('Pendolari', `Si arriva al lavoro in ${Math.round(s.transport.avgCommute)} minuti in media; ${elide(Math.round(s.transport.shares.car * 100))}% dei viaggi è su strada con mezzi privati, ${elide(Math.round(s.transport.shares.walk * 100))}% a piedi.`);
+      if (A.pollution > 60) add('Panni grigi al balcone', 'Chi stende il bucato in zona industriale lo ritira più scuro di prima.', 'bad');
+      if (A.crime > 70) add('Lucchetti esauriti', 'Il ferramenta non ha mai venduto tanto: i quartieri chiedono più pattuglie.', 'bad');
+      if (s.eq > 100) add('Tesi e tisane', 'La città legge molto: le conferenze del giovedì sono sempre piene.', 'good');
+      if (s.tourism > 500) add('Valigie in arrivo', `${fmt(s.tourism)} visitatori l'anno e granite finite entro mezzogiorno.`, 'good');
+    }
+    const best = Object.entries(s.industries).filter(([, v]) => v.size > 20).sort((a, b) => b[1].size - a[1].size)[0];
+    if (best) add('Fischio d\'inizio turno', `Il settore che dà più lavoro è ${SECTOR_NAMES[best[0]].toLowerCase()}: ${fmt(best[1].size)} addetti.`);
+    const net = (sim.lastIncome || 0) - (sim.lastExpense || 0);
+    add(r.pick(['Dalla ragioneria', 'Conti in piazza']), net >= 0 ? `Il bilancio promette un avanzo di ${florins(net)} l'anno.` : `A questo ritmo il comune perde ${florins(-net)} l'anno.`, net >= 0 ? 'good' : 'bad');
+    if (s.population > 50) add(r.pick(['Piccoli annunci', 'Avvisi']), r.pick(['Smarrito ombrello giallo sul molo. Il vento sa dov\'è.', 'Scambio limoni con lezioni di fisarmonica. Orari da concordare.', 'Vendesi barca quasi asciutta. Astenersi capitani severi.', 'Il coro del quartiere cerca un tenore, o almeno qualcuno puntuale.', 'Il gatto della stazione ha compiuto dieci anni: rinfresco al binario.', 'Cercasi proprietario di una scarpa trovata in cima al campanile.', 'La gara di torte salate è rinviata: la giuria ha già pranzato.', 'Corso serale di nodi marinai. Portare corda e pazienza.']));
+    return out;
+  }
+  edition() {
+    const s = this.sim.state, main = this.pool.slice().sort((a, b) => weight(b) - weight(a)).slice(0, 4), cols = this.column();
+    for (let i = cols.length - 1; i > 0; i--) { const j = this.sim.rng.int(i + 1); [cols[i], cols[j]] = [cols[j], cols[i]]; }
+    const articles = [...main, ...cols.slice(0, Math.max(3, 6 - main.length)).map(c => ({ id: ++this.seq, date: { year: s.year, month: s.month, day: s.day }, ...c }))];
+    this.pool = [];
+    const ed = { name: PAPER_NAME, number: ++this.sim.editionNo, date: { year: s.year, month: s.month, day: s.day }, dateLabel: `${MONTH_NAMES[s.month]} ${s.year}`, articles };
+    s.edition = ed; this.sim.game.emit('edition', ed); return ed;
+  }
+}
+const weight = a => (a.tone === 'bad' ? 2 : a.tone === 'good' ? 1 : 0) + ({ plantExplodes: 9, disasterStart: 9, commissionerIn: 8, mandateOver: 9, popMark: 4, blackout: 5, tech: 3, strikeStarts: 5 }[a.type] || 0);
+export const disasterName = t => DISASTERS[t]?.name || 'Emergenza';

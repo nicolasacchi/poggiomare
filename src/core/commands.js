@@ -1,0 +1,714 @@
+// Every player command. planCommand() validates and computes the complete effect on a Draft without touching the world;
+// preview returns that plan, exec applies the very same plan. There is no second validation path.
+import { NET, UNDER, WATER, HAZ, ZONE, DIRS } from './constants.js';
+import { TOOLS, BUILDINGS, ORDINANCES, BRIDGE_MULT, buildingDef } from './catalog.js';
+import { Draft, reshape, RESHAPE_ERRORS, tileCorners, touchesSea, neighbours, spanOf } from './terrain.js';
+import { FAMILIES, STREET, familyOf } from './networks.js';
+import { hash2 } from './rng.js';
+
+const LINE_BITS = { road: NET.ROAD, highway: NET.HIGHWAY, rail: NET.RAIL, tram: NET.TRAM, bike: NET.BIKE, wire: NET.WIRE };
+const UNDER_BITS = { pipe: UNDER.PIPE, metro: UNDER.METRO };
+export const BRIDGE_MAX = { [NET.ROAD]: 26, [NET.HIGHWAY]: 40, [NET.RAIL]: 28, [NET.TRAM]: 20, [NET.WIRE]: 12 };
+export const TUNNEL_MAX = 32;
+export const MAX_SIGNS = 100, MAX_TREES = 4, MAX_BRUSH = 8;
+const SPECIAL = NET.BRIDGE | NET.TUNNEL;
+const nf = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+const HAZ_ERROR = {
+  [HAZ.FIRE]: 'C\'è un incendio in corso', [HAZ.RADIATION]: 'Area contaminata dalle radiazioni', [HAZ.FLOOD]: 'Area allagata: attendi che l\'acqua si ritiri',
+  [HAZ.RIOT]: 'Una sommossa blocca i lavori', [HAZ.TOXIC]: 'Una nube tossica blocca i lavori', [HAZ.LAVA]: 'La lava è ancora calda',
+};
+const hazardError = h => (h && h !== HAZ.RUBBLE ? HAZ_ERROR[h] || 'Emergenza in corso' : null);
+
+export class Plan {
+  constructor(game, cmd) {
+    this.game = game; this.cmd = cmd; this.draft = new Draft(game.world);
+    this.tiles = []; this.cost = 0; this.error = null; this.warning = null; this.ok = false; this.action = null; this.seen = new Map();
+  }
+  /** Marks a tile for the cursor. The first failure on a tile wins. */
+  mark(x, y, ok = true, error = null) {
+    const k = y * this.game.world.size + x, t = this.seen.get(k);
+    if (t) { if (!ok) t.ok = false; } else { const o = { x, y, ok }; this.seen.set(k, o); this.tiles.push(o); }
+    if (error && !this.firstError) this.firstError = error;
+    return ok;
+  }
+  fail(error) { this.ok = false; this.error = error; return this; }
+}
+
+const isInt = v => Number.isInteger(v) && Math.abs(v) < 1e6;
+
+function normalize(game, cmd) {
+  if (!cmd || typeof cmd !== 'object') return 'Comando non valido';
+  const tool = Object.hasOwn(TOOLS, cmd.tool) ? TOOLS[cmd.tool] : null;
+  if (!tool) return 'Strumento sconosciuto';
+  const pts = Array.isArray(cmd.points) && cmd.points.length ? cmd.points.slice(0, 4096).map(p => (Array.isArray(p) ? { x: p[0], y: p[1] } : { x: p?.x, y: p?.y })) : null;
+  const x0 = cmd.x0 ?? pts?.[0].x, y0 = cmd.y0 ?? pts?.[0].y, x1 = cmd.x1 ?? pts?.at(-1).x ?? x0, y1 = cmd.y1 ?? pts?.at(-1).y ?? y0;
+  if (![x0, y0, x1, y1].every(isInt) || (pts && !pts.every(p => isInt(p.x) && isInt(p.y)))) return 'Coordinate non valide';
+  const radius = Math.max(0, Math.min(MAX_BRUSH, Math.floor(Number(cmd.radius) || 0)));
+  return { tool, id: cmd.tool, x0, y0, x1, y1, points: pts, text: cmd.text, radius, layer: cmd.layer === 'under' ? 'under' : tool.layer || 'surface' };
+}
+
+/** Reasons that make a tool unavailable regardless of position; null when it can be used. Used by the UI to grey out buttons. */
+export function toolLock(game, toolId) {
+  const tool = Object.hasOwn(TOOLS, toolId) ? TOOLS[toolId] : null, s = game.state;
+  if (!tool) return 'Strumento sconosciuto';
+  if (s.editor) return tool.group === 'terrain' || tool.id === 'query' ? null : 'Non disponibile nell\'editor del terreno';
+  if (s.over) return 'La partita è finita';
+  if ((tool.year || 0) > s.year) return `Disponibile dal ${tool.year}`;
+  const def = tool.building && BUILDINGS[tool.building];
+  if (!def) return null;
+  if (def.offer && !s.sandbox && !(s.unlocked || []).includes(def.id)) return 'Arriva solo con una proposta da accettare';
+  if (def.unlockPop && !s.sandbox && !(s.unlocked || []).some(u => u === def.id || u === tool.id || u?.id === def.id) && (s.population || 0) < def.unlockPop) return `Serve una popolazione di ${nf(def.unlockPop)} abitanti`;
+  if (def.unique) for (const b of game.world.buildings.values()) if (b.type === def.id) return 'Ne esiste già uno in città';
+  if (def.id === 'pp_nuclear' && ORDINANCES.some(o => o.fx.noNuclear && s.ordinances?.[o.id])) return 'Vietato dall\'ordinanza «Comune denuclearizzato»';
+  return null;
+}
+
+export function planCommand(game, cmd) {
+  const c = normalize(game, cmd), plan = new Plan(game, c);
+  if (typeof c === 'string') return plan.fail(c);
+  const lock = toolLock(game, c.id);
+  const w = game.world;
+  if (!w.inb(c.x0, c.y0) && c.tool.mode !== 'rect' && !(c.tool.mode === 'brush')) return plan.fail('Fuori dalla mappa');
+  let p = plan;
+  switch (c.tool.mode) {
+    case 'point': planPoint(plan, c); break;
+    case 'brush': planBrush(plan, c); break;
+    case 'rect': planRect(plan, c); break;
+    case 'line': p = planLine(game, c); break;
+    case 'place': planPlace(plan, c); break;
+  }
+  if (lock) { for (const t of p.tiles) t.ok = false; return p.fail(lock); }
+  if (!p.ok) { p.error ??= p.firstError || 'Qui non si può'; return p; }
+  p.error = null;
+  p.cost = game.state.editor || game.state.sandbox ? 0 : Math.round(p.cost);
+  if (p.cost > game.state.funds) return p.fail(`Fondi insufficienti: servono ${nf(p.cost)} ƒ`);
+  return p;
+}
+
+// ------------------------------------------------------------------ point tools
+
+function planPoint(p, c) {
+  const { game, draft: d } = p, { x0: x, y0: y } = c, w = game.world, i = w.idx(x, y);
+  p.mark(x, y);
+  switch (c.id) {
+    case 'query': p.ok = true; p.action = { query: true }; return;
+    case 'sign': {
+      const text = cleanText(c.text), at = w.signs.findIndex(s => s.x === x && s.y === y);
+      if (!text) { if (at < 0 || c.text === undefined || c.text === null) { p.error = 'Scrivi il testo del cartello'; return; } p.action = { sign: null, x, y }; } else {
+        if (at < 0 && w.signs.length >= MAX_SIGNS) { p.error = `Massimo ${MAX_SIGNS} cartelli`; return; }
+        if (at >= 0 && w.signs[at].text === text) { p.error = 'Il cartello dice già così'; return; }
+        p.action = { sign: text, x, y };
+      }
+      p.ok = true; return;
+    }
+    case 'ramp': {
+      const err = hazardError(d.get('hazard', i)) || (d.get('bld', i) && 'C\'è già un edificio') || (d.get('water', i) && 'Non si può costruire sull\'acqua');
+      if (err) { p.mark(x, y, false, err); return; }
+      const v = d.get('net', i);
+      if (v & NET.RAMP) { p.mark(x, y, false, 'Lo svincolo c\'è già'); return; }
+      if (v & ~STREET) { p.mark(x, y, false, 'Lo svincolo richiede una casella libera o una strada'); return; }
+      if (d.shape(x, y).kind === 'steep') { p.mark(x, y, false, 'Pendenza troppo ripida'); return; }
+      if (!neighbours(i, w.size).some(j => { const o = d.get('net', j); return o & NET.HIGHWAY && !(o & SPECIAL); })) { p.mark(x, y, false, 'Lo svincolo va accanto a una superstrada'); return; }
+      if (!(v & NET.ROAD) && !neighbours(i, w.size).some(j => d.get('net', j) & NET.ROAD)) p.warning = 'Collega lo svincolo a una strada';
+      layNet(d, i, NET.RAMP | NET.ROAD); p.cost = c.tool.cost; p.ok = true; return;
+    }
+    default: {
+      const kind = c.id.slice('dispatch_'.length), err = game.disasters.dispatchError(kind);
+      if (err) { p.mark(x, y, false, err); return; }
+      p.action = { dispatch: kind, x, y }; p.ok = true;
+    }
+  }
+}
+export function cleanText(t, max = 60) { return typeof t === 'string' ? [...t.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim() : ''; }
+
+function layNet(d, i, bits) {
+  d.set('net', i, d.get('net', i) | bits);
+  if (d.get('trees', i)) d.set('trees', i, 0);
+  if (d.get('zone', i) && bits !== NET.WIRE) d.set('zone', i, 0); // pylons may stand on zoned land
+  if (d.get('hazard', i) === HAZ.RUBBLE) { d.set('hazard', i, 0); d.set('hazardT', i, 0); }
+}
+
+// ------------------------------------------------------------------ brushes
+
+function brushTiles(p, c) {
+  const n = p.game.world.size, set = new Set(), r = c.radius;
+  const path = c.points ? c.points.flatMap((q, k) => (k ? segment(c.points[k - 1], q).slice(1) : [q])) : segment({ x: c.x0, y: c.y0 }, { x: c.x1, y: c.y1 });
+  for (const q of path) {
+    if (q.x < -r || q.y < -r || q.x >= n + r || q.y >= n + r) continue;
+    for (let y = Math.max(0, q.y - r); y <= Math.min(n - 1, q.y + r); y++) for (let x = Math.max(0, q.x - r); x <= Math.min(n - 1, q.x + r); x++) if ((x - q.x) ** 2 + (y - q.y) ** 2 <= r * r + r * 0.6) set.add(y * n + x);
+    if (set.size > n * n) break;
+  }
+  return [...set];
+}
+function segment(a, b) { // straight run of tiles (Bresenham, 4-connected not required for brushes)
+  const out = [], steps = Math.min(4096, Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)));
+  for (let k = 0; k <= steps; k++) out.push({ x: Math.round(a.x + (b.x - a.x) * (steps ? k / steps : 0)), y: Math.round(a.y + (b.y - a.y) * (steps ? k / steps : 0)) });
+  return out;
+}
+
+function planBrush(p, c) {
+  const { draft: d } = p, n = p.game.world.size, list = brushTiles(p, c);
+  if (!list.length) { p.error = 'Fuori dalla mappa'; return; }
+  if (c.id === 'raise' || c.id === 'lower') return planSculpt(p, c, list, c.id === 'raise' ? 1 : -1);
+  for (const i of list) {
+    const x = i % n, y = (i / n) | 0, wat = d.get('water', i);
+    const base = hazardError(d.get('hazard', i)) || (d.get('bld', i) && 'C\'è un edificio') || (d.get('net', i) && 'C\'è una linea di trasporto');
+    if (base) { p.mark(x, y, false, base); continue; }
+    if (c.id === 'tree') {
+      if (wat) { p.mark(x, y, false, 'Gli alberi non crescono in acqua'); continue; }
+      if (d.get('zone', i)) { p.mark(x, y, false, 'Terreno già destinato a una zona'); continue; }
+      if (d.get('trees', i) >= MAX_TREES) { p.mark(x, y, false, 'Il bosco è già fitto'); continue; }
+      d.set('trees', i, d.get('trees', i) + 1);
+      if (d.get('hazard', i)) { d.set('hazard', i, 0); d.set('hazardT', i, 0); }
+    } else {
+      if (wat) { p.mark(x, y, false, 'C\'è già acqua'); continue; }
+      if (d.shape(x, y).kind === 'steep') { p.mark(x, y, false, 'Pendenza troppo ripida per l\'acqua'); continue; }
+      d.set('water', i, WATER.FRESH); d.set('trees', i, 0); d.set('zone', i, 0); d.set('hazard', i, 0); d.set('hazardT', i, 0);
+    }
+    p.mark(x, y); p.cost += c.tool.cost; p.ok = true;
+  }
+}
+
+function planSculpt(p, c, list, dir) {
+  const { draft: d } = p, n = p.game.world.size, want = new Map(), single = list.length === 1;
+  for (const i of list) {
+    const x = i % n, y = (i / n) | 0, sh = d.shape(x, y), pivot = dir > 0 ? sh.min : sh.max;
+    // one uneven tile is levelled first; a wide brush moves as a block
+    for (const k of tileCorners(x, y, n)) if (!single || d.H(k) === pivot) want.set(k, d.H(k) + dir);
+  }
+  const dry = i => { if (dir > 0 && d.get('water', i) === WATER.FRESH) d.set('water', i, WATER.NONE); };
+  const charge = r => { p.cost += Math.ceil(r.steps / 4) * c.tool.cost; };
+  const all = reshape(d, want);
+  if (all.ok) { charge(all); for (const i of list) { p.mark(i % n, (i / n) | 0); dry(i); } p.ok = true; return; }
+  let steps = 0;
+  for (const i of list) {
+    const x = i % n, y = (i / n) | 0, t = new Map();
+    for (const k of tileCorners(x, y, n)) if (want.has(k) && (want.get(k) - d.H(k)) * dir > 0) t.set(k, want.get(k));
+    const r = t.size ? reshape(d, t) : { ok: true, steps: 0 };
+    p.mark(x, y, r.ok, r.error);
+    if (r.ok) { steps += r.steps; dry(i); p.ok = true; }
+  }
+  charge({ steps });
+}
+
+// ------------------------------------------------------------------ rectangles
+
+function clipRect(c, n) {
+  const x0 = Math.max(0, Math.min(c.x0, c.x1)), x1 = Math.min(n - 1, Math.max(c.x0, c.x1)), y0 = Math.max(0, Math.min(c.y0, c.y1)), y1 = Math.min(n - 1, Math.max(c.y0, c.y1));
+  return x0 > x1 || y0 > y1 ? null : { x0, y0, x1, y1 };
+}
+function planRect(p, c) {
+  const n = p.game.world.size, r = clipRect(c, n);
+  if (!r) { p.error = 'Fuori dalla mappa'; return; }
+  if (c.id === 'level') return planLevel(p, c, r);
+  if (c.id === 'bulldoze') return c.layer === 'under' ? planDig(p, c, r) : planBulldoze(p, c, r);
+  if (c.id === 'dezone') return planDezone(p, c, r);
+  planZone(p, c, r);
+}
+
+function planLevel(p, c, r) {
+  const { draft: d } = p, n = p.game.world.size;
+  const sx = Math.max(r.x0, Math.min(r.x1, c.x0)), sy = Math.max(r.y0, Math.min(r.y1, c.y0));
+  // Height of the starting tile. Dragging out of the sea fills up to dry land.
+  const sh = d.shape(sx, sy), h = Math.max(Math.round((sh.nw + sh.ne + sh.se + sh.sw) / 4), d.get('water', sy * n + sx) === WATER.SEA ? 0 : d.sea + 1);
+  const want = new Map();
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) for (const k of tileCorners(x, y, n)) want.set(k, h);
+  const all = reshape(d, want);
+  if (all.ok) {
+    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y);
+    if (!all.steps) { p.error = 'Il terreno è già in piano'; return; }
+    p.cost = Math.ceil(all.steps / 4) * c.tool.cost; p.ok = true; return;
+  }
+  if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 1600) { // obstacles inside: sorting them out one by one is only worth it on a sane area
+    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y, false);
+    p.error = `${all.error}: livella aree più piccole`; return;
+  }
+  let steps = 0;
+  const order = [];
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) order.push([x, y]);
+  order.sort((a, b) => Math.abs(a[0] - sx) + Math.abs(a[1] - sy) - Math.abs(b[0] - sx) - Math.abs(b[1] - sy));
+  for (const [x, y] of order) {
+    const s = d.shape(x, y);
+    if (s.min === h && s.max === h) { p.mark(x, y); continue; }
+    if (d.get('bld', y * n + x)) { p.mark(x, y, false, RESHAPE_ERRORS.building); continue; }
+    const t = new Map(tileCorners(x, y, n).map(k => [k, h])), q = reshape(d, t);
+    p.mark(x, y, q.ok, q.error);
+    if (q.ok) steps += q.steps;
+  }
+  // later cascades may have disturbed tiles levelled earlier only when they were not in the rectangle, so nothing to redo
+  p.cost = Math.ceil(steps / 4) * c.tool.cost; p.ok = steps > 0;
+  if (!p.ok) p.error = p.firstError || 'Il terreno è già in piano';
+}
+
+function planDig(p, c, r) {
+  const { draft: d } = p, n = p.game.world.size;
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+    const i = y * n + x, v = d.get('under', i);
+    if (!v) continue;
+    const id = d.get('bld', i), b = id && d.building(i);
+    if (v & UNDER.METRO && b && buildingDef(b.type)?.needsUnder === 'metro') { p.mark(x, y, false, 'Demolisci prima la stazione'); continue; }
+    d.set('under', i, 0); p.mark(x, y); p.cost += c.tool.cost; p.ok = true;
+  }
+  if (!p.tiles.length) { p.mark(c.x0 < 0 ? 0 : Math.min(n - 1, c.x0), c.y0 < 0 ? 0 : Math.min(n - 1, c.y0), false); p.error = 'Nulla da rimuovere nel sottosuolo'; }
+}
+
+function planBulldoze(p, c, r) {
+  const { draft: d } = p, n = p.game.world.size, single = r.x0 === r.x1 && r.y0 === r.y1;
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+    const i = y * n + x, id = d.get('bld', i), v = d.get('net', i), hz = d.get('hazard', i), trees = d.get('trees', i), wat = d.get('water', i);
+    const herr = hazardError(hz);
+    if (herr && (id || v || trees || hz === HAZ.RADIATION || single)) { p.mark(x, y, false, herr); continue; }
+    if (id) {
+      const b = p.game.world.buildings.get(id), k = b.w * b.h;
+      let blocked = null;
+      for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) blocked ??= hazardError(d.get('hazard', yy * n + xx));
+      if (blocked) { p.mark(x, y, false, blocked); continue; }
+      d.removeBuilding(id); p.cost += k * c.tool.cost;
+      for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) p.mark(xx, yy);
+      p.ok = true;
+    } else if (v) {
+      const tiles = v & SPECIAL ? spanOf(j => d.get('net', j), n, x, y).tiles : [i];
+      for (const t of tiles) { d.set('net', t, 0); p.mark(t % n, (t / n) | 0); p.cost += c.tool.cost; }
+      p.ok = true;
+    } else if (trees || hz === HAZ.RUBBLE) { p.cost += c.tool.cost; p.mark(x, y); p.ok = true; } else { if (single) p.mark(x, y, false, wat ? 'L\'acqua non si demolisce: alza il terreno' : 'Niente da demolire'); continue; }
+    if (d.get('trees', i)) d.set('trees', i, 0);
+    if (hz === HAZ.RUBBLE) { d.set('hazard', i, 0); d.set('hazardT', i, 0); }
+  }
+  if (!p.ok) p.error = p.firstError || 'Niente da demolire';
+}
+
+function planDezone(p, c, r) {
+  const { draft: d } = p, n = p.game.world.size;
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+    const i = y * n + x;
+    if (!d.get('zone', i)) continue;
+    if (d.get('bld', i)) { p.mark(x, y, false, 'Demolisci prima l\'edificio'); continue; }
+    d.set('zone', i, 0); p.mark(x, y); p.cost += c.tool.cost; p.ok = true;
+  }
+  if (!p.ok) p.error = p.firstError || 'Nessuna zona da rimuovere';
+}
+
+const ZONE_FAMILY = [0, 1, 1, 2, 2, 3, 3, 4, 5];
+function planZone(p, c, r) {
+  const { draft: d, game } = p, n = game.world.size, z = c.tool.zone, w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
+  if (z === ZONE.PORT || z === ZONE.AIRPORT) {
+    let joins = false, coast = false;
+    for (let y = Math.max(0, r.y0 - 1); y <= Math.min(n - 1, r.y1 + 1); y++) for (let x = Math.max(0, r.x0 - 1); x <= Math.min(n - 1, r.x1 + 1); x++) if (d.get('zone', y * n + x) === z) joins = true;
+    for (let y = r.y0; y <= r.y1 && !coast; y++) for (let x = r.x0; x <= r.x1 && !coast; x++) if (!d.get('water', y * n + x) && touchesSea(j => d.get('water', j), n, x, y)) coast = true;
+    let err = null;
+    if (z === ZONE.PORT) { if (!joins && !coast) err = 'La zona portuale deve toccare il mare'; else if (!joins && (Math.min(w, h) < 2 || w * h < 8)) err = 'Zona portuale troppo piccola: almeno 2×4'; }
+    else if (!joins && (Math.min(w, h) < 3 || Math.max(w, h) < 6)) err = 'Zona aeroportuale troppo piccola: almeno 3×6';
+    if (err) { for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y, false); p.error = err; return; }
+  }
+  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+    const i = y * n + x, cur = d.get('zone', i), id = d.get('bld', i);
+    let err = hazardError(d.get('hazard', i));
+    const sh = err ? null : d.shape(x, y);
+    if (err);
+    else if (d.get('water', i)) err = 'Non si può edificare sull\'acqua';
+    else if (d.get('net', i) & ~NET.WIRE) err = 'Già occupato da una linea di trasporto';
+    else if (cur === z) err = 'La zona è già così';
+    else if (id && !(cur && ZONE_FAMILY[cur] === ZONE_FAMILY[z])) err = 'Già occupato da un edificio';
+    else if (sh.kind === 'steep') err = 'Pendenza troppo ripida';
+    else if (z === ZONE.AIRPORT && sh.kind !== 'flat') err = 'L\'aeroporto richiede terreno in piano';
+    if (err) { p.mark(x, y, false, err); continue; }
+    d.set('zone', i, z);
+    if (d.get('trees', i)) d.set('trees', i, 0);
+    if (d.get('hazard', i)) { d.set('hazard', i, 0); d.set('hazardT', i, 0); }
+    p.mark(x, y); p.cost += c.tool.cost; p.ok = true;
+  }
+}
+
+// ------------------------------------------------------------------ lines
+
+/** Candidate tile paths: long side first, then the other elbow. Freehand points are joined by elbows. */
+function linePaths(game, c) {
+  const n = game.world.size, cl = q => ({ x: Math.max(0, Math.min(n - 1, q.x)), y: Math.max(0, Math.min(n - 1, q.y)) });
+  const elbow = (a, b, xFirst) => {
+    const out = [{ ...a }], q = { ...a };
+    const go = (k, to) => { while (q[k] !== to) { q[k] += Math.sign(to - q[k]); out.push({ ...q }); } };
+    if (xFirst) { go('x', b.x); go('y', b.y); } else { go('y', b.y); go('x', b.x); }
+    return out;
+  };
+  if (c.points && c.points.length > 1) {
+    const pts = c.points.map(cl), path = [pts[0]], seen = new Set([pts[0].y * n + pts[0].x]);
+    for (let k = 1; k < pts.length; k++) for (const q of elbow(pts[k - 1], pts[k], Math.abs(pts[k].x - pts[k - 1].x) >= Math.abs(pts[k].y - pts[k - 1].y)).slice(1)) {
+      const id = q.y * n + q.x;
+      if (seen.has(id)) { while (path.length && (path.at(-1).x !== q.x || path.at(-1).y !== q.y)) { const z = path.pop(); seen.delete(z.y * n + z.x); } continue; } // backtracking shortens the stroke
+      seen.add(id); path.push(q);
+    }
+    return [path];
+  }
+  const a = { x: c.x0, y: c.y0 }, b = cl({ x: c.x1, y: c.y1 }), xf = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+  return a.x === b.x || a.y === b.y ? [elbow(a, b, true)] : [elbow(a, b, xf), elbow(a, b, !xf)];
+}
+
+function planLine(game, c) {
+  const make = path => {
+    const p = new Plan(game, c);
+    if (UNDER_BITS[c.id]) planUnder(p, c, path); else planNet(p, c, path, LINE_BITS[c.id]);
+    return p;
+  };
+  if (c.id === 'tunnel') { const p = new Plan(game, c); planTunnel(p, c); return p; }
+  let first = null;
+  for (const path of linePaths(game, c)) { const p = make(path); if (p.ok) return p; first ??= p; }
+  return first;
+}
+
+function planUnder(p, c, path) {
+  const { draft: d } = p, n = p.game.world.size, bit = UNDER_BITS[c.id];
+  let fresh = 0;
+  for (const { x, y } of path) {
+    const i = y * n + x, v = d.get('under', i);
+    p.mark(x, y);
+    if (v & bit) continue;
+    d.set('under', i, v | bit); fresh++; p.cost += c.tool.cost * (d.get('water', i) ? BRIDGE_MULT : 1);
+  }
+  if (!fresh) p.error = 'Qui è già costruito'; else p.ok = true;
+}
+
+const axisAt = (path, k) => {
+  const a = path[k - 1], q = path[k], b = path[k + 1], ax = a && (a.x !== q.x ? 0 : 1), bx = b && (b.x !== q.x ? 0 : 1);
+  if (ax === undefined && bx === undefined) return null; // single tile: direction still open
+  return ax === undefined ? bx : bx === undefined ? ax : ax === bx ? ax : -1; // -1: bend
+};
+
+/** Which axes the existing lines of a family run along at a tile. */
+function familyAxes(d, n, i, fam) {
+  const x = i % n, y = (i / n) | 0; let m = 0;
+  DIRS.forEach(([dx, dy], k) => { if (d.inb(x + dx, y + dy) && d.get('net', i + dy * n + dx) & fam) m |= k % 2 ? 1 : 2; });
+  return m; // 1 = along x, 2 = along y
+}
+
+/** May `bit` be laid over what is already on the tile? Returns {error} or {needFlat, factor}. */
+function overlay(d, n, i, bit, axis) {
+  const v = d.get('net', i);
+  if (!v) return {};
+  if (v & NET.TUNNEL) return bit === NET.WIRE ? {} : { error: 'Sopra una galleria non si costruisce' };
+  if (v & NET.BRIDGE) {
+    const s = spanOf(j => d.get('net', j), n, i % n, (i / n) | 0);
+    if (bit & (NET.TRAM | NET.BIKE | NET.ROAD) && v & (NET.ROAD | NET.TRAM) && !(v & ~(STREET | NET.BRIDGE)) && (axis === null || axis === s.axis)) return { factor: BRIDGE_MULT };
+    return { error: 'Un ponte occupa già questa casella' };
+  }
+  const mine = familyOf(bit), others = FAMILIES.filter(f => f !== mine && v & f);
+  if (!others.length) return {};
+  if (v & NET.RAMP) return { error: 'Uno svincolo occupa già questa casella' };
+  if (others.length > 1 || v & mine) return { error: 'Qui c\'è già un incrocio' };
+  if (axis === -1) return { error: 'Non si può curvare sopra un\'altra linea' };
+  const run = familyAxes(d, n, i, others[0]), own = axis === null ? (run === 1 ? 2 : run === 2 ? 1 : 0) : axis === 0 ? 1 : 2;
+  if (run === 3 || run & own) return { error: 'Gli incroci devono essere ad angolo retto' };
+  return { needFlat: bit !== NET.WIRE && others[0] !== NET.WIRE };
+}
+
+function fits(sh, bit, axis, needFlat) {
+  if (sh.kind === 'flat' || bit === NET.WIRE) return true;
+  if (needFlat || sh.kind === 'steep') return false;
+  if (bit & (NET.RAIL | NET.HIGHWAY)) return sh.kind === 'slope' && axis !== -1 && (axis === null || sh.axis === axis);
+  return true;
+}
+
+/** Cuts or fills one tile so that the line fits; picks the option that moves the least earth. */
+function grade(d, n, x, y, bit, axis, needFlat) {
+  const sh = d.shape(x, y), [a, b, c2, e] = tileCorners(x, y, n), shapes = [];
+  for (let h = sh.min; h <= sh.max; h++) {
+    shapes.push([h, h, h, h]);
+    if (needFlat || axis === -1 || h === sh.max) continue;
+    if (axis !== 1) shapes.push([h, h + 1, h + 1, h], [h + 1, h, h, h + 1]);
+    if (axis !== 0) shapes.push([h, h, h + 1, h + 1], [h + 1, h + 1, h, h]);
+  }
+  const cur = [sh.nw, sh.ne, sh.se, sh.sw], work = s => s.reduce((t, v, k) => t + Math.abs(v - cur[k]), 0);
+  shapes.sort((p, q) => work(p) - work(q));
+  let err = 'Pendenza troppo ripida: livella il terreno';
+  for (const s of shapes) {
+    const r = reshape(d, new Map([[a, s[0]], [b, s[1]], [c2, s[2]], [e, s[3]]]), { maxChanged: 12, keepWater: true });
+    if (r.ok) return r;
+  }
+  return { ok: false, error: err };
+}
+
+function planNet(p, c, path, bit) {
+  const { draft: d, game } = p, n = game.world.size, L = path.length, idx = path.map(q => q.y * n + q.x), inRun = new Uint8Array(L), unit = c.tool.cost;
+  for (const q of path) p.mark(q.x, q.y);
+  let changed = 0, error = null;
+  const bad = (k, msg) => { p.mark(path[k].x, path[k].y, false); error ??= msg; };
+  const wetNew = k => d.get('water', idx[k]) && !(d.get('net', idx[k]) & NET.BRIDGE) && !d.get('bld', idx[k]);
+
+  // --- bridges: each stretch of water needs two level, aligned banks (or the map border)
+  for (let k = 0; k < L; k++) {
+    if (inRun[k] || !wetNew(k)) continue;
+    let z = k; while (z + 1 < L && wetNew(z + 1)) z++;
+    if (!BRIDGE_MAX[bit]) { for (let q = k; q <= z; q++) bad(q, 'Le piste ciclabili passano l\'acqua solo su un ponte stradale'); k = z; continue; }
+    let need = 0;
+    const water = q => { const w = d.get('water', idx[q]), s = d.shape(path[q].x, path[q].y); need = Math.max(need, w === WATER.SEA ? d.sea + 1 : s.max); };
+    for (let q = k; q <= z; q++) water(q);
+    const reach = (from, dir) => {
+      for (let q = from, dry = 0; ; q += dir) {
+        const o = q + dir;
+        if (o < 0 || o >= L) {
+          const t = path[q], ax = axisAt(path, q), far = dir > 0 ? 1 : -1, pr = path[q - dir];
+          const edge = ax === 0 ? (t.x === 0 || t.x === n - 1) : ax === 1 ? (t.y === 0 || t.y === n - 1) : false;
+          const outward = edge && pr && !d.inb(2 * t.x - pr.x, 2 * t.y - pr.y);
+          return outward && far ? { q, level: null } : { error: 'Il ponte deve poggiare su due sponde' };
+        }
+        const lv = edgeLevel(d, path[q], path[o]);
+        if (!d.get('water', idx[o]) && lv >= need && !(d.get('net', idx[o]) & SPECIAL)) return { q, level: lv };
+        if (d.get('water', idx[o])) { if (d.get('net', idx[o]) & NET.BRIDGE) return { error: 'Due ponti non possono unirsi sull\'acqua' }; water(o); } else if (++dry > 3) return { error: 'Sponda irregolare: livella il terreno accanto all\'acqua' };
+      }
+    };
+    const A = reach(k, -1), B = reach(z, 1);
+    if (A.error || B.error) { for (let q = k; q <= z; q++) bad(q, A.error || B.error); k = z; continue; }
+    const a = A.q, b = B.q, len = b - a + 1;
+    let msg = null;
+    const from = Math.max(0, a - 1), to = Math.min(L - 1, b + 1), ax = from < to ? (path[from].x !== path[from + 1].x ? 0 : 1) : null;
+    for (let q = from + 1; q <= to; q++) if ((path[q].x !== path[q - 1].x ? 0 : 1) !== ax) msg = 'I ponti devono essere diritti';
+    const max = Math.round(BRIDGE_MAX[bit] * (game.state.year < 1930 ? 0.6 : game.state.year >= 2000 ? 1.3 : 1));
+    if (!msg && A.level === null && B.level === null) msg = 'Il ponte deve poggiare su due sponde';
+    if (!msg && len > max) msg = `Ponte troppo lungo: massimo ${max} caselle`;
+    if (!msg && A.level !== null && B.level !== null && Math.abs(A.level - B.level) > Math.max(1, len >> 1)) msg = 'Le due sponde hanno quote troppo diverse';
+    for (let q = a; q <= b && !msg; q++) msg = d.get('bld', idx[q]) ? 'Un edificio ostacola il ponte' : d.get('net', idx[q]) ? 'Un\'altra linea ostacola il ponte' : hazardError(d.get('hazard', idx[q])) || (d.shape(path[q].x, path[q].y).max > Math.max(A.level ?? 0, B.level ?? 0) ? 'Il terreno sporge sopra il ponte' : null);
+    for (let q = a; q <= b; q++) {
+      inRun[q] = 1;
+      if (msg) { bad(q, msg); continue; }
+      layNet(d, idx[q], bit | NET.BRIDGE); p.cost += unit * BRIDGE_MULT; changed++;
+    }
+    k = b;
+  }
+
+  // --- dry land
+  const laid = [];
+  for (let k = 0; k < L; k++) {
+    if (inRun[k]) continue;
+    const i = idx[k], { x, y } = path[k], v = d.get('net', i), axis = axisAt(path, k);
+    if (v & bit) continue;
+    const herr = hazardError(d.get('hazard', i));
+    if (herr) { bad(k, herr); continue; }
+    if (d.get('bld', i)) { bad(k, 'Un edificio blocca il percorso'); continue; }
+    const o = overlay(d, n, i, bit, axis);
+    if (o.error) { bad(k, o.error); continue; }
+    if (!(v & NET.BRIDGE)) {
+      if (!fits(d.shape(x, y), bit, axis, o.needFlat)) {
+        const r = grade(d, n, x, y, bit, axis, o.needFlat);
+        if (!r.ok) { bad(k, r.error); continue; }
+        p.cost += Math.ceil(r.steps / 4) * 25;
+      }
+      const sh = d.shape(x, y);
+      if (bit !== NET.WIRE && sh.kind !== 'flat' && !(sh.kind === 'slope' && (axis === null || sh.axis === axis))) p.cost += Math.ceil(unit * 0.5); // retaining walls
+    }
+    if (d.get('hazard', i) === HAZ.RUBBLE) p.cost += 1;
+    layNet(d, i, bit); p.cost += unit * (o.factor || 1); changed++; laid.push([k, axis, o.needFlat]);
+  }
+  // grading one tile can tilt its neighbour: check the finished line
+  for (const [k, axis, flat] of laid) { const { x, y } = path[k]; if (!(d.get('net', idx[k]) & NET.BRIDGE) && !fits(d.shape(x, y), bit, axis, flat)) bad(k, 'Pendenza troppo ripida: livella il terreno'); }
+  if (error) { p.error = error; return; }
+  if (!changed) { p.error = 'Qui è già costruito'; return; }
+  p.ok = true;
+}
+function edgeLevel(d, a, b) { // shared edge height when level, else -1
+  const s = d.size + 1, X = Math.max(a.x, b.x), Y = Math.max(a.y, b.y), c = Y * s + X;
+  const h1 = d.H(c), h2 = a.y === b.y ? d.H(c + s) : d.H(c + 1);
+  return h1 === h2 ? h1 : -1;
+}
+
+function planTunnel(p, c) {
+  const { draft: d, game } = p, n = game.world.size;
+  let { x0: x, y0: y } = c;
+  const dx0 = c.x1 - c.x0, dy0 = c.y1 - c.y0;
+  p.mark(x, y);
+  let dir = dx0 || dy0 ? (Math.abs(dx0) >= Math.abs(dy0) ? [Math.sign(dx0), 0] : [0, Math.sign(dy0)]) : null, sh = d.shape(x, y);
+  if (!dir) {
+    if (sh.kind !== 'slope') { p.mark(x, y, false); p.error = 'Parti da un pendio regolare, ai piedi della collina'; return; }
+    dir = sh.axis ? [0, sh.rise] : [sh.rise, 0];
+  }
+  const axis = dir[0] ? 0 : 1, sgn = dir[0] + dir[1];
+  // a drag may begin on the plain: walk to the foot of the hill
+  let walk = Math.max(Math.abs(dx0), Math.abs(dy0));
+  while (!(sh.kind === 'slope' && sh.axis === axis && sh.rise === sgn) && walk-- > 0 && d.inb(x + dir[0], y + dir[1])) { x += dir[0]; y += dir[1]; sh = d.shape(x, y); }
+  if (!(sh.kind === 'slope' && sh.axis === axis && sh.rise === sgn)) { p.mark(c.x0, c.y0, false); p.error = 'Parti da un pendio regolare, ai piedi della collina'; return; }
+  p.tiles = []; p.seen.clear();
+  const base = sh.min, run = [[x, y]];
+  let end = null, err = null;
+  for (let k = 1; !end && !err; k++) {
+    const X = x + dir[0] * k, Y = y + dir[1] * k;
+    if (!d.inb(X, Y)) { err = 'La galleria non sbuca da nessuna parte'; break; }
+    if (k + 1 > TUNNEL_MAX) { err = `Galleria troppo lunga: massimo ${TUNNEL_MAX} caselle`; break; }
+    const s = d.shape(X, Y); run.push([X, Y]);
+    if (k >= 2 && s.kind === 'slope' && s.axis === axis && s.rise === -sgn && s.min >= base - 1 && s.min <= base + Math.max(0, (k >> 2))) {
+      // the slope we are looking for is the foot: the ground beyond must not keep falling to our level
+      const bx = X + dir[0], by = Y + dir[1], after = d.inb(bx, by) ? d.shape(bx, by) : null;
+      if (s.min <= base || !after || after.kind === 'flat') { end = [X, Y]; break; }
+    }
+    if (s.min <= base) err = 'La collina finisce in un punto irregolare: livella l\'uscita';
+  }
+  const kindAt = (X, Y) => (d.inb(X, Y) ? d.get('net', Y * n + X) : 0);
+  if (!err) {
+    const last = run.length - 1, own = new Set(run.map(([a, b]) => b * n + a));
+    const v = kindAt(x - dir[0], y - dir[1]) | kindAt(end[0] + dir[0], end[1] + dir[1]) | (d.get('net', y * n + x) & ~SPECIAL);
+    const bit = v & NET.ROAD ? NET.ROAD : v & NET.HIGHWAY ? NET.HIGHWAY : v & NET.RAIL ? NET.RAIL : NET.ROAD;
+    run.forEach(([X, Y], k) => {
+      const i = Y * n + X, net = d.get('net', i), mouth = k === 0 || k === last;
+      let e = hazardError(d.get('hazard', i));
+      if (!e && d.get('bld', i)) e = 'Un edificio sorge sul tracciato della galleria';
+      if (!e && d.get('water', i)) e = 'C\'è acqua sul tracciato della galleria';
+      if (!e && net & SPECIAL) e = 'Un\'altra galleria o un ponte è sul tracciato';
+      if (!e && net && !(net === NET.WIRE && !mouth) && !(mouth && net === bit)) e = 'Una linea in superficie è sul tracciato della galleria';
+      if (!e && neighbours(i, n).some(j => !own.has(j) && d.get('net', j) & NET.TUNNEL)) e = 'Troppo vicino a un\'altra galleria';
+      p.mark(X, Y, !e);
+      if (e) { err ??= e; return; }
+      const trees = d.get('trees', i), zone = d.get('zone', i);
+      layNet(d, i, bit | NET.TUNNEL);
+      if (!mouth && trees) d.set('trees', i, trees); // the wood above stays
+      if (zone) d.set('zone', i, 0);
+      p.cost += c.tool.cost;
+    });
+  } else for (const [X, Y] of run) p.mark(X, Y, false);
+  if (err) { p.error = err; return; }
+  p.ok = true;
+}
+
+// ------------------------------------------------------------------ buildings
+
+/** Constraint checks shared by the place tool and by programmatic construction. Returns an error string or null. */
+export function siteError(d, def, x, y) {
+  const n = d.size;
+  if (x < 0 || y < 0 || x + def.w > n || y + def.h > n) return 'Fuori dalla mappa';
+  const fall = def.terrain === 'waterfall';
+  for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) {
+    const i = yy * n + xx, e = tileError(d, i, fall);
+    if (e) return e;
+  }
+  const i = y * n + x;
+  if (fall && d.shape(x, y).kind === 'flat') return 'Serve un pendio con acqua dolce: una cascata';
+  if (def.terrain === 'coast' && !touchesSea(j => d.get('water', j), n, x, y, def.w, def.h)) return 'Va costruito in riva al mare';
+  const around = bit => { for (let yy = y - 1; yy <= y + def.h; yy++) for (let xx = x - 1; xx <= x + def.w; xx++) { const ox = xx < x || xx >= x + def.w, oy = yy < y || yy >= y + def.h; if (ox !== oy && d.inb(xx, yy) && d.get('net', yy * n + xx) & bit) return true; } return false; };
+  if ((def.adj === 'rail' || def.id === 't_junction') && !around(NET.RAIL)) return 'Va costruito accanto ai binari';
+  if ((def.needsUnder === 'metro' || def.id === 't_junction') && !(d.get('under', i) & UNDER.METRO)) return 'Serve una galleria della metropolitana qui sotto';
+  return null;
+}
+function tileError(d, i, wet = false) {
+  const e = hazardError(d.get('hazard', i));
+  if (e) return e;
+  if (d.get('bld', i)) return 'C\'è già un edificio';
+  if (d.get('net', i) & ~NET.WIRE) return 'C\'è una linea di trasporto'; // buildings conduct: a lone wire is absorbed
+  const w = d.get('water', i);
+  if (wet ? w !== WATER.FRESH : w) return wet ? 'Serve un pendio con acqua dolce: una cascata' : 'Non si può costruire sull\'acqua';
+  return null;
+}
+
+function planPlace(p, c) {
+  const { draft: d, game } = p, n = game.world.size, def = BUILDINGS[c.tool.building], { x0: x, y0: y } = c;
+  let clear = true;
+  for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) {
+    if (!d.inb(xx, yy)) { clear = false; p.firstError ??= 'Fuori dalla mappa'; continue; }
+    const e = tileError(d, yy * n + xx, def.terrain === 'waterfall');
+    p.mark(xx, yy, !e, e); if (e) clear = false;
+  }
+  if (!clear) return;
+  const fail = e => { for (const t of p.tiles) t.ok = false; p.error = e; };
+  const site = siteError(d, def, x, y);
+  if (site) return fail(site);
+  if (def.terrain !== 'waterfall') {
+    const r = def.terrain === 'coast' ? shoreSite(d, x, y, def.w, def.h) : levelSite(d, x, y, def.w, def.h);
+    if (!r.ok) return fail(r.error);
+    p.cost += Math.ceil(r.steps / 4) * 25;
+    // digging must not have moved the shoreline away
+    const again = siteError(d, def, x, y);
+    if (again) return fail(again);
+  }
+  stageBuilding(d, def.id, x, y, def.w, def.h, {});
+  p.cost += def.cost; p.ok = true;
+  if (!['leisure', 'power', 'reward'].includes(def.cat) && !roadNear(d, x, y, def.w, def.h, 3)) p.warning = 'Nessuna strada entro 3 caselle';
+}
+function roadNear(d, x, y, w, h, r) {
+  for (let yy = y - r; yy < y + h + r; yy++) for (let xx = x - r; xx < x + w + r; xx++) if (d.inb(xx, yy) && d.get('net', yy * d.size + xx) & STREET) return true;
+  return false;
+}
+/** Makes a footprint flat with little earthwork; prefers the most common height. */
+export function levelSite(d, x, y, w, h) {
+  const n = d.size, s = n + 1, cs = [], count = new Map();
+  for (let yy = y; yy <= y + h; yy++) for (let xx = x; xx <= x + w; xx++) { const c = yy * s + xx, v = d.H(c); cs.push(c); count.set(v, (count.get(v) || 0) + 1); }
+  if (count.size === 1) return { ok: true, steps: 0 };
+  let err = null;
+  for (const [v] of [...count].sort((a, b) => b[1] - a[1] || b[0] - a[0])) {
+    if (v <= d.sea) continue;
+    const r = reshape(d, new Map(cs.map(c => [c, v])), { maxChanged: cs.length + 28, keepWater: true });
+    if (r.ok) return r;
+    err ??= r.error;
+  }
+  return { ok: false, error: err === null || /dislivello/.test(err) ? 'Terreno troppo irregolare: livellalo prima' : err };
+}
+
+/** Seafront buildings keep their feet in the sand: corners shared with the sea stay, the others are terraced one step above it. */
+function shoreSite(d, x, y, w, h) {
+  const n = d.size, s = n + 1, want = new Map();
+  for (let yy = y; yy <= y + h; yy++) for (let xx = x; xx <= x + w; xx++) {
+    let wet = false;
+    for (const [a, b] of [[xx, yy], [xx - 1, yy], [xx, yy - 1], [xx - 1, yy - 1]]) if (d.inb(a, b) && d.get('water', b * n + a) === WATER.SEA) wet = true;
+    if (!wet) want.set(yy * s + xx, d.sea + 1); else if (d.H(yy * s + xx) < d.sea) return { ok: false, error: 'Riva troppo ripida: livella il terreno' };
+  }
+  const r = reshape(d, want, { maxChanged: (w + 1) * (h + 1) + 28, keepWater: true });
+  return r.ok ? r : { ok: false, error: /dislivello/.test(r.error) ? 'Terreno troppo irregolare: livellalo prima' : r.error };
+}
+
+export function stageBuilding(d, type, x, y, w, h, props) {
+  const id = d.world.nextId + d.added.length, n = d.size, def = buildingDef(type);
+  d.added.push({ id, type, x, y, w, h, level: 1, variant: Math.floor(hash2(x, y, id) * 8), built: 0, builtDay: 0, abandoned: false, powered: false, watered: false, people: 0, ...props });
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+    const i = yy * n + xx;
+    d.set('bld', i, id);
+    if (d.get('net', i)) d.set('net', i, 0);
+    if (d.get('trees', i)) d.set('trees', i, 0);
+    if (d.get('hazard', i)) { d.set('hazard', i, 0); d.set('hazardT', i, 0); }
+    if (d.get('zone', i) && !(def.grown || def.cat === 'grow')) d.set('zone', i, 0);
+  }
+  return id;
+}
+
+// ------------------------------------------------------------------ apply / undo
+
+class Box { constructor() { this.x0 = this.y0 = 1e9; this.x1 = this.y1 = -1; } add(x, y) { if (x < this.x0) this.x0 = x; if (y < this.y0) this.y0 = y; if (x > this.x1) this.x1 = x; if (y > this.y1) this.y1 = y; } get any() { return this.x1 >= 0; } out(n) { return { x0: Math.max(0, this.x0), y0: Math.max(0, this.y0), x1: Math.min(n - 1, this.x1), y1: Math.min(n - 1, this.y1) }; } }
+const SIG = ['bld', 'net', 'under', 'water', 'zone', 'hazard'];
+const signature = (w, i) => SIG.map(l => w[l][i]).join();
+
+/** Writes a draft to the world, emits events and returns a journal able to revert it exactly. */
+export function applyDraft(game, draft, { now } = {}) {
+  const w = game.world, n = w.size, s = n + 1, j = { cells: [], heights: [], removed: [], added: [], nextId: w.nextId };
+  for (const b of draft.removed.values()) { w.buildings.delete(b.id); j.removed.push(b); }
+  for (const l in draft.cells) for (const [i, v] of draft.cells[l]) { const old = w[l][i]; if (old !== v) { w[l][i] = v; j.cells.push([l, i, old, v]); } }
+  for (const [c, h] of draft.heights) { const old = w.height[c]; if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
+  for (const b of draft.added) { Object.assign(b, now); w.buildings.set(b.id, b); w.nextId = Math.max(w.nextId, b.id + 1); j.added.push(b); }
+  j.nextIdAfter = w.nextId;
+  const touched = new Set(j.cells.map(c => c[1]));
+  for (const [c] of j.heights) { const x = c % s, y = (c / s) | 0; for (const [a, b] of [[x, y], [x - 1, y], [x, y - 1], [x - 1, y - 1]]) if (w.inb(a, b)) touched.add(b * n + a); }
+  j.check = [...touched].map(i => [i, signature(w, i)]);
+  j.count = touched.size;
+  notify(game, j, j.removed, j.added);
+  return j;
+}
+function notify(game, j, removed, added) {
+  const n = game.world.size, s = n + 1, ter = new Box(), til = new Box();
+  for (const [l, i] of j.cells) (l === 'water' ? ter : til).add(i % n, (i / n) | 0);
+  for (const [c] of j.heights) { const x = c % s, y = (c / s) | 0; ter.add(x - 1, y - 1); ter.add(x, y); }
+  if (ter.any) game.emit('terrain', ter.out(n));
+  for (const b of removed) game.emit('building', { op: 'remove', b });
+  for (const b of added) game.emit('building', { op: 'add', b });
+  if (til.any) game.emit('tiles', til.out(n));
+}
+/** Reverts a journal. Refuses (returns false) when anything it touched has changed since. */
+export function revertJournal(game, j) {
+  const w = game.world;
+  for (const [i, sig] of j.check) if (signature(w, i) !== sig) return false;
+  for (const b of j.added) if (w.buildings.get(b.id) !== b) return false;
+  for (const [l, i, old] of j.cells) w[l][i] = old;
+  for (const [c, old] of j.heights) w.height[c] = old;
+  for (const b of j.added) w.buildings.delete(b.id);
+  if (j.removed.length) {
+    for (const b of j.removed) w.buildings.set(b.id, b);
+    const sorted = [...w.buildings.values()].sort((a, b) => a.id - b.id);
+    w.buildings.clear();
+    for (const b of sorted) w.buildings.set(b.id, b);
+  }
+  if (w.nextId === j.nextIdAfter) w.nextId = j.nextId;
+  notify(game, j, j.added, j.removed);
+  return true;
+}

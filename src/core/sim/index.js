@@ -1,0 +1,250 @@
+// The simulation engine. Owns the calendar and spreads every heavy job over many short slices.
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR, INDUSTRY_SECTORS, ZONE_SECTOR, WATER, NET } from '../constants.js';
+import { BUILDINGS } from '../catalog.js';
+import { edgeConnections } from '../networks.js';
+import { Newspaper, disasterName } from '../newspaper.js';
+import { councilReport } from '../advisors.js';
+import { createInitialState, DEPTS, DEPT_NAMES, HISTORY_KEYS } from './state.js';
+import { SimRng, hashSeed, nowMs, clamp, clamp01, curve } from './util.js';
+import { defOf, capacityOf, ordinanceFx, isPlant } from './shared.js';
+import { powerTask, agePlants, plantOutput } from './power.js';
+import { waterTask, pumpOutput } from './water.js';
+import { wasteTask } from './waste.js';
+import { Traffic } from './traffic.js';
+import { coverageTask, pollutionTask, valueTask, crimeTask, densityTask } from './fields.js';
+import { updateMarkets } from './industry.js';
+import { populationMonth, eraLife, eraEq } from './population.js';
+import { demandTask } from './demand.js';
+import { SpecialZones } from './special.js';
+import { Growth, WHY_TEXT } from './growth.js';
+import * as eco from './economy.js';
+import { pollMonth } from './approval.js';
+import { offersMonth, answerOffer } from './offers.js';
+import { milestonesMonth, techYear } from './milestones.js';
+import { weatherDay } from './weather.js';
+
+export { createInitialState };
+export const HISTORY_MAX = 1200; // months kept at full detail (a century)
+
+export class Sim {
+  constructor(game) { this.game = game; this.alloc(); }
+  get state() { return this.game.state; }
+  get world() { return this.game.world; }
+
+  alloc() {
+    const n = this.n = this.game.world.size, N = n * n;
+    for (const k of ['f1', 'f2', 'f3', 'f4', 'tmp']) this[k] = new Float32Array(N);
+    this.pComp = new Int32Array(N); this.queue = new Int32Array(N); this.mark = new Uint8Array(N);
+    this.pSeeds = []; this.wOwn = new Set(); for (const k of 'ABCDEFG') this['c' + k] = [];
+    this.tmpList = []; this.tmpIds = []; this.appeal = new Float64Array(INDUSTRY_SECTORS.length); this.sectorSize = {};
+    this.rng = new SimRng(hashSeed((this.state?.seed ?? 1) + ':simulazione'));
+    this.fx = {}; this.eff = Object.fromEntries(DEPTS.map(d => [d, 1]));
+    this.services = { healthRatio: 0, schoolRatio: 0, collegeRatio: 0, healthCap: 0, schoolCap: 0, collegeCap: 0, prison: 0 };
+    this.proj = { income: {}, expense: {} }; this.lastIncome = 0; this.lastExpense = 0;
+    this.linkTile = { road: [-1, -1, -1, -1], rail: [-1, -1, -1, -1], wire: [-1, -1, -1, -1], pipe: [-1, -1, -1, -1] }; this.linkCount = 0;
+    this.traffic = new Traffic(this); this.growth = new Growth(this); this.special = new SpecialZones(this); this.paper = new Newspaper(this);
+    this.know = new Float64Array(20); this.workShare = 0.5; this.waterEvery = 2; this.wasteRatio = 0; this.wasteEra = 1; this.automation = 1; this.pace = 0.24; this.eraEq = 60; this.localTrade = 0.45; this.quota = { R: 90, C: 25, I: 60 };
+    this.cycles = {}; this.marketRef = {}; this.boosts = []; this.anger = {}; this.goodwill = 0; this.crimeWave = 0; this.lastOffer = {}; this.offerSeq = 0; this.researchAsk = 0; this.editionNo = 0;
+    this.flags = { popMark: 0 }; this.scars = 0; this.abandonRate = 0; this.cultureReach = 0; this.airPower = 0; this.portPower = 0; this.coastShare = 0; this.popGrowth = 0; this.oldPlants = 0; this.treatment = 0;
+    this.freeLots = { R: 0, C: 0, I: 0 }; this.hasZones = false; this.blame = {}; this.flows = {}; this.count = { recovered: 0, collapsed: 0, abandoned: 0, improved: 0, merged: 0 };
+    this.tasks = []; this.current = null; this.inDay = false; this.dirtyUtilities = true; this.dirtyFields = false; this.slices = { max: 0, last: 0 };
+    this.offDisaster?.(); this.offDisaster = this.game.on?.('disaster', e => this.onDisaster(e));
+  }
+  dispose() { this.offDisaster?.(); }
+
+  // --- small services used by every subsystem ------------------------------------------------------
+  report(type, data, tone) { return this.paper.event(type, data, tone); }
+  deptName(d) { return DEPT_NAMES[d].toLowerCase(); }
+  /** `builtDay` is the total day count at construction, `built` the calendar year, `wear` extra years of hard use. */
+  ageYears(b) { return Math.max(0, (this.state.totalDays - (b.builtDay ?? 0)) / 360) + (b.wear || 0); }
+  charge(line, v) { const { state } = this, y = state.budget.ytd.expense; y[line] = (y[line] || 0) + v; if (!state.sandbox) state.funds -= v; this.game.emit('funds', state.funds); }
+  earn(line, v) { const { state } = this, y = state.budget.ytd.income; y[line] = (y[line] || 0) + v; if (!state.sandbox) state.funds += v; this.game.emit('funds', state.funds); }
+  unlock(id) { const { state } = this; if (state.unlocked.includes(id)) return; state.unlocked.push(id); this.game.emit('unlock', { what: id, kind: 'building', name: BUILDINGS[id].name }); this.report('unlock', { name: BUILDINGS[id].name }, 'good'); }
+  isHome(b) { const d = defOf(b.type); return !!d && (d.sector === 'R' || d.housing > 0); }
+  hasRoad(b) { const { n, world } = this, r = 3; for (let y = Math.max(0, b.y - r); y < Math.min(n, b.y + b.h + r); y++) for (let x = Math.max(0, b.x - r); x < Math.min(n, b.x + b.w + r); x++) if (world.net[y * n + x] & (NET.ROAD | NET.TRAM | NET.BIKE)) return true; return false; }
+  dealFlow(kind, dir) { const f = this.flows[kind + dir] || (this.flows[kind + dir] = [0, 0, 0, 0]); for (let s = 0; s < 4; s++) { f[s] = 0; const nb = this.state.neighbors[s]; if (nb) for (const d of nb.deals) if (d.kind === kind && d.dir === dir) f[s] += d.amount; } return f; }
+  dealStatus(kind, dir, side, ok) { for (const d of this.state.neighbors[side].deals) if (d.kind === kind && d.dir === dir) d.ok = ok; }
+  /** Fraction of earthquake damage avoided thanks to building rules (0..1). */
+  quakeResistance() { return clamp01(-this.fx.quake || 0); }
+  /** Reason why a building type is forbidden by an ordinance, or null. */
+  buildBan(type) { ordinanceFx(this.state, this.fx); return type === 'pp_nuclear' && this.fx.noNuclear ? 'L\'ordinanza «Comune denuclearizzato» vieta nuove centrali nucleari.' : null; }
+  onDisaster(e) {
+    const t = e?.d?.type; if (!t) return;
+    // the disaster module already breaks the news: here it only enters the next edition of the paper
+    if (e.phase === 'start') this.paper.event('disasterStart', { dis: disasterName(t), x: Math.round(e.d.x), y: Math.round(e.d.y) }, 'bad', true);
+    else if (e.phase === 'end') this.paper.event('disasterEnd', { dis: disasterName(t) }, 'neutral', true);
+    if (e.phase !== 'move') this.dirtyUtilities = true;
+  }
+
+  // --- lifecycle -----------------------------------------------------------------------------------
+  onNewGame() {
+    this.alloc(); const s = this.state;
+    s.lifeExpectancy = eraLife(s.year); s.eq = eraEq(s.year) * 0.92; for (let a = 0; a < 20; a++) this.know[a] = a < 4 ? s.eq * a / 4 : s.eq;
+    for (const t of INDUSTRY_SECTORS) s.industries[t].tax = s.taxes.industries[t];
+    const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / water.length * 2);
+    this.monthlyFactors(); updateMarkets(this); this.recomputeUtilities();
+    this.drain(this.traffic.begin()); this.drain(valueTask(this)); this.drain(valueTask(this)); this.drain(coverageTask(this)); this.drain(demandTask(this)); this.drain(eco.projectTask(this)); eco.publishBudget(this); eco.rateCredit(this); this.census();
+  }
+  drain(gen) { while (!gen.next().done); }
+  /** Immediate refresh after network edits: power, water, neighbour links and street access. */
+  recomputeUtilities() {
+    this.findLinks(); ordinanceFx(this.state, this.fx);
+    // never reuse scratch buffers of a half-finished daily task
+    if (this.current) { this.drain(this.current); this.current = null; }
+    this.drain(powerTask(this)); this.drain(waterTask(this)); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
+  }
+  findLinks() {
+    const c = edgeConnections(this.world); this.linkCount = 0;
+    c.forEach((e, s) => { const L = this.state.neighbors[s].links; for (const k of ['road', 'rail', 'wire', 'pipe']) { L[k] = e[k]; this.linkTile[k][s] = e[k] ? e.tiles[k][0] : -1; } if (e.road || e.rail) this.linkCount++; });
+  }
+  monthlyFactors(preview = false) {
+    const { state } = this; ordinanceFx(state, this.fx);
+    if (this.crimeWave) { this.fx.crime += this.crimeWave; if (!preview) this.crimeWave = Math.max(0, this.crimeWave - 0.012); }
+    for (const d of DEPTS) this.eff[d] = state.strikes[d] > 0 ? 0.08 : eco.fundingEffect(state.funding[d] ?? 100);
+    this.eraEq = eraEq(state.year); this.localTrade = 0.45 * (1 - clamp01((state.population - 1500) / 7000));   // small towns sell what they make at the market
+    this.wasteEra = curve([[1900, 0.35], [1950, 0.6], [1985, 1], [2030, 0.95], [2150, 0.7]], state.year);
+    this.automation = curve([[1900, 1], [1960, 0.97], [2000, 0.85], [2060, 0.72], [2150, 0.62]], state.year);
+  }
+
+  // --- time ----------------------------------------------------------------------------------------
+  /** Works for at most budgetMs. Returns true when a day has just been completed. */
+  step(budgetMs = 6) {
+    if (this.state.over) return true;
+    const t0 = nowMs(), limit = t0 + budgetMs;
+    if (!this.inDay) this.beginDay();
+    for (;;) {
+      if (!this.current) { const t = this.tasks.shift(); if (!t) { this.inDay = false; this.endSlice(t0); return true; } const g = t(); this.current = g && typeof g.next === 'function' ? g : null; }
+      else if (this.current.next().done) this.current = null;
+      if (nowMs() >= limit) { if (!this.current && !this.tasks.length) { this.inDay = false; this.endSlice(t0); return true; } this.endSlice(t0); return false; }
+    }
+  }
+  endSlice(t0) { const d = nowMs() - t0; this.slices.last = d; if (d > this.slices.max) this.slices.max = d; }
+  runDays(n) { for (let k = 0; k < n; k++) while (!this.step(1e9)); }
+
+  beginDay() {
+    const s = this.state; this.inDay = true; s.day++;
+    let newMonth = false, newYear = false;
+    if (s.day > DAYS_PER_MONTH) { s.day = 1; s.month++; newMonth = true; if (s.month >= MONTHS_PER_YEAR) { s.month = 0; s.year++; newYear = true; } }
+    const T = this.tasks, d = s.day, run = f => T.push(f);
+    run(() => { weatherDay(this); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); } });
+    if (newMonth) this.planMonth(newYear);
+    run(() => powerTask(this)); if (s.totalDays % this.waterEvery === 0) run(() => waterTask(this));
+    if (d >= 3 && d <= 28) run(() => this.traffic.daily());
+    run(() => this.growth.tick(s.totalDays));
+    const fields = { 4: coverageTask, 7: pollutionTask, 10: densityTask, 13: valueTask, 16: crimeTask, 19: wasteTask, 22: pollutionTask, 25: valueTask }[d];
+    if (fields) { run(() => fields(this)); run(() => { this.game.emit('fields', { day: d }); }); }
+    if (d === 2) run(() => this.traffic.begin());
+    if (d === 5 || d === 15 || d === 25) run(() => this.special.grow());
+    if (d === 6 || d === 18) run(() => this.traffic.freight());
+    if (d === 11 || d === 21) run(() => demandTask(this));
+    if (d === 29) run(() => this.traffic.commit());
+    run(() => { this.game.disasters?.daily?.(); });
+    run(() => { s.totalDays++; this.game.emit('day', { year: s.year, month: s.month, day: s.day, totalDays: s.totalDays }); });
+  }
+  planMonth(newYear) {
+    const s = this.state, run = f => this.tasks.push(f);
+    run(() => { this.findLinks(); this.monthlyFactors(); updateMarkets(this); });
+    run(() => populationMonth(this)); run(() => demandTask(this)); run(() => this.growth.refill()); run(() => eco.projectTask(this));
+    run(() => {
+      // the month that just ended is paid before the books of the year are closed
+      eco.closeMonth(this);
+      if (newYear) { const B = s.budget; B.last = { income: round(B.ytd.income), expense: round(B.ytd.expense), year: s.year - 1 }; B.ytd = { income: {}, expense: {} }; }
+      eco.publishBudget(this);
+    });
+    run(() => { agePlants(this); eco.dealsMonth(this); eco.strikesMonth(this); eco.potholes(this); });
+    run(() => this.census()); run(() => { pollMonth(this); this.stories(); offersMonth(this); milestonesMonth(this); this.keepHistory(); });
+    if (newYear) run(() => techYear(this));
+    run(() => { if (s.population > 0 && s.month % 3 === 0) this.paper.edition(); });
+    run(() => { this.game.emit('month', { year: s.year, month: s.month }); if (newYear) this.game.emit('year', { year: s.year, budget: s.budget }); });
+  }
+  // Free lots per sector, ageing plants, rubble: numbers advisors and the poll rely on.
+  census() {
+    const { world, n } = this, F = this.freeLots; F.R = F.C = F.I = 0; let scars = 0, zones = false;
+    for (let i = 0; i < n * n; i++) { const z = world.zone[i]; if (z) { zones = true; if (z < 7 && !world.bld[i] && !(world.net[i] & ~NET.WIRE)) F[ZONE_SECTOR[z]]++; } if (world.hazard[i]) scars++; }
+    this.hasZones = zones; this.scars = scars; this.oldPlants = 0;
+    for (const b of world.buildings.values()) { const d = defOf(b.type); if (d && isPlant(d) && d.life && this.ageYears(b) > d.life * 0.9) this.oldPlants++; }
+    for (const k in this.blame) if ((this.blame[k] *= 0.8) < 0.3) delete this.blame[k];
+  }
+  stories() {
+    const s = this.state, pop = s.population, top = Object.entries(this.blame).sort((a, b) => b[1] - a[1])[0];
+    if (this.count.abandoned >= 4 && top) this.report('blight', { n: this.count.abandoned, cause: WHY_TEXT[top[0]] || 'mancano le condizioni' }, 'bad');
+    this.count.abandoned = 0;
+    if (pop > 100 && s.power.shortage > 0.06) this.report('blackout', { pct: Math.round(s.power.shortage * 100) }, 'bad');
+    if (pop > 1000 && s.water.shortage > 0.25 && this.rng.chance(0.3)) this.report('thirst', { pct: Math.round(s.water.shortage * 100) }, 'bad');
+    if (s.transport.congestion > 0.4 && this.rng.chance(0.25)) this.report('jam', { min: Math.round(s.transport.avgCommute) }, 'bad');
+  }
+  keepHistory() {
+    const s = this.state, A = s.averages, v = { population: s.population, approval: s.approval, funds: Math.round(s.funds), income: Math.round(this.lastIncome), expense: Math.round(this.lastExpense), demandR: r2(s.demand.R), demandC: r2(s.demand.C), demandI: r2(s.demand.I), jobsC: s.jobs.C, jobsI: s.jobs.I, unemployment: r2(s.unemployment), pollution: r2(A.pollution), crime: r2(A.crime), value: r2(A.value), traffic: r2(s.transport.congestion * 100), power: Math.round(s.power.capacity), powerDemand: Math.round(s.power.demand), water: Math.round(s.water.supply), waste: Math.round(s.waste.produced), eq: r2(s.eq), health: r2(s.lifeExpectancy), transit: r2((s.transport.shares.bus + s.transport.shares.tram + s.transport.shares.rail + s.transport.shares.metro + s.transport.shares.ferry) * 100), tourism: s.tourism, cityValue: s.cityValue };
+    for (const k of HISTORY_KEYS) { const h = s.history[k] || (s.history[k] = []); h.push(v[k]); if (h.length > HISTORY_MAX) h.shift(); }
+  }
+
+  // --- actions the game and the interface can delegate ----------------------------------------------
+  takeLoan(a) { return eco.takeLoan(this, a); }
+  repayLoan(i) { return eco.repayLoan(this, i); }
+  answerOffer(id, yes) { return answerOffer(this, id, yes); }
+  dealQuote(side, kind, dir) { return eco.dealQuote(this, side, kind, dir); }
+  signDeal(side, kind, dir) { return eco.signDeal(this, side, kind, dir); }
+  cancelDeal(side, i) { return eco.cancelDeal(this, side, i); }
+  setTax(key, pct) {
+    const t = this.state.taxes, v = clamp(Math.round(+pct * 10) / 10 || 0, 0, 20);
+    if (key === 'R' || key === 'C' || key === 'I') { t[key] = v; if (key === 'I') for (const s of INDUSTRY_SECTORS) t.industries[s] = this.state.industries[s].tax = v; }
+    else if (key in t.industries) { t.industries[key] = this.state.industries[key].tax = v; t.I = Math.round(INDUSTRY_SECTORS.reduce((a, s) => a + t.industries[s], 0) / 1.1) / 10; } else return { ok: false, error: 'Tassa sconosciuta.' };
+    return this.refreshBudget();
+  }
+  setFunding(dept, pct) { if (!DEPTS.includes(dept)) return { ok: false, error: 'Settore sconosciuto.' }; this.state.funding[dept] = clamp(Math.round(+pct) || 0, 0, 120); this.policyChanged(); return { ok: true }; }
+  setOrdinance(id, on) { if (!(id in this.state.ordinances)) return { ok: false, error: 'Ordinanza sconosciuta.' }; this.state.ordinances[id] = !!on; this.policyChanged(); return { ok: true }; }
+  /** Recomputes the yearly projection at once, for the budget window. */
+  refreshBudget() { this.drain(eco.projectTask(this)); this.lastIncome = total(this.proj.income); this.lastExpense = total(this.proj.expense); eco.publishBudget(this); return { ok: true }; }
+  /** Called by Game after any tax, funding or ordinance change. */
+  policyChanged() { this.monthlyFactors(true); this.refreshBudget(); }
+  council() { return councilReport(this.game); }
+
+  /** Plain facts for the inspect window. rows: {label,value,tone}. */
+  describe(x, y) {
+    const { world, state } = this, rows = [], notes = [], i = world.idx(x, y), b = world.buildingAt(x, y), add = (label, value, tone) => rows.push({ label, value: String(value), tone });
+    const word = (v, a) => a[Math.min(a.length - 1, (v / 256 * a.length) | 0)];
+    if (b) {
+      const d = defOf(b.type), cap = capacityOf(b, d);
+      if (d.g) {
+        add(d.sector === 'R' ? 'Residenti' : 'Lavoratori', `${b.people || 0} su ${cap}`); add('Livello', b.level); if (b.sector) add('Settore', b.sector);
+        if (b.score !== undefined) add('Qualità del posto', `${b.score}/100`, b.score > 55 ? 'good' : b.score < 25 ? 'bad' : undefined);
+        if (b.commute !== undefined) add('Viaggio al lavoro', b.commute > 0.7 ? 'comodo' : b.commute > 0.4 ? 'accettabile' : b.commute > 0.15 ? 'lungo' : 'impossibile', b.commute < 0.25 ? 'bad' : b.commute > 0.7 ? 'good' : undefined);
+        if (b.why) notes.push(`Problema: ${WHY_TEXT[b.why]}.`); if (b.abandoned) notes.push('Edificio abbandonato: tornerà in uso se il problema si risolve.');
+      } else {
+        if (isPlant(d)) { add('Produzione', `${Math.round(b.output ?? plantOutput(this, b, d))} MW su ${d.power}`); if (d.life) add('Età', `${Math.floor(this.ageYears(b))} anni su ${d.life}`, this.ageYears(b) > d.life * 0.9 ? 'bad' : undefined); }
+        if (d.water > 0) add('Portata', `${Math.round(pumpOutput(this, b, d))} unità`); if (d.storage) add('Riserva', `${Math.round(b.stored || 0)} su ${d.storage}`);
+        if (b.type === 'g_landfill') add('Riempimento', `${Math.round((b.fill || 0) * 100)}%`, b.fill > 0.9 ? 'bad' : undefined);
+        if (d.housing) add('Residenti', `${b.people || 0} su ${d.housing}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', `${d.upkeep} ƒ`);
+      }
+      if (d.power < 0) add('Corrente', b.powered ? 'collegata' : 'assente', b.powered ? 'good' : 'bad'); if (d.water < 0) add('Acqua', b.watered ? 'collegata' : 'assente', b.watered ? 'good' : d.g ? undefined : 'bad');
+    } else if (world.zone[i] && world.zone[i] < 7) {
+      if (!world.powered[i]) notes.push('Per crescere manca la corrente.'); if (this.traffic.access[i] < 0) notes.push('Serve una strada entro tre caselle.'); if (state.demand[ZONE_SECTOR[world.zone[i]]] <= 0.02) notes.push('Al momento non c\'è domanda per questa zona.');
+    }
+    if (!world.water[i]) { const l5 = ['minimo', 'basso', 'medio', 'alto', 'altissimo']; add('Valore del terreno', word(world.value[i], l5)); add('Inquinamento', word(world.pollution[i], l5), world.pollution[i] > 100 ? 'bad' : undefined); add('Criminalità', word(world.crime[i], l5), world.crime[i] > 100 ? 'bad' : undefined); if (world.net[i] & (NET.ROAD | NET.HIGHWAY)) add('Traffico', word(world.traffic[i], ['scorrevole', 'regolare', 'intenso', 'bloccato']), world.traffic[i] > 170 ? 'bad' : undefined); }
+    return { rows, notes };
+  }
+
+  // --- persistence ---------------------------------------------------------------------------------
+  serialize() {
+    // finish the running day first, so that a save is always a clean midnight
+    while (this.inDay) this.step(1e9);
+    const T = this.traffic, keep = {}; for (const k of KEEP) keep[k] = this[k];
+    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, origins: T.origins, cum: T.cum, left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
+  }
+  restore(o) {
+    this.alloc(); if (!o) { this.onNewGame(); return; }
+    this.rng.s = o.rng >>> 0; this.know.set(o.know); Object.assign(this, structuredClone(o.keep)); this.paper.restore(structuredClone(o.paper));
+    const T = this.traffic, t = o.traffic;
+    this.findLinks(); this.drain(T.begin());                       // rebuilds graph and access
+    this.rng.s = o.rng >>> 0;
+    Object.assign(T, { tripNo: t.tripNo, offset: t.offset, ext: t.ext.slice(), month: t.month, weight: t.weight, workers: t.workers, jobTotal: t.jobTotal, carShare: t.carShare, carCost: t.carCost, transitK: t.transitK, origins: t.origins.slice(), cum: t.cum.slice() });
+    T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
+    this.dirtyUtilities = false;
+  }
+}
+const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'researchAsk', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];
+const r2 = v => Math.round(v * 100) / 100;
+const round = o => { const r = {}; for (const k in o) r[k] = Math.round(o[k]); return r; };
+const total = o => { let t = 0; for (const k in o) t += o[k]; return t; };
+const sparse = a => { const o = []; for (let i = 0; i < a.length; i++) if (a[i]) o.push(i, a[i]); return o; };
+const unsparse = (o, a) => { a.fill(0); for (let i = 0; i < o.length; i += 2) a[o[i]] = o[i + 1]; };

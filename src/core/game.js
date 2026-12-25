@@ -1,0 +1,326 @@
+// Game facade: the only object UI, renderer and simulation talk to.
+import { World } from './world.js';
+import { SIZES, DIFFICULTY, DAY_MS, SPEEDS, NET, UNDER, WATER, HAZ, ZONE, HEIGHT_SCALE, INDUSTRY_SECTORS } from './constants.js';
+import { BUILDINGS, TOOLS, ORDINANCES, DISASTERS, GROW, buildingDef } from './catalog.js';
+import { RNG } from './rng.js';
+import { Emitter } from './emitter.js';
+import { Draft, generateTerrain, normalizeTerrainOpts, recomputeSea, slopesValid } from './terrain.js';
+import { planCommand, applyDraft, revertJournal, toolLock, siteError, stageBuilding, cleanText } from './commands.js';
+import { Disasters } from './disasters.js';
+import { saveGame, loadGame } from './save.js';
+import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
+import { Sim, createInitialState } from './sim/index.js';
+
+export const UNDO_LIMIT = 60;
+const DEPT_KEYS = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks'];
+const ZONE_NAMES = ['Nessuna', 'Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'];
+const HAZ_NAMES = ['', 'Incendio', 'Macerie', 'Radiazioni', 'Allagamento', 'Sommossa', 'Nube tossica', 'Lava'];
+const pct = v => Math.round(v / 2.55);
+const nf = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+export class Game {
+  /** Internal: use Game.create or Game.load. */
+  constructor(world, state, rng) {
+    this.world = world; this.state = state; this.rng = rng;
+    this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false;
+    this.disasters = new Disasters(this);
+    this.sim = new Sim(this);
+    this.on('month', () => monthlyScenario(this));
+    this.on('day', () => this.clearUndo());
+  }
+
+  static create(opts = {}) {
+    const scenario = opts.scenario ? SCENARIOS.find(s => s.id === (opts.scenario.id ?? opts.scenario)) : null;
+    if (opts.scenario && !scenario) throw new Error('Scenario sconosciuto');
+    const o = { ...opts, ...(scenario ? { size: scenario.size, year: scenario.year, difficulty: scenario.difficulty, seed: scenario.seed, terrain: scenario.terrain, name: opts.name || scenario.city, sandbox: false } : {}) };
+    const size = SIZES[o.size] ? o.size : Object.keys(SIZES).find(k => SIZES[k] === o.size) || 'medium';
+    const seed = o.seed === undefined || o.seed === null || o.seed === '' ? 1 : typeof o.seed === 'number' ? o.seed : String(o.seed).slice(0, 40);
+    const year = Number.isInteger(o.year) ? Math.max(1900, Math.min(2300, o.year)) : 1950;
+    const terrain = normalizeTerrainOpts(o.terrain);
+    const world = new World(SIZES[size]);
+    generateTerrain(world, terrain, seed);
+    const state = createInitialState({ size, seed, year, difficulty: DIFFICULTY[o.difficulty] ? o.difficulty : 'normal', name: cleanText(o.name, 40) || 'Poggiomare', mayor: cleanText(o.mayor, 40) || 'Sindaco', terrain, sandbox: !!o.sandbox, scenario: scenario?.id ?? null });
+    state.terrain = terrain; state.size = size; state.seed = seed; state.editor = false;
+    state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
+    const game = new Game(world, state, new RNG('partita:' + seed));
+    if (scenario) setupScenario(game, scenario);
+    game.sim.onNewGame?.();
+    game.sim.recomputeUtilities?.();
+    game.clearUndo();
+    return game;
+  }
+
+  // ---------------------------------------------------------------- events
+  on(event, fn) { return this.events.on(event, fn); }
+  emit(event, payload) { this.events.emit(event, payload); }
+  toast(text, tone = 'neutral') { this.emit('toast', { text, tone }); }
+  /** Adds an entry to the news feed and emits it. */
+  news({ headline, body = '', tone = 'neutral', x, y }) {
+    const s = this.state, list = (s.news ??= []);
+    s.newsSeq = Math.max(s.newsSeq || 0, 0) + 1;
+    const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone };
+    if (Number.isFinite(x) && Number.isFinite(y)) { n.x = Math.max(0, Math.min(this.world.size - 1, x)); n.y = Math.max(0, Math.min(this.world.size - 1, y)); }
+    list.push(n); // newest last, like the newspaper
+    if (list.length > 200) list.splice(0, list.length - 200);
+    this.emit('news', n);
+    return n;
+  }
+
+  // ---------------------------------------------------------------- money
+  /** Immediate spending, recorded in the running year's books. Sandbox and editor are free. */
+  charge(amount, line = 'construction') {
+    const s = this.state;
+    if (s.sandbox || s.editor || !amount) return 0;
+    s.funds -= amount;
+    const e = s.budget?.ytd?.expense; if (e) { e[line] = (e[line] || 0) + amount; if (!e[line]) delete e[line]; }
+    this.emit('funds', s.funds);
+    return amount;
+  }
+  earn(amount, line = 'grants') {
+    const s = this.state;
+    if (s.sandbox || !amount) return 0;
+    s.funds += amount;
+    const e = s.budget?.ytd?.income; if (e) e[line] = (e[line] || 0) + amount;
+    this.emit('funds', s.funds);
+    return amount;
+  }
+
+  // ---------------------------------------------------------------- commands
+  preview(cmd) {
+    const p = planCommand(this, cmd), r = { ok: p.ok, cost: p.cost, tiles: p.tiles, error: p.ok ? null : p.error };
+    if (p.warning) r.warning = p.warning;
+    return r;
+  }
+  exec(cmd) {
+    const p = planCommand(this, cmd);
+    if (!p.ok) return { ok: false, cost: p.cost, changed: 0, error: p.error };
+    if (p.action?.query) return { ok: true, cost: 0, changed: 0, error: null, query: this.query(p.tiles[0].x, p.tiles[0].y) };
+    if (p.action?.dispatch) { this.disasters.dispatch(p.action.dispatch, p.action.x, p.action.y); return { ok: true, cost: 0, changed: 1, error: null }; }
+    const entry = { day: this.state.totalDays, cost: 0, year: this.state.year, journal: null, signs: null };
+    let changed = 1;
+    if (p.action && 'sign' in p.action) {
+      const { sign, x, y } = p.action, before = this.world.signs.map(s => ({ ...s })), at = this.world.signs.findIndex(s => s.x === x && s.y === y);
+      if (at >= 0) this.world.signs.splice(at, 1, ...(sign ? [{ x, y, text: sign }] : [])); else this.world.signs.push({ x, y, text: sign });
+      entry.signs = before; entry.signsAfter = JSON.stringify(this.world.signs);
+      this.emit('tiles', { x0: x, y0: y, x1: x, y1: y }); this.emit('signs', this.world.signs);
+    } else {
+      const s = this.state;
+      entry.journal = applyDraft(this, p.draft, { now: { built: s.totalDays, builtDay: s.totalDays } });
+      changed = entry.journal.count;
+      this.touchUtilities();
+    }
+    entry.cost = this.charge(p.cost);
+    this.undoStack.push(entry);
+    if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
+    this.emit('command', { tool: cmd.tool, cost: p.cost });
+    const r = { ok: true, cost: p.cost, changed, error: null };
+    if (p.warning) r.warning = p.warning;
+    return r;
+  }
+  /** Reverts the last command of the current day and refunds it. False when there is nothing (or it is no longer possible). */
+  undo() {
+    const e = this.undoStack.pop();
+    if (!e) return false;
+    if (e.day !== this.state.totalDays || (e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter)) {
+      this.clearUndo(); this.toast('Non si può più annullare: la città è cambiata', 'bad'); return false;
+    }
+    if (e.signs) { this.world.signs = e.signs; this.emit('signs', e.signs); this.emit('tiles', { x0: 0, y0: 0, x1: 0, y1: 0 }); }
+    if (e.cost) this.charge(-e.cost);
+    if (e.journal) this.touchUtilities();
+    return true;
+  }
+  canUndo() { const e = this.undoStack.at(-1); return !!e && e.day === this.state.totalDays; }
+  clearUndo() { this.undoStack.length = 0; }
+  /** Why a tool cannot be used right now (year, population, ordinance, uniqueness), or null. */
+  toolLock(id) { return toolLock(this, id); }
+
+  // ---------------------------------------------------------------- programmatic construction (simulation, scenarios)
+  /**
+   * Places a building without player rules on price or year. Returns it, or null when the site is not usable.
+   * Grown buildings may stand on ground with 1 step of difference; opts: level, variant, free (default true), and any extra fields.
+   */
+  addBuilding(type, x, y, opts = {}) {
+    const def = buildingDef(type), w = this.world, s = this.state;
+    if (!def || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+    const d = new Draft(w);
+    if (siteError(d, def, x, y)) return null;
+    let lo = 99, hi = 0;
+    for (let yy = y; yy < y + def.h; yy++) for (let xx = x; xx < x + def.w; xx++) { lo = Math.min(lo, w.minH(xx, yy)); hi = Math.max(hi, w.maxH(xx, yy)); }
+    if (hi - lo > 1) return null;
+    const { free = true, level = 1, variant, ...extra } = opts;
+    const cost = free ? 0 : def.cost;
+    if (cost && !s.sandbox && cost > s.funds) return null;
+    stageBuilding(d, type, x, y, def.w, def.h, { ...extra, level, ...(variant === undefined ? {} : { variant }) });
+    applyDraft(this, d, { now: { built: extra.built ?? s.totalDays, builtDay: extra.builtDay ?? s.totalDays } });
+    this.charge(cost);
+    if (!GROW[def.grow]) this.touchUtilities();
+    return d.added[0];
+  }
+  removeBuilding(id, { rubble = false } = {}) {
+    const b = this.world.buildings.get(id);
+    if (!b) return false;
+    const d = new Draft(this.world);
+    d.removeBuilding(id, rubble);
+    applyDraft(this, d);
+    if (!GROW[buildingDef(b.type)?.grow]) this.touchUtilities();
+    return true;
+  }
+  changeBuilding(b, patch) {
+    if (typeof b === 'number') b = this.world.buildings.get(b);
+    if (!b) return null;
+    Object.assign(b, patch);
+    this.emit('building', { op: 'change', b, patch });
+    return b;
+  }
+
+  // ---------------------------------------------------------------- time
+  setSpeed(v) {
+    v = Math.max(0, Math.min(3, Math.round(Number(v)) || 0));
+    if (this.state.speed !== v) { this.state.speed = v; this.emit('speed', v); }
+    if (!v) this.acc = 0;
+  }
+  touchUtilities() { this.utilDirty = true; }
+  refreshUtilities() { if (this.utilDirty) { this.utilDirty = false; this.sim.recomputeUtilities?.(); } }
+  /** Advances by real milliseconds, never working much longer than budgetMs. */
+  update(realMs, budgetMs = 6) {
+    const s = this.state, t0 = clock();
+    if (s.editor) return;
+    if (this.utilDirty) this.refreshUtilities();
+    if (s.over || !s.speed) return;
+    // a slow device or a hidden tab must not accumulate an endless backlog
+    this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
+    while (this.acc >= DAY_MS) {
+      const left = budgetMs - (clock() - t0);
+      if (left <= 0) return;
+      if (!this.sim.step(left)) return; // day still in progress: continue next frame
+      this.acc -= DAY_MS;
+      if (s.over || !s.speed) return;
+    }
+  }
+  /** Runs whole days synchronously: tests, scenario preparation, fast-forward. */
+  runDays(days) {
+    for (let k = 0; k < days && !this.state.over; k++) {
+      this.refreshUtilities();
+      while (!this.sim.step(1e9));
+    }
+  }
+
+  // ---------------------------------------------------------------- editor
+  /** Free terrain editing before the game starts. Leaving it starts the clock. */
+  setEditor(on) {
+    if (on && (this.world.buildings.size || this.state.totalDays > 0)) return false;
+    this.state.editor = !!on; this.clearUndo(); this.emit('editor', this.state.editor);
+    return true;
+  }
+  /** Rebuilds the map from new options; only while editing. */
+  regenerate(options = {}, seed = this.state.seed) {
+    if (!this.state.editor) return false;
+    const w = this.world;
+    for (const l of ['zone', 'net', 'under', 'hazard', 'hazardT']) w[l].fill(0);
+    w.signs.length = 0;
+    this.state.terrain = generateTerrain(w, { ...this.state.terrain, ...options }, seed); this.state.seed = seed;
+    this.clearUndo(); this.emit('terrain', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 }); this.emit('tiles', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 });
+    return true;
+  }
+  setSeaLevel(v) {
+    if (!this.state.editor) return false;
+    this.world.seaLevel = Math.max(0, Math.min(12, Math.round(Number(v)) || 0));
+    recomputeSea(this.world); this.clearUndo();
+    this.emit('terrain', { x0: 0, y0: 0, x1: this.world.size - 1, y1: this.world.size - 1 });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- policy
+  setTax(key, value) {
+    const t = this.state.taxes, v = Math.max(0, Math.min(20, Math.round((Number(value) || 0) * 2) / 2));
+    if (key === 'R' || key === 'C' || key === 'I') {
+      t[key] = v;
+      if (key === 'I') for (const s of INDUSTRY_SECTORS) { t.industries[s] = v; if (this.state.industries[s]) this.state.industries[s].tax = v; }
+    } else if (INDUSTRY_SECTORS.includes(key)) { t.industries[key] = v; if (this.state.industries[key]) this.state.industries[key].tax = v; } else return false;
+    this.sim.policyChanged?.();
+    this.emit('policy', { kind: 'tax', key, value: v });
+    return true;
+  }
+  setFunding(dept, value) {
+    if (!DEPT_KEYS.includes(dept) || !Number.isFinite(Number(value))) return false;
+    this.state.funding[dept] = Math.max(0, Math.min(120, Math.round(Number(value))));
+    this.sim.policyChanged?.();
+    this.emit('policy', { kind: 'funding', key: dept, value: this.state.funding[dept] });
+    return true;
+  }
+  setOrdinance(id, on) {
+    const o = ORDINANCES.find(q => q.id === id);
+    if (!o || (on && (o.year || 0) > this.state.year)) return false;
+    this.state.ordinances[id] = !!on;
+    this.sim.policyChanged?.();
+    this.emit('policy', { kind: 'ordinance', key: id, value: !!on });
+    return true;
+  }
+  takeLoan(amount) { return this.sim.takeLoan(amount); }
+  repayLoan(index) { return this.sim.repayLoan(index); }
+  answerOffer(id, accept) { return this.sim.answerOffer(id, !!accept); }
+  triggerDisaster(type, x, y) { return this.disasters.trigger(type, x, y); }
+  /** Total earthquake effect of ordinances, e.g. -0.45. */
+  quakeFactor() { let v = 0; for (const o of ORDINANCES) if (o.fx.quake && this.state.ordinances?.[o.id]) v += o.fx.quake; return v; }
+
+  // ---------------------------------------------------------------- inspect
+  query(x, y) {
+    const w = this.world;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !w.inb(x, y)) return null;
+    const i = w.idx(x, y), b = w.buildingAt(x, y), v = w.net[i], u = w.under[i], rows = [], notes = [];
+    const row = (label, value, tone = 'neutral') => rows.push({ label, value: String(value), tone });
+    const scale = (label, val, hi, badHigh = true) => { const p = pct(val), t = badHigh ? (p > hi ? 'bad' : p < hi / 2 ? 'good' : 'neutral') : p > hi ? 'good' : p < hi / 2 ? 'bad' : 'neutral'; row(label, p + '%', t); };
+    let title;
+    if (b) {
+      const def = buildingDef(b.type), n = def.w * def.h, g = GROW[def.grow];
+      title = def.name;
+      if (def.desc) notes.push(def.desc);
+      if (b.abandoned) { row('Stato', 'Abbandonato', 'bad'); }
+      if (g) {
+        row('Livello', `${b.level} di 5`);
+        row(g.sector === 'R' ? 'Residenti' : 'Posti di lavoro', `${nf(b.people || 0)} su ${nf(g.people[Math.max(0, Math.min(4, b.level - 1))] * n)}`);
+        if (b.sector) row('Settore', b.sector[0].toUpperCase() + b.sector.slice(1));
+      } else if (def.jobs) row('Addetti', nf(def.jobs));
+      if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(def.housing)}`);
+      if (def.power > 0) row('Potenza', `${nf(b.output ?? def.power)} di ${nf(def.power)} MW`, (b.output ?? def.power) >= def.power * 0.6 ? 'good' : 'bad');
+      else if (def.power < 0) row('Corrente', b.powered ? 'Allacciato' : 'Assente', b.powered ? 'good' : 'bad');
+      if (def.water < 0) row('Acqua', b.watered ? 'Allacciato' : 'Assente', b.watered ? 'good' : 'bad');
+      if (def.water > 0) row('Acqua prodotta', nf(b.output ?? def.water));
+      if (def.radius) row('Raggio di servizio', `${def.radius} caselle`);
+      if (def.upkeep) row('Mantenimento', `${nf(def.upkeep)} ƒ l'anno`);
+      const age = Math.floor(this.sim.ageYears?.(b) ?? (this.state.totalDays - (b.builtDay || 0)) / 360);
+      row('Età', age === 1 ? '1 anno' : `${age} anni`, def.life && age > def.life * 0.9 ? 'bad' : 'neutral');
+      if (def.life) row('Vita utile', `${def.life} anni`);
+      const range = w.maxH(x, y) !== w.minH(x, y);
+      if (range) notes.push('Costruito su un pendio, con fondamenta a gradoni.');
+      if (!b.powered && def.power < 0) notes.push('Senza corrente: collegalo a una centrale con linee o edifici contigui.');
+    } else if (w.water[i] === WATER.SEA) title = v & NET.BRIDGE ? 'Ponte sul mare' : 'Mare';
+    else if (w.water[i] === WATER.FRESH) title = v & NET.BRIDGE ? 'Ponte' : w.isFlat(x, y) ? 'Acqua dolce' : 'Cascata';
+    else if (v & NET.TUNNEL) title = 'Galleria';
+    else if (v & NET.RAMP) title = 'Svincolo';
+    else if (v) title = [[NET.HIGHWAY, 'Superstrada'], [NET.ROAD, 'Strada'], [NET.TRAM, 'Tram'], [NET.RAIL, 'Ferrovia'], [NET.BIKE, 'Pista ciclabile'], [NET.WIRE, 'Linea elettrica']].filter(([m]) => v & m).map(([, t]) => t).join(' e ');
+    else if (w.zone[i]) title = 'Zona ' + ZONE_NAMES[w.zone[i]].toLowerCase();
+    else title = w.trees[i] ? (w.trees[i] > 2 ? 'Bosco' : 'Alberi') : 'Terreno libero';
+    if (w.hazard[i]) { row('Emergenza', HAZ_NAMES[w.hazard[i]], 'bad'); if (w.hazard[i] === HAZ.RADIATION) notes.push('La contaminazione svanisce in molti anni; la protezione civile accelera la bonifica.'); }
+    if (w.zone[i] && b) row('Zona', ZONE_NAMES[w.zone[i]]);
+    if (w.zone[i] && !b && w.zone[i] < ZONE.PORT) row('Corrente', w.powered[i] ? 'Disponibile' : 'Assente', w.powered[i] ? 'good' : 'bad');
+    const metres = Math.round((w.elevation(x + 0.5, y + 0.5) / HEIGHT_SCALE - w.seaLevel) * 12);
+    row('Quota', metres >= 0 ? `${metres} m` : `${-metres} m sotto il mare`);
+    if (!w.water[i]) {
+      if (!v) row('Valore del terreno', pct(w.value[i]) + '%', w.value[i] > 140 ? 'good' : w.value[i] < 50 ? 'bad' : 'neutral');
+      if (v & (NET.ROAD | NET.HIGHWAY)) scale('Traffico', w.traffic[i], 60);
+      scale('Inquinamento', w.pollution[i], 40); scale('Criminalità', w.crime[i], 40);
+      if (b || w.zone[i]) { scale('Rischio incendi', w.fireRisk[i], 50); scale('Polizia', w.police[i], 50, false); scale('Pompieri', w.fire[i], 50, false); scale('Sanità', w.health[i], 50, false); scale('Istruzione', w.education[i], 50, false); }
+    }
+    if (u) row('Sottosuolo', [u & UNDER.PIPE && 'Tubature', u & UNDER.METRO && 'Metropolitana'].filter(Boolean).join(', '));
+    const sign = w.signs.find(s => s.x === x && s.y === y);
+    if (sign) notes.push(`Cartello: «${sign.text}»`);
+    return { x, y, title, rows, building: b, notes };
+  }
+
+  // ---------------------------------------------------------------- persistence
+  save() { return saveGame(this); }
+  static load(obj) { return loadGame(obj, Game); }
+}
+export { TOOLS, BUILDINGS, DISASTERS, SCENARIOS, slopesValid };

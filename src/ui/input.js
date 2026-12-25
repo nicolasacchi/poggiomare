@@ -1,0 +1,122 @@
+// Pointer, wheel and keyboard input translated into View and Game calls.
+import { TOOLS, BUILDINGS } from '../core/catalog.js';
+import { clamp } from './dom.js';
+const LONG = 480, SLOP = 9;
+/** Pure: turn a gesture into a command. */
+export function buildCmd(tool, a, b, { points, radius = 0, text } = {}) {
+  const cmd = { tool: tool.id, x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+  if (tool.mode === 'place') { const d = BUILDINGS[tool.building], o = (d.w - 1) >> 1; cmd.x0 = cmd.x1 = b.x - o; cmd.y0 = cmd.y1 = b.y - o; }
+  if (tool.mode === 'point') { cmd.x0 = b.x; cmd.y0 = b.y; }
+  if (tool.mode === 'brush') { cmd.points = points?.length ? points.map(p => ({ x: p.x, y: p.y })) : [{ x: b.x, y: b.y }]; cmd.radius = radius; }
+  if (text != null) cmd.text = text; return cmd;
+}
+/** Pure: fill gaps between two brush samples so fast strokes stay continuous. */
+export function interpolate(a, b) {
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)), out = [];
+  for (let i = 1; i <= n; i++) out.push({ x: Math.round(a.x + (b.x - a.x) * i / n), y: Math.round(a.y + (b.y - a.y) * i / n) }); return out;
+}
+/** Pure: two-finger gesture delta. */
+export function pinchDelta(p, q) {
+  const mid = a => ({ x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 }), ang = a => Math.atan2(a[1].y - a[0].y, a[1].x - a[0].x), dist = a => Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y) || 1;
+  let rot = ang(q) - ang(p); if (rot > Math.PI) rot -= 2 * Math.PI; if (rot < -Math.PI) rot += 2 * Math.PI; const m = mid(p), k = mid(q);
+  return { dx: k.x - m.x, dy: k.y - m.y, cx: k.x, cy: k.y, zoom: dist(q) / dist(p), rot };
+}
+const NAVIGATE = new Set(['query']);
+export class Input {
+  constructor(app, canvas) {
+    this.app = app; this.el = canvas; this.pts = new Map(); this.keys = new Set(); this.g = null; this.pending = null; this.kc = null; this.radius = 0; this.twist = 0; this.mouse = null; this.cleanup = [];
+    const on = (t, e, f, o) => { t.addEventListener(e, f, o); this.cleanup.push(() => t.removeEventListener(e, f, o)); };
+    on(canvas, 'pointerdown', e => this.down(e)); on(canvas, 'pointermove', e => this.move(e)); on(canvas, 'pointerup', e => this.up(e)); on(canvas, 'pointercancel', e => this.cancel(e)); on(canvas, 'lostpointercapture', e => { if (this.pts.has(e.pointerId)) this.cancel(e); });
+    on(canvas, 'pointerleave', e => { if (e.pointerType === 'mouse') { this.mouse = null; if (!this.g && !this.pending) this.show(null); } });
+    on(canvas, 'wheel', e => { e.preventDefault(); if (!this.view) return; const d = clamp(e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 300 : 1), -240, 240) * (app.settings.invertZoom ? -1 : 1); if (e.shiftKey) this.view.rotateBy(d * 0.0025); else this.view.zoomBy(Math.exp(-d * 0.0014), e.clientX, e.clientY); this.app.emit('camera', 'zoom'); }, { passive: false });
+    on(window, 'contextmenu', e => { if (!e.target.closest?.('input,.gazette')) e.preventDefault(); }); on(window, 'keydown', e => this.key(e)); on(window, 'keyup', e => this.keys.delete(e.code)); on(window, 'blur', () => { this.keys.clear(); this.reset(); });
+    on(window, 'pointermove', e => { this.edge = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; }, { passive: true }); on(document, 'mouseleave', () => { this.edge = null; });
+    for (const n of ['gesturestart', 'gesturechange', 'gestureend']) on(document, n, e => e.preventDefault(), { passive: false });
+    // A press that starts on the map must never click what opens under the finger: only a new press clears the guard.
+    on(window, 'pointerdown', e => { this.eatClick = e.pointerType !== 'mouse' && e.target === canvas; }, { capture: true }); on(window, 'click', e => { if (this.eatClick && e.detail && e.target !== canvas) { this.eatClick = false; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
+    on(document, 'touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false }); on(document, 'dblclick', e => e.preventDefault());
+    on(document, 'wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  }
+  get view() { return this.app.view; } get tool() { return this.app.tool; }
+  dispose() { this.cleanup.forEach(f => f()); this.cleanup = []; }
+  drawing(e) { return this.tool && !NAVIGATE.has(this.tool.id) && !(e.pointerType !== 'mouse' && this.app.panMode); }
+  needConfirm(type) { const c = this.app.settings.confirmBuild; return this.tool.mode !== 'point' && (c === 'always' || c === 'touch' && type !== 'mouse'); }
+  down(e) {
+    if (!this.app.playing) return; this.app.audio.start(); this.el.focus({ preventScroll: true }); try { this.el.setPointerCapture(e.pointerId); } catch { /* already released */ }
+    const p = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, id: e.pointerId, moved: false }; this.pts.set(e.pointerId, p); this.kc = null;
+    if (e.pointerType !== 'mouse' && this.pts.size === 2) { clearTimeout(this.lt); if (this.g?.kind === 'tool') this.show(this.pending?.cmd || null); this.g = { kind: 'pinch', prev: this.pair() }; this.twist = 0; return; }
+    if (this.pts.size > 1) return;
+    const tile = this.view.pick(e.clientX, e.clientY);
+    if (e.pointerType === 'mouse' && e.button !== 0 || !this.drawing(e) || !tile) { this.g = { kind: e.pointerType === 'mouse' && e.button !== 0 && (e.shiftKey || e.altKey) || e.button === 0 && e.altKey ? 'orbit' : 'pan', button: e.button, tile }; }
+    else { this.g = { kind: 'tool', a: tile, b: tile, points: [tile], type: e.pointerType }; this.preview(); }
+    if (e.pointerType !== 'mouse') this.lt = setTimeout(() => { if (p.moved || !this.pts.has(p.id) || this.pts.size > 1) return; this.g = { kind: 'done' }; this.show(this.pending?.cmd || null); if (tile) { if (this.app.settings.haptics) navigator.vibrate?.(18); this.app.query(tile.x, tile.y); } }, LONG);
+  }
+  pair() { return [...this.pts.values()].slice(0, 2).map(p => ({ x: p.x, y: p.y })); }
+  move(e) {
+    if (!this.app.playing) return; const p = this.pts.get(e.pointerId);
+    if (!p) { if (e.pointerType === 'mouse') { this.mouse = { x: e.clientX, y: e.clientY }; this.dirtyHover = true; } return; }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (!p.moved && Math.hypot(p.x - p.sx, p.y - p.sy) > (p.type === 'mouse' ? 4 : SLOP)) { p.moved = true; clearTimeout(this.lt); if (this.g?.kind === 'pan') { this.view.pan(p.x - p.sx - dx, p.y - p.sy - dy); } }
+    const g = this.g; if (!g) return;
+    if (g.kind === 'pinch') {
+      if (this.pts.size < 2) return; const now = this.pair(), d = pinchDelta(g.prev, now); g.prev = now; this.view.pan(d.dx, d.dy); if (Math.abs(d.zoom - 1) > 1e-4) this.view.zoomBy(d.zoom, d.cx, d.cy);
+      this.twist += d.rot; if (g.rot || Math.abs(this.twist) > 0.14) { this.view.rotateBy(g.rot ? d.rot : 0); g.rot = true; } this.app.emit('camera', 'pinch');
+    } else if (g.kind === 'pan') { if (p.moved) { this.view.pan(dx, dy); this.app.emit('camera', 'pan'); } }
+    else if (g.kind === 'orbit') { this.view.rotateBy(dx * 0.006); this.view.tiltBy(dy * 0.004); this.app.emit('camera', 'rotate'); }
+    else if (g.kind === 'tool' && (p.moved || p.type === 'mouse')) { const t = this.view.pick(p.x, p.y); if (t && (t.x !== g.b.x || t.y !== g.b.y)) { if (this.tool.mode === 'brush') { const seen = new Set(g.points.map(q => q.x + ',' + q.y)); for (const q of interpolate(g.b, t)) if (!seen.has(q.x + ',' + q.y)) g.points.push(q); } g.b = t; this.preview(); } }
+  }
+  up(e) {
+    const p = this.pts.get(e.pointerId); if (!p) return; this.pts.delete(e.pointerId); clearTimeout(this.lt); const g = this.g;
+    if (g?.kind === 'pinch') { if (!this.pts.size) this.g = null; else this.g = { kind: 'done' }; return; }
+    if (this.pts.size) return; this.g = null; if (!g) return;
+    if (g.kind === 'pan') { if (!p.moved && g.tile) { if (p.type === 'mouse' && g.button === 2) this.app.escape(); else if (g.button !== 1) this.app.query(g.tile.x, g.tile.y); } return; }
+    if (g.kind !== 'tool') return; const cmd = this.cmd(g);
+    if (this.needConfirm(p.type)) this.setPending(cmd); else { this.app.commit(cmd); this.dirtyHover = true; }
+  }
+  cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (!this.pts.size) { this.g = null; this.show(this.pending?.cmd || null); } }
+  reset() { this.pts.clear(); clearTimeout(this.lt); this.g = null; this.kc = null; this.setPending(null); }
+  cmd(g) { return buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius }); }
+  preview() { this.want = this.cmd(this.g); }
+  setPending(cmd) { this.pending = cmd ? { cmd } : null; this.want = undefined; this.show(cmd); this.app.palette?.confirm(this.pending); }
+  confirmPending() { const c = this.pending?.cmd; if (!c) return; if (this.app.commit(c)) this.setPending(null); else this.setPending(c); }
+  /** Evaluate a command and draw its footprint. */
+  show(cmd) {
+    if (!this.view) return; if (!cmd || !this.tool) { this.view.setCursor(null); this.app.palette?.tag(null); this.last = null; return; }
+    const r = this.app.game.preview(cmd); this.last = r; const ok = r.ok; this.view.setCursor({ tiles: r.tiles?.length ? r.tiles : [{ x: cmd.x0, y: cmd.y0, ok }], ok, tool: cmd.tool });
+    if (this.pending) this.pending.result = r; const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
+    this.app.palette?.tag(this.pending || !pos ? null : { r, cmd, x: pos.x, y: pos.y });
+  }
+  /** Once per frame. */
+  frame(dt) {
+    if (!this.app.playing) return;
+    if (this.want) { const c = this.want; this.want = undefined; if (this.g?.kind === 'tool') this.show(c); }
+    if (this.dirtyHover && this.mouse && !this.g && !this.pending) { this.dirtyHover = false; const t = this.view.pick(this.mouse.x, this.mouse.y); if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }
+    if (this.app.windows.modal) return; const k = this.keys, sp = dt * 0.85 * (k.has('ShiftLeft') || k.has('ShiftRight') ? 2.2 : 1); let dx = 0, dy = 0;
+    if (k.has('KeyA')) dx += sp; if (k.has('KeyD')) dx -= sp; if (k.has('KeyW')) dy += sp; if (k.has('KeyS')) dy -= sp;
+    if (this.app.settings.edgePan && this.edge && !this.g) { const m = 14, { x, y } = this.edge; if (x < m) dx += sp; if (x > innerWidth - m) dx -= sp; if (y < m) dy += sp; if (y > innerHeight - m) dy -= sp; }
+    if (dx || dy) { this.view.pan(dx, dy); this.app.emit('camera', 'pan'); if (this.mouse) this.dirtyHover = true; }
+    if (k.has('KeyQ')) this.view.rotateBy(-dt * 0.0017); if (k.has('KeyE')) this.view.rotateBy(dt * 0.0017); if (k.has('KeyR')) this.view.tiltBy(-dt * 0.0009); if (k.has('KeyF')) this.view.tiltBy(dt * 0.0009);
+  }
+  key(e) {
+    const app = this.app; if (!app.playing || e.defaultPrevented) return; const t = e.target, typing = t.matches?.('input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea');
+    if (e.key === 'Escape') { if (app.escape()) e.preventDefault(); return; } if (typing || app.windows.modal) return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); app.undo(); return; } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); app.quickSave(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'ShiftLeft', 'ShiftRight'].includes(e.code)) { this.keys.add(e.code); return; }
+    if (e.key.startsWith('Arrow') && (t === this.el || t === document.body)) { e.preventDefault(); this.moveKeyCursor(e); return; }
+    const onControl = t.closest?.('button,a,input'); if ((e.key === 'Enter' || e.key === ' ') && onControl) return;
+    if (e.key === 'Enter') { e.preventDefault(); this.enter(); return; }
+    if (app.shortcut(e)) e.preventDefault();
+  }
+  moveKeyCursor(e) {
+    const n = this.app.game.world.size, c = this.kc || { ...(this.view.pick(innerWidth / 2, innerHeight / 2) || { x: n >> 1, y: n >> 1 }), a: null }; const st = e.shiftKey ? 5 : 1;
+    if (this.kc) { c.x = clamp(c.x + ({ ArrowLeft: -st, ArrowRight: st }[e.key] || 0), 0, n - 1); c.y = clamp(c.y + ({ ArrowUp: -st, ArrowDown: st }[e.key] || 0), 0, n - 1); }
+    c.screen = { x: innerWidth / 2, y: innerHeight / 2 }; this.kc = c; this.view.focus(c.x + 0.5, c.y + 0.5, { animate: !this.app.settings.reducedMotion });
+    if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, c.a || c, c, { radius: this.radius })); else this.view.setCursor({ tiles: [{ x: c.x, y: c.y, ok: true }], ok: true, tool: 'query' });
+    this.app.say(`Colonna ${c.x}, riga ${c.y}${this.last?.cost ? ', ' + this.last.cost + ' fiorini' : ''}${this.last?.error ? ', ' + this.last.error : ''}`);
+  }
+  enter() {
+    if (this.pending) return this.confirmPending(); const c = this.kc; if (!c) return; if (!this.tool || NAVIGATE.has(this.tool.id)) return this.app.query(c.x, c.y);
+    if (['line', 'rect'].includes(this.tool.mode) && !c.a) { c.a = { x: c.x, y: c.y }; this.app.say('Primo angolo fissato. Muovi con le frecce e premi Invio.'); return; }
+    this.app.commit(buildCmd(this.tool, c.a || c, c, { radius: this.radius })); c.a = null;
+  }
+}

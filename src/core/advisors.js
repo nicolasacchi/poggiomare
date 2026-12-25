@@ -1,0 +1,82 @@
+// The five members of the council. Pure functions of the current state: they never invent a number.
+// portrait index follows src/ui/portraits.js: 0 accounts, 1 public works, 2 health and school, 3 land and environment, 4 safety.
+import { SECTOR_INFO } from './sim/industry.js';
+import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
+import { BUDGET_LINES } from './sim/economy.js';
+import { WHY_TEXT } from './sim/growth.js';
+import { fmt, florins, elide, dec } from './sim/util.js';
+
+export const ADVISORS = [
+  { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
+  { id: 'opere', portrait: 1, name: 'Zeno Carrubba', role: 'Opere, reti e trasporti' },
+  { id: 'cura', portrait: 2, name: 'Dott.ssa Mirella Fontanile', role: 'Salute e istruzione' },
+  { id: 'territorio', portrait: 3, name: 'Livia Ginestra', role: 'Quartieri e ambiente' },
+  { id: 'sicurezza', portrait: 4, name: 'Comandante Elmo Scoglietti', role: 'Sicurezza e soccorso' },
+];
+const cap = t => t[0].toUpperCase() + t.slice(1);
+const pct = v => `${Math.round(v * 100)}%`;
+const worst = (o, n = 1) => Object.entries(o).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
+
+/** @returns [{id,portrait,name,role,mood:-1|0|1,headline,tips:[{text,tone,priority,tool?,panel?,overlay?}]}] */
+export function councilReport(game) {
+  const sim = game.sim, s = game.state, P = s.power, W = s.water, G = s.waste, A = s.averages, T = s.transport, pop = s.population, S = sim.services;
+  const out = ADVISORS.map(a => ({ ...a, tips: [], headline: '', mood: 0 })), [conti, opere, cura, terra, sicur] = out;
+  const say = (who, priority, tone, text, extra = {}) => who.tips.push({ priority, tone, text, ...extra });
+  const spare = P.capacity - P.demand, income = sim.lastIncome || 0, expense = sim.lastExpense || 0, net = income - expense, debt = s.loans.reduce((a, l) => a + l.remaining, 0);
+
+  // --- accounts
+  if (s.commissioner) say(conti, 10, 'bad', `Il commissario resta finché il saldo non torna positivo: oggi siamo a ${florins(s.funds)}.`, { panel: 'budget' });
+  else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed} mesi. A dodici arriva il commissario.`, { panel: 'budget' });
+  if (net < 0 && pop > 100) { const [k, v] = worst(sim.proj.expense)[0] || []; const months = s.funds > 0 ? Math.floor(s.funds / (-net / 12)) : 0; say(conti, net < -income * 0.2 ? 8 : 6, 'bad', `Perdiamo ${florins(-net)} l'anno${s.funds > 0 ? ` e la cassa dura circa ${months} mesi` : ''}.${k ? ` La voce più pesante è ${BUDGET_LINES.expense[k].toLowerCase()}: ${florins(v)}.` : ''}`, { panel: 'budget' }); }
+  if (s.taxes.R > 9) say(conti, 5, 'bad', `Le tasse residenziali al ${dec(s.taxes.R)}% frenano gli arrivi: sotto il 9% la domanda respira.`, { panel: 'budget' });
+  else if (net < 0 && s.taxes.R <= 7) say(conti, 4, 'neutral', `Un punto di tassa residenziale vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno.`, { panel: 'budget' });
+  if (debt > 0) { const dear = s.loans.reduce((a, l) => l.rate > a.rate ? l : a, s.loans[0]); say(conti, s.funds > dear.remaining * 1.6 ? 5 : 1, 'neutral', s.funds > dear.remaining * 1.6 ? `Possiamo estinguere il prestito al ${dec(dear.rate)}%: mancano ${florins(dear.remaining)}.` : `Debito residuo ${florins(debt)}, merito di credito ${s.creditRating}.`, { panel: 'loans' }); }
+  if (net > 0 && s.funds > income * 1.5 && pop > 1000) say(conti, 3, 'good', `Avanzo di ${florins(net)} l'anno e ${florins(s.funds)} in cassa: è il momento di investire.`);
+  for (const [k, v] of Object.entries(s.industries)) if (v.size > 60 && v.demand < 0.6 && (s.taxes.industries[k] ?? 7) > 5) { say(conti, 3, 'neutral', `Il settore ${SECTOR_NAMES[k].toLowerCase()} soffre: una tassa più bassa salverebbe parte dei ${fmt(v.size)} posti.`, { panel: 'industry' }); break; }
+
+  // --- works, power, water, roads
+  if (P.capacity <= 0 && sim.hasZones) say(opere, 10, 'bad', 'Senza una centrale collegata alle zone non cresce nulla.', { overlay: 'power' });
+  else if (P.unserved > 0.5) say(opere, 9, 'bad', spare < 0 ? `Mancano ${fmt(-spare)} MW: la richiesta è di ${fmt(P.demand)}.` : `Ci sono ${fmt(spare)} MW liberi, ma ${fmt(P.unserved)} MW di utenze non sono collegate alla rete.`, { overlay: 'power' });
+  else if (P.demand > P.capacity * 0.88 && pop > 200) say(opere, 7, 'neutral', `Le centrali lavorano al ${pct(P.demand / P.capacity)}: serve potenza prima della prossima espansione.`, { overlay: 'power' });
+  if (sim.oldPlants > 0) say(opere, s.settings.autoReplace === false ? 8 : 4, 'bad', `${sim.oldPlants === 1 ? 'Una centrale è' : `${sim.oldPlants} centrali sono`} a fine vita.${s.settings.autoReplace === false ? ' La sostituzione automatica è spenta.' : ' Tieni da parte i fondi per la sostituzione.'}`);
+  if (W.demand > 0 && W.shortage > 0.04) say(opere, W.shortage > 0.3 ? 7 : 5, 'bad', W.supply + W.stored / 6 < W.demand ? `L'acquedotto dà ${fmt(W.supply)} unità su ${fmt(W.demand)} richieste. Le pompe rendono molto di più accanto all'acqua dolce.` : `Al ${pct(W.shortage)} dell'utenza non arrivano i tubi: servono entro tre caselle.`, { overlay: 'water' });
+  if (T.failed > 0.12 && pop > 100) say(opere, 8, 'bad', `${cap(elide(Math.round(T.failed * 100)))}% di chi lavora non trova un percorso fino a un impiego. Collega case e lavoro.`, { overlay: 'traffic' });
+  if (T.congestion > 0.3) say(opere, 6, 'bad', `Strade cariche in media al ${pct(T.congestion)}. ${s.year < 1930 ? 'Un tram o una seconda via aiuterebbero.' : 'Autobus, tram o metropolitana toglierebbero auto dagli incroci.'}`, { overlay: 'traffic' });
+  else if (T.avgCommute > 38) say(opere, 5, 'neutral', `Si impiegano ${Math.round(T.avgCommute)} minuti per andare al lavoro: avvicina le zone o migliora i mezzi.`, { overlay: 'traffic' });
+  if (G.uncollected > 5) say(opere, 7, 'bad', `${fmt(G.uncollected)} t di rifiuti al mese restano in strada: la capacità è di ${fmt(G.capacity)} t.`, { overlay: 'waste' });
+  if (!sim.linkCount && pop > 1500) say(opere, 4, 'neutral', 'Una strada fino al bordo della mappa aprirebbe commerci e contratti coi vicini.');
+
+  // --- health and school
+  if (pop > 700) {
+    if (A.health < 60) say(cura, 7, 'bad', S.healthCap <= 0 ? 'La città non ha un posto dove farsi curare.' : S.healthRatio < 0.95 ? `Le strutture curano ${fmt(S.healthCap)} persone su ${fmt(pop)}.` : 'I posti letto bastano, ma alcuni quartieri sono troppo lontani.', { overlay: 'health' });
+    if (S.schoolRatio < 0.9) say(cura, 6, 'bad', S.schoolCap <= 0 ? 'Senza una scuola l\'istruzione calerà a ogni generazione.' : `Le scuole servono ${fmt(S.schoolCap)} abitanti su ${fmt(pop)}.`, { overlay: 'education' });
+    if (pop > 8000 && S.collegeRatio < 0.5) say(cura, 4, 'neutral', `Con istruzione media ${Math.round(s.eq)} i settori avanzati esitano: un'università cambierebbe le cose.`, { overlay: 'education' });
+    if (pop > 5000 && sim.cultureReach < 0.4) say(cura, 3, 'neutral', 'Senza biblioteche e musei gli adulti dimenticano in fretta.', { overlay: 'education' });
+    if (s.lifeExpectancy > 0) say(cura, 1, 'neutral', `Aspettativa di vita: ${Math.round(s.lifeExpectancy)} anni. Istruzione media: ${Math.round(s.eq)}.`, { panel: 'population' });
+  } else if (pop > 0) say(cura, 2, 'neutral', 'Verso i settecento abitanti serviranno il primo ambulatorio e la prima scuola.');
+  for (const d of ['health', 'school', 'college', 'culture']) if (s.strikes[d]) say(cura, 9, 'bad', `Sciopero: ${DEPT_NAMES[d].toLowerCase()}. I fondi sono al ${s.funding[d]}%.`, { panel: 'budget' });
+
+  // --- land, demand, environment
+  const D = s.demand, C = s.caps, name = { R: 'case', C: 'negozi e uffici', I: 'industrie' };
+  for (const k of ['R', 'C', 'I']) if (C[k].limit && C[k].used > C[k].limit * 0.94) say(terra, 6, 'neutral', { R: 'Gli abitanti cercano svago: parchi, arena e cultura alzano il tetto della crescita.', C: 'I commerci hanno raggiunto il limite: servono collegamenti esterni o un aeroporto.', I: 'L\'industria non sa più dove spedire: servono confini collegati o un porto.' }[k]);
+  const want = Object.entries(D).sort((a, b) => b[1] - a[1])[0];
+  if (want[1] > 0.35) say(terra, pop < 200 ? 9 : 5, 'good', `C'è forte richiesta di ${name[want[0]]}. ${sim.freeLots[want[0]] < 6 ? 'I lotti liberi sono quasi finiti: apri nuove zone.' : `Restano ${sim.freeLots[want[0]]} caselle libere: controlla strada e corrente.`}`, { overlay: 'zones' });
+  const b = worst(sim.blame)[0];
+  if (sim.abandonRate > 0.03 && b) say(terra, 7, 'bad', `${cap(elide(Math.round(sim.abandonRate * 100)))}% degli edifici è vuoto. Motivo principale: ${WHY_TEXT[b[0]] || b[0]}.`, { overlay: 'growth' });
+  if (A.pollution > 45) say(terra, 6, 'bad', `L'aria nei quartieri è pesante (indice ${Math.round(A.pollution)} su 255). Alberi, depuratori e industrie più lontane aiutano.`, { overlay: 'pollution' });
+  if (A.value > 0 && pop > 300) say(terra, 1, 'neutral', `Valore medio dei terreni: ${Math.round(A.value)} su 255.`, { overlay: 'value' });
+  if (s.eq > 85 && s.year > 1975 && s.industries.siderurgia.size + s.industries.chimica.size > 200 && !s.ordinances.clean_air) say(terra, 3, 'neutral', 'I limiti alle emissioni ridurrebbero lo smog e spingerebbero l\'industria pulita.', { panel: 'ordinances' });
+
+  // --- safety
+  if (pop > 900 && A.police < 30) say(sicur, A.crime > 40 ? 7 : 4, A.crime > 40 ? 'bad' : 'neutral', `Poche pattuglie: la copertura media è al ${pct(A.police / 255)}.`, { overlay: 'police' });
+  if (A.crime > 60) say(sicur, 7, 'bad', `I reati sono in aumento (indice ${Math.round(A.crime)} su 255)${s.unemployment > 10 ? ' e la disoccupazione non aiuta' : ''}.`, { overlay: 'crime' });
+  if (pop > 400 && A.fire < 35) say(sicur, 6, 'bad', 'Molti isolati sono lontani da una caserma dei pompieri.', { overlay: 'fire' });
+  if (A.fireRisk > 80) say(sicur, 5, 'bad', s.weather.season === 'summer' ? 'Estate secca: il rischio d\'incendio è alto.' : 'Il rischio d\'incendio è alto nelle aree industriali.', { overlay: 'fireRisk' });
+  for (const d of ['police', 'fire']) if (s.strikes[d]) say(sicur, 9, 'bad', `Sciopero: ${DEPT_NAMES[d].toLowerCase()}. In caso di emergenza saremo soli.`, { panel: 'budget' });
+  if (s.disasters.length) say(sicur, 10, 'bad', 'Emergenza in corso: invia le squadre dove serve.');
+  if (pop > 15000 && !sim.services.prison && A.crime > 35) say(sicur, 4, 'neutral', 'Un penitenziario renderebbe più efficaci le stazioni di polizia.');
+
+  const calm = ['I conti sono in ordine.', 'Reti e strade reggono bene.', 'La città sta bene e studia.', 'I quartieri crescono con equilibrio.', 'Notte tranquilla, squadre pronte.'];
+  out.forEach((a, i) => { a.tips.sort((x, y) => y.priority - x.priority); a.tips = a.tips.slice(0, 5); const t = a.tips[0]; a.mood = !t || t.priority < 4 || t.tone === 'good' ? 1 : t.tone === 'bad' && t.priority >= 6 ? -1 : 0; a.headline = t && t.priority >= 3 ? t.text : calm[i]; });
+  return out;
+}

@@ -1,0 +1,77 @@
+// What the region wants from this city, and what the city wants from itself.
+import { INDUSTRY_SECTORS, DIFFICULTY } from '../constants.js';
+import { defOf, capacityOf } from './shared.js';
+import { industryClimate } from './industry.js';
+import { clamp, clamp01, lerp, curve } from './util.js';
+
+const LEISURE = { p_garden: 250, p_plaza: 450, p_big: 1500, p_zoo: 9000, p_arena: 16000, p_marina: 6000, p_beach: 3500, s_museum: 5000, s_library: 1500, r_villa: 1000, r_town: 6000, r_statue: 5000, r_obs: 9000, r_light: 9000, r_research: 6000 };
+
+export function* demandTask(sim) {
+  const { state, world } = sim, fx = sim.fx, year = state.year;
+  let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, zoo = 0, tourism = 0, culture = 0, k = 0, abandoned = 0, grown = 0;
+  const size = sim.sectorSize; for (const s of INDUSTRY_SECTORS) size[s] = 0;
+  sim.airPower = 0; sim.portPower = 0;
+  for (const b of world.buildings.values()) {
+    const d = defOf(b.type); if (!d) continue;
+    if (d.g) {
+      grown++; if (b.abandoned) { abandoned++; continue; }
+      const c = capacityOf(b, d);
+      if (d.sector === 'R') { capR += c; homes += b.people || 0; } else if (d.sector === 'C') { capC += c; filledC += b.people || 0; } else { capI += c * sim.automation; filledI += b.people || 0; if (size[b.sector] !== undefined) size[b.sector] += b.people || 0; }
+    } else {
+      if (d.housing) homes += b.people || 0;
+      S += d.jobs || 0;
+      const on = d.power >= 0 || b.powered ? 1 : 0.3;
+      if (LEISURE[b.type]) leisure += LEISURE[b.type] * on;
+      if (d.tourism) tourism += d.tourism * on;
+      if (d.service === 'culture') culture += on;
+    }
+    if ((++k & 1023) === 0) yield;
+  }
+  sim.special.power(sim);
+  const pop = homes, W = pop * sim.workShare, D = DIFFICULTY[state.difficulty].demand, links = sim.linkCount;
+  sim.cultureReach = culture * 14000 / Math.max(5000, pop);
+  sim.abandonRate = grown ? abandoned / grown : 0;
+  const ext = state.neighbors.reduce((a, nb) => a + (nb.links.road || nb.links.rail ? Math.min(nb.population * 0.05, 2500) : 0), 0);
+  // --- ceilings the player lifts with leisure, docks, runways and roads out of town
+  leisure *= sim.eff.parks;
+  const limitR = 9000 + leisure * 1.15, limitC = 3200 + links * 3500 + sim.airPower * 420 + leisure * 0.08, limitI = 4200 + links * 4200 + sim.portPower * 380;
+  state.caps.R = { limit: Math.round(limitR), used: Math.round(pop) }; state.caps.C = { limit: Math.round(limitC), used: Math.round(capC) }; state.caps.I = { limit: Math.round(limitI), used: Math.round(capI) };
+  const room = (used, lim) => clamp((lim - used) / (lim * 0.12), -0.6, 1);
+  // --- the pull of the place
+  const taxR = state.taxes.R, taxC = state.taxes.C, taxI = INDUSTRY_SECTORS.reduce((a, s) => a + (state.taxes.industries[s] ?? state.taxes.I), 0) / 11;
+  const tax = t => t <= 7 ? (7 - t) * 0.022 : -(t - 7) * 0.05 - Math.max(0, t - 11) * 0.06;
+  const mood = (state.approval - 50) / 100;
+  // growth appetite: young towns are attractive, big cities must earn it
+  const zest = lerp(0.4, 0.08, clamp01(Math.log10(Math.max(100, pop)) / 2.6 - 0.77));
+  const jobs = capC + capI + S + ext;
+  const need = share => share * (W + 60) * (1 + 0.5 * zest);
+  const wantHomes = (jobs + 160) * (1 + zest);
+  const cShare = curve([[0, 0.24], [2000, 0.3], [10000, 0.38], [40000, 0.46], [120000, 0.53], [400000, 0.58]], pop) + clamp((year - 1950) / 2000, -0.03, 0.06);
+  const climate = industryClimate(sim), iShare = curve([[0, 0.7], [2000, 0.62], [10000, 0.52], [40000, 0.44], [120000, 0.37], [400000, 0.32]], pop) * lerp(0.75, 1.15, clamp01(climate / 1.3)) - clamp((year - 1960) / 1600, 0, 0.08);
+  const svc = Math.max(0, S - W * 0.08) * 0.5;
+  const wantC = need(cShare) - svc * 0.4 + state.tourism * 0.06, wantI = need(iShare) - svc * 0.6;
+  const gap = (want, have, base) => clamp((want - have) / (base + 0.24 * Math.max(want, have)), -1, 1);
+  let R = gap(wantHomes, W, 60) + tax(taxR) * 1.5 + mood * 0.35 + fx.demandR * 2;
+  let C = gap(wantC, capC, 40) + tax(taxC) * 1.5 + mood * 0.12 + fx.demandC * 2;
+  let I = gap(wantI, capI, 50) + tax(taxI) * 1.5 + fx.demandI * 2 + (climate - 0.9) * 0.2;
+  // persistent failure to connect homes with work drives families away
+  R -= clamp((state.transport.failed || 0) - 0.12, 0, 1) * 0.7; R -= clamp(state.unemployment - 9, 0, 30) * 0.035;
+  R -= clamp01((state.averages.crime - 90) / 120) * 0.4 + clamp01((state.averages.pollution - 80) / 120) * 0.35;
+  const push = v => v > 0 ? v * D : v / D;
+  R = Math.min(push(R), room(pop, limitR)); C = Math.min(push(C), room(capC, limitC)); I = Math.min(push(I), room(capI, limitI));
+  if (state.commissioner) { R -= 0.1; C -= 0.1; I -= 0.1; }
+  const q = state.demand;
+  q.R = clamp(q.R * 0.5 + R * 0.5, -1, 1); q.C = clamp(q.C * 0.5 + C * 0.5, -1, 1); q.I = clamp(q.I * 0.5 + I * 0.5, -1, 1);
+  state.jobs.C = Math.round(capC); state.jobs.I = Math.round(capI); state.jobs.S = Math.round(S);
+  state.jobsFilled.C = Math.round(filledC); state.jobsFilled.I = Math.round(filledI);
+  for (const s of INDUSTRY_SECTORS) state.industries[s].size = Math.round(size[s]);
+  const T = state.transport, reachable = 1 - (T.failed || 0);
+  state.employed = Math.round(Math.min(W * reachable, jobs));
+  const u = W > 5 ? 100 * (1 - state.employed / W) : 0;
+  state.unemployment = clamp(state.unemployment * 0.6 + u * 0.4, 0, 100);
+  // --- visitors
+  const coast = sim.coastShare, wx = { summer: 1.35, spring: 1.05, autumn: 0.9, winter: 0.65 }[state.weather.season];
+  const pull = tourism * (0.4 + 0.6 * clamp01(state.averages.value / 130)) * clamp(1.3 - state.averages.crime / 130 - state.averages.pollution / 200, 0.2, 1.3);
+  const visitors = pull * 9 * (1 + coast) * wx * (0.5 + 0.12 * links + Math.min(1.4, sim.airPower / 40)) * Math.max(0.2, 1 + fx.tourism) * curve([[1900, 0.25], [1950, 0.6], [1990, 1], [2100, 1.3]], year);
+  state.tourism = Math.round(state.tourism * 0.6 + visitors * 0.4);
+}

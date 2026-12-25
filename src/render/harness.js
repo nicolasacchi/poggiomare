@@ -1,0 +1,12 @@
+// Developer bench: /render_harness.html?size=small&seed=3&year=2000&demo=1 (mouse: drag pan, right drag orbit, wheel zoom)
+import { View } from './index.js';
+import { Game } from '../core/game.js';
+import { buildDemoCity } from '../core/scenarios.js';
+import { BUILDINGS, GROW } from '../core/catalog.js';
+const q = new URLSearchParams(location.search), g = Game.create({ seed: +(q.get('seed') || 3), size: q.get('size') || 'small', year: +(q.get('year') || 2000), difficulty: 'easy', sandbox: true, terrain: { hills: +(q.get('hills') ?? .5), water: +(q.get('water') ?? .4), trees: +(q.get('trees') ?? .5), coast: q.get('coast') || undefined, river: +(q.get('river') ?? 1) } });
+g.state.settings.disasters = false; if (q.get('demo') !== '0') buildDemoCity(g); g.setSpeed(+(q.get('speed') ?? 1));
+const c = document.getElementById('c'), v = new View(c, g, { quality: q.get('quality') || 'high' }); window.__game = g; window.__view = v; let l = performance.now(); window.__run = true;
+const loop = t => { const d = t - l; l = t; if (window.__run) { g.update(d); v.update(d); } const s = v.stats(); document.getElementById('s').textContent = `${s.fps} fps  ${s.drawCalls} dc  ${(s.triangles / 1e6).toFixed(2)}M tri  ${s.quality}  ${s.buildings} ed.`; requestAnimationFrame(loop); }; requestAnimationFrame(loop); addEventListener('resize', () => v.resize());
+let p = null; c.addEventListener('pointerdown', e => { p = e; c.setPointerCapture(e.pointerId); }); c.addEventListener('pointermove', e => { if (!p) return; const x = e.clientX - p.clientX, y = e.clientY - p.clientY; p.buttons & 2 ? (v.rotateBy(x * .006), v.tiltBy(y * .004)) : v.pan(x, y); p = e; }); c.addEventListener('pointerup', () => { p = null; }); c.addEventListener('contextmenu', e => e.preventDefault()); c.addEventListener('wheel', e => { e.preventDefault(); v.zoomBy(Math.exp(-e.deltaY * .0014), e.clientX, e.clientY); }, { passive: false });
+window.__sheet = (kind = 'special') => { const el = document.getElementById('sheet'); el.style.display = 'flex'; el.innerHTML = ''; const add = (t, o, n) => { const f = document.createElement('figure'); f.innerHTML = `<img src="${v.thumbnail(t, o)}"><figcaption>${n}</figcaption>`; el.append(f); }; if (kind === 'special') for (const k in BUILDINGS) add(k, {}, k); else for (const s of GROW[kind].sizes) for (let e = 0; e < 4; e++) for (let L = 1; L < 6; L++) for (const vr of [s + e, s + e + 3]) add(`${kind}_${s}`, { level: L, variant: vr & 7, era: e }, `${s} e${e} L${L} v${vr & 7}`); };
+window.__ready = true;

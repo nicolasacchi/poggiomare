@@ -1,0 +1,118 @@
+// All sound is synthesised with WebAudio. Music is an original generative piece: slow modal harmony,
+// plucked strings and a soft reed, composed bar by bar from the city's mood, season of the day and tension.
+const mtof = m => 440 * 2 ** ((m - 69) / 12);
+export const MODES = {
+  bright: [0, 2, 4, 6, 7, 9, 11], warm: [0, 2, 4, 5, 7, 9, 10], calm: [0, 2, 3, 5, 7, 9, 10], tense: [0, 1, 3, 5, 7, 8, 10],
+};
+/** Pure: maps the city state to musical parameters (tested in Node). */
+export function moodOf({ approval = 60, funds = 0, disasters = 0, hour = 12, population = 0 } = {}) {
+  const night = hour < 6 || hour >= 20, tension = Math.min(1, (disasters ? 0.75 : 0) + (funds < 0 ? 0.3 : 0) + Math.max(0, 40 - approval) / 80);
+  const mode = tension > 0.55 ? 'tense' : night ? 'calm' : approval > 68 ? 'bright' : 'warm';
+  return { mode, tension, night, bpm: Math.round((night ? 62 : 76) + Math.min(14, Math.log10(population + 1) * 2.4) + tension * 16), density: Math.min(0.85, (night ? 0.32 : 0.5) + Math.log10(population + 1) * 0.045), root: night ? 50 : 52 };
+}
+/** Pure: compose one 8-step bar. rnd() in [0,1). Returns {bass, chord[], notes[{step,midi,len,vel}], next} */
+export function composeBar(mood, st, rnd) {
+  const sc = MODES[mood.mode], deg = d => mood.root + 12 * Math.floor(d / 7) + sc[((d % 7) + 7) % 7];
+  const paths = { 0: [3, 5, 1, 4], 1: [4, 6, 3], 3: [0, 4, 1], 4: [0, 5, 3], 5: [3, 1, 4], 6: [0, 5], 2: [5, 3] };
+  const chord = st.bar % 8 === 0 ? 0 : st.bar % 8 === 7 ? 4 : st.next ?? 0, opts = paths[chord];
+  const tones = [0, 2, 4, 6].map(k => chord + k), notes = []; let cur = st.last ?? chord + 9;
+  for (let i = 0; i < 8; i++) {
+    const strong = i % 4 === 0, p = strong ? mood.density + 0.25 : i % 2 ? mood.density * 0.55 : mood.density; if (rnd() > p) continue;
+    if (strong) { const goal = tones.map(t => t + 7).reduce((a, b) => (Math.abs(b - cur) < Math.abs(a - cur) ? b : a)); cur = goal; }
+    else cur += [-2, -1, -1, 1, 1, 2][Math.floor(rnd() * 6)];
+    if (cur > 17) cur -= 3; if (cur < 6) cur += 3;
+    notes.push({ step: i, midi: deg(cur), len: strong ? 2 : 1, vel: strong ? 0.9 : 0.55 + rnd() * 0.25 });
+  }
+  return { bass: deg(chord) - 12, chord: tones.map(deg), notes, next: opts[Math.floor(rnd() * opts.length)], last: cur };
+}
+export class AudioEngine {
+  constructor(settings) { this.set = settings; this.ctx = null; this.mood = moodOf(); this.comp = { bar: 0 }; this.lastPlay = {}; this.hour = 12; this.env = { city: 0, sea: 0.4, rain: 0, wind: 0.2, alarm: 0 }; }
+  /** Must be called from a user gesture. */
+  start() {
+    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const c = this.ctx = new AC({ latencyHint: 'balanced' }); const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    this.master = g(0); const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; this.master.connect(comp).connect(c.destination);
+    this.bus = { music: g(0), sfx: g(0), amb: g(0) }; for (const k in this.bus) this.bus[k].connect(this.master);
+    // procedural room: decaying noise impulse
+    const len = c.sampleRate * 2.2, ir = c.createBuffer(2, len, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3.2; }
+    this.verb = c.createConvolver(); this.verb.buffer = ir; const wet = g(0.35); this.verb.connect(wet).connect(this.bus.music);
+    const nb = c.createBuffer(1, c.sampleRate * 3, c.sampleRate), nd = nb.getChannelData(0); let b = 0; for (let i = 0; i < nd.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); nd[i] = b * 6; } this.noise = nb;
+    this.layers = { sea: this.noiseLayer(420, 'lowpass', 0.11, 0.5), city: this.noiseLayer(190, 'lowpass', 0.05, 0.15), rain: this.noiseLayer(3200, 'highpass', 0.4, 0.05), wind: this.noiseLayer(620, 'bandpass', 0.07, 0.7) };
+    this.apply(); this.nextBar = c.currentTime + 0.4; this.timer = setInterval(() => this.tick(), 250);
+    document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume()).catch(() => {}));
+  }
+  noiseLayer(freq, type, lfoHz, depth) {
+    const c = this.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), swell = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+    src.buffer = this.noise; src.loop = true; f.type = type; f.frequency.value = freq; g.gain.value = 0; swell.gain.value = 1 - depth / 2; lfo.frequency.value = lfoHz; lg.gain.value = depth / 2;
+    lfo.connect(lg).connect(swell.gain); src.connect(f).connect(swell).connect(g).connect(this.bus.amb); src.start(); lfo.start(); return g;
+  }
+  apply() {
+    if (!this.ctx) return; const t = this.ctx.currentTime, s = this.set, r = (p, v) => p.gain.setTargetAtTime(v, t, 0.15);
+    r(this.master, s.muted ? 0 : s.master); r(this.bus.music, s.music * 0.75); r(this.bus.sfx, s.sfx); r(this.bus.amb, s.ambience * 0.8);
+  }
+  /** Follow the city: called about once a second. */
+  follow(state, hour) {
+    this.hour = hour ?? this.hour; if (!state) return;
+    this.mood = moodOf({ approval: state.approval, funds: state.funds, disasters: state.disasters?.length, population: state.population, hour: this.hour });
+    const w = state.weather || {}, e = this.env; e.city = Math.min(1, Math.log10((state.population || 0) + 1) / 5.2) * (this.mood.night ? 0.45 : 1);
+    e.rain = w.type === 'storm' ? 0.9 : w.type === 'rain' ? 0.55 : 0; e.wind = Math.min(1, w.wind || 0.2);
+    if (!this.ctx) return; const t = this.ctx.currentTime; for (const [k, v] of [['sea', 0.16], ['city', e.city * 0.3], ['rain', e.rain * 0.05], ['wind', e.wind * 0.12]]) this.layers[k].gain.setTargetAtTime(v, t, 1.5);
+    if (Math.random() < 0.16 && !this.mood.tension) this.mood.night ? this.cricket() : this.bird();
+    if (w.type === 'storm' && Math.random() < 0.08) this.play('thunder');
+  }
+  tick() {
+    const c = this.ctx; if (!c || c.state !== 'running') return; if (this.nextBar < c.currentTime) this.nextBar = c.currentTime + 0.1;
+    if (this.nextBar - c.currentTime > 0.8 || this.set.muted || !this.set.music) return;
+    const m = this.mood, step = 60 / m.bpm / 2, t = this.nextBar, b = composeBar(m, this.comp, Math.random); this.comp = { bar: this.comp.bar + 1, next: b.next, last: b.last };
+    const rest = this.comp.bar % 24 > 20; // breathing space between phrases
+    this.pad(b.chord, t, step * 8.4, rest ? 0.02 : 0.034);
+    if (!rest) {
+      this.pluck(b.bass, t, 0.3, 1.8); this.pluck(b.bass + 7, t + step * 4, 0.16, 1.3); if (m.tension > 0.5) for (let i = 0; i < 8; i += 2) this.pluck(b.bass, t + i * step, 0.14, 0.3);
+      if (!m.night) [0, 1, 2, 1].forEach((k, i) => this.pluck(b.chord[k] + 12, t + (i * 2 + 1) * step, 0.075, 0.8));
+      const reed = Math.floor(this.comp.bar / 8) % 3 === 1; for (const n of b.notes) { const at = t + n.step * step + Math.random() * 0.012; reed ? this.reed(n.midi, at, n.len * step * 1.1, n.vel * 0.05) : this.pluck(n.midi, at, n.vel * 0.17, 1.5); }
+    }
+    this.nextBar += step * 8;
+  }
+  env1(t, peak, dur, atk = 0.005) { const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + atk); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); return g; }
+  osc(type, f, t, dur, dest, detune = 0) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = detune; o.connect(dest); o.start(t); o.stop(t + dur + 0.05); return o; }
+  pluck(midi, t, vel, dur) { const f = mtof(midi), g = this.env1(t, vel, dur), lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(9000, f * 7), t); lp.frequency.exponentialRampToValueAtTime(f * 1.4, t + dur * 0.5); lp.connect(g); g.connect(this.bus.music); g.connect(this.verb); this.osc('triangle', f, t, dur, lp); this.osc('sawtooth', f, t, dur * 0.5, lp, 4); }
+  pad(ns, t, dur, vel) { const lp = this.ctx.createBiquadFilter(), g = this.ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 900 - this.mood.tension * 300; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + dur * 0.35); g.gain.linearRampToValueAtTime(0, t + dur); lp.connect(g); g.connect(this.verb); g.connect(this.bus.music); for (const n of ns) { this.osc('sawtooth', mtof(n), t, dur, lp, -6); this.osc('triangle', mtof(n), t, dur, lp, 6); } }
+  reed(midi, t, dur, vel) { const f = mtof(midi), g = this.ctx.createGain(), bp = this.ctx.createBiquadFilter(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.06); g.gain.setValueAtTime(vel, t + dur * 0.7); g.gain.linearRampToValueAtTime(0, t + dur + 0.08); bp.type = 'lowpass'; bp.frequency.value = f * 3.5; bp.connect(g); g.connect(this.bus.music); g.connect(this.verb); const o = this.osc('square', f, t, dur + 0.1, bp), v = this.ctx.createOscillator(), vg = this.ctx.createGain(); v.frequency.value = 5; vg.gain.value = 7; v.connect(vg).connect(o.detune); v.start(t); v.stop(t + dur + 0.2); }
+  bird() { const t = this.ctx.currentTime + Math.random(), base = 2300 + Math.random() * 1500; for (let i = 0; i < 2 + Math.random() * 4; i++) { const g = this.env1(t + i * 0.13, 0.018, 0.1); g.connect(this.bus.amb); const o = this.osc('sine', base, t + i * 0.13, 0.1, g); o.frequency.exponentialRampToValueAtTime(base * (0.75 + Math.random() * 0.6), t + i * 0.13 + 0.09); } }
+  cricket() { const t = this.ctx.currentTime + Math.random(); for (let i = 0; i < 6; i++) { const g = this.env1(t + i * 0.055, 0.008, 0.04); g.connect(this.bus.amb); this.osc('sine', 4300, t + i * 0.055, 0.04, g); } }
+  burst(t, dur, freq, vel, type = 'lowpass', q = 0.8) { const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.env1(t, vel, dur); src.buffer = this.noise; f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q; src.connect(f).connect(g).connect(this.bus.sfx); src.start(t, Math.random() * 2, dur + 0.05); return f; }
+  tone(f, t, dur, vel, type = 'sine', to) { const g = this.env1(t, vel, dur); g.connect(this.bus.sfx); const o = this.osc(type, f, t, dur, g); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur); }
+  play(name) {
+    const c = this.ctx; if (!c || c.state !== 'running' || this.set.muted || !this.set.sfx) return;
+    const t = c.currentTime; if (t - (this.lastPlay[name] ?? -1) < 0.05) return; this.lastPlay[name] = t;
+    const T = (...a) => this.tone(...a), N = (...a) => this.burst(...a);
+    switch (name) {
+      case 'tap': T(620, t, 0.05, 0.1, 'triangle', 480); break;
+      case 'paper': N(t, 0.16, 2600, 0.14, 'bandpass', 0.7); N(t + 0.07, 0.1, 4200, 0.07, 'bandpass'); break;
+      case 'build': N(t, 0.09, 700, 0.5); T(150, t, 0.13, 0.35, 'sine', 70); T(780, t + 0.05, 0.12, 0.07, 'triangle'); break;
+      case 'road': N(t, 0.22, 520, 0.4); T(105, t, 0.2, 0.25, 'sine', 60); break;
+      case 'zone': T(392, t, 0.12, 0.1, 'triangle'); T(523, t + 0.06, 0.14, 0.1, 'triangle'); break;
+      case 'wire': T(1200, t, 0.09, 0.06, 'square', 640); T(1500, t + 0.05, 0.07, 0.04, 'square', 900); break;
+      case 'water': for (let i = 0; i < 4; i++) T(420 + Math.random() * 500, t + i * 0.05, 0.08, 0.1, 'sine', 900 + Math.random() * 300); break;
+      case 'tree': N(t, 0.2, 3400, 0.16, 'bandpass'); N(t + 0.08, 0.2, 2400, 0.12, 'bandpass'); break;
+      case 'terrain': N(t, 0.35, 260, 0.75); break;
+      case 'demolish': N(t, 0.5, 900, 0.65).frequency.exponentialRampToValueAtTime(110, t + 0.45); T(82, t, 0.35, 0.4, 'sine', 38); break;
+      case 'error': T(196, t, 0.13, 0.16, 'triangle'); T(165, t + 0.1, 0.18, 0.16, 'triangle'); break;
+      case 'undo': T(520, t, 0.08, 0.1, 'triangle', 380); T(390, t + 0.07, 0.1, 0.1, 'triangle', 290); break;
+      case 'coin': T(1180, t, 0.1, 0.09); T(1570, t + 0.07, 0.25, 0.09); break;
+      case 'good': [523, 659, 784].forEach((f, i) => T(f, t + i * 0.09, 0.35, 0.11, 'triangle')); break;
+      case 'bad': [330, 311, 247].forEach((f, i) => T(f, t + i * 0.12, 0.35, 0.12, 'triangle')); break;
+      case 'fanfare': [392, 523, 587, 784, 1047].forEach((f, i) => { T(f, t + i * 0.12, 0.6, 0.12, 'triangle'); T(f / 2, t + i * 0.12, 0.6, 0.07, 'sawtooth'); }); break;
+      case 'bell': [880, 1320, 1864, 2637].forEach((f, i) => T(f, t, 1.6 - i * 0.3, 0.08 / (i + 1))); break;
+      case 'alarm': for (let i = 0; i < 3; i++) { T(440, t + i * 0.5, 0.26, 0.14, 'sawtooth', 660); T(660, t + i * 0.5 + 0.25, 0.25, 0.14, 'sawtooth', 440); } break;
+      case 'boom': N(t, 1.6, 420, 1).frequency.exponentialRampToValueAtTime(50, t + 1.4); T(58, t, 1.2, 0.6, 'sine', 26); break;
+      case 'thunder': N(t, 2.2, 260, 0.5).frequency.exponentialRampToValueAtTime(60, t + 2); break;
+      case 'shutter': N(t, 0.04, 5000, 0.25, 'highpass'); N(t + 0.09, 0.05, 3800, 0.2, 'highpass'); break;
+    }
+  }
+}
+export function soundForTool(t) {
+  if (!t) return 'tap'; if (t.group === 'zone') return 'zone'; if (t.group === 'bulldoze') return 'demolish'; if (t.id === 'tree') return 'tree'; if (t.id === 'water' || t.id === 'pipe') return 'water';
+  if (t.group === 'terrain') return 'terrain'; if (t.id === 'wire') return 'wire'; return t.mode === 'line' ? 'road' : 'build';
+}

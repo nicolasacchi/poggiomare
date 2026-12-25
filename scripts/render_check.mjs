@@ -1,0 +1,16 @@
+// node scripts/render_check.mjs <port> : behaviour checks of the View in a real browser
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1000, height: 700 } }); const errs = []; p.on('pageerror', e => errs.push(String(e.stack).slice(0, 400))); p.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text().slice(0, 400)); });
+await p.goto(`http://localhost:${process.argv[2]}/render_harness.html?size=small&seed=3`); await p.waitForFunction('window.__ready', null, { timeout: 60000 }); await p.waitForTimeout(3000);
+const R = await p.evaluate(async () => {
+  const v = __view, g = __game, w = g.world, wait = t => new Promise(r => setTimeout(r, t)), out = {}; g.setSpeed(0); v.setCursor({ tiles: [{ x: 1, y: 1, ok: true }], ok: true, tool: 'road' });
+  let bad = 0, n = 0; for (const [yaw, pitch] of [[.785, .86], [2.4, .6], [4, 1.3]]) { v.rig.goal.yaw = yaw; v.rig.goal.pitch = pitch; await wait(900); for (let k = 0; k < 60; k++) { const x = Math.floor(v.rig.tx - 7 + Math.random() * 14), y = Math.floor(v.rig.tz - 7 + Math.random() * 14); if (!w.inb(x, y)) continue; const s = v.worldToScreen(x + .5, y + .5); if (s.x < 0 || s.y < 0 || s.x > 1000 || s.y > 700) continue; n++; const q = v.pick(s.x, s.y); if (!q || Math.abs(q.x - x) > 0 || Math.abs(q.y - y) > 0) bad++; } } out.pick = { n, bad };
+  const b = [...w.buildings.values()].find(q => q.h === 3 && q.w === 3); v.focus(b.x + 1.5, b.y + 1.5, { animate: false, dist: 20 }); v.setCursor(null); await wait(300); const s = v.worldToScreen(b.x + 1.5, b.y + 1.5, .4), q = v.pick(s.x, s.y); out.pickBuilding = q && w.buildingAt(q.x, q.y)?.id === b.id;
+  out.sky = v.pick(5, 5) === null || 'hit'; out.quad = v.getViewQuad(); const t = performance.now(); for (let i = 0; i < 100; i++) v.pick(300 + i, 300); out.pickMs = (performance.now() - t) / 100;
+  const T = performance.now(), th = v.thumbnail('p_zoo'); out.thumb = [th.length > 3000, Math.round(performance.now() - T)]; out.shot = v.screenshot().length > 50000;
+  const ext = v.renderer.getContext().getExtension('WEBGL_lose_context'); ext.loseContext(); await wait(500); out.lost = v.lost; ext.restoreContext(); await wait(1500); out.restored = !v.lost; const c2 = document.createElement('canvas'); const px = new Uint8Array(4), gl = v.renderer.getContext(); v.render(); gl.readPixels(500, 350, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); out.afterRestore = [...px];
+  const m0 = { ...v.renderer.info.memory }; for (let i = 0; i < 3; i++) { v.setGame(g); await wait(700); } out.mem = [m0, { ...v.renderer.info.memory }];
+  for (const l of ['low', 'medium', 'high', 'auto']) { v.setQuality(l); await wait(300); (out.q ??= []).push([l, v.stats().quality, v.stats().pixelRatio]); }
+  return out; });
+console.log(JSON.stringify(R, null, 1)); await p.screenshot({ path: 'shots/restored.png' });
+const D = await p.evaluate(async () => { __run = false; await new Promise(r => setTimeout(r, 100)); __view.dispose(); return { ...__view.renderer.info.memory }; }); console.log('dispose', D, 'errors', errs); await b.close();

@@ -1,0 +1,31 @@
+// Orbiting perspective rig: smoothed targets, glide after a pan, zoom towards the pointer, soft bounds.
+import { PerspectiveCamera, Vector3 } from 'three';
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+export class Rig {
+  constructor(size, heightAt) { this.cam = new PerspectiveCamera(30, 1, .5, 900); this.heightAt = heightAt; this.w = this.h = 1; this.vx = this.vz = 0; this.lastPan = 0; this.now = 0; this.calm = false; this.reset(size); }
+  reset(size) { this.size = size; this.minD = 7; this.goal = { x: size / 2, z: size / 2, d: size * .62, yaw: Math.PI / 4, pitch: .86 }; this.cur = { ...this.goal }; this.ty = this.heightAt(size / 2, size / 2); this.shake = 0; this.vx = this.vz = 0; this.apply(); }
+  get maxD() { return this.size * 2.1 * Math.max(1, .95 / this.cam.aspect); }
+  get dist() { return this.cur.d; } get tx() { return this.cur.x; } get tz() { return this.cur.z; }
+  resize(w, h) { this.w = w; this.h = h; this.cam.aspect = w / h; this.cam.fov = w < h ? 38 : 30; this.cam.updateProjectionMatrix(); this.apply(); }
+  perPx() { return 2 * this.cur.d * Math.tan(this.cam.fov * Math.PI / 360) / this.h; }
+  _move(dx, dz) { const g = this.goal, m = 3; g.x = cl(g.x + dx, -m, this.size + m); g.z = cl(g.z + dz, -m, this.size + m); }
+  pan(dx, dy) { const k = this.perPx(), c = Math.cos(this.cur.yaw), s = Math.sin(this.cur.yaw), a = -dx * k, b = -dy * k / Math.max(.45, Math.sin(this.cur.pitch)); const X = a * c + b * s, Z = -a * s + b * c; this._move(X, Z); const t = this.now - this.lastPan; if (t > 120) this.vx = this.vz = 0; const q = Math.max(8, Math.min(40, t || 16)); this.vx = this.vx * .55 + X / q * .45; this.vz = this.vz * .55 + Z / q * .45; this.lastPan = this.now; this.anim = null; }
+  // ground point under a pixel, on the horizontal plane at the target height
+  plane(cx, cy, st = this.goal) { const f = Math.tan(this.cam.fov * Math.PI / 360), nx = (cx / this.w * 2 - 1) * f * this.cam.aspect, ny = (1 - cy / this.h * 2) * f, sp = Math.sin(st.pitch), cp = Math.cos(st.pitch); const dy = -sp + ny * cp, fz = cp + ny * sp; if (dy > -.05) return null; const t = st.d * sp / -dy, lx = nx * t, lz = fz * t - st.d * cp, c = Math.cos(st.yaw), s = Math.sin(st.yaw); return [st.x + lx * c - lz * s, st.z - lx * s - lz * c]; }
+  zoomBy(f, cx = this.w / 2, cy = this.h / 2) { const g = this.goal, a = this.plane(cx, cy); g.d = cl(g.d / f, this.minD, this.maxD); const b = this.plane(cx, cy); if (a && b) this._move(a[0] - b[0], a[1] - b[1]); this.anim = null; }
+  rotateBy(r) { this.goal.yaw += r; }
+  tiltBy(r) { this.goal.pitch = cl(this.goal.pitch + r, .42, 1.45); }
+  rotateStep(s) { const q = Math.PI / 2; this.goal.yaw = (Math.round((this.goal.yaw - Math.PI / 4) / q) + s) * q + Math.PI / 4; }
+  focus(x, z, { animate = true, dist } = {}) { this.goal.x = x; this.goal.z = z; if (dist) this.goal.d = cl(dist, this.minD, this.maxD); else if (this.goal.d > this.size * .6) this.goal.d = this.size * .4; this.vx = this.vz = 0; if (!animate) { Object.assign(this.cur, this.goal); this.ty = this.heightAt(x, z); this.apply(); } }
+  kick(a) { this.shake = Math.max(this.shake, a); }
+  update(dt) {
+    const ms = dt * 1000; this.now += ms; const g = this.goal, c = this.cur; if (!this.calm && this.now - this.lastPan > 24 && (this.vx || this.vz)) { const k = Math.exp(-dt * 6.5); this._move(this.vx * ms * k, this.vz * ms * k); this.vx *= k; this.vz *= k; if (Math.hypot(this.vx, this.vz) < 1e-5 * c.d) this.vx = this.vz = 0; }
+    const e = 1 - Math.exp(-dt * 15), r = 1 - Math.exp(-dt * 10); let m = 0; for (const [k, s] of [['x', e], ['z', e], ['d', r], ['yaw', r], ['pitch', r]]) { const d = g[k] - c[k]; m = Math.max(m, Math.abs(d) / (k === 'd' ? c.d : 1)); c[k] += d * s; } if (m < 1e-5) Object.assign(c, g);
+    const ty = this.heightAt(c.x, c.z); this.ty += (ty - this.ty) * (1 - Math.exp(-dt * 5)); this.shake *= Math.exp(-dt * 1.1); if (this.shake < .002) this.shake = 0; this.apply(); return m;
+  }
+  apply() {
+    const c = this.cur, sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), k = this.cam; let x = c.x, y = this.ty, z = c.z; if (this.shake && !this.calm) { const t = this.now * .03, a = this.shake * c.d * .012; x += Math.sin(t * 1.7) * a; y += Math.sin(t * 2.3) * a * .6; z += Math.cos(t * 1.3) * a; }
+    k.position.set(x + Math.sin(c.yaw) * cp * c.d, y + sp * c.d, z + Math.cos(c.yaw) * cp * c.d); k.lookAt(_t.set(x, y, z)); k.near = Math.max(.3, c.d * .12); k.far = c.d * 3 + this.size * 3; k.updateProjectionMatrix(); k.updateMatrixWorld(true);
+  }
+}
+const _t = new Vector3();
