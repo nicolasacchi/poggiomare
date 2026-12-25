@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { StubGame } from './sim_stub.js';
 import { agePlants, plantOutput } from '../src/core/sim/power.js';
-import { pumpOutput } from '../src/core/sim/water.js';
+import { pumpOutput, waterTask } from '../src/core/sim/water.js';
 import { wasteTask } from '../src/core/sim/waste.js';
 import { NET } from '../src/core/constants.js';
 
@@ -42,8 +42,8 @@ describe('water', () => {
   it('yields less in a drought', () => { g.state.weather.wetness = 0.9; const wet = pumpOutput(g.sim, pump); g.state.weather.wetness = 0.1; expect(pumpOutput(g.sim, pump)).toBeLessThan(wet * 0.75); });
   it('stops without electricity', () => { pump.powered = false; expect(pumpOutput(g.sim, pump)).toBe(0); });
   it('stores surplus in towers and spends it in need', () => {
-    const t = g.addBuilding('w_tower', 12, 3); for (let k = 0; k < 20; k++) g.sim.recomputeUtilities(); const full = t.stored; expect(full).toBeGreaterThan(5);
-    pump.powered = false; g.removeBuilding([...g.world.buildings.values()].find(b => b.type === 'pp_gas').id); g.sim.recomputeUtilities(); expect(home.watered).toBe(true); expect(t.stored).toBeLessThan(full);
+    const t = g.addBuilding('w_tower', 12, 3); for (let k = 0; k < 20; k++) { g.sim.recomputeUtilities(); g.sim.drain(waterTask(g.sim)); } const full = t.stored; expect(full).toBeGreaterThan(5);
+    pump.powered = false; g.removeBuilding([...g.world.buildings.values()].find(b => b.type === 'pp_gas').id); g.sim.recomputeUtilities(); expect(t.stored).toBe(full); g.sim.drain(waterTask(g.sim)); expect(home.watered).toBe(true); expect(t.stored).toBeLessThan(full);
   });
 });
 

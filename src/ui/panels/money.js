@@ -2,7 +2,7 @@
 import { h, fmt, money as ƒ, signed, slider, toggle, btn, roving } from '../dom.js';
 import { dataTable } from '../charts.js';
 import { sum, netYear, annuity } from '../economy.js';
-import { ORDINANCES, DISASTERS } from '../../core/catalog.js';
+import { ORDINANCES } from '../../core/catalog.js';
 import { INDUSTRY_SECTORS } from '../../core/constants.js';
 import { BUDGET_LINES } from '../../core/sim/economy.js';
 import { DEPTS, DEPT_NAMES, SECTOR_NAMES } from '../../core/sim/state.js';
@@ -10,7 +10,7 @@ export const tabset = (tabs, cur, onPick) => { const el = h('div', { class: 'tab
 export const statBox = items => h('div', { class: 'stats' }, items.filter(Boolean).map(([k, v, tone]) => h('div', null, h('small', null, k), h('b', { class: tone ? 'tone-' + tone : '' }, v))));
 const forecast = (cost, income, pop) => { const th = pop / 1000, v = Math.round(((income || 0) - (cost || 0)) * th); return v === 0 && !(income || cost) ? 'gratis' : `${signed(v)}/anno`; };
 export function money(app) {
-  app.names = { disasters: DISASTERS }; const W = app.windows, G = () => app.game, S = () => app.game.state;
+  const W = app.windows, G = () => app.game, S = () => app.game.state;
   const links = () => h('div', { class: 'actions left' }, btn('Tasse', () => W.show('taxes')), btn('Prestiti', () => W.show('loans')), btn('Ordinanze', () => W.show('ordinances')));
   W.define('budget', {
     title: 'Bilancio comunale', icon: 'coins', width: 600, live: 'month',
@@ -44,7 +44,7 @@ export function money(app) {
   W.define('ordinances', {
     title: 'Ordinanze', icon: 'scroll', width: 560, live: 'year',
     build(b) {
-      const st = S(), tot = h('p', { class: 'note', 'aria-live': 'polite' }), upd = () => { let n = 0, c = 0; for (const o of ORDINANCES) if (S().ordinances[o.id]) { n += ((o.income || 0) - (o.cost || 0)) * S().population / 1000; c++; } tot.textContent = `${c} in vigore, effetto sui conti ${signed(n)} l’anno.`; }; upd(); b.append(tot);
+      const st = S(), tot = h('p', { class: 'note', 'aria-live': 'polite' }), upd = () => { let n = 0, c = 0; for (const o of ORDINANCES) if (S().ordinances[o.id]) { n += ((o.income || 0) - (o.cost || 0)) * S().population / 1000; c++; } tot.textContent = c ? `${c} in vigore, effetto sui conti ${signed(n)} l’anno.` : 'Nessuna ordinanza in vigore.'; }; upd(); b.append(tot);
       for (const g of [...new Set(ORDINANCES.map(o => o.group))]) b.append(h('h3', { class: 'sec' }, g), h('div', null, ORDINANCES.filter(o => o.group === g).map(o => { const lock = !st.sandbox && (o.year || 0) > st.year; return toggle({ label: o.name, desc: lock ? `Disponibile dal ${o.year}` : o.desc, value: st.ordinances[o.id], disabled: lock, extra: h('small', null, forecast(o.cost, o.income, st.population)), onChange: (v, inp) => { const r = G().setOrdinance(o.id, v); if (r === false || r?.ok === false) { inp.checked = !v; app.toast({ text: r?.error || 'Ordinanza non applicabile ora.', tone: 'warn' }); } else app.audio.play('paper'); upd(); } }); })));
     },
   });

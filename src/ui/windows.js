@@ -1,16 +1,19 @@
 // Window manager: draggable paper sheets on desktop, bottom sheets on phones, modal dialogs with focus trap.
 import { h, add, focusables, isPhone, clamp, nextId } from './dom.js';
 import { icon } from './icons.js';
+const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.childNodes].every((n, i) => n.isEqualNode(b.childNodes[i])) && (q => [...a.querySelectorAll('input')].every((n, i) => n.value === q[i].value && n.checked === q[i].checked))(b.querySelectorAll('input'));
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
-    addEventListener('resize', () => { for (const w of this.open.values()) this.place(w); });
+    addEventListener('resize', () => { this.app.fit?.(); for (const w of this.open.values()) this.place(w); });
   }
+  /** The registers live in their own file, fetched when idle or at the first request. */
+  load() { return this.loading ||= this.loader().catch(e => { this.loading = null; console.warn('registri non caricati', e); this.app.toast({ text: 'Non riesco ad aprire i registri: controlla la connessione.', tone: 'bad' }); throw e; }); }
   define(id, def) { this.defs.set(id, def); }
   toggle(id, arg) { return this.open.has(id) && !arg ? this.close(id) : this.show(id, arg); }
   /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
   show(id, arg, inline) {
-    const def = inline || this.defs.get(id); if (!def) return null;
+    const def = inline || this.defs.get(id); if (!def) { if (!this.loaded) this.load().then(() => { this.loaded = true; if (this.defs.has(id)) this.show(id, arg); }, () => {}); return null; }
     if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);
     const tid = nextId('wt'), title = h('h2', { id: tid }, def.title), body = h('div', { class: 'win-body' }); body.append = (...k) => add(body, k); // nested arrays and false are welcome in build()
@@ -19,15 +22,16 @@ export class Windows {
     const w = { id, def, el, body, title, arg, from: document.activeElement };
     if (def.modal) { w.scrim = h('div', { class: 'scrim', onpointerdown: () => { if (!def.locked && !def.sticky) this.close(id); } }); this.root.append(w.scrim); }
     this.root.append(el); this.open.set(id, w); this.drag(w);
-    el.addEventListener('pointerdown', () => this.front(w));
+    el.addEventListener('pointerdown', () => { this.front(w); w.press = true; const free = () => { removeEventListener('pointerup', free, true); removeEventListener('pointercancel', free, true); setTimeout(() => { w.press = false; if (w.late && this.open.get(id) === w) { w.late = false; if (def.refresh) def.refresh(w); else this.render(w, true); } }, 60); }; addEventListener('pointerup', free, true); addEventListener('pointercancel', free, true); });
     el.addEventListener('keydown', e => this.keys(e, w));
     this.render(w); this.front(w); this.place(w);
     (el.querySelector('[data-autofocus]') || el).focus({ preventScroll: true });
     this.app.audio?.play('paper'); this.app.emit('window', { id, open: true }); return w;
   }
-  render(w) {
+  render(w, gentle = false) {
     const top = w.body.scrollTop, key = document.activeElement && w.body.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.id : null;
-    w.body.replaceChildren(); w.def.build(w.body, w.arg, w); w.body.scrollTop = top;
+    // built aside first: an unchanged sheet keeps its nodes, so a finger already on a button never loses it
+    const next = h('div'); next.append = (...k) => add(next, k); w.def.build(next, w.arg, w); if (gentle && same(next, w.body)) return; w.body.replaceChildren(...next.childNodes); w.body.scrollTop = top;
     if (key) w.body.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
   keys(e, w) {
@@ -41,7 +45,7 @@ export class Windows {
   front(w) { if (w.scrim) w.scrim.style.zIndex = ++this.z; w.el.style.zIndex = ++this.z; }
   place(w) {
     const { el, def, id } = w; if (isPhone() || def.modal) { el.style.left = el.style.top = ''; return; }
-    const r = el.getBoundingClientRect(), k = this.app.settings.uiScale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
+    const r = el.getBoundingClientRect(), k = this.app.scale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
     const n = [...this.open.keys()].indexOf(id), p = this.pos.get(id) || { x: 28 + n * 34, y: 104 + n * 26 };
     el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 76, Math.max(76, H - bh - 24)) + 'px';
   }
@@ -49,7 +53,7 @@ export class Windows {
     const head = w.el.querySelector('.win-head'); let s0 = null;
     head.addEventListener('pointerdown', e => {
       if (e.target.closest('button') || w.def.modal && !isPhone()) return;
-      const k = this.app.settings.uiScale || 1; s0 = { x: e.clientX, y: e.clientY, l: parseFloat(w.el.style.left) || 0, t: parseFloat(w.el.style.top) || 0, k, sheet: isPhone() }; head.setPointerCapture(e.pointerId);
+      const k = this.app.scale || 1; s0 = { x: e.clientX, y: e.clientY, l: parseFloat(w.el.style.left) || 0, t: parseFloat(w.el.style.top) || 0, k, sheet: isPhone() }; head.setPointerCapture(e.pointerId);
     });
     head.addEventListener('pointermove', e => {
       if (!s0) return; const dx = (e.clientX - s0.x) / s0.k, dy = (e.clientY - s0.y) / s0.k;
@@ -73,7 +77,7 @@ export class Windows {
     for (const w of this.open.values()) {
       if (w.def.live !== when) continue;
       const a = document.activeElement; if (w.body.contains(a) && a.matches('input[type=range]:active,input[type=text],select,textarea')) continue;
-      if (w.def.refresh) w.def.refresh(w); else this.render(w);
+      if (w.press) { w.late = true; continue; } if (w.def.refresh) w.def.refresh(w); else this.render(w, true);
     }
   }
   confirm({ title, text, ok = 'Conferma', cancel = 'Annulla', danger, input, icon: ic }) {

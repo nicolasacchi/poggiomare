@@ -6,17 +6,17 @@ import { buildModel } from './models.js';
 
 const _v = new Vector4(), _c = new Color();
 export class Movers {
-  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; scene.add(this.mesh); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; }
+  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; scene.add(this.mesh); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; this.on = []; this.lift = []; }
   geo(k) {
-    let g = this.geos.get(k); if (g !== undefined) return g; const src = MOVE[k] ? moveGeometry(k) : buildModel(k.slice(4), 2, 1, 1, false), M = this.mesh, nv = src.attributes.position.count, ni = src.index.count;
+    let g = this.geos.get(k); if (g !== undefined) return g; const src = MOVE[k] ? moveGeometry(k) : buildModel(k.slice(4), 2, 1, 1, 1), M = this.mesh, nv = src.attributes.position.count, ni = src.index.count;
     if (M._geometryInitialized && (nv > M.unusedVertexCount || ni > M.unusedIndexCount)) M.setGeometrySize(M.geometry.attributes.position.count * 2 + nv, M.geometry.index.count * 2 + ni); g = M.addGeometry(src); src.dispose(); this.geos.set(k, g); return g;
   }
   get(k, tint = 0xffffff) {
     const f = this.free.get(k); let id; if (f && f.length) { id = f.pop(); this.mesh.setVisibleAt(id, true); } else { const g = this.geo(k), M = this.mesh; if (M.instanceCount >= M.maxInstanceCount) M.setInstanceCount(Math.ceil(M.maxInstanceCount * 1.8)); id = M.addInstance(g); this.kind[id] = k; }
-    this.live++; this.tint(id, tint); return id;
+    this.live++; this.on[id] = 1; this.lift[id] = 0; this.tint(id, tint); return id;
   }
   tint(id, c) { _c.setHex(c, ''); this.mesh.setColorAt(id, _v.set((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255, 1)); }
-  put(id) { if (id === undefined || id === null || id < 0) return; const k = this.kind[id]; let f = this.free.get(k); if (!f) this.free.set(k, f = []); f.push(id); this.mesh.setVisibleAt(id, false); this.live--; }
+  put(id) { if (id === undefined || id === null || id < 0) return; const k = this.kind[id]; let f = this.free.get(k); if (!f) this.free.set(k, f = []); if (!this.on[id]) return; this.on[id] = 0; f.push(id); this.mesh.setVisibleAt(id, false); this.live--; }
   set(id, x, y, z, yaw = 0, pitch = 0, roll = 0, sx = 1, sy = sx, sz = sx) {
     const t = this.mesh._matricesTexture, a = t.image.data, o = id * 16, cz = Math.cos(roll), s = Math.sin(roll), cx = Math.cos(pitch), n = -Math.sin(pitch), cy = Math.cos(yaw), q = Math.sin(yaw);
     let p = s * n; a[o] = (cz * cy + p * q) * sx; a[o + 1] = s * cx * sx; a[o + 2] = (-cz * q + p * cy) * sx; p = cz * n; a[o + 4] = (-s * cy + p * q) * sy; a[o + 5] = cz * cx * sy; a[o + 6] = (s * q + p * cy) * sy; a[o + 8] = cx * q * sz; a[o + 9] = -n * sz; a[o + 10] = cx * cy * sz; a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1; t.needsUpdate = true;

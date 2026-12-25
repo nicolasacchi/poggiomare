@@ -14,6 +14,12 @@ const REACH = 3;             // tiles between a lot and its nearest street or st
 const TRIPS_PER_DAY = 20, WORK_DAYS = 26;
 const CAP_ROAD = 950, CAP_HWY = 4200;
 
+// One number per tile for everything that opens or closes a way; false when any has changed since the last look.
+function sameWays(sign, net, under, water, hazard) {
+  let same = true;
+  for (let i = 0; i < sign.length; i++) { const h = hazard[i], c = net[i] | (under[i] & UNDER.METRO ? 1024 : 0) | (water[i] ? 2048 : 0) | (h && h !== 6 ? 4096 : 0); if (sign[i] !== c) { sign[i] = c; same = false; } }
+  return same;
+}
 export class Traffic {
   constructor(sim) {
     this.sim = sim; const N = this.N = sim.n * sim.n; this.n = sim.n;
@@ -28,6 +34,7 @@ export class Traffic {
     this.dist = new Uint16Array(N * MODES); this.gen = new Uint32Array(N * MODES); this.par = new Int32Array(N * MODES);
     this.done = new Uint32Array(N * MODES); this.g = 0;
     this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(POOL); this.val = new Int32Array(POOL); this.top = 0;
+    this.sign = new Uint16Array(N); this.stops = []; this.era = -1; // what the graph was built from
     this.q = new Int32Array(N); this.free = new Uint8Array(N);
     this.origins = []; this.cum = []; 
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
@@ -35,12 +42,18 @@ export class Traffic {
   }
   resetStats() { this.stat = { trips: 0, cost: 0, isolated: 0, jobless: 0, external: 0, modes: new Float64Array(MODES) }; }
 
-  // Rebuild the graph and this month's workforce and job offers.
-  *begin() {
-    const { sim, n, N, mask, board, access, q } = this, { world, state } = sim, { net, under, bld, water } = world;
-    const T = sim.eff.transport;
-    mask.fill(0); board.fill(0); this.link.fill(0); this.axis.fill(0); access.fill(-1); this.jobs.fill(0); this.sink.fill(0); this.flow.fill(0); this.foot.fill(0);
-    yield;
+  // Streets, tracks, tunnels, stops and the nearest door of every lot. Checked daily, rebuilt only when something changed,
+  // so that a new street opens its lots the next morning.
+  *graph() {
+    const { sim, n, N, mask, board, access, q, sign, stops } = this, { world, state } = sim, { net, under, water } = world;
+    const T = sim.eff.transport, era = (T > 0 ? 1 : 0) + (state.year >= 1970 ? 2 : 0);
+    let same = this.era === era, k = 0; this.era = era;
+    if (!sameWays(sign, net, under, water, world.hazard)) same = false;
+    for (const b of world.buildings.values()) if (defOf(b.type)?.cat === 'transport' && b.powered && !b.abandoned) { if (stops[k] !== b.id) { stops[k] = b.id; same = false; } k++; }
+    if (stops.length !== k) { stops.length = k; same = false; }
+    if (same) return;
+    this.era = -1; yield;                                          // an interrupted rebuild must not pass for a finished one
+    mask.fill(0); board.fill(0); this.link.fill(0); this.axis.fill(0); access.fill(-1);
     for (let i = 0; i < N; i++) {
       const v = net[i]; let m = 0;
       if (v & DOORS) m |= 1 << WALK;
@@ -99,7 +112,13 @@ export class Traffic {
       }
       from = to; to = tail;
     }
-    yield;
+    this.era = era;
+  }
+  // This month's workforce and job offers.
+  *begin() {
+    yield* this.graph();
+    const { sim, N } = this, { world, state } = sim, T = sim.eff.transport;
+    this.jobs.fill(0); this.sink.fill(0); this.flow.fill(0); this.foot.fill(0); yield;
     this.origins.length = this.cum.length = 0;
     let workers = 0, jobs = 0, k = 0; const share = sim.workShare;
     for (const b of world.buildings.values()) {
@@ -194,7 +213,7 @@ export class Traffic {
       let step;
       switch (m) {
         case WALK: step = 30; break;
-        case ROAD: step = cc * (goal ? 0.6 : 1) * (1 + 2.6 * jam * jam) | 0; break;
+        case ROAD: step = cc * (goal ? 0.45 : 1) * (1 + 2.6 * jam * jam) | 0; break;
         case HWY: step = 4 + (8 * jam * jam | 0); break;
         case BUS: step = 11 * (1 + 1.2 * jam * jam) | 0; break;
         case TRAM: step = 7; break;
@@ -271,10 +290,14 @@ export class Traffic {
       if ((k & 1) === 1) yield;
     }
   }
-  district(a, m, S) {
+  // Share of the jobs around a tile that found a worker last month (0..1); an empty district has nothing against it.
+  /** New positions opened since the last count: the next employer looks at a district that is already a little emptier. */
+  opened(i, jobs) { if (!this.cj) return; const n = this.n, c = ((i / n / 8) | 0) * Math.ceil(n / 8) + ((i % n) / 8 | 0); this.cj[c] += jobs; this.cl[c] += jobs; }
+  labour(i) { const m = Math.ceil(this.n / 8); return this.cj ? this.district(i, m, 8, 1) : 1; }
+  district(a, m, S, none = 0) {
     const n = this.n, cx = ((a % n) / S) | 0, cy = ((a / n) / S) | 0; let j = 0, l = 0;
     for (let y = Math.max(0, cy - 1); y <= Math.min(m - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(m - 1, cx + 1); x++) { j += this.cj[y * m + x]; l += this.cl[y * m + x]; }
-    return j > 0 ? clamp01(1 - l / j) : 0;
+    return j > 60 || (j > 0 && !none) ? clamp01(1 - l / j) : none;
   }
   *commit() {
     const { sim, N, flow, stat } = this, { world, state } = sim, { traffic, net } = world;
@@ -299,7 +322,7 @@ export class Traffic {
     yield;
     for (const b of world.buildings.values()) {
       const d = defOf(b.type); if (!d || (d.sector !== 'C' && d.sector !== 'I')) continue;
-      const a = this.accessOf(b), f = a >= 0 && this.jobs[a] > 0 ? this.district(a, m, S) : 0;
+      const a = this.accessOf(b), f = a >= 0 ? this.district(a, m, S) : 0;
       b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
     }
     if (stat.trips) {
@@ -307,6 +330,7 @@ export class Traffic {
       for (let m = 0; m < MODES; m++) if (ok) sh[MODE_NAMES[m]] += stat.modes[m] / ok;
       T.avgCommute = ok ? stat.cost / ok / 10 : 0; T.failed = stat.isolated / stat.trips; T.jobless = stat.jobless / stat.trips; T.external = stat.external * this.weight;
     } else { T.avgCommute = T.failed = T.jobless = T.external = 0; for (const k in T.shares) T.shares[k] = 0; }
+    state.averages.traffic = cnt ? sum / cnt : 0; state.averages.commute = T.avgCommute;
     T.congestion = cnt ? sum / cnt / 255 : 0; T.roadTiles = cnt; T.riders = ok ? (T.shares.bus + T.shares.tram + T.shares.rail + T.shares.metro + T.shares.ferry) * ok * this.weight : 0;
   }
 }

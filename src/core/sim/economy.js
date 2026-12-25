@@ -8,8 +8,10 @@ import { clamp, clamp01, curve, florins, dec } from './util.js';
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
   income: { taxR: 'Tasse residenziali', taxC: 'Tasse commerciali', taxI: 'Tasse industriali', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi' },
-  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', construction: 'Costruzioni' },
+  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', construction: 'Costruzioni' },
 };
+// In a big city everything costs more, from rents to wages: up to this share on top of running costs (four thousand to a hundred thousand residents).
+const LIVING = { easy: 0.6, normal: 0.95, hard: 1.1 };
 const RATINGS = [['AAA', 3], ['AA', 3.6], ['A', 4.4], ['BBB', 5.5], ['BB', 7.2], ['B', 9.5], ['C', 12.5]];
 const deptOf = d => d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', reward: 'parks', habitat: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat];
 
@@ -49,7 +51,9 @@ export function* projectTask(sim) {
   exp.transport += (road * 0.42 + hwy * 1.6 + rail * 0.6 + tram * 0.7 + bike * 0.12 + metro * 1.4) * state.funding.transport / 100;
   exp.energy += wire * 0.03; exp.water += pipe * 0.04;
   const pop = state.population, th = pop / 1000;
-  exp.admin = 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.07 + Math.max(0, pop - 40000) * 0.05;
+  let running = 0; for (const key of [...DEPTS, 'energy', 'water', 'waste']) running += exp[key];
+  exp.living = running * (LIVING[state.difficulty] ?? LIVING.normal) * clamp01(Math.log10(Math.max(1, pop / 4000)) / 1.4);
+  exp.admin = 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) { inc.ordinances += (o.income || 0) * th; exp.ordinances += (o.cost || 0) * th; }
   if (state.ordinances.tourist_tax) inc.ordinances += state.tourism * 0.05;
   inc.fares = (state.transport.riders || 0) * 0.055 * (state.ordinances.free_transit ? 0 : 1);
@@ -142,7 +146,7 @@ export const dealInfo = kind => DEAL[kind];
 export function dealQuote(sim, side, kind, dir) {
   const { state } = sim, nb = state.neighbors[side], D = DEAL[kind];
   if (!nb || !D || (dir !== 'buy' && dir !== 'sell')) return { ok: false, error: 'Accordo sconosciuto.' };
-  const linked = kind === 'waste' ? nb.links.road || nb.links.rail : nb.links[D.link];
+  const linked = kind === 'waste' ? nb.links.trade.road || nb.links.trade.rail : nb.links[D.link];
   if (!linked) return { ok: false, error: { wire: 'Serve una linea elettrica fino al confine.', pipe: 'Serve una tubatura fino al confine.', road: 'Serve una strada fino al confine.' }[D.link] };
   if (nb.deals.some(d => d.kind === kind)) return { ok: false, error: `Con ${nb.name} c'è già un contratto di questo tipo.` };
   const R = state[kind];
@@ -171,7 +175,7 @@ export function dealsMonth(sim) {
   for (const nb of state.neighbors) {
     nb.population = Math.round(nb.population * (1.0007 + (sim.rng.next() - 0.45) * 0.0016));
     for (let i = nb.deals.length - 1; i >= 0; i--) {
-      const d = nb.deals[i], linked = d.kind === 'waste' ? nb.links.road || nb.links.rail : nb.links[DEAL[d.kind].link];
+      const d = nb.deals[i], linked = d.kind === 'waste' ? nb.links.trade.road || nb.links.trade.rail : nb.links[DEAL[d.kind].link];
       d.months--;
       if (!linked) d.ok = false;
       if (!d.ok) {

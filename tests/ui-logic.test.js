@@ -1,15 +1,18 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { TOOLS, ORDINANCES, BUILDINGS } from '../src/core/catalog.js';
 import { World } from '../src/core/world.js';
-import { buildCmd, interpolate, pinchDelta } from '../src/ui/input.js';
+import { buildCmd, interpolate, pinchDelta, edgePush, dockEnds } from '../src/ui/input.js';
 import { GROUPS, toolsOf, lockReason, toolFacts, toolDesc, costLabel } from '../src/ui/catalogue.js';
 import { niceTicks, thin } from '../src/ui/charts.js';
 import { cleanText, compact, money, signed } from '../src/ui/dom.js';
-import { parseImport, wrapExport, sanitizeSettings, safeThumb, fileSlug, describe as describeSave, DEFAULTS } from '../src/ui/store.js';
+import { parseImport, wrapExport, sanitizeSettings, safeThumb, fileSlug, describe as describeSave, DEFAULTS, cityKey, stale } from '../src/ui/store.js';
 import { netYear, annuity, sum } from '../src/ui/economy.js';
 import { moodOf, composeBar, MODES } from '../src/audio/audio.js';
 import { toolIcon, iconNames } from '../src/ui/icons.js';
 import { seedFrom, suggestName } from '../src/ui/title.js';
+import { pickNotices, NEWS_GAP } from '../src/ui/notices.js';
+import { softHeights } from '../src/ui/mapdraw.js';
+import { dealName } from '../src/ui/panels/city.js';
 import { createInitialState } from '../src/core/sim/state.js';
 
 let game, bars;
@@ -62,4 +65,36 @@ describe('musica generativa', () => {
   it('segue l’umore della città', () => { expect(moodOf({ approval: 80 }).mode).toBe('bright'); expect(moodOf({ approval: 80, hour: 23 }).mode).toBe('calm'); expect(moodOf({ disasters: 1 }).mode).toBe('tense'); expect(moodOf({ disasters: 1 }).bpm).toBeGreaterThan(moodOf({}).bpm); });
   it('resta nella scala e nel registro', () => { const m = moodOf({ approval: 75, hour: 12 }); for (const b of bars) for (const n of b.notes) { expect(MODES[m.mode]).toContain((((n.midi - m.root) % 12) + 12) % 12); expect(n.midi).toBeGreaterThan(48); expect(n.midi).toBeLessThan(96); } });
   it('non ripete sempre la stessa battuta', () => expect(new Set(bars.map(b => JSON.stringify(b.notes))).size).toBeGreaterThan(40));
+});
+
+describe('avvisi', () => {
+  let news, unlocks, prizes, fire;
+  beforeEach(() => {
+    news = { kind: 'news', text: 'Protesta', tone: 'bad', x: 4, y: 4 }; fire = { kind: 'disaster', text: 'Incendio!', tone: 'bad', x: 1, y: 2 };
+    unlocks = ['Tram', 'Metro', 'Diga'].map(n => ({ kind: 'unlock', text: 'Novità: ' + n, name: n, x: 3, y: 3 })); prizes = ['Uno', 'Due'].map(n => ({ kind: 'achievement', text: n, name: n }));
+  });
+  it('riunisce in un biglietto le novità dello stesso istante', () => { const r = pickNotices(unlocks); expect(r).toHaveLength(1); expect(r[0].text).toBe('Novità: Tram, Metro e Diga'); expect(r[0].x).toBeUndefined(); });
+  it('riunisce i traguardi', () => expect(pickNotices(prizes)[0].text).toBe('Traguardi raggiunti: Uno e Due'));
+  it('l’allarme zittisce il resto', () => expect(pickNotices([...unlocks, news, fire]).map(n => n.kind)).toEqual(['disaster']));
+  it('i titoli non si accavallano', () => { expect(pickNotices([news, news], { now: 1e6 })).toHaveLength(1); expect(pickNotices([news], { now: 1e6, lastNews: 1e6 - NEWS_GAP / 4 })).toEqual([]); });
+  it('tace con gli avvisi spenti o una finestra aperta, ma non sugli allarmi', () => { expect(pickNotices([news], { muted: true })).toEqual([]); expect(pickNotices([news], { busy: true })).toEqual([]); expect(pickNotices([fire], { muted: true, busy: true })).toHaveLength(1); });
+  it('una notizia lieta e senza luogo resta sul giornale', () => expect(pickNotices([{ kind: 'news', text: 'Festa', tone: 'good' }])).toEqual([]));
+});
+describe('bordi, copie e contratti', () => {
+  const box = { l: 0, r: 400, t: 100, b: 800 };
+  it('spinge la mappa solo vicino al bordo', () => { expect(edgePush(200, 400, box)).toEqual({ x: 0, y: 0 }); expect(edgePush(2, 400, box).x).toBeGreaterThan(0.9); expect(edgePush(399, 400, box).x).toBeLessThan(-0.9); expect(edgePush(200, 90, box).y).toBe(1); });
+  it('due città con lo stesso nome non dividono le copie', () => { expect(cityKey({ cityId: 'a1', name: 'X', seed: 1 })).not.toBe(cityKey({ cityId: 'b2', name: 'X', seed: 1 })); expect(cityKey({ name: 'Età d’oro', seed: 7 })).toMatch(/^[\w-]+$/); });
+  it('scarta solo le copie automatiche più vecchie', () => { const l = [{ id: 'm', auto: false }, ...Array.from({ length: 14 }, (_, i) => ({ id: 'a' + i, auto: true }))]; expect(stale(l)).toEqual(['a12', 'a13']); });
+  it('i rifiuti non si comprano', () => { expect(dealName('buy', 'waste')).toBe('Affida i tuoi rifiuti'); expect(dealName('sell', 'waste')).toBe('Accogli i loro rifiuti'); expect(dealName('buy', 'power')).toMatch(/^Compra /); });
+  it('i primi cassetti sono quelli del primo giorno', () => expect(GROUPS.slice(0, 5).map(g => g.id)).toEqual(['zone', 'transport', 'power', 'water', 'bulldoze']));
+  it('spiega perché i soccorsi non partono', () => { game.disasters = { capacity: () => 0 }; expect(lockReason(TOOLS.dispatch_fire, game)).toMatch(/caserma/); game.disasters = { capacity: () => 2 }; expect(lockReason(TOOLS.dispatch_fire, game)).toBeNull(); });
+  it('il rilievo disegnato non ha gradini e conserva i piani', () => { const S = 9, step = Float32Array.from({ length: S * S }, (_, i) => (i % S < 4 ? 0 : 4)), r = softHeights(step, S); expect(r[4 * S + 4] - r[4 * S + 3]).toBeLessThan(2); expect([...softHeights(new Float32Array(81).fill(3), S)].every(v => Math.abs(v - 3) < 1e-5)).toBe(true); });
+});
+
+describe('linee che partono da un edificio', () => {
+  let plant, line;
+  beforeEach(() => { plant = (x, y) => x >= 10 && x < 14 && y >= 10 && y < 14; line = (tool, x0, y0, x1, y1) => dockEnds({ tool, x0, y0, x1, y1 }, plant); });
+  it('partono dalla prima casella libera', () => { expect(line('wire', 11, 11, 4, 11)).toMatchObject({ x0: 9, y0: 11, x1: 4, y1: 11 }); expect(line('road', 20, 12, 12, 12)).toMatchObject({ x0: 20, x1: 14 }); });
+  it('restano come sono se il tratto è tutto sull’edificio', () => expect(line('wire', 11, 11, 13, 13)).toMatchObject({ x0: 11, y0: 11, x1: 13, y1: 13 }));
+  it('non toccano linee libere né tubature, che passano sotto', () => { expect(line('wire', 1, 1, 5, 1)).toMatchObject({ x0: 1, x1: 5 }); expect(line('pipe', 11, 11, 4, 11)).toMatchObject({ x0: 11 }); });
 });

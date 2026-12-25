@@ -2,6 +2,7 @@
 import { UNDER, WATER } from '../constants.js';
 import { defOf, occupancy } from './shared.js';
 import { clamp, clamp01 } from './util.js';
+import { floodAll } from './power.js';
 
 const REACH = 3;
 
@@ -25,66 +26,79 @@ export function waterNeed(sim, b, d) {
   return -d.water * load * summer * Math.max(0.3, 1 + sim.fx.water);
 }
 
-export function* waterTask(sim) {
-  const { world, state, game } = sim, n = sim.n, N = n * n, { under, bld, watered } = world;
-  const comp = sim.pComp, q = sim.queue, dist = sim.mark;
-  comp.fill(0); dist.fill(0); yield;
-  const seeds = sim.pSeeds; seeds.length = 0;
-  const own = sim.wOwn; own.clear();                                // footprint tiles of pumps and towers conduct
+function samePipes(cond, under, own) { let same = true; for (let i = 0; i < cond.length; i++) { const c = under[i] & UNDER.PIPE || own[i] ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
+function widen(n, comp, q, k, to, tail) {
+  for (; k < to; k++) {
+    const i = q[k], x = i % n, y = (i / n) | 0, c = comp[i];
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(n - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(n - 1, x + 1); xx++) { const j = yy * n + xx; if (!comp[j]) { comp[j] = c; q[tail++] = j; } }
+  }
+  return tail;
+}
+// The network that serves a building: the first of its tiles within reach of a pipe.
+function mainOf(b, comp, n) { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const c = comp[y * n + x]; if (c) return c; } return 0; }
+function sumThirst(sim, comp, dem) { let t = 0; for (const b of sim.world.buildings.values()) { const d = defOf(b.type); if (d && d.water < 0) { const w = waterNeed(sim, b, d); dem[mainOf(b, comp, sim.n)] += w; t += w; } } return t; }
+// Shortages hit a stable, spread-out subset of buildings (low pressure), not random flicker.
+function openTaps(sim, comp, ratio) {
+  const { world, game, n } = sim; let unserved = 0;
+  for (const b of world.buildings.values()) {
+    const d = defOf(b.type); if (!d) continue;
+    const c = mainOf(b, comp, n), ok = c > 0 && (ratio[c] >= 0.999 || (d.cat === 'service' ? ratio[c] > 0.15 : ((b.x * 73 + b.y * 151) % 97) / 97 < ratio[c] - 0.02));
+    if (!ok && d.water < 0) unserved += waterNeed(sim, b, d);
+    if (!!b.watered !== ok) { b.watered = ok; game.changeBuilding(b, { watered: ok }); }
+  }
+  return unserved;
+}
+function markWet(sim, comp, wet) {
+  const { bld, watered, buildings } = sim.world;
+  for (let i = 0; i < watered.length; i++) { const id = bld[i]; let v = wet[comp[i]]; if (id) { const b = buildings.get(id); v = b && b.watered ? 1 : 0; } watered[i] = v; }
+}
+// Pipes, pumps and towers that touch, plus the land they serve. Rebuilt only when one of them has changed.
+function* waterGrid(sim, seeds) {
+  const { under } = sim.world, n = sim.n, G = sim.mains, { comp, q, cond, from } = G, own = sim.mark;
+  own.fill(0);                                                     // footprint tiles of pumps and towers conduct
+  let same = G.ready && from.length === seeds.length / 3;
+  for (let s = 0; s < seeds.length; s += 3) {
+    if (from[s / 3] !== seeds[s]) { same = false; from[s / 3] = seeds[s]; }
+    const b = seeds[s + 2]; if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) own[y * n + x] = 1;
+  }
+  from.length = seeds.length / 3;
+  if (samePipes(cond, under, own) && same) return;
+  G.ready = false; comp.fill(0); yield;
+  let [nc, tail] = yield* floodAll(n, from, G);
+  yield;
+  // grow the served area three tiles around every wet tile, nearest network wins
+  let first = 0, to = tail;
+  for (let r = 1; r <= REACH; r++) {
+    for (let k = first; k < to; k += 4000) { tail = widen(n, comp, q, k, Math.min(to, k + 4000), tail); yield; }
+    first = to; to = tail;
+  }
+  G.nc = nc; G.ready = true;
+}
+
+// move = false: a mere refresh after an edit, during which no time passes and towers neither fill nor empty.
+export function* waterTask(sim, move = true) {
+  const { world, state } = sim, n = sim.n, G = sim.mains, comp = G.comp;
+  const seeds = sim.pSeeds; seeds.length = 0;                      // [tile, flow, building] triples
   for (const b of world.buildings.values()) {
     const d = defOf(b.type);
     if (!d || d.cat !== 'water' || b.type === 'w_treat') continue;
-    const out = d.water > 0 ? pumpOutput(sim, b, d) : 0;
-    b.output = out;
-    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) own.add(y * n + x);
-    seeds.push(b.y * n + b.x, out, b.id);
+    b.output = d.water > 0 ? pumpOutput(sim, b, d) : 0;
+    seeds.push(b.y * n + b.x, b.output, b);
   }
   const imports = sim.dealFlow('water', 'buy');
-  for (let s = 0; s < 4; s++) if (imports[s] > 0 && sim.linkTile.pipe[s] >= 0) seeds.push(sim.linkTile.pipe[s], imports[s], 0);
+  for (let s = 0; s < 4; s++) if (imports[s] > 0 && sim.linkTile.pipe[s] >= 0) seeds.push(sim.linkTile.pipe[s], imports[s], null);
+  yield* waterGrid(sim, seeds);
   yield;
-  const sup = sim.cA, dem = sim.cB, start = sim.cC, stored = sim.cD, room = sim.cE;
-  sup.length = dem.length = start.length = stored.length = room.length = 0;
-  sup.push(0); dem.push(0); start.push(0); stored.push(0); room.push(0);
-  let nc = 0, tail = 0, supply = 0;
-  const wet = i => (under[i] & UNDER.PIPE) !== 0 || own.has(i);
+  const nc = G.nc, sup = sim.cA, dem = sim.cB, stored = sim.cD, room = sim.cE;
+  sup.length = dem.length = stored.length = room.length = 0;
+  for (let c = 0; c <= nc; c++) { sup.push(0); dem.push(0); stored.push(0); room.push(0); }
+  let supply = 0;
   for (let s = 0; s < seeds.length; s += 3) {
-    const i0 = seeds[s]; let c = comp[i0];
-    if (!c) {
-      c = ++nc; sup.push(0); dem.push(0); stored.push(0); room.push(0); start.push(tail);
-      comp[i0] = c; q[tail] = i0;
-      let head = tail++;
-      while (head < tail) {
-        const i = q[head++], x = i % n;
-        if (x > 0 && !comp[i - 1] && wet(i - 1)) { comp[i - 1] = c; q[tail++] = i - 1; }
-        if (x < n - 1 && !comp[i + 1] && wet(i + 1)) { comp[i + 1] = c; q[tail++] = i + 1; }
-        if (i >= n && !comp[i - n] && wet(i - n)) { comp[i - n] = c; q[tail++] = i - n; }
-        if (i < N - n && !comp[i + n] && wet(i + n)) { comp[i + n] = c; q[tail++] = i + n; }
-      }
-    }
+    const c = comp[seeds[s]], b = seeds[s + 2], cap = b ? defOf(b.type).storage || 0 : 0;
     sup[c] += seeds[s + 1]; supply += seeds[s + 1];
-    const b = seeds[s + 2] ? world.buildings.get(seeds[s + 2]) : null, cap = b ? defOf(b.type).storage || 0 : 0;
     if (cap) { b.stored = clamp(b.stored || 0, 0, cap); stored[c] += b.stored; room[c] += cap - b.stored; }
   }
-  yield;
-  // grow the served area three tiles around every wet tile, nearest network wins
-  let from = 0, to = tail;
-  for (let r = 1; r <= REACH; r++) {
-    for (let k = from; k < to; k++) {
-      const i = q[k], x = i % n, y = (i / n) | 0, c = comp[i];
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
-        const j = yy * n + xx;
-        if (!comp[j]) { comp[j] = c; q[tail++] = j; }
-      }
-      if ((k & 2047) === 2047) yield;
-    }
-    from = to; to = tail;
-  }
-  yield;
-  let demand = 0, unserved = 0;
-  const netOf = b => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const c = comp[y * n + x]; if (c) return c; } return 0; };
-  for (const b of world.buildings.values()) { const d = defOf(b.type); if (!d) continue; const w = waterNeed(sim, b, d); if (w) { const c = netOf(b); dem[c] += w; demand += w; } }
+  const demand = sumThirst(sim, comp, dem);
   yield;
   const exports = sim.dealFlow('water', 'sell');
   for (let s = 0; s < 4; s++) if (exports[s] > 0) {
@@ -106,27 +120,14 @@ export function* waterTask(sim) {
     const d = defOf(b.type);
     if (!d || !d.storage) continue;
     const f = flow[comp[b.y * n + b.x]] || 0;
-    b.stored = f >= 0 ? b.stored + (d.storage - b.stored) * f : b.stored * (1 + f);
+    if (move) b.stored = f >= 0 ? b.stored + (d.storage - b.stored) * f : b.stored * (1 + f);
     total += b.stored; cap += d.storage;
   }
   yield;
-  // Shortages hit a stable, spread-out subset of buildings (low pressure), not random flicker.
-  const lim = sim.cA; for (let c = 0; c <= nc; c++) lim[c] = ratio[c];
-  for (const b of world.buildings.values()) {
-    const d = defOf(b.type); if (!d) continue;
-    const c = netOf(b), need = waterNeed(sim, b, d), vital = d.cat === 'service';
-    const h = ((b.x * 73 + b.y * 151) % 97) / 97;
-    const ok = c > 0 && (ratio[c] >= 0.999 || (vital ? ratio[c] > 0.15 : h < ratio[c] - 0.02));
-    if (!ok) unserved += need;
-    dist[b.y * n + b.x] = ok ? 1 : 2;
-    if (!!b.watered !== ok) { b.watered = ok; game.changeBuilding(b, { watered: ok }); }
-  }
+  const unserved = openTaps(sim, comp, ratio);
   yield;
-  for (let i = 0; i < N; i++) {
-    const id = bld[i]; let v = comp[i] && ratio[comp[i]] > 0 && (sup[comp[i]] > 0 || stored[comp[i]] > 0) ? 1 : 0;
-    if (id) { const b = world.buildings.get(id); v = b && b.watered ? 1 : 0; }
-    watered[i] = v;
-  }
+  const wet = sim.cC; wet.length = 0; for (let c = 0; c <= nc; c++) wet.push(c && ratio[c] > 0 && (sup[c] > 0 || stored[c] > 0) ? 1 : 0);
+  markWet(sim, comp, wet);
   const W = state.water;
   W.supply = supply; W.demand = demand; W.stored = total; W.storage = cap; W.unserved = unserved; W.shortage = demand > 0 ? unserved / demand : 0;
 }

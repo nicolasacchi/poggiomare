@@ -31,14 +31,15 @@ function db() {
     try {
       const r = indexedDB.open(DB, 1);
       r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: 'id' });
-      r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null);
+      r.onsuccess = () => { const d = r.result; d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch { /* gone */ } }; res(d); }; r.onerror = () => res(null); r.onblocked = () => res(null);
     } catch { res(null); }
   });
 }
-async function tx(mode, fn) {
+async function tx(mode, fn, again = true) {
   const d = await db(); if (!d) return null;
+  let t; try { t = d.transaction(ST, mode); } catch (e) { if (!again) throw e; dbp = null; return tx(mode, fn, false); } // phones drop the connection of a page left in the background
   return new Promise((res, rej) => {
-    const t = d.transaction(ST, mode), r = fn(t.objectStore(ST));
+    const r = fn(t.objectStore(ST)); if (mode === 'readwrite') t.commit?.(); // a page being closed has no time left to confirm it
     t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Memoria piena'));
   });
 }
@@ -47,6 +48,10 @@ export function describe(data) {
   const st = data?.state || data || {};
   return { name: cleanText(st.name || 'Città senza nome', 32), mayor: cleanText(st.mayor, 32), year: num(st.year), month: num(st.month), population: num(st.population), funds: num(st.funds) };
 }
+/** Stable name of a city among its saves. */
+export const cityKey = st => String(st?.cityId || `${st?.seed}-${fileSlug(st?.name)}`).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
+/** Ids of the automatic copies beyond the newest ones (three for each of the last cities). list: newest first. */
+export const stale = (list, keep = 12) => list.filter(r => r.auto).slice(keep).map(r => r.id);
 export async function putSave(id, data, thumb = '', auto = false) {
   const rec = { id, auto, saved: Date.now(), thumb: safeThumb(thumb), meta: describe(data), data };
   if (await db()) await tx('readwrite', o => o.put(rec)); else mem.set(id, structuredClone(rec));

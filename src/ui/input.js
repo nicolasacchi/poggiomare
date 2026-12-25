@@ -10,6 +10,13 @@ export function buildCmd(tool, a, b, { points, radius = 0, text } = {}) {
   if (tool.mode === 'brush') { cmd.points = points?.length ? points.map(p => ({ x: p.x, y: p.y })) : [{ x: b.x, y: b.y }]; cmd.radius = radius; }
   if (text != null) cmd.text = text; return cmd;
 }
+const ON_LAND = new Set(['road', 'highway', 'rail', 'tram', 'bike', 'wire']);
+/** Pure: a line drawn from the power plant to the houses starts beside the plant, not under it. Ends that lie on a building walk along the line to its first free tile. */
+export function dockEnds(cmd, built) {
+  if (!ON_LAND.has(cmd.tool)) return cmd; const a = { x: cmd.x0, y: cmd.y0 }, b = { x: cmd.x1, y: cmd.y1 };
+  const walk = (p, q) => { const k = Math.abs(q.x - p.x) >= Math.abs(q.y - p.y) ? ['x', 'y'] : ['y', 'x'], c = { ...p }; while (built(c.x, c.y)) { const ax = c[k[0]] !== q[k[0]] ? k[0] : k[1]; if (c[ax] === q[ax]) return p; c[ax] += Math.sign(q[ax] - c[ax]); } return c; };
+  const s = walk(a, b), e = walk(b, s); return { ...cmd, x0: s.x, y0: s.y, x1: e.x, y1: e.y };
+}
 /** Pure: fill gaps between two brush samples so fast strokes stay continuous. */
 export function interpolate(a, b) {
   const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)), out = [];
@@ -21,6 +28,8 @@ export function pinchDelta(p, q) {
   let rot = ang(q) - ang(p); if (rot > Math.PI) rot -= 2 * Math.PI; if (rot < -Math.PI) rot += 2 * Math.PI; const m = mid(p), k = mid(q);
   return { dx: k.x - m.x, dy: k.y - m.y, cx: k.x, cy: k.y, zoom: dist(q) / dist(p), rot };
 }
+/** Pure: how fast the map runs when a stroke reaches the border of the free area. 0..1 per axis, sign = pan direction. */
+export function edgePush(x, y, box, m = 34) { const k = (v, a, b) => (v < a + m ? Math.min(1, (a + m - v) / m) : v > b - m ? -Math.min(1, (v - b + m) / m) : 0); return { x: k(x, box.l, box.r), y: k(y, box.t, box.b) }; }
 const NAVIGATE = new Set(['query']);
 export class Input {
   constructor(app, canvas) {
@@ -43,13 +52,15 @@ export class Input {
   needConfirm(type) { const c = this.app.settings.confirmBuild; return this.tool.mode !== 'point' && (c === 'always' || c === 'touch' && type !== 'mouse'); }
   down(e) {
     if (!this.app.playing) return; this.app.audio.start(); this.el.focus({ preventScroll: true }); try { this.el.setPointerCapture(e.pointerId); } catch { /* already released */ }
+    if (e.isPrimary && this.pts.size) { this.pts.clear(); this.g = null; clearTimeout(this.lt); } // the system can swallow the end of a gesture: a new first finger starts clean
     const p = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, id: e.pointerId, moved: false }; this.pts.set(e.pointerId, p); this.kc = null;
     if (e.pointerType !== 'mouse' && this.pts.size === 2) { clearTimeout(this.lt); if (this.g?.kind === 'tool') this.show(this.pending?.cmd || null); this.g = { kind: 'pinch', prev: this.pair() }; this.twist = 0; return; }
     if (this.pts.size > 1) return;
-    const tile = this.view.pick(e.clientX, e.clientY);
+    const tile = this.aim(e.clientX, e.clientY);
     if (e.pointerType === 'mouse' && e.button !== 0 || !this.drawing(e) || !tile) { this.g = { kind: e.pointerType === 'mouse' && e.button !== 0 && (e.shiftKey || e.altKey) || e.button === 0 && e.altKey ? 'orbit' : 'pan', button: e.button, tile }; }
     else { this.g = { kind: 'tool', a: tile, b: tile, points: [tile], type: e.pointerType }; this.preview(); }
-    if (e.pointerType !== 'mouse') this.lt = setTimeout(() => { if (p.moved || !this.pts.has(p.id) || this.pts.size > 1) return; this.g = { kind: 'done' }; this.show(this.pending?.cmd || null); if (tile) { if (this.app.settings.haptics) navigator.vibrate?.(18); this.app.query(tile.x, tile.y); } }, LONG);
+    if (e.pointerType !== 'mouse' && this.g.kind !== 'tool') this.lt = setTimeout( // with a tool in hand a still finger is aiming, not asking
+      () => { if (p.moved || !this.pts.has(p.id) || this.pts.size > 1) return; this.g = { kind: 'done' }; this.show(this.pending?.cmd || null); if (tile) { if (this.app.settings.haptics) navigator.vibrate?.(18); this.app.query(tile.x, tile.y); } }, LONG);
   }
   pair() { return [...this.pts.values()].slice(0, 2).map(p => ({ x: p.x, y: p.y })); }
   move(e) {
@@ -63,7 +74,15 @@ export class Input {
       this.twist += d.rot; if (g.rot || Math.abs(this.twist) > 0.14) { this.view.rotateBy(g.rot ? d.rot : 0); g.rot = true; } this.app.emit('camera', 'pinch');
     } else if (g.kind === 'pan') { if (p.moved) { this.view.pan(dx, dy); this.app.emit('camera', 'pan'); } }
     else if (g.kind === 'orbit') { this.view.rotateBy(dx * 0.006); this.view.tiltBy(dy * 0.004); this.app.emit('camera', 'rotate'); }
-    else if (g.kind === 'tool' && (p.moved || p.type === 'mouse')) { const t = this.view.pick(p.x, p.y); if (t && (t.x !== g.b.x || t.y !== g.b.y)) { if (this.tool.mode === 'brush') { const seen = new Set(g.points.map(q => q.x + ',' + q.y)); for (const q of interpolate(g.b, t)) if (!seen.has(q.x + ',' + q.y)) g.points.push(q); } g.b = t; this.preview(); } }
+    else if (g.kind === 'tool' && (p.moved || p.type === 'mouse')) { if (p.moved) g.moved = true; this.extend(p); }
+  }
+  /** Brings the running stroke to the tile under the finger. */
+  extend(p) {
+    const g = this.g, t = this.aim(p.x, p.y); if (!t || t.x === g.b.x && t.y === g.b.y) return; if (this.tool.mode === 'brush') { g.seen ||= new Set(g.points.map(q => q.x + ',' + q.y)); for (const q of interpolate(g.b, t)) { const k = q.x + ',' + q.y; if (!g.seen.has(k)) { g.seen.add(k); g.points.push(q); } } } g.b = t; this.preview();
+  }
+  runEdge(dt) {
+    const p = [...this.pts.values()][0], hud = this.app.hud, H = innerHeight; if (!p) return; const top = Math.max(0, hud.vitals.getBoundingClientRect().bottom, hud.city.getBoundingClientRect().bottom), low = hud.ph && innerHeight > innerWidth ? 58 : 0, e = edgePush(p.x, p.y, { l: 0, r: innerWidth, t: top, b: H - low });
+    if (e.x || e.y) { this.view.pan(e.x * dt * 0.42, e.y * dt * 0.42); this.extend(p); }
   }
   up(e) {
     const p = this.pts.get(e.pointerId); if (!p) return; this.pts.delete(e.pointerId); clearTimeout(this.lt); const g = this.g;
@@ -71,14 +90,16 @@ export class Input {
     if (this.pts.size) return; this.g = null; if (!g) return;
     if (g.kind === 'pan') { if (!p.moved && g.tile) { if (p.type === 'mouse' && g.button === 2) this.app.escape(); else if (g.button !== 1) this.app.query(g.tile.x, g.tile.y); } return; }
     if (g.kind !== 'tool') return; const cmd = this.cmd(g);
-    if (this.needConfirm(p.type)) this.setPending(cmd); else { this.app.commit(cmd); this.dirtyHover = true; }
+    if (this.needConfirm(p.type)) this.setPending(cmd); else { this.app.commit(cmd); this.show(null); this.done = p.type === 'mouse' ? g.b : null; }
   }
-  cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (!this.pts.size) { this.g = null; this.show(this.pending?.cmd || null); } }
+  cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (this.pts.size) this.g = { kind: 'done' }; else { this.g = null; this.show(this.pending?.cmd || null); } }
   reset() { this.pts.clear(); clearTimeout(this.lt); this.g = null; this.kc = null; this.setPending(null); }
-  cmd(g) { return buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius }); }
+  cmd(g) { const w = this.app.game.world; return dockEnds(buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius }), (x, y) => w.bld[w.idx(x, y)] > 0); }
+  /** The tile under a point. The view aims at walls and roofs when nobody holds a tool, at the ground while one is in use: a finger has no hover to tell it. */
+  aim(x, y) { const v = this.view, t = this.tool; if (t && !NAVIGATE.has(t.id) && !v.cursor?.data?.tool) v.setCursor({ tiles: [], ok: true, tool: t.id }); return v.pick(x, y); }
   preview() { this.want = this.cmd(this.g); }
   setPending(cmd) { this.pending = cmd ? { cmd } : null; this.want = undefined; this.show(cmd); this.app.palette?.confirm(this.pending); }
-  confirmPending() { const c = this.pending?.cmd; if (!c) return; if (this.app.commit(c)) this.setPending(null); else this.setPending(c); }
+  async confirmPending() { const c = this.pending?.cmd; if (!c) return; if (await this.app.commit(c)) this.setPending(null); else if (this.pending?.cmd === c && this.tool) this.setPending(c); }
   /** Evaluate a command and draw its footprint. */
   show(cmd) {
     if (!this.view) return; if (!cmd || !this.tool) { this.view.setCursor(null); this.app.palette?.tag(null); this.last = null; return; }
@@ -86,11 +107,13 @@ export class Input {
     if (this.pending) this.pending.result = r; const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
     this.app.palette?.tag(this.pending || !pos ? null : { r, cmd, x: pos.x, y: pos.y });
   }
+  hover() { this.dirtyHover = false; const t = this.aim(this.mouse.x, this.mouse.y); if (this.done && t && t.x === this.done.x && t.y === this.done.y) return; this.done = null; if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }
   /** Once per frame. */
   frame(dt) {
     if (!this.app.playing) return;
+    if (this.g?.kind === 'tool' && this.g.moved) this.runEdge(dt);
     if (this.want) { const c = this.want; this.want = undefined; if (this.g?.kind === 'tool') this.show(c); }
-    if (this.dirtyHover && this.mouse && !this.g && !this.pending) { this.dirtyHover = false; const t = this.view.pick(this.mouse.x, this.mouse.y); if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }
+    if (this.dirtyHover && this.mouse && !this.g && !this.pending) this.hover();
     if (this.app.windows.modal) return; const k = this.keys, sp = dt * 0.85 * (k.has('ShiftLeft') || k.has('ShiftRight') ? 2.2 : 1); let dx = 0, dy = 0;
     if (k.has('KeyA')) dx += sp; if (k.has('KeyD')) dx -= sp; if (k.has('KeyW')) dy += sp; if (k.has('KeyS')) dy -= sp;
     if (this.app.settings.edgePan && this.edge && !this.g) { const m = 14, { x, y } = this.edge; if (x < m) dx += sp; if (x > innerWidth - m) dx -= sp; if (y < m) dy += sp; if (y > innerHeight - m) dy -= sp; }

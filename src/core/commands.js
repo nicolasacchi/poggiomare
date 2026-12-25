@@ -23,12 +23,12 @@ const hazardError = h => (h && h !== HAZ.RUBBLE ? HAZ_ERROR[h] || 'Emergenza in 
 export class Plan {
   constructor(game, cmd) {
     this.game = game; this.cmd = cmd; this.draft = new Draft(game.world);
-    this.tiles = []; this.cost = 0; this.error = null; this.warning = null; this.ok = false; this.action = null; this.seen = new Map();
+    this.tiles = []; this.cost = 0; this.error = null; this.warning = null; this.ok = false; this.action = null; this.seen = new Int32Array(game.world.size ** 2); // tile -> position in tiles + 1
   }
   /** Marks a tile for the cursor. The first failure on a tile wins. */
   mark(x, y, ok = true, error = null) {
-    const k = y * this.game.world.size + x, t = this.seen.get(k);
-    if (t) { if (!ok) t.ok = false; } else { const o = { x, y, ok }; this.seen.set(k, o); this.tiles.push(o); }
+    const k = y * this.game.world.size + x, at = this.seen[k];
+    if (at) { if (!ok) this.tiles[at - 1].ok = false; } else this.seen[k] = this.tiles.push({ x, y, ok });
     if (error && !this.firstError) this.firstError = error;
     return ok;
   }
@@ -212,15 +212,26 @@ function planLevel(p, c, r) {
   const sx = Math.max(r.x0, Math.min(r.x1, c.x0)), sy = Math.max(r.y0, Math.min(r.y1, c.y0));
   // Height of the starting tile. Dragging out of the sea fills up to dry land.
   const sh = d.shape(sx, sy), h = Math.max(Math.round((sh.nw + sh.ne + sh.se + sh.sw) / 4), d.get('water', sy * n + sx) === WATER.SEA ? 0 : d.sea + 1);
-  const want = new Map();
-  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) for (const k of tileCorners(x, y, n)) want.set(k, h);
-  const all = reshape(d, want);
+  const want = new Uint8Array((n + 1) ** 2).fill(255);
+  for (let y = r.y0; y <= r.y1 + 1; y++) want.fill(h, y * (n + 1) + r.x0, y * (n + 1) + r.x1 + 2);
+  const wide = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 1600;
+  let fixed = false; // no point in trying the plain way through a building
+  for (let y = r.y0; y <= r.y1 && !fixed; y++) for (let x = r.x0; x <= r.x1 && !fixed; x++) { const i = y * n + x; if (d.get('bld', i)) fixed = !d.world.isFlat(x, y) || d.world.maxH(x, y) !== h; }
+  const all = fixed ? { ok: false, error: RESHAPE_ERRORS.building } : reshape(d, want);
   if (all.ok) {
     for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y);
     if (!all.steps) { p.error = 'Il terreno è già in piano'; return; }
     p.cost = Math.ceil(all.steps / 4) * c.tool.cost; p.ok = true; return;
   }
-  if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 1600) { // obstacles inside: sorting them out one by one is only worth it on a sane area
+  // Something is in the way: go around buildings first, then around ways too, sloping the ground up to them.
+  for (const nets of wide ? [true] : [false, true]) {
+    const q = reshape(d, levelAround(d, r, h, nets));
+    if (!q.ok) continue;
+    if (!q.steps) { for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y, false); p.error = all.error; return; } // nothing can move here
+    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const c = y * (n + 1) + x, ok = d.H(c) === h && d.H(c + 1) === h && d.H(c + n + 1) === h && d.H(c + n + 2) === h; p.mark(x, y, ok, ok ? null : RESHAPE_ERRORS[d.get('bld', y * n + x) || !nets ? 'building' : 'net']); }
+    p.cost = Math.ceil(q.steps / 4) * c.tool.cost; p.ok = true; return;
+  }
+  if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 600) { // sorting obstacles out one by one is only worth it on a sane area
     for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) p.mark(x, y, false);
     p.error = `${all.error}: livella aree più piccole`; return;
   }
@@ -241,13 +252,30 @@ function planLevel(p, c, r) {
   if (!p.ok) p.error = p.firstError || 'Il terreno è già in piano';
 }
 
+/** Target heights that bring a rectangle as close to h as fixed ground allows (one step per tile away from it). */
+function levelAround(d, r, h, nets) {
+  const n = d.size, s = n + 1, H = d.flat || d.world.height, lo = new Int16Array(s * s).fill(-999), hi = new Int16Array(s * s).fill(999);
+  for (let i = 0; i < n * n; i++) {
+    const v = d.get('net', i);
+    if (!d.get('bld', i) && !(v & SPECIAL) && !(nets && v & ~NET.WIRE)) continue;
+    const c = i + ((i / n) | 0);
+    lo[c] = hi[c] = H[c]; lo[c + 1] = hi[c + 1] = H[c + 1]; lo[c + s] = hi[c + s] = H[c + s]; lo[c + s + 1] = hi[c + s + 1] = H[c + s + 1];
+  }
+  const from = (c, o) => { if (lo[o] - 1 > lo[c]) lo[c] = lo[o] - 1; if (hi[o] + 1 < hi[c]) hi[c] = hi[o] + 1; };
+  for (let c = 0; c < s * s; c++) { if (c % s) from(c, c - 1); if (c >= s) from(c, c - s); }
+  for (let c = s * s - 1; c >= 0; c--) { if (c % s < n) from(c, c + 1); if (c < s * n) from(c, c + s); }
+  const want = new Uint8Array(s * s).fill(255);
+  for (let y = r.y0; y <= r.y1 + 1; y++) for (let x = r.x0; x <= r.x1 + 1; x++) { const c = y * s + x; want[c] = Math.max(lo[c], Math.min(hi[c], h)); }
+  return want;
+}
+
 function planDig(p, c, r) {
   const { draft: d } = p, n = p.game.world.size;
   for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
     const i = y * n + x, v = d.get('under', i);
     if (!v) continue;
     const id = d.get('bld', i), b = id && d.building(i);
-    if (v & UNDER.METRO && b && buildingDef(b.type)?.needsUnder === 'metro') { p.mark(x, y, false, 'Demolisci prima la stazione'); continue; }
+    if (v & UNDER.METRO && b && (b.type === 't_junction' || buildingDef(b.type)?.needsUnder === 'metro')) { p.mark(x, y, false, 'Demolisci prima la stazione'); continue; }
     d.set('under', i, 0); p.mark(x, y); p.cost += c.tool.cost; p.ok = true;
   }
   if (!p.tiles.length) { p.mark(c.x0 < 0 ? 0 : Math.min(n - 1, c.x0), c.y0 < 0 ? 0 : Math.min(n - 1, c.y0), false); p.error = 'Nulla da rimuovere nel sottosuolo'; }
@@ -385,7 +413,11 @@ function familyAxes(d, n, i, fam) {
 function overlay(d, n, i, bit, axis) {
   const v = d.get('net', i);
   if (!v) return {};
-  if (v & NET.TUNNEL) return bit === NET.WIRE ? {} : { error: 'Sopra una galleria non si costruisce' };
+  if (v & NET.TUNNEL) { // trams and cycle lanes may follow a street underground; a power line passes above
+    if (bit === NET.WIRE) return {};
+    if (bit & STREET && v & NET.ROAD && (axis === null || axis === spanOf(j => d.get('net', j), n, i % n, (i / n) | 0).axis)) return {};
+    return { error: 'Sopra una galleria non si costruisce' };
+  }
   if (v & NET.BRIDGE) {
     const s = spanOf(j => d.get('net', j), n, i % n, (i / n) | 0);
     if (bit & (NET.TRAM | NET.BIKE | NET.ROAD) && v & (NET.ROAD | NET.TRAM) && !(v & ~(STREET | NET.BRIDGE)) && (axis === null || axis === s.axis)) return { factor: BRIDGE_MULT };
@@ -442,7 +474,7 @@ function planNet(p, c, path, bit) {
     let need = 0;
     const water = q => { const w = d.get('water', idx[q]), s = d.shape(path[q].x, path[q].y); need = Math.max(need, w === WATER.SEA ? d.sea + 1 : s.max); };
     for (let q = k; q <= z; q++) water(q);
-    const reach = (from, dir) => {
+    const reach = (from, dir, dig = false) => { // dig: may square off the bank it lands on
       for (let q = from, dry = 0; ; q += dir) {
         const o = q + dir;
         if (o < 0 || o >= L) {
@@ -451,12 +483,13 @@ function planNet(p, c, path, bit) {
           const outward = edge && pr && !d.inb(2 * t.x - pr.x, 2 * t.y - pr.y);
           return outward && far ? { q, level: null } : { error: 'Il ponte deve poggiare su due sponde' };
         }
-        const lv = edgeLevel(d, path[q], path[o]);
+        let lv = edgeLevel(d, path[q], path[o]);
+        if (dig && lv < need && dry && !d.get('water', idx[o])) { const r = squareEdge(d, path[q], path[o], need); if (r) { lv = r.level; p.cost += Math.ceil(r.steps / 4) * 25; } }
         if (!d.get('water', idx[o]) && lv >= need && !(d.get('net', idx[o]) & SPECIAL)) return { q, level: lv };
         if (d.get('water', idx[o])) { if (d.get('net', idx[o]) & NET.BRIDGE) return { error: 'Due ponti non possono unirsi sull\'acqua' }; water(o); } else if (++dry > 3) return { error: 'Sponda irregolare: livella il terreno accanto all\'acqua' };
       }
     };
-    const A = reach(k, -1), B = reach(z, 1);
+    const bank = (from, dir) => { const r = reach(from, dir); return r.error && !/bordo|sull'acqua/.test(r.error) ? reach(from, dir, true) : r; }, A = bank(k, -1), B = bank(z, 1);
     if (A.error || B.error) { for (let q = k; q <= z; q++) bad(q, A.error || B.error); k = z; continue; }
     const a = A.q, b = B.q, len = b - a + 1;
     let msg = null;
@@ -486,7 +519,7 @@ function planNet(p, c, path, bit) {
     if (d.get('bld', i)) { bad(k, 'Un edificio blocca il percorso'); continue; }
     const o = overlay(d, n, i, bit, axis);
     if (o.error) { bad(k, o.error); continue; }
-    if (!(v & NET.BRIDGE)) {
+    if (!(v & SPECIAL)) {
       if (!fits(d.shape(x, y), bit, axis, o.needFlat)) {
         const r = grade(d, n, x, y, bit, axis, o.needFlat);
         if (!r.ok) { bad(k, r.error); continue; }
@@ -496,13 +529,24 @@ function planNet(p, c, path, bit) {
       if (bit !== NET.WIRE && sh.kind !== 'flat' && !(sh.kind === 'slope' && (axis === null || sh.axis === axis))) p.cost += Math.ceil(unit * 0.5); // retaining walls
     }
     if (d.get('hazard', i) === HAZ.RUBBLE) p.cost += 1;
-    layNet(d, i, bit); p.cost += unit * (o.factor || 1); changed++; laid.push([k, axis, o.needFlat]);
+    if (v & NET.TUNNEL) d.set('net', i, v | bit); else layNet(d, i, bit); // the wood above a tunnel stays
+    p.cost += unit * (o.factor || 1); changed++; laid.push([k, axis, o.needFlat]);
   }
   // grading one tile can tilt its neighbour: check the finished line
-  for (const [k, axis, flat] of laid) { const { x, y } = path[k]; if (!(d.get('net', idx[k]) & NET.BRIDGE) && !fits(d.shape(x, y), bit, axis, flat)) bad(k, 'Pendenza troppo ripida: livella il terreno'); }
+  for (const [k, axis, flat] of laid) { const { x, y } = path[k]; if (!(d.get('net', idx[k]) & SPECIAL) && !fits(d.shape(x, y), bit, axis, flat)) bad(k, 'Pendenza troppo ripida: livella il terreno'); }
   if (error) { p.error = error; return; }
   if (!changed) { p.error = 'Qui è già costruito'; return; }
   p.ok = true;
+}
+/** Makes the edge between two dry tiles level, at least `need` high. */
+function squareEdge(d, a, b, need) {
+  const s = d.size + 1, c = Math.max(a.y, b.y) * s + Math.max(a.x, b.x), e = a.y === b.y ? c + s : c + 1, h1 = d.H(c), h2 = d.H(e);
+  for (const level of h1 >= h2 ? [h1, h2] : [h2, h1]) {
+    if (level < need) continue;
+    const r = reshape(d, new Map([[c, level], [e, level]]), { maxChanged: 8, keepWater: true });
+    if (r.ok) return { level, steps: r.steps };
+  }
+  return null;
 }
 function edgeLevel(d, a, b) { // shared edge height when level, else -1
   const s = d.size + 1, X = Math.max(a.x, b.x), Y = Math.max(a.y, b.y), c = Y * s + X;
@@ -515,17 +559,31 @@ function planTunnel(p, c) {
   let { x0: x, y0: y } = c;
   const dx0 = c.x1 - c.x0, dy0 = c.y1 - c.y0;
   p.mark(x, y);
+  const lean = q => ({ x: q.ne + q.se - q.nw - q.sw, y: q.sw + q.se - q.nw - q.ne }); // which way the ground rises
   let dir = dx0 || dy0 ? (Math.abs(dx0) >= Math.abs(dy0) ? [Math.sign(dx0), 0] : [0, Math.sign(dy0)]) : null, sh = d.shape(x, y);
+  const nope = e => { p.mark(c.x0, c.y0, false); p.error = e; }, FOOT = 'Parti ai piedi di una collina, dove il terreno comincia a salire';
   if (!dir) {
-    if (sh.kind !== 'slope') { p.mark(x, y, false); p.error = 'Parti da un pendio regolare, ai piedi della collina'; return; }
-    dir = sh.axis ? [0, sh.rise] : [sh.rise, 0];
+    const g = lean(sh);
+    if (!g.x && !g.y) return nope(FOOT);
+    dir = Math.abs(g.x) >= Math.abs(g.y) ? [Math.sign(g.x), 0] : [0, Math.sign(g.y)];
   }
-  const axis = dir[0] ? 0 : 1, sgn = dir[0] + dir[1];
+  const axis = dir[0] ? 0 : 1, sgn = dir[0] + dir[1], rises = q => (axis ? lean(q).y : lean(q).x) * sgn > 0, regular = (q, rise) => q.kind === 'slope' && q.axis === axis && q.rise === rise;
   // a drag may begin on the plain: walk to the foot of the hill
   let walk = Math.max(Math.abs(dx0), Math.abs(dy0));
-  while (!(sh.kind === 'slope' && sh.axis === axis && sh.rise === sgn) && walk-- > 0 && d.inb(x + dir[0], y + dir[1])) { x += dir[0]; y += dir[1]; sh = d.shape(x, y); }
-  if (!(sh.kind === 'slope' && sh.axis === axis && sh.rise === sgn)) { p.mark(c.x0, c.y0, false); p.error = 'Parti da un pendio regolare, ai piedi della collina'; return; }
-  p.tiles = []; p.seen.clear();
+  while (!rises(sh) && walk-- > 0 && d.inb(x + dir[0], y + dir[1])) { x += dir[0]; y += dir[1]; sh = d.shape(x, y); }
+  if (!rises(sh)) return nope(FOOT);
+  p.tiles = []; p.seen.fill(0);
+  // Mouths need a clean slope: cut one when the hill is ragged. rise = +1 along the axis, -1 against it.
+  const cut = (X, Y, rise, lows) => {
+    if (d.get('water', Y * n + X) || d.get('bld', Y * n + X)) return null;
+    const [nw, ne, se, sw] = tileCorners(X, Y, n), near = rise > 0 ? (axis ? [nw, ne] : [nw, sw]) : axis ? [sw, se] : [ne, se], far = [nw, ne, se, sw].filter(k => !near.includes(k));
+    for (const h of lows) {
+      const r = reshape(d, new Map([...near.map(k => [k, h]), ...far.map(k => [k, h + 1])]), { maxChanged: 12, keepWater: true });
+      if (r.ok) { p.cost += Math.ceil(r.steps / 4) * 25; return d.shape(X, Y); }
+    }
+    return null;
+  };
+  if (!regular(sh, sgn)) { sh = cut(x, y, sgn, [sh.min, sh.min + 1]); if (!sh) return nope('Imbocco troppo ripido o irregolare: livella il terreno'); }
   const base = sh.min, run = [[x, y]];
   let end = null, err = null;
   for (let k = 1; !end && !err; k++) {
@@ -533,18 +591,19 @@ function planTunnel(p, c) {
     if (!d.inb(X, Y)) { err = 'La galleria non sbuca da nessuna parte'; break; }
     if (k + 1 > TUNNEL_MAX) { err = `Galleria troppo lunga: massimo ${TUNNEL_MAX} caselle`; break; }
     const s = d.shape(X, Y); run.push([X, Y]);
-    if (k >= 2 && s.kind === 'slope' && s.axis === axis && s.rise === -sgn && s.min >= base - 1 && s.min <= base + Math.max(0, (k >> 2))) {
+    if (k >= 2 && regular(s, -sgn) && s.min >= base - 1 && s.min <= base + Math.max(0, (k >> 2))) {
       // the slope we are looking for is the foot: the ground beyond must not keep falling to our level
       const bx = X + dir[0], by = Y + dir[1], after = d.inb(bx, by) ? d.shape(bx, by) : null;
       if (s.min <= base || !after || after.kind === 'flat') { end = [X, Y]; break; }
     }
-    if (s.min <= base) err = 'La collina finisce in un punto irregolare: livella l\'uscita';
+    if (s.min <= base) { if (k >= 2 && cut(X, Y, -sgn, [base, base - 1, base + 1].filter(h => h >= 0))) end = [X, Y]; else err = k < 2 ? 'Qui la collina è troppo sottile per una galleria' : 'La collina finisce in un punto irregolare: livella l\'uscita'; }
   }
   const kindAt = (X, Y) => (d.inb(X, Y) ? d.get('net', Y * n + X) : 0);
   if (!err) {
     const last = run.length - 1, own = new Set(run.map(([a, b]) => b * n + a));
     const v = kindAt(x - dir[0], y - dir[1]) | kindAt(end[0] + dir[0], end[1] + dir[1]) | (d.get('net', y * n + x) & ~SPECIAL);
     const bit = v & NET.ROAD ? NET.ROAD : v & NET.HIGHWAY ? NET.HIGHWAY : v & NET.RAIL ? NET.RAIL : NET.ROAD;
+    if (!v) p.warning = 'Sarà stradale: per treni o superstrade porta prima la linea fino all\'imbocco';
     run.forEach(([X, Y], k) => {
       const i = Y * n + X, net = d.get('net', i), mouth = k === 0 || k === last;
       let e = hazardError(d.get('hazard', i));
@@ -609,8 +668,8 @@ function planPlace(p, c) {
   if (site) return fail(site);
   if (def.terrain !== 'waterfall') {
     const r = def.terrain === 'coast' ? shoreSite(d, x, y, def.w, def.h) : levelSite(d, x, y, def.w, def.h);
-    if (!r.ok) return fail(r.error);
-    p.cost += Math.ceil(r.steps / 4) * 25;
+    if (!r.ok && !gentle(d, x, y, def.w, def.h)) return fail(r.error); // stepped foundations do when digging is impossible
+    if (r.ok) p.cost += Math.ceil(r.steps / 4) * 25;
     // digging must not have moved the shoreline away
     const again = siteError(d, def, x, y);
     if (again) return fail(again);
@@ -623,6 +682,7 @@ function roadNear(d, x, y, w, h, r) {
   for (let yy = y - r; yy < y + h + r; yy++) for (let xx = x - r; xx < x + w + r; xx++) if (d.inb(xx, yy) && d.get('net', yy * d.size + xx) & STREET) return true;
   return false;
 }
+function gentle(d, x, y, w, h) { let lo = 99, hi = 0; for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) { const s = d.shape(xx, yy); lo = Math.min(lo, s.min); hi = Math.max(hi, s.max); } return hi - lo <= 1 && lo >= d.sea; }
 /** Makes a footprint flat with little earthwork; prefers the most common height. */
 export function levelSite(d, x, y, w, h) {
   const n = d.size, s = n + 1, cs = [], count = new Map();
@@ -644,7 +704,7 @@ function shoreSite(d, x, y, w, h) {
   for (let yy = y; yy <= y + h; yy++) for (let xx = x; xx <= x + w; xx++) {
     let wet = false;
     for (const [a, b] of [[xx, yy], [xx - 1, yy], [xx, yy - 1], [xx - 1, yy - 1]]) if (d.inb(a, b) && d.get('water', b * n + a) === WATER.SEA) wet = true;
-    if (!wet) want.set(yy * s + xx, d.sea + 1); else if (d.H(yy * s + xx) < d.sea) return { ok: false, error: 'Riva troppo ripida: livella il terreno' };
+    if (!wet) want.set(yy * s + xx, d.sea + 1); else if (d.H(yy * s + xx) < d.sea) want.set(yy * s + xx, d.sea); // foundations on the seabed
   }
   const r = reshape(d, want, { maxChanged: (w + 1) * (h + 1) + 28, keepWater: true });
   return r.ok ? r : { ok: false, error: /dislivello/.test(r.error) ? 'Terreno troppo irregolare: livellalo prima' : r.error };
@@ -667,21 +727,22 @@ export function stageBuilding(d, type, x, y, w, h, props) {
 // ------------------------------------------------------------------ apply / undo
 
 class Box { constructor() { this.x0 = this.y0 = 1e9; this.x1 = this.y1 = -1; } add(x, y) { if (x < this.x0) this.x0 = x; if (y < this.y0) this.y0 = y; if (x > this.x1) this.x1 = x; if (y > this.y1) this.y1 = y; } get any() { return this.x1 >= 0; } out(n) { return { x0: Math.max(0, this.x0), y0: Math.max(0, this.y0), x1: Math.min(n - 1, this.x1), y1: Math.min(n - 1, this.y1) }; } }
-const SIG = ['bld', 'net', 'under', 'water', 'zone', 'hazard'];
-const signature = (w, i) => SIG.map(l => w[l][i]).join();
+/** Everything a later change could conflict with, packed in one exact number. */
+const signature = (w, i) => ((((w.bld[i] * 512 + w.net[i]) * 4 + w.under[i]) * 4 + w.water[i]) * 16 + w.zone[i]) * 8 + w.hazard[i];
 
 /** Writes a draft to the world, emits events and returns a journal able to revert it exactly. */
 export function applyDraft(game, draft, { now } = {}) {
   const w = game.world, n = w.size, s = n + 1, j = { cells: [], heights: [], removed: [], added: [], nextId: w.nextId };
   for (const b of draft.removed.values()) { w.buildings.delete(b.id); j.removed.push(b); }
   for (const l in draft.cells) for (const [i, v] of draft.cells[l]) { const old = w[l][i]; if (old !== v) { w[l][i] = v; j.cells.push([l, i, old, v]); } }
-  for (const [c, h] of draft.heights) { const old = w.height[c]; if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
+  if (draft.flat) for (let c = 0; c < s * s; c++) { const old = w.height[c], h = draft.flat[c]; if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
   for (const b of draft.added) { Object.assign(b, now); w.buildings.set(b.id, b); w.nextId = Math.max(w.nextId, b.id + 1); j.added.push(b); }
   j.nextIdAfter = w.nextId;
-  const touched = new Set(j.cells.map(c => c[1]));
-  for (const [c] of j.heights) { const x = c % s, y = (c / s) | 0; for (const [a, b] of [[x, y], [x - 1, y], [x, y - 1], [x - 1, y - 1]]) if (w.inb(a, b)) touched.add(b * n + a); }
-  j.check = [...touched].map(i => [i, signature(w, i)]);
-  j.count = touched.size;
+  const seen = new Uint8Array(n * n), touched = [], touch = i => { if (!seen[i]) { seen[i] = 1; touched.push(i); } };
+  for (const c of j.cells) touch(c[1]);
+  for (const [c] of j.heights) { const x = c % s, y = (c / s) | 0, i = y * n + x; if (x < n && y < n) touch(i); if (x && y < n) touch(i - 1); if (x < n && y) touch(i - n); if (x && y) touch(i - n - 1); }
+  j.touched = touched; j.check = Float64Array.from(touched, i => signature(w, i));
+  j.count = touched.length;
   notify(game, j, j.removed, j.added);
   return j;
 }
@@ -697,7 +758,9 @@ function notify(game, j, removed, added) {
 /** Reverts a journal. Refuses (returns false) when anything it touched has changed since. */
 export function revertJournal(game, j) {
   const w = game.world;
-  for (const [i, sig] of j.check) if (signature(w, i) !== sig) return false;
+  for (let k = 0; k < j.touched.length; k++) if (signature(w, j.touched[k]) !== j.check[k]) return false;
+  for (const [l, i, , v] of j.cells) if (w[l][i] !== v) return false;
+  for (const [c, , h] of j.heights) if (w.height[c] !== h) return false;
   for (const b of j.added) if (w.buildings.get(b.id) !== b) return false;
   for (const [l, i, old] of j.cells) w[l][i] = old;
   for (const [c, old] of j.heights) w.height[c] = old;

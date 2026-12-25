@@ -1,5 +1,5 @@
 // Chunked ground, sculpted river beds, strata skirts, animated water.
-import { BufferGeometry, BufferAttribute, Mesh, Group, Sphere, Vector3, Box3, DoubleSide } from 'three';
+import { BufferGeometry, BufferAttribute, Mesh, Group, Sphere, DoubleSide } from 'three';
 import { HEIGHT_SCALE as HS, WATER, HAZ } from '../core/constants.js';
 import { patched } from './materials.js';
 
@@ -25,9 +25,11 @@ const TERRAIN_FRAG = /* glsl */`
     float gr=texture2D(tNoise,vec2(s*.8,vW.y*2.4)).g; col*=.82+.36*gr; 
     float peb=step(.80,texture2D(tNoise,vec2(s*.55,vW.y*.9)).b)*step(.24,d); col=mix(col,c3*1.05,peb*.5);
   } else {
-    float g=n1.r*.55+n2.g*.45; vec3 lush=lin(vec3(.47,.60,.27)), mid=lin(vec3(.62,.69,.33)), dry=lin(vec3(.80,.74,.42)), straw=lin(vec3(.86,.74,.45));
+    float px=length(fwidth(vW.xz)), farK=smoothstep(.05,.22,px); float g=n1.r*.55+mix(n2.g,n2.r*.4+.3,farK*.75)*.45; vec3 lush=lin(vec3(.47,.60,.27)), mid=lin(vec3(.62,.69,.33)), dry=lin(vec3(.80,.74,.42)), straw=lin(vec3(.86,.74,.45));
     vec3 grass=mix(lush,mid,smoothstep(.35,.58,g)); grass=mix(grass,dry,smoothstep(.54-.10*uDry,.72-.12*uDry,g)); grass=mix(grass,straw,uDry*.45*smoothstep(.3,.7,n2.r)); grass=mix(grass,lin(vec3(.70,.60,.34)),uAutumn*.35);
-    grass*=.86+.28*n3.g;
+    // up close: clumps, then single blades combed in two directions; both fade before they can shimmer
+    float nearK=1.-smoothstep(.010,.034,px); vec2 w1=vec2(vW.x*.83+vW.z*.56,vW.z*.83-vW.x*.56); float blade=texture2D(tNoise,vec2(w1.x*1.45,w1.y*.38)).b*.55+texture2D(tNoise,vec2(w1.y*1.7+.3,w1.x*.45)).b*.45;
+    grass*=(.86+.28*n3.g)*(.92+.16*n3.r); grass*=1.+(blade-.5)*1.05*nearK; grass=mix(grass,grass*vec3(1.16,1.10,.78),smoothstep(.56,.70,blade)*nearK*.8);
     float sl=1.-N.y; vec3 ochre=mix(lin(vec3(.74,.57,.37)),lin(vec3(.84,.74,.56)),n2.g); 
     float rock=smoothstep(.045,.135,sl+(n2.b-.5)*.05+(n2.g-.5)*.05);
     float stripe=.86+.22*smoothstep(.35,.65,fract(vW.y*4.7+n2.g*.8)); col=mix(grass,ochre*stripe*(.85+.3*n3.b),rock*.80);
@@ -36,9 +38,9 @@ const TERRAIN_FRAG = /* glsl */`
     float bed=smoothstep(.02,.12,vBed); col=mix(col,mix(lin(vec3(.72,.62,.44)),lin(vec3(.50,.47,.36)),smoothstep(.1,.24,vBed))*(.8+.4*n3.b),bed*(1.-.85*vCoast));
     if(shore<-.02&&vCoast>.5) col=mix(col,lin(vec3(.80,.74,.56)),.6)*(.9+.2*n3.b);
     // tiny flowers and stones near the camera
-    float px=length(fwidth(vW.xz)); float nearD=1.-smoothstep(.006,.02,px);
+    float nearD=1.-smoothstep(.006,.02,px);
     if(nearD>0.&&sand*vCoast<.5&&rock<.5&&bed<.2){ vec2 q=vW.xz*9.; vec2 c=floor(q); float r=h21(c); vec2 o=vec2(h21(c+3.1),h21(c+7.7))*.6+.2; float d=length(fract(q)-o); if(r>.93-.12*step(.55,n1.g)) col=mix(col,r>.97?lin(vec3(.95,.93,.85)):r>.95?lin(vec3(.85,.28,.20)):lin(vec3(.93,.77,.24)),(1.-smoothstep(.10,.16,d))*nearD*(1.-uSnow)); }
-    vec4 soft=texture2D(tSoft,tuv); col=mix(col,lin(vec3(.50,.44,.33)),soft.b*.55); col*=1.-soft.r*.28*(1.-uOver);
+    vec4 soft=texture2D(tSoft,tuv); col=mix(col,lin(vec3(.50,.44,.33)),soft.b*.55); vec4 bk=texture2D(tBake,tuv); col*=1.-bk.r*.62*(1.-uOver);
     float ice=uSnow*smoothstep(.0,.35,N.y-.45+(n2.g-.5)*.5)*step(.0,shore+.02); col=mix(col,vec3(.84,.89,.96)*(.94+.1*n3.g),ice*.95); col*=1.-uWet*.2;
     // tile information
     vec2 tl=vW.xz; vec4 T=texture2D(tTile,tuv); float zid=floor(T.r*255.+.5), hz=floor(T.g*255.+.5);
@@ -52,13 +54,13 @@ const TERRAIN_FRAG = /* glsl */`
     vec2 jt=tuv+(n3.rg-.5)*.9/uSize; float hj=floor(texture2D(tTile,jt).g*255.+.5);
     if(hj==1.||hz==1.){ col*=.22; emi+=vec3(.9,.17,.01)*smoothstep(.52,.75,texture2D(tNoise,vW.xz*.7+uTime*.03).g)*.9; }
     else if(hj==2.) col=mix(col,lin(vec3(.52,.46,.39))*(.6+.7*n3.b),.8);
-    else if(hj==3.){ float p=smoothstep(.45,.7,texture2D(tNoise,vW.xz*.5+uTime*.012).g); col=mix(col*.5,lin(vec3(.42,.50,.12)),.6); emi+=vec3(.32,.75,.06)*p*(.35+.65*uNight); }
+    else if(hj==3.){ float p=smoothstep(.36,.80,texture2D(tNoise,vW.xz*.5+uTime*.012).g); col=mix(col*.5,lin(vec3(.42,.50,.12)),.45); emi+=vec3(.26,.62,.08)*p*(.35-.05*uNight); }
     else if(hj==6.){ col=mix(col,lin(vec3(.46,.50,.20)),.6); }
     else if(hj==7.){ float t=texture2D(tNoise,vW.xz*.28+vec2(uTime*.010,uTime*.006)).g, t2=texture2D(tNoise,vW.xz*.9-uTime*.01).b; float crust=smoothstep(.47,.60,t+(t2-.5)*.18); col=mix(vec3(.03,.02,.02),vec3(.09,.05,.04),t2); emi+=mix(vec3(1.15,.20,.008),vec3(.07,.006,0.),crust); }
     if(uOver>.01){ vec4 o=texture2D(tOver,tuv); vec3 pale=mix(vec3(dot(col,vec3(.3,.55,.15))),vec3(.70,.66,.56),.45); col=mix(col,mix(pale,lin(o.rgb)*(.86+.18*n3.g),o.a),uOver); vec2 q=min(f,1.-f); float l=1.-smoothstep(0.,aa.x+.01,min(q.x,q.y)); col*=1.-l*.10*uOver*(1.-smoothstep(.1,.3,aa.x)); emi*=1.-uOver; }
   }
   if(uUnder>.01){ vec2 q=abs(fract(vW.xz)-.5); vec2 aw=fwidth(vW.xz); float l=smoothstep(.5-aw.x*1.3-.01,.5,max(q.x,q.y)); float t=texture2D(tTile,tuv).a*255.; float b=step(1.5,mod(t,4.)); vec3 e=mix(lin(vec3(.27,.20,.17)),lin(vec3(.36,.27,.21)),n2.g)*(.8+.4*n3.g); float cont=smoothstep(.90,1.,fract(vW.y*2.381+.02)); e+=cont*.03; e=mix(e,lin(vec3(.55,.45,.36)),b*.35); e=mix(e,lin(vec3(.62,.52,.42)),l*.30); if(vSide>.5) e=col*.6; col=mix(col,e,uUnder); emi*=1.-uUnder; }
-  vec3 spill=texture2D(tSoft,tuv).ggg; if(vSide<.5) emi+=col*vec3(1.,.66,.34)*spill*uNight*.55*(1.-uUnder); emi+=col*uFlash;
+  if(vSide<.5) emi+=col*townLight(texture2D(tBake,tuv))*(1.-uUnder)*(1.-uOver); emi+=col*uFlash;
   if(vSide<.5) normal=normalize(mix(normal,normalize((viewMatrix*vec4(fn,0.)).xyz),.28));
   diffuseColor.rgb=col; totalEmissiveRadiance+=emi;
 `;
@@ -74,21 +76,21 @@ const WATER_FRAG = /* glsl */`
     vec2 a=vW.xz*sc+uTime*vec2(.006,.004)*(1.+uWind)-dr*uTime*sp*.35, b=vW.zx*sc*1.9-uTime*vec2(.005,.007)-dr.yx*uTime*sp*.5;
     vec2 g=(texture2D(tNoise,a).rg-.5)+(texture2D(tNoise,b).gb-.5)*.7; g+= (texture2D(tNoise,vW.xz*.7+uTime*.02).gb-.5)*.35*(1.-smoothstep(.02,.08,px));
     vec3 N=normalize(vec3(g.x*(.30+.3*uWind),1.,g.y*(.30+.3*uWind)));
-    float depth=dd+(texture2D(tNoise,vW.xz*.05).r-.5)*.22*smoothstep(.1,.5,dd);
+    float depth=vK<.5?mix(min(dd,vS),vS,smoothstep(.15,.55,dd)):dd; depth+=(texture2D(tNoise,vW.xz*.05).r-.5)*.30*smoothstep(.1,.7,depth);
     vec3 shallow=lin(vec3(.50,.86,.80)), mid=lin(vec3(.13,.62,.68)), deep=lin(vec3(.05,.33,.50));
-    if(vK>.5&&vK<1.5){ shallow=lin(vec3(.50,.76,.70)); mid=lin(vec3(.20,.55,.60)); }
-    if(vK>1.5){ shallow=lin(vec3(.55,.56,.42)); mid=lin(vec3(.40,.47,.40)); deep=mid; }
-    col=mix(shallow,mid,smoothstep(.02,.42,depth)); col=mix(col,deep,smoothstep(.40,1.35,depth));
-    al=mix(.50,.95,smoothstep(.0,.55,depth)); if(vK>1.5) al=.84;
+    if(vK>.5&&vK<1.5){ shallow=lin(vec3(.46,.76,.68)); mid=lin(vec3(.13,.52,.60)); deep=lin(vec3(.10,.44,.56)); depth*=3.; }
+    if(vK>1.5){ shallow=lin(vec3(.52,.55,.47)); mid=lin(vec3(.39,.49,.47)); deep=mid; }
+    col=mix(shallow,mid,smoothstep(.02,.55,depth)); col=mix(col,deep,smoothstep(.35,1.9,depth));
+    al=mix(.50,.95,smoothstep(.0,.55,depth)); if(vK>1.5) al=.90;
     float fr=pow(1.-max(dot(V,N),0.),4.); vec3 R=reflect(-V,N); col=mix(col,mix(uHorizon,uSky,clamp(R.y*1.4,0.,1.)),.10+.55*fr);
     float cs=cloudShade(vW.xz); vec3 H=normalize(V+uSun); float spec=pow(max(dot(N,H),0.),190.); emi+=uSunCol*spec*1.3*cs*(1.-uNight*.8);
     float cau=smoothstep(.56,.64,texture2D(tNoise,vW.xz*.32+g*.15+uTime*.01).g)*(1.-smoothstep(.1,.55,depth)); col+=cau*.07*(1.-uNight);
     // foam: lapping line at the shore plus a moving ring
     float nn=texture2D(tNoise,vW.xz*.42+uTime*.012).g; float sh=1.-smoothstep(.015,.055+.03*nn,dd); float ring=dd*7.+uTime*.32+nn*1.3; float rr=smoothstep(.80,.93,fract(ring))*(1.-smoothstep(.04,.30,dd))*step(.42,nn);
-    float foam=vK<.5?max(sh,rr*.75):vK<1.5?sh*.45:0.; float ste=smoothstep(.10,.40,sp); vec2 fd=vec2(dot(vW.xz,vec2(-dr.y,dr.x)),dot(vW.xz,dr)); float st=texture2D(tNoise,vec2(fd.x*1.1,fd.y*.18-uTime*.28)).g; float fall=ste*(.25+.75*smoothstep(.34,.66,st+.06*ste))*.85; foam=max(foam,fall);
+    float foam=vK<.5?max(sh,rr*.75):vK<1.5?sh*.45:0.; float ste=smoothstep(.10,.40,sp); float st=0.; if(ste>.01){ vec4 wt=vec4(abs(dr.x),abs(dr.y),abs(dr.x+dr.y)*.7071,abs(dr.x-dr.y)*.7071); wt*=wt; wt*=wt; wt*=wt; wt/=dot(wt,vec4(1.)); vec2 p=vW.xz; vec4 sg=vec4(sign(dr.x),sign(dr.y),sign(dr.x+dr.y),sign(dr.x-dr.y))*uTime*.28; float d1=(p.x+p.y)*.7071, d2=(p.x-p.y)*.7071; st=wt.x*texture2D(tNoise,vec2(p.y*1.1,p.x*.18-sg.x)).g+wt.y*texture2D(tNoise,vec2(p.x*1.1,p.y*.18-sg.y)).g+wt.z*texture2D(tNoise,vec2(d2*1.1,d1*.18-sg.z)).g+wt.w*texture2D(tNoise,vec2(d1*1.1,d2*.18-sg.w)).g; } float fall=ste*(.25+.75*smoothstep(.34,.66,st+.06*ste))*.85*(1.-uOver*.75)*(1.-uUnder*.8); foam=max(foam,fall);
     vec2 wq=vec2(dot(vW.xz,vec2(.86,.5)),dot(vW.xz,vec2(-.5,.86))); float wc=smoothstep(.63,.80,texture2D(tNoise,wq*vec2(.16,.30)+uTime*vec2(.004,.02)).g*.75+.25*texture2D(tNoise,wq*vec2(.6,.9)-uTime*.01).b)*smoothstep(.45,1.1,uWind)*step(vK,.5)*(1.-smoothstep(.05,.30,px)); foam=max(foam,wc*.55);
     col=mix(col,vec3(.93,.97,.95),foam*.92); al=max(al,foam*.95);
-    col*=1.-uNight*.25; vec3 spill=texture2D(tSoft,(vW.xz+g*2.)/uSize).ggg; emi+=vec3(1.,.66,.34)*spill*uNight*.16;
+    col*=1.-uNight*.25; emi+=townLight(texture2D(tBake,(vW.xz+g*1.4)/uSize))*(.10+.5*fr);
   }
   if(uOver>.01){ col=mix(col,lin(vec3(.60,.74,.76)),uOver*.8); }
   if(uUnder>.01){ col=mix(col,lin(vec3(.18,.30,.38)),uUnder*.8); al=mix(al,.55,uUnder); }
@@ -102,7 +104,7 @@ export class Terrain {
     this.mat = patched(U, {}, 'terrain', { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aTop;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', });
     // terrain colour needs `normal`, so it is injected after the normal is known
     const base = this.mat.onBeforeCompile; this.mat.onBeforeCompile = s => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', TERRAIN_FRAG); };
-    this.waterMat = patched(U, { transparent: true, side: DoubleSide, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK; attribute vec2 aF; varying float vD,vK; varying vec2 vF;', vMain: 'vD=aD; vK=aK; vF=aF; if(aK<.5){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018; transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK; varying vec2 vF;', fMain: '' });
+    this.waterMat = patched(U, { transparent: true, side: DoubleSide, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK,aS; attribute vec2 aF; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aD; vS=aS; vK=aK; vF=aF; if(aK<.5){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018; transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '' });
     const wb = this.waterMat.onBeforeCompile; this.waterMat.onBeforeCompile = s => { wb(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', WATER_FRAG); };
     U.uSea.value = world.seaLevel * HS - DROP;
     this.nc = Math.ceil(world.size / CHUNK); this.chunks = []; this.hard = new Uint8Array(world.size * world.size).fill(255);
@@ -111,11 +113,12 @@ export class Terrain {
     this.dirty = new Set(this.chunks.keys()); this.waterDirty = true; this.flush(Infinity);
   }
   isWater(x, y) { const w = this.world, n = w.size; x = x < 0 ? 0 : x >= n ? n - 1 : x; y = y < 0 ? 0 : y >= n ? n - 1 : y; return w.water[y * n + x] > 0; }
-  // tiles whose ground must stay put: built-up land, river banks, inland ground
+  // tiles whose ground must stay put: built-up land and ground away from any shore
   hardAt(x, y) {
     const w = this.world, n = w.size; x = x < 0 ? 0 : x >= n ? n - 1 : x; y = y < 0 ? 0 : y >= n ? n - 1 : y; const i = y * n + x; let h = this.hard[i]; if (h !== 255) return h;
-    if (w.water[i]) h = 0; else if (w.net[i] || w.bld[i]) h = 1; else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea && !fresh ? 0 : 1; } return this.hard[i] = h;
+    if (w.water[i]) h = 0; else if (w.net[i] || w.bld[i]) h = 1; else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea || fresh ? 0 : 1; } return this.hard[i] = h;
   }
+  shoreKind(x, y) { const w = this.world; let f = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * w.size + x + a]; if (t === WATER.SEA) return t; if (t) f = t; } return f; }
   // depth of the sculpted bed: a blurred water mask shared by sea and beach tiles, so the coast loses the grid staircase
   carve(px, py) {
     const ix = Math.floor(px), iy = Math.floor(py); if (this.hardAt(ix, iy)) return 0; let d = .42, f = 0; const s = v => { v = v < 0 ? 0 : v > 1 ? 1 : v; return v * v * (3 - 2 * v); };
@@ -158,23 +161,30 @@ export class Terrain {
     if (sub > 1) return h - k(px, py);
     const horiz = v < 1e-6 || v > 1 - 1e-6; return h - (horiz ? k(x, py) * (1 - u) + k(x + 1, py) * u : k(px, y) * (1 - v) + k(px, y + 1) * v);
   }
+  // surface of the nearest river tile, so a softened bank carries the level of its own stream
+  freshAt(px, py) { const w = this.world, X = Math.floor(px), Y = Math.floor(py); let bd = 9, bx = 0, by = 0, bi = -1; for (let y = Y - 1; y <= Y + 1; y++) for (let x = X - 1; x <= X + 1; x++) if (w.inb(x, y) && w.water[y * w.size + x] === WATER.FRESH) { const cx = Math.max(x, Math.min(x + 1, px)), cy = Math.max(y, Math.min(y + 1, py)), d = Math.hypot(px - cx, py - cy); if (d < bd) { bd = d; bx = cx; by = cy; bi = y * w.size + x; } } return bi < 0 ? null : [w.elevation(bx, by) - DROP, bi]; }
+  // sea depth at the tile corners, blurred: the terraces of the sea floor must not show through the colour
+  seaDepth() { const w = this.world, m = w.size + 1, y0 = w.seaLevel * HS - DROP; let a = new Float32Array(m * m), b = new Float32Array(m * m); for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) a[y * m + x] = Math.max(0, y0 - w.corner(x, y) * HS); const c = v => v < 0 ? 0 : v >= m ? m - 1 : v; for (let p = 0; p < 8; p++) { const ax = p & 1; for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { const s = d => ax ? a[c(y + d) * m + x] : a[y * m + c(x + d)]; b[y * m + x] = (s(-2) + s(2) + 4 * (s(-1) + s(1)) + 6 * s(0)) / 16; } [a, b] = [b, a]; } return a; }
   waterY(x, y) { const w = this.world, k = w.water[w.idx(x, y)]; return k === WATER.FRESH ? w.elevation(x + .5, y + .5) - DROP : w.seaLevel * HS - DROP; }
   buildWater() {
-    const w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2 }), A = B.a, seaY = w.seaLevel * HS - DROP;
-    const put = (x, y, z, d, k, fx, fz) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); };
+    const w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2, aS: 1 }), A = B.a, seaY = w.seaLevel * HS - DROP, SD = this.seaDepth(), sd = (x, z) => { const X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), k = Z * (n + 1) + X; return (SD[k] * (1 - u) + SD[k + 1] * u) * (1 - v) + (SD[k + n + 1] * (1 - u) + SD[k + n + 2] * u) * v; };
+    // the slope of running water, averaged where tiles meet: falls and rapids stretch smoothly from one to the next
+    const slope = (x, y) => { const c = w.corners(x, y); return [-((c[1] + c[2]) - (c[0] + c[3])) * HS / 2, -((c[3] + c[2]) - (c[0] + c[1])) * HS / 2]; }, FL = new Map();
+    const flowAt = (x, y) => { const k = y * (n + 1) + x; let v = FL.get(k); if (v) return v; let fx = 0, fz = 0, m = 0; for (let j = y - 1; j <= y; j++) for (let i = x - 1; i <= x; i++) if (w.inb(i, j) && w.water[j * n + i] === WATER.FRESH) { const s = slope(i, j); fx += s[0]; fz += s[1]; m++; } v = m ? [fx / m, fz / m] : [0, 0]; FL.set(k, v); return v; };
+    const put = (x, y, z, d, k, fx, fz) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); A.aS.push(k ? d : sd(x, z)); };
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const i = y * n + x, t = w.water[i], c = w.corners(x, y), fl = w.hazard[i] === HAZ.FLOOD;
-      const beach = !t && !this.hardAt(x, y); if (!t && !fl && !beach) continue;
+      const beach = !t && !this.hardAt(x, y) ? this.shoreKind(x, y) : 0; if (!t && !fl && !beach) continue;
       const cs = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]], hs = [c[0], c[3], c[2], c[1]], eps = (p, o) => p === o ? p + 1e-4 : p - 1e-4;
-      if (beach || t === WATER.SEA && this.subOf(x, y) > 1) { const s = 5; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, seaY, y + V, seaY - h + this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))), 0, 0, 0); } B.quad(false); } }
+      if (beach === WATER.SEA || t === WATER.SEA && this.subOf(x, y) > 1) { const s = 5; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, seaY, y + V, seaY - h + this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))), 0, 0, 0); } B.quad(false); } }
       else if (t === WATER.SEA) { cs.forEach(([px, py], k) => put(px, seaY, py, seaY - (hs[k] * HS - this.carve(eps(px, x), eps(py, y))), 0, 0, 0)); B.quad(false); }
-      else if (t === WATER.FRESH) {
-        let gx = ((c[1] + c[2]) - (c[0] + c[3])) * HS / 2, gz = ((c[3] + c[2]) - (c[0] + c[1])) * HS / 2; const s = 3;
-        for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, h - DROP, y + V, this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))) - DROP, 1, -gx, -gz); } B.quad(false); }
+      else if (t === WATER.FRESH || beach) {
+        const s = 5, f0 = flowAt(x, y), f1 = flowAt(x + 1, y), f2 = flowAt(x + 1, y + 1), f3 = flowAt(x, y + 1), flow = (U, V, a) => (f0[a] * (1 - U) + f1[a] * U) * (1 - V) + (f3[a] * (1 - U) + f2[a] * U) * V;
+        for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; const cv = this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); if (t) put(x + U, h - DROP, y + V, cv - DROP, 1, flow(U, V, 0), flow(U, V, 1)); else { const F = this.freshAt(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); put(x + U, F[0], y + V, F[0] - h + cv, 1, 0, 0); } } B.quad(false); }
       }
       if (fl && !t) { cs.forEach(([px, py], k) => put(px, hs[k] * HS + .16, py, .25, 2, 0, 0)); B.quad(false); }
       if (t || beach) { // glassy side cut where the water reaches the model edge
-        const cut = (ax, ay, bx, by) => { const m = 5; const f = q => { const X0 = ax + (bx - ax) * q, Y0 = ay + (by - ay) * q, bed = this.edgeY(x, y, X0, Y0, t, this.subOf(x, y), q), top = t !== WATER.FRESH ? seaY : w.elevation(X0, Y0) - DROP; return [X0, Y0, Math.min(bed, top), top]; }; for (let q = 0; q < m; q++) { const s = f(q / m), e = f((q + 1) / m); if (s[3] - s[2] < .002 && e[3] - e[2] < .002) continue; put(s[0], s[2], s[1], s[3] - s[2], 3, 0, 0); put(e[0], e[2], e[1], e[3] - e[2], 3, 0, 0); put(e[0], e[3], e[1], 0, 3, 0, 0); put(s[0], s[3], s[1], 0, 3, 0, 0); B.quad(false); } };
+        const cut = (ax, ay, bx, by) => { const m = 5; const f = q => { const X0 = ax + (bx - ax) * q, Y0 = ay + (by - ay) * q, bed = this.edgeY(x, y, X0, Y0, t, this.subOf(x, y), q), top = t === WATER.FRESH || beach === WATER.FRESH ? (t ? w.elevation(X0, Y0) - DROP : this.freshAt(X0, Y0)?.[0] ?? -9) : seaY; return [X0, Y0, Math.min(bed, top), top]; }; for (let q = 0; q < m; q++) { const s = f(q / m), e = f((q + 1) / m); if (s[3] - s[2] < .002 && e[3] - e[2] < .002) continue; put(s[0], s[2], s[1], s[3] - s[2], 3, 0, 0); put(e[0], e[2], e[1], e[3] - e[2], 3, 0, 0); put(e[0], e[3], e[1], 0, 3, 0, 0); put(s[0], s[3], s[1], 0, 3, 0, 0); B.quad(false); } };
         const o = .004; if (y === 0) cut(x + 1, -o, x, -o); if (y === n - 1) cut(x, n + o, x + 1, n + o); if (x === 0) cut(-o, y, -o, y + 1); if (x === n - 1) cut(n + o, y + 1, n + o, y);
       }
     }

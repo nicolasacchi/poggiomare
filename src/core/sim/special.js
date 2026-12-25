@@ -23,7 +23,7 @@ export class SpecialZones {
         }
       }
       const c = { zone: z, tiles, coast, powered: powered > tiles.length * 0.3, road, x0, y0, x1, y1 };
-      c.min = z === ZONE.PORT ? 12 : 30; c.ok = this.problem(c) === null; this.clusters.push(c);
+      c.min = z === ZONE.PORT ? 8 : 18;           /* the smallest areas the zoning tool accepts */ c.ok = this.problem(c) === null; this.clusters.push(c);
     }
     return this.clusters;
   }

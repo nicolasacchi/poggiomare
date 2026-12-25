@@ -2,7 +2,7 @@
 import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { MONTH_NAMES } from './constants.js';
 import { DISASTERS } from './catalog.js';
-import { fmt, florins, elide } from './sim/util.js';
+import { fmt, florins, elide, at } from './sim/util.js';
 
 export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
@@ -17,11 +17,11 @@ export const TEMPLATES = {
   portProblem: [['Porto sulla carta', 'Le gru non arrivano: {why}.'], ['Bitte senza navi', 'La zona portuale resta vuota perché {why}.']],
   airProblem: [['Aeroporto, decollo rinviato', 'I lavori sono fermi: {why}.'], ['Per ora volano solo i gabbiani', 'Zona aeroportuale ferma: {why}.']],
   loanPaid: [['Ultima rata, brindisi in ragioneria', 'Estinto il prestito da {amount}.']],
-  loanTaken: [['La banca apre il cassetto', 'Il comune ottiene {amount} al {rate}% di interesse.'], ['Nuovo prestito per {city}', 'Firmati {amount}: le rate dureranno vent\'anni.']],
+  loanTaken: [['La banca apre il cassetto', 'Il comune ottiene {amount}. Interesse annuo: {rate}%.'], ['Nuovo prestito per {city}', 'Firmati {amount}: le rate dureranno vent\'anni.']],
   inTheRed: [['Casse comunali in rosso', 'Il saldo segna {funds}. Senza rimedi arriverà un commissario.'], ['In ragioneria finisce l\'inchiostro nero', 'Conti a {funds}: servono entrate o tagli.']],
   commissionerIn: [['Il commissario ha già le chiavi', 'Tasse al nove per cento e servizi ridotti finché i conti non tornano.']],
   commissionerOut: [['Conti a posto, il commissario saluta', 'Il consiglio riprende i pieni poteri. Lascia una pianta e un lungo promemoria.']],
-  mandateOver: [['Sciolto il consiglio comunale', 'Dopo un debito senza fine, {mayor} lascia il municipio.']],
+  mandateOver: [['Sciolto il consiglio comunale', 'Dopo un debito senza fine il mandato si chiude qui: le chiavi di {city} passano ad altri.']],
   dealSigned: [['Stretta di mano con {town}', 'Firmato il contratto per {kindName}.'], ['{town} e {city}, affari di confine', 'L\'accordo riguarda {kindName} e durerà dieci anni.']],
   dealBroken: [['Contratto saltato con {town}', 'La penale costa {fee}.']],
   dealEnded: [['Scade l\'accordo con {town}', 'Il contratto per {kindName} è arrivato a termine senza rinnovo.']],
@@ -32,17 +32,17 @@ export const TEMPLATES = {
   promiseKept: [['Promessa mantenuta', '{name}: il quartiere ringrazia con una tavolata in strada.']],
   promiseBroken: [['Promessa dimenticata', '{name}: è passato un anno e non si è visto un mattone.']],
   forestLost: [['Tagliati i boschi, tagliato il contributo', 'La regione ritira i fondi promessi per gli alberi.']],
-  offerYes: [['Il municipio dice sì', '«{title}»: la proposta è accolta.']],
-  offerNo: [['Il municipio dice no', '«{title}»: la proposta torna al mittente.']],
+  offerYes: [['Il municipio dice sì', '«{title}»: la proposta è accolta.'], ['Firma in giornata', '«{title}»: il consiglio approva senza chiedere una pausa.']],
+  offerNo: [['Il municipio dice no', '«{title}»: la proposta torna al mittente.'], ['Grazie, ma no', '«{title}»: il consiglio ringrazia e passa al punto successivo.']],
   achievement: [['{city} festeggia: {name}', 'La giunta appende una nuova targa nell\'atrio.'], ['Una targa in più: {name}', 'Traguardo raggiunto, banda in piazza alle sei.']],
   labAccident: [['Nube dal polo di ricerca', 'Un esperimento è sfuggito di mano: finestre chiuse nei dintorni.']],
   popMark: [['Siamo in {n}', 'L\'anagrafe di {city} supera quota {n} abitanti.'], ['Quota {n}', 'La nuova residente numero {n} ha tre giorni e dorme molto.']],
-  tech: [['Novità: {name}', 'Da quest\'anno {city} può costruirlo. Gli uffici tecnici hanno già finito i lucidi.'], ['Arriva il futuro: {name}', 'Il progetto è disponibile dal {year}.']],
+  tech: [['Novità: {name}', 'Da quest\'anno il progetto è alla portata di {city}. Gli uffici tecnici hanno già finito i lucidi.'], ['Arriva il futuro: {name}', 'Il progetto è disponibile dal {year}.']],
   techLaw: [['Nuova ordinanza possibile: {name}', 'Il consiglio può adottarla da quest\'anno.']],
-  unlock: [['Un dono alla città: {name}', 'Il progetto è pronto e non costa nulla: manca solo il posto giusto.']],
+  unlock: [['Un dono alla città: {name}', 'Il progetto è pronto: manca solo il posto giusto.'], ['{name}: {city} se lo merita', 'I disegni sono già in municipio, si cerca il terreno.']],
   blight: [['Persiane chiuse in {n} edifici', 'La causa più citata dai proprietari: {cause}.'], ['Vetrine vuote, {n} indirizzi spenti', 'Chi se ne va racconta che {cause}.']],
-  blackout: [['Serata a lume di candela', 'Le centrali non bastano: una parte di {city} resta al buio.'], ['Corrente a turni', 'Manca il {pct}% dell\'energia richiesta.']],
-  thirst: [['Rubinetti a singhiozzo', 'All\'acquedotto manca il {pct}% dell\'acqua richiesta.']],
+  blackout: [['Serata a lume di candela', 'Le centrali non bastano: una parte di {city} resta al buio.'], ['Corrente a turni', 'Manca {pct}% dell\'energia richiesta.']],
+  thirst: [['Rubinetti a singhiozzo', 'All\'acquedotto manca {pct}% dell\'acqua richiesta.']],
   jam: [['In coda con filosofia', 'Il viaggio medio verso il lavoro dura {min} minuti.']],
   disasterStart: [['Emergenza: {dis}', 'Le squadre di soccorso sono in allerta in tutta la città.'], ['{dis}: {city} trattiene il fiato', 'Il municipio invita a seguire le indicazioni dei soccorritori.']],
   disasterEnd: [['Fine dell\'emergenza', '{dis}: si contano i danni e si ringraziano le squadre.']],
@@ -79,12 +79,12 @@ export class Newspaper {
   column() {
     const { sim } = this, s = sim.state, r = sim.rng, A = s.averages, out = [], add = (headline, body, tone = 'neutral') => out.push({ headline, body, tone });
     const top = s.poll.issues[0];
-    if (top) add(r.pick(['Sondaggio: di cosa si parla al bar', 'La voce del mercato', 'Il termometro di piazza']), `Il gradimento del municipio è ${elide(Math.round(s.approval)).replace(/^il /, 'al ').replace(/^l'/, 'all\'')}%. Il problema più citato è «${top.label.toLowerCase()}», con ${elide(top.share)}% delle risposte.`, s.approval >= 55 ? 'good' : s.approval < 40 ? 'bad' : 'neutral');
-    else if (s.population > 100) add('Sondaggio: nessuno si lamenta', `Gradimento al ${Math.round(s.approval)}%. L'intervistatore ha dovuto insistere per avere una critica.`, 'good');
+    if (top) add(r.pick(['Sondaggio: di cosa si parla al bar', 'La voce del mercato', 'Il termometro di piazza']), `Il gradimento del municipio è ${at(Math.round(s.approval))}%. Il problema più citato è «${top.label.toLowerCase()}», con ${elide(top.share)}% delle risposte.`, s.approval >= 55 ? 'good' : s.approval < 40 ? 'bad' : 'neutral');
+    else if (s.population > 100) add('Sondaggio: nessuno si lamenta', `Gradimento ${at(Math.round(s.approval))}%. L'intervistatore ha dovuto insistere per avere una critica.`, 'good');
     const w = s.weather;
-    add(r.pick(['Il tempo', 'Cielo e mare', 'Dal belvedere']), `${w.seasonLabel}, ${w.label.toLowerCase()}, ${w.temp} gradi. ${w.wetness < 0.4 ? 'I pozzi sono bassi: meglio non sprecare acqua.' : w.wind > 0.7 ? 'Vento teso: ottimo per i mulini, meno per i cappelli.' : w.rain ? 'Ombrello consigliato.' : 'Panchine al sole contese dal primo mattino.'}`);
+    add(r.pick(['Il tempo', 'Cielo e mare', 'Dal belvedere']), `${w.seasonLabel}, ${w.label.toLowerCase()}, ${w.temp} gradi. ${w.wetness < 0.4 ? 'I pozzi sono bassi: meglio non sprecare acqua.' : w.wind > 0.7 ? 'Vento teso: ottimo per i mulini, meno per i cappelli.' : w.rain ? 'Ombrello consigliato.' : w.type === 'clear' ? 'Panchine al sole contese dal primo mattino.' : w.type === 'heat' ? 'Si cerca l\'ombra, si trova solo quella del campanile.' : 'Chi stende i panni tiene d\'occhio le nuvole.'}`);
     if (s.population > 300) {
-      if (s.unemployment > 10) add('Cercasi lavoro', `La disoccupazione è al ${Math.round(s.unemployment)}%. All'ufficio di collocamento la fila gira l'angolo.`, 'bad');
+      if (s.unemployment > 10) add('Cercasi lavoro', `La disoccupazione è ${at(Math.round(s.unemployment))}%. All'ufficio di collocamento la fila gira l'angolo.`, 'bad');
       else if (s.demand.R > 0.4) add('Cercasi casa', 'Le stanze in affitto spariscono in un pomeriggio: servono nuovi quartieri.', 'neutral');
       if ((s.transport.avgCommute || 0) > 0) add('Pendolari', `Si arriva al lavoro in ${Math.round(s.transport.avgCommute)} minuti in media; ${elide(Math.round(s.transport.shares.car * 100))}% dei viaggi è su strada con mezzi privati, ${elide(Math.round(s.transport.shares.walk * 100))}% a piedi.`);
       if (A.pollution > 60) add('Panni grigi al balcone', 'Chi stende il bucato in zona industriale lo ritira più scuro di prima.', 'bad');

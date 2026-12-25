@@ -4,16 +4,19 @@ import { SIZES, DIFFICULTY, DAY_MS, SPEEDS, NET, UNDER, WATER, HAZ, ZONE, HEIGHT
 import { BUILDINGS, TOOLS, ORDINANCES, DISASTERS, GROW, buildingDef } from './catalog.js';
 import { RNG } from './rng.js';
 import { Emitter } from './emitter.js';
+import { spanAt } from './networks.js';
 import { Draft, generateTerrain, normalizeTerrainOpts, recomputeSea, slopesValid } from './terrain.js';
 import { planCommand, applyDraft, revertJournal, toolLock, siteError, stageBuilding, cleanText } from './commands.js';
 import { Disasters } from './disasters.js';
 import { saveGame, loadGame } from './save.js';
+import { diagnose } from './inspect.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
 export const UNDO_LIMIT = 60;
 const DEPT_KEYS = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks'];
 const ZONE_NAMES = ['Nessuna', 'Residenziale bassa', 'Residenziale alta', 'Commerciale bassa', 'Commerciale alta', 'Industriale leggera', 'Industriale pesante', 'Porto', 'Aeroporto'];
+const LINK_NAMES = { road: 'strada', rail: 'ferrovia', wire: 'linea elettrica', pipe: 'acquedotto' };
 const HAZ_NAMES = ['', 'Incendio', 'Macerie', 'Radiazioni', 'Allagamento', 'Sommossa', 'Nube tossica', 'Lava'];
 const pct = v => Math.round(v / 2.55);
 const nf = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -160,9 +163,11 @@ export class Game {
   removeBuilding(id, { rubble = false } = {}) {
     const b = this.world.buildings.get(id);
     if (!b) return false;
-    const d = new Draft(this.world);
-    d.removeBuilding(id, rubble);
-    applyDraft(this, d);
+    const w = this.world; // written straight to the map: disasters and growth do this many times a day
+    w.buildings.delete(id);
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const i = y * w.size + x; w.bld[i] = 0; if (rubble && !w.water[i]) { w.hazard[i] = HAZ.RUBBLE; w.hazardT[i] = 0; } }
+    this.emit('building', { op: 'remove', b });
+    this.emit('tiles', { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 });
     if (!GROW[buildingDef(b.type)?.grow]) this.touchUtilities();
     return true;
   }
@@ -181,7 +186,13 @@ export class Game {
     if (!v) this.acc = 0;
   }
   touchUtilities() { this.utilDirty = true; }
-  refreshUtilities() { if (this.utilDirty) { this.utilDirty = false; this.sim.recomputeUtilities?.(); } }
+  refreshUtilities() {
+    if (!this.utilDirty) return;
+    this.utilDirty = false;
+    const near = this.state.neighbors || [], before = near.map(q => ({ ...q.links }));
+    this.sim.recomputeUtilities?.();
+    near.forEach((q, side) => { for (const k in LINK_NAMES) if (q.links?.[k] && !before[side][k]) { this.emit('link', { side, kind: k, name: q.name }); this.toast(`Nuovo collegamento con ${q.name}: ${LINK_NAMES[k]}.`, 'good'); } });
+  }
   /** Advances by real milliseconds, never working much longer than budgetMs. */
   update(realMs, budgetMs = 6) {
     const s = this.state, t0 = clock();
@@ -237,7 +248,7 @@ export class Game {
     if (key === 'R' || key === 'C' || key === 'I') {
       t[key] = v;
       if (key === 'I') for (const s of INDUSTRY_SECTORS) { t.industries[s] = v; if (this.state.industries[s]) this.state.industries[s].tax = v; }
-    } else if (INDUSTRY_SECTORS.includes(key)) { t.industries[key] = v; if (this.state.industries[key]) this.state.industries[key].tax = v; } else return false;
+    } else if (INDUSTRY_SECTORS.includes(key)) { t.industries[key] = v; if (this.state.industries[key]) this.state.industries[key].tax = v; t.I = Math.round(INDUSTRY_SECTORS.reduce((a, s) => a + t.industries[s], 0) / INDUSTRY_SECTORS.length * 2) / 2; } else return false;
     this.sim.policyChanged?.();
     this.emit('policy', { kind: 'tax', key, value: v });
     return true;
@@ -284,8 +295,8 @@ export class Game {
       } else if (def.jobs) row('Addetti', nf(def.jobs));
       if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(def.housing)}`);
       if (def.power > 0) row('Potenza', `${nf(b.output ?? def.power)} di ${nf(def.power)} MW`, (b.output ?? def.power) >= def.power * 0.6 ? 'good' : 'bad');
-      else if (def.power < 0) row('Corrente', b.powered ? 'Allacciato' : 'Assente', b.powered ? 'good' : 'bad');
-      if (def.water < 0) row('Acqua', b.watered ? 'Allacciato' : 'Assente', b.watered ? 'good' : 'bad');
+      else if (def.power < 0) row('Corrente', b.powered ? 'Collegata' : 'Assente', b.powered ? 'good' : 'bad');
+      if (def.water < 0) row('Acqua', b.watered ? 'Collegata' : 'Assente', b.watered ? 'good' : 'bad');
       if (def.water > 0) row('Acqua prodotta', nf(b.output ?? def.water));
       if (def.radius) row('Raggio di servizio', `${def.radius} caselle`);
       if (def.upkeep) row('Mantenimento', `${nf(def.upkeep)} ƒ l'anno`);
@@ -294,10 +305,10 @@ export class Game {
       if (def.life) row('Vita utile', `${def.life} anni`);
       const range = w.maxH(x, y) !== w.minH(x, y);
       if (range) notes.push('Costruito su un pendio, con fondamenta a gradoni.');
-      if (!b.powered && def.power < 0) notes.push('Senza corrente: collegalo a una centrale con linee o edifici contigui.');
+      if (!b.powered && def.power < 0 && !g) notes.push('Senza corrente: collegalo a una centrale con linee o edifici contigui.');
     } else if (w.water[i] === WATER.SEA) title = v & NET.BRIDGE ? 'Ponte sul mare' : 'Mare';
     else if (w.water[i] === WATER.FRESH) title = v & NET.BRIDGE ? 'Ponte' : w.isFlat(x, y) ? 'Acqua dolce' : 'Cascata';
-    else if (v & NET.TUNNEL) title = 'Galleria';
+    else if (v & NET.TUNNEL) title = v & NET.RAIL ? 'Galleria ferroviaria' : v & NET.HIGHWAY ? 'Galleria della superstrada' : 'Galleria stradale';
     else if (v & NET.RAMP) title = 'Svincolo';
     else if (v) title = [[NET.HIGHWAY, 'Superstrada'], [NET.ROAD, 'Strada'], [NET.TRAM, 'Tram'], [NET.RAIL, 'Ferrovia'], [NET.BIKE, 'Pista ciclabile'], [NET.WIRE, 'Linea elettrica']].filter(([m]) => v & m).map(([, t]) => t).join(' e ');
     else if (w.zone[i]) title = 'Zona ' + ZONE_NAMES[w.zone[i]].toLowerCase();
@@ -313,6 +324,12 @@ export class Game {
       scale('Inquinamento', w.pollution[i], 40); scale('Criminalità', w.crime[i], 40);
       if (b || w.zone[i]) { scale('Rischio incendi', w.fireRisk[i], 50); scale('Polizia', w.police[i], 50, false); scale('Pompieri', w.fire[i], 50, false); scale('Sanità', w.health[i], 50, false); scale('Istruzione', w.education[i], 50, false); }
     }
+    if (x === 0 || y === 0 || x === w.size - 1 || y === w.size - 1) {
+      const side = [y === 0, x === w.size - 1, y === w.size - 1, x === 0].findIndex((on, k) => on && (!v || !(v & (NET.BRIDGE | NET.TUNNEL)) || k % 2 === spanAt(w, x, y).axis ^ 1)), nb = this.state.neighbors?.[side];
+      const lines = [v & (NET.ROAD | NET.HIGHWAY) && 'strada', v & NET.RAIL && 'ferrovia', v & NET.WIRE && 'linea elettrica', u & UNDER.PIPE && 'acquedotto'].filter(Boolean);
+      if (nb) row('Confine', lines.length ? `${nb.name}, collegato con ${lines.join(' e ')}` : nb.name, lines.length ? 'good' : 'neutral');
+    }
+    diagnose(this, x, y, rows, notes);
     if (u) row('Sottosuolo', [u & UNDER.PIPE && 'Tubature', u & UNDER.METRO && 'Metropolitana'].filter(Boolean).join(', '));
     const sign = w.signs.find(s => s.x === x && s.y === y);
     if (sign) notes.push(`Cartello: «${sign.text}»`);

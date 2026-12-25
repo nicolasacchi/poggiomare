@@ -1,18 +1,21 @@
 // Woods and scattered plants: a handful of instanced species, re-packed per visible chunk.
 import { InstancedMesh, Frustum, Matrix4, Sphere, Vector3, InstancedBufferAttribute, DynamicDrawUsage } from 'three';
-import { NET, HAZ, WATER, HEIGHT_SCALE as HS } from '../core/constants.js';
+import { NET, HAZ, HEIGHT_SCALE as HS } from '../core/constants.js';
 import { cityMaterial } from './materials.js';
 import { Builder } from './builder.js';
-import { tree, P, M, shade } from './kit.js';
+import { tree, P, M } from './kit.js';
 
 const C = 16;
 const h2 = (x, y, k) => { let h = Math.imul(x + 374761, 668265263) ^ Math.imul(y + 1274126, 2147483647) ^ Math.imul(k + 97, 1597334677); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const SP = { cypress: b => tree.cypress(b, 0, 0, 0, .62), pine: b => tree.pine(b, 0, 0, 0, .66), olive: b => tree.olive(b, 0, 0, 0, .42), leaf: b => tree.leaf(b, 0, 0, 0, .54), scrub: b => { b.blob(0, -.03, 0, .12, .17, 6, 0x7c9148, { mat: M.EVERGREEN, rings: 3 }); b.blob(.11, -.02, .05, .08, .12, 5, 0x9aa65c, { mat: M.EVERGREEN, rings: 3 }); b.blob(-.06, -.02, .10, .06, .09, 5, 0xc9b355, { mat: M.EVERGREEN, rings: 3 }); }, palm: b => tree.palm(b, 0, 0, 0, .66), rock: b => { b.lathe(0, -.04, 0, [[.14, 0], [.11, .09], [.03, .15], [0, .155]], 6, 0xc3b390, { smooth: false }); b.lathe(.13, -.04, .06, [[.07, 0], [.05, .06], [0, .08]], 5, 0xb5a27e, { smooth: false }); } };
+// silhouettes for the far view: a dozen triangles each
+const spire = (b, r, h, c, y = 0) => b.lathe(0, y, 0, [[r * .55, 0], [r, h * .3], [0, h]], 4, c, { mat: M.EVERGREEN }), dot = (b, x, y, z, r, h, c, mat = M.EVERGREEN) => { b.lathe(x, y, z, [[0, 0], [r, h * .5], [0, h]], 5, c, { mat }); };
+const FAR = { cypress: b => spire(b, .085, .62, P.cypress), pine: b => { dot(b, .04, .30, .02, .30, .26, P.pine); }, olive: b => dot(b, 0, .06, 0, .20, .30, P.olive), leaf: b => dot(b, 0, .10, 0, .20, .42, P.leaf, M.LEAF), scrub: b => dot(b, .02, -.05, .02, .15, .19, 0x86955a), palm: b => dot(b, .04, .42, .01, .22, .20, 0x6f9440), rock: b => b.lathe(0, -.04, 0, [[.15, 0], [.06, .13], [0, .15]], 4, 0xc3b390, { smooth: false }) };
 export const SPECIES = Object.keys(SP);
 export class Flora {
   constructor(world, U, scene) {
-    this.world = world; this.scene = scene; this.mat = cityMaterial(U, 'INST'); this.nc = Math.ceil(world.size / C); this.density = 1; this.lo = false; this.shadow = true; this.geos = {}; this.meshes = []; this.vis = '';
-    for (const s of SPECIES) { const g = [true, false].map(hi => { const b = new Builder(hi); SP[s](b); return b.geometry(); }); this.geos[s] = g; const m = new InstancedMesh(g[0], this.mat, 64); m.setColorAt(0, _w); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.name = 'flora_' + s; scene.add(m); this.meshes.push(m); }
+    this.world = world; this.scene = scene; this.mat = cityMaterial(U, 'INST'); this.nc = Math.ceil(world.size / C); this.density = 1; this.lodAt = [30, 90]; this.draws = []; this.meshes = []; this.vis = '';
+    for (const s of SPECIES) { this.meshes.push([0, 1, 2].map(l => { const b = new Builder(l); (l === 2 && FAR[s] || SP[s])(b); const m = new InstancedMesh(b.geometry(), this.mat, 16); m.setColorAt(0, _w); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = l < 2; m.name = 'flora_' + s; scene.add(m); this.draws.push(m); return m; })); }
     this.chunks = Array.from({ length: this.nc * this.nc }, () => null); this.dirty = new Set(this.chunks.keys()); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
   }
   build(ci) {
@@ -28,17 +31,18 @@ export class Flora {
   sig(i) { const w = this.world, n = w.size, z = w.hazard[i]; return (w.trees[i] & 7) | (w.bld[i] || w.net[i] & ~NET.WIRE || w.water[i] || z === HAZ.LAVA || z === HAZ.RUBBLE ? 8 : 0) | (w.zone[i] ? 16 : 0) | (w.net[i] ? 32 : 0); }
   update(x0, y0, x1, y1, force) { const n = this.world.size; for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n - 1, x1); x++) { const i = y * n + x; if (force || this.copy[i] !== this.sig(i)) this.dirty.add((y / C | 0) * this.nc + (x / C | 0)); } }
   setDensity(d) { if (d !== this.density) { this.density = d; for (const k of this.chunks.keys()) this.dirty.add(k); } }
-  setDetail(hi) { if (this.lo === !hi) return; this.lo = !hi; this.meshes.forEach((m, i) => { m.geometry = this.geos[SPECIES[i]][hi ? 0 : 1]; }); }
-  setShadow(on) { for (const m of this.meshes) m.castShadow = on; }
+  setLod(near, mid) { if (this.lodAt[0] !== near || this.lodAt[1] !== mid) { this.lodAt = [near, mid]; this.repack = true; } }
+  setShadow(on) { for (const m of this.draws) m.castShadow = on; }
   frame(cam, max = 6) {
     let k = 0; for (const c of this.dirty) { if (k++ >= max) break; this.build(c); this.dirty.delete(c); }
-    this.frustum.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); let key = ''; const V = []; for (let i = 0; i < this.chunks.length; i++) { const c = this.chunks[i]; if (!c) continue; _s.copy(c.s); _s.radius += 3; if (this.frustum.intersectsSphere(_s)) { V.push(c); key += i + ','; } }
+    this.frustum.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const e = cam.matrixWorld.elements, V = [[], [], []], [near, mid] = this.lodAt; let key = '';
+    for (let i = 0; i < this.chunks.length; i++) { const c = this.chunks[i]; if (!c) continue; _s.copy(c.s); _s.radius += 3; if (!this.frustum.intersectsSphere(_s)) continue; const q = c.s.center, d = -((q.x - e[12]) * e[8] + (q.y - e[13]) * e[9] + (q.z - e[14]) * e[10]) - 6, h = c.l === undefined ? 0 : 3, l = d < near + (c.l === 0 ? h : 0) ? 0 : d < mid + (c.l < 2 ? h : 0) ? 1 : 2; c.l = l; V[l].push(c); key += i * 3 + l + ','; }
     if (key === this.vis && !this.repack) return false; this.vis = key; this.repack = false;
-    for (let s = 0; s < this.meshes.length; s++) { const m = this.meshes[s]; let n = 0; for (const c of V) n += c.d[s].n; if (n > m.instanceMatrix.count) { const cap = Math.ceil(n * 1.4); m.instanceMatrix = new InstancedBufferAttribute(new Float32Array(cap * 16), 16); m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3); m.instanceMatrix.setUsage(DynamicDrawUsage); m.dispose(); } let o = 0; for (const c of V) { const d = c.d[s]; m.instanceMatrix.array.set(d.m, o * 16); m.instanceColor.array.set(d.c, o * 3); o += d.n; } m.count = n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceColor.clearUpdateRanges(); if (n) { m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceColor.addUpdateRange(0, n * 3); } m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+    for (let s = 0; s < this.meshes.length; s++) for (let l = 0; l < 3; l++) { const m = this.meshes[s][l]; let n = 0; for (const c of V[l]) n += c.d[s].n; if (n > m.instanceMatrix.count) { const cap = Math.ceil(n * 1.4) + 8; m.dispose(); m.instanceMatrix = new InstancedBufferAttribute(new Float32Array(cap * 16), 16); m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3); m.instanceMatrix.setUsage(DynamicDrawUsage); } m.count = n; m.visible = n > 0 && !this.off; if (!n) continue; let o = 0; for (const c of V[l]) { const d = c.d[s]; m.instanceMatrix.array.set(d.m, o * 16); m.instanceColor.array.set(d.c, o * 3); o += d.n; } for (const [a, k] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; } }
     return true;
   }
-  setVisible(v) { for (const m of this.meshes) m.visible = v && m.count > 0; }
-  dispose() { for (const m of this.meshes) { m.removeFromParent(); m.dispose(); } for (const g of Object.values(this.geos)) g.forEach(q => q.dispose()); this.mat.dispose(); }
+  setVisible(v) { this.off = !v; for (const m of this.draws) m.visible = v && m.count > 0; }
+  dispose() { for (const m of this.draws) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); } this.mat.dispose(); }
 }
 import { Color } from 'three';
 const _w = new Color(1, 1, 1), _m = new Matrix4(), _s = new Sphere();

@@ -1,0 +1,12 @@
+// node scripts/render_bench.mjs <port> [quality] : CPU ms, GPU ms (timer query), draw calls and triangles at three distances, plus the GPU share of each layer
+import { chromium } from 'playwright';
+const [port, quality = 'high', parts] = process.argv.slice(2), b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+p.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0, 300))); await p.goto(`http://localhost:${port}/render_harness.html?size=large&seed=7&speed=0&weather=clear&quality=${quality}`); await p.waitForFunction('window.__ready', null, { timeout: 60000 });
+const run = (dist, hide) => p.evaluate(async ([dist, hide]) => {
+  const v = __view, r = v.renderer, gl = r.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), wait = t => new Promise(q => setTimeout(q, t)); __run = false; v.setTimeOfDay(11); v.focus(74, 44, { animate: false, dist }); for (let i = 0; i < 50; i++) { v.update(60); if (i % 10 === 9) await wait(10); } for (let i = 0; i < 400 && v.buildings.missing?.size; i++) { v.update(16); if (i % 10 === 9) await wait(5); } // detail models all built
+  const off = []; v.scene.traverse(o => { if (hide && (o.name === hide || o.name?.startsWith(hide + '_'))) { off.push(o); o.visible = false; } }); if (hide === 'shadow') v.sky.sun.castShadow = false; const cpu = [], gpu = [];
+  for (let k = 0; k < 24; k++) { const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); const t = performance.now(); if (hide) v.render(); else v.update(16); cpu.push(performance.now() - t); gl.endQuery(ext.TIME_ELAPSED_EXT); let n = 0; while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) && n++ < 400) await wait(2); gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q); }
+  for (const o of off) o.visible = true; v.sky.sun.castShadow = true; const m = a => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(2); return { cpu: m(cpu), gpu: m(gpu), gpuMin: +gpu[0].toFixed(2), calls: v.calls, tris: v.tris };
+}, [dist, hide]);
+for (const d of [18, 62, 190]) { console.log(d, JSON.stringify(await run(d))); if (parts) for (const h of ['terrain', 'networks', 'buildings', 'flora', 'movers', 'sky', 'shadow']) console.log('   without', h, JSON.stringify(await run(d, h))); }
+await b.close();

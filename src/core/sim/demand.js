@@ -8,15 +8,15 @@ const LEISURE = { p_garden: 250, p_plaza: 450, p_big: 1500, p_zoo: 9000, p_arena
 
 export function* demandTask(sim) {
   const { state, world } = sim, fx = sim.fx, year = state.year;
-  let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, zoo = 0, tourism = 0, culture = 0, k = 0, abandoned = 0, grown = 0;
+  let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, tourism = 0, vacC = 0, vacI = 0, shutC = 0, shutI = 0, culture = 0, k = 0, abandoned = 0, grown = 0;
   const size = sim.sectorSize; for (const s of INDUSTRY_SECTORS) size[s] = 0;
   sim.airPower = 0; sim.portPower = 0;
   for (const b of world.buildings.values()) {
     const d = defOf(b.type); if (!d) continue;
     if (d.g) {
-      grown++; if (b.abandoned) { abandoned++; continue; }
+      grown++; if (b.abandoned) { abandoned++; if (d.sector !== 'R') { const c = capacityOf({ type: b.type, level: b.level, w: b.w, h: b.h }, d); if (d.sector === 'C') shutC += c; else shutI += c * sim.automation; } continue; }
       const c = capacityOf(b, d);
-      if (d.sector === 'R') { capR += c; homes += b.people || 0; } else if (d.sector === 'C') { capC += c; filledC += b.people || 0; } else { capI += c * sim.automation; filledI += b.people || 0; if (size[b.sector] !== undefined) size[b.sector] += b.people || 0; }
+      if (d.sector === 'R') { capR += c; homes += b.people || 0; } else if (d.sector === 'C') { capC += c; filledC += b.people || 0; vacC += c * (1 - (b.fill ?? 0.7)); } else { capI += c * sim.automation; vacI += c * sim.automation * (1 - (b.fill ?? 0.7)); filledI += b.people || 0; if (size[b.sector] !== undefined) size[b.sector] += b.people || 0; }
     } else {
       if (d.housing) homes += b.people || 0;
       S += d.jobs || 0;
@@ -31,7 +31,7 @@ export function* demandTask(sim) {
   const pop = homes, W = pop * sim.workShare, D = DIFFICULTY[state.difficulty].demand, links = sim.linkCount;
   sim.cultureReach = culture * 14000 / Math.max(5000, pop);
   sim.abandonRate = grown ? abandoned / grown : 0;
-  const ext = state.neighbors.reduce((a, nb) => a + (nb.links.road || nb.links.rail ? Math.min(nb.population * 0.05, 2500) : 0), 0);
+  const ext = state.neighbors.reduce((a, nb) => a + (nb.links.trade?.road || nb.links.trade?.rail ? Math.min(nb.population * 0.05, 2500) : 0), 0);
   // --- ceilings the player lifts with leisure, docks, runways and roads out of town
   leisure *= sim.eff.parks;
   const limitR = 9000 + leisure * 1.15, limitC = 3200 + links * 3500 + sim.airPower * 420 + leisure * 0.08, limitI = 4200 + links * 4200 + sim.portPower * 380;
@@ -52,12 +52,17 @@ export function* demandTask(sim) {
   const wantC = need(cShare) - svc * 0.4 + state.tourism * 0.06, wantI = need(iShare) - svc * 0.6;
   const gap = (want, have, base) => clamp((want - have) / (base + 0.24 * Math.max(want, have)), -1, 1);
   let R = gap(wantHomes, W, 60) + tax(taxR) * 1.5 + mood * 0.35 + fx.demandR * 2;
-  let C = gap(wantC, capC, 40) + tax(taxC) * 1.5 + mood * 0.12 + fx.demandC * 2;
-  let I = gap(wantI, capI, 50) + tax(taxI) * 1.5 + fx.demandI * 2 + (climate - 0.9) * 0.2;
+  let C = gap(wantC, capC + shutC * 0.6, 40) + tax(taxC) * 1.5 + mood * 0.12 + fx.demandC * 2;
+  let I = gap(wantI, capI + shutI * 0.6, 50) + tax(taxI) * 1.5 + fx.demandI * 2 + (climate - 0.9) * 0.2;
   // persistent failure to connect homes with work drives families away
   R -= clamp((state.transport.failed || 0) - 0.12, 0, 1) * 0.7; R -= clamp(state.unemployment - 9, 0, 30) * 0.035;
   R -= clamp01((state.averages.crime - 90) / 120) * 0.4 + clamp01((state.averages.pollution - 80) / 120) * 0.35;
+  // nobody opens a workshop where the last ones cannot find hands: vacancies cool the demand for more jobs
+  const vacant = (v, have) => clamp(((have > 0 ? v / have : 0) - 0.2) * 3, 0, 1.4) * clamp01(pop / 1500);
+  const cool = (v, k) => v > -0.1 ? Math.max(-0.1, v - k) : v;                    // it stops newcomers, it does not close who is there
+  C = cool(C, vacant(vacC + shutC, capC + shutC)); I = cool(I, vacant(vacI + shutI, capI + shutI));
   const push = v => v > 0 ? v * D : v / D;
+  sim.pull = { R, C, I };                                                        // before ceilings and rounding, for checks and explanations
   R = Math.min(push(R), room(pop, limitR)); C = Math.min(push(C), room(capC, limitC)); I = Math.min(push(I), room(capI, limitI));
   if (state.commissioner) { R -= 0.1; C -= 0.1; I -= 0.1; }
   const q = state.demand;

@@ -21,8 +21,8 @@ export const METRICS = {
   cleanPower: { label: 'Potenza rinnovabile', unit: 'MW', get: g => { let p = 0; for (const b of g.world.buildings.values()) if (/^pp_(hydro|wind|solar|tidal|geo)$/.test(b.type)) p += b.output ?? BUILDINGS[b.type].power; return Math.round(p); } },
   dirtyPlants: { label: 'Centrali a combustibile', get: g => countBuildings(g, b => /^(pp_coal|pp_oil|pp_gas|g_incin)$/.test(b.type)) },
   rubble: { label: 'Caselle di macerie', get: g => g.world.hazard.reduce((c, h) => c + (h === HAZ.RUBBLE), 0) },
-  neighbours: { label: 'Vicini collegati', get: g => (g.state.neighbors || []).filter(q => q.links?.road || q.links?.rail).length },
-  railLinks: { label: 'Vicini collegati via treno', get: g => (g.state.neighbors || []).filter(q => q.links?.rail).length },
+  neighbours: { label: 'Vicini collegati', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.road || q.links?.trade?.rail).length },
+  railLinks: { label: 'Vicini collegati via treno', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.rail).length },
   habitats: { label: 'Habitat costruiti', get: g => countBuildings(g, b => buildingDef(b.type).cat === 'habitat') },
   leisure: { label: 'Luoghi di svago', get: g => countBuildings(g, b => buildingDef(b.type).cat === 'leisure') },
   hospitals: { label: 'Ospedali', get: g => countBuildings(g, b => b.type === 's_hospital') },
@@ -31,57 +31,57 @@ const goal = (metric, op, value, label) => ({ metric, op, value, label });
 
 export const SCENARIOS = [
   {
-    id: 'ginestra', name: 'La rinascita di Cala Ginestra', city: 'Cala Ginestra', year: 1950, difficulty: 'easy', size: 'small', seed: 'ginestra', years: 12,
+    id: 'ginestra', name: 'La rinascita di Cala Ginestra', city: 'Cala Ginestra', year: 1950, difficulty: 'easy', size: 'small', seed: 'ginestra', years: 8,
     terrain: { hills: 0.4, water: 0.5, trees: 0.6, coast: 'S', river: 1 },
     brief: 'La piena d\'autunno ha lasciato fango e macerie in un borgo di pescatori. Ripulisci, ricostruisci e riporta i villeggianti sulla spiaggia.',
     tips: ['Demolisci le macerie prima di rizonare.', 'Uno stabilimento balneare attira visitatori fin dal primo anno.'],
-    goals: [goal('population', '>=', 4000), goal('rubble', '<=', 5), goal('leisure', '>=', 5)],
+    goals: [goal('population', '>=', 9000), goal('rubble', '<=', 5), goal('leisure', '>=', 10)],
     town: { blocks: 3, plant: 'pp_oil', services: ['s_clinic', 's_school'], wounds: 45 },
     events: [{ month: 40, disaster: 'flood' }],
   },
   {
-    id: 'ciminiere', name: 'Fumo sul golfo', city: 'Porto Fuliggine', year: 1962, difficulty: 'normal', size: 'medium', seed: 'ciminiere', years: 20,
+    id: 'ciminiere', name: 'Fumo sul golfo', city: 'Porto Fuliggine', year: 1962, difficulty: 'normal', size: 'medium', seed: 'ciminiere', years: 16,
     terrain: { hills: 0.35, water: 0.5, trees: 0.3, coast: 'E', river: 1 },
     brief: 'Le fabbriche danno lavoro a tutti e tosse a quasi tutti. Cambia aria alla città senza lasciarla senza stipendio.',
     tips: ['Allontana le case dalle fabbriche.', 'Limiti alle emissioni e alberi aiutano, ma rallentano la crescita.'],
-    goals: [goal('population', '>=', 15000), goal('pollution', '<=', 8), goal('unemployment', '<=', 12)],
+    goals: [goal('population', '>=', 30000), goal('pollution', '<=', 7), goal('unemployment', '<=', 8)],
     town: { blocks: 5, plant: 'pp_coal', plants: 2, industry: 3, services: ['s_police', 's_fire', 's_clinic', 's_school'] },
     events: [{ month: 30, disaster: 'toxic' }, { month: 110, disaster: 'fire' }],
   },
   {
-    id: 'lampara', name: 'L\'isola che spense il carbone', city: 'Isola Lampara', year: 2004, difficulty: 'normal', size: 'medium', seed: 'lampara', years: 18,
+    id: 'lampara', name: 'L\'isola che spense il carbone', city: 'Isola Lampara', year: 2004, difficulty: 'normal', size: 'medium', seed: 'lampara', years: 14,
     terrain: { hills: 0.55, water: 0.45, trees: 0.5, coast: 'island', river: 1 },
     brief: 'Una sola vecchia centrale tiene accesa tutta l\'isola. Gli isolani hanno votato: solo sole, vento e acqua, senza restare al buio.',
     tips: ['I mulini rendono di più in quota.', 'Demolisci la centrale solo quando le rinnovabili bastano.'],
-    goals: [goal('population', '>=', 9000), goal('cleanPower', '>=', 150), goal('dirtyPlants', '<=', 0), goal('approval', '>=', 50)],
+    goals: [goal('population', '>=', 12000), goal('cleanPower', '>=', 300), goal('dirtyPlants', '<=', 0), goal('approval', '>=', 50)],
     town: { blocks: 4, plant: 'pp_coal', services: ['s_police', 's_fire', 's_hospital', 's_school'] },
     events: [{ month: 60, disaster: 'storm' }, { month: 130, disaster: 'blackout' }],
   },
   {
-    id: 'cambiali', name: 'Il cassetto delle cambiali', city: 'Montecambio', year: 1978, difficulty: 'hard', size: 'medium', seed: 'cambiali', years: 14,
+    id: 'cambiali', name: 'Il cassetto delle cambiali', city: 'Montecambio', year: 1978, difficulty: 'normal', size: 'medium', seed: 'cambiali', years: 18,
     terrain: { hills: 0.5, water: 0.3, trees: 0.5, coast: 'W', river: 1 },
     brief: 'La giunta precedente ha comprato una fontana sonora e tre inaugurazioni. A te ha lasciato il cassetto con le ricevute.',
     tips: ['Taglia con cautela: sotto il 75% dei fondi arrivano gli scioperi.', 'Una città che cresce paga i debiti meglio di una spremuta.'],
-    goals: [goal('debt', '<=', 0), goal('funds', '>=', 20000), goal('approval', '>=', 45)],
+    goals: [goal('debt', '<=', 0), goal('funds', '>=', 5000), goal('approval', '>=', 45)],
     town: { blocks: 5, plant: 'pp_gas', plants: 4, services: ['s_police', 's_fire', 's_hospital', 's_school', 's_museum', 'p_arena'] },
-    funds: 6000, loans: [{ amount: 18000, rate: 8 }, { amount: 12000, rate: 9.5 }],
+    funds: 10000, loans: [{ amount: 18000, rate: 7 }, { amount: 9000, rate: 8.5 }],
     events: [{ month: 24, disaster: 'riot' }],
   },
   {
-    id: 'brontolona', name: 'La montagna brontolona', city: 'Pietrafumo', year: 1926, difficulty: 'normal', size: 'medium', seed: 'brontolona', years: 16,
+    id: 'brontolona', name: 'La montagna brontolona', city: 'Pietrafumo', year: 1926, difficulty: 'normal', size: 'medium', seed: 'brontolona', years: 12,
     terrain: { hills: 0.8, water: 0.35, trees: 0.6, coast: 'S', river: 2 },
     brief: 'I geologi danno alla montagna due anni di pazienza. Prepara pompieri, ospedali e un piano B, poi fai ripartire tutto dopo l\'eruzione.',
     tips: ['Le squadre dei pompieri raffreddano e deviano la lava.', 'Tieni i quartieri nuovi lontani dalle alture.'],
-    goals: [goal('population', '>=', 9000), goal('hospitals', '>=', 2), goal('rubble', '<=', 20)],
+    goals: [goal('population', '>=', 18000), goal('hospitals', '>=', 3), goal('rubble', '<=', 20)],
     town: { blocks: 4, plant: 'pp_coal', services: ['s_fire', 's_clinic', 's_school'] },
     events: [{ month: 18, disaster: 'quake' }, { month: 24, disaster: 'volcano' }, { month: 90, disaster: 'landslide' }],
   },
   {
-    id: 'binari', name: 'Quattro binari per Roccasparsa', city: 'Roccasparsa', year: 1902, difficulty: 'normal', size: 'large', seed: 'binari', years: 30,
+    id: 'binari', name: 'Quattro binari per Roccasparsa', city: 'Roccasparsa', year: 1902, difficulty: 'normal', size: 'large', seed: 'binari', years: 24,
     terrain: { hills: 0.45, water: 0.3, trees: 0.7, coast: 'none', river: 2 },
     brief: 'Contrade isolate, mercati lontani e un capostazione molto ottimista. Porta la ferrovia ai confini e trasforma le contrade in una città.',
-    tips: ['I binari vogliono pendenze dolci e curve in piano.', 'Un collegamento al bordo della mappa apre il commercio col vicino.'],
-    goals: [goal('railLinks', '>=', 3), goal('population', '>=', 20000), goal('eq', '>=', 60)],
+    tips: ['I binari vogliono pendenze dolci e curve in piano.', 'Un vicino è collegato quando la linea va dal bordo della mappa a una stazione.'],
+    goals: [goal('railLinks', '>=', 3), goal('population', '>=', 32000), goal('eq', '>=', 62)],
     town: { blocks: 3, plant: 'pp_coal', services: ['s_clinic', 's_school'] },
     events: [{ month: 100, disaster: 'landslide' }, { month: 220, disaster: 'fire' }],
   },
@@ -90,13 +90,13 @@ export const SCENARIOS = [
     terrain: { hills: 0.4, water: 0.6, trees: 0.45, coast: 'S', river: 1 },
     brief: 'Ogni agosto un granchio alto come un campanile viene a scegliersi un cappello. Trasforma l\'inconveniente in una stagione turistica.',
     tips: ['Getti d\'acqua e granite lo mettono di buon umore: un granchio contento lascia una perla.', 'Le sirene della polizia lo innervosiscono.'],
-    goals: [goal('tourism', '>=', 2500), goal('population', '>=', 8000), goal('approval', '>=', 50)],
+    goals: [goal('tourism', '>=', 5000), goal('population', '>=', 18000), goal('approval', '>=', 55)],
     town: { blocks: 4, plant: 'pp_oil', services: ['s_police', 's_fire', 's_hospital', 's_school'], seaside: true },
     events: [7, 19, 31, 43, 55, 67, 79, 91, 103].map(month => ({ month, disaster: 'crab' })),
   },
   {
-    id: 'orizzonte', name: 'Orizzonte 2060', city: 'Nuova Lanterna', year: 2060, difficulty: 'normal', size: 'large', seed: 'orizzonte', years: 40,
-    terrain: { hills: 0.5, water: 0.4, trees: 0.4, coast: 'W', river: 1 },
+    id: 'orizzonte', name: 'Orizzonte 2060', city: 'Nuova Lanterna', year: 2060, difficulty: 'normal', size: 'large', seed: 'orizzonte', years: 45,
+    terrain: { hills: 0.28, water: 0.28, trees: 0.4, coast: 'W', river: 1 },
     brief: 'Il consiglio sogna una città verticale. Fai crescere quella di pietra fino a meritarsi il primo habitat, senza perdere aria buona e buonumore.',
     tips: ['Gli habitat richiedono 120.000 abitanti e molta energia.', 'La fusione costa cara ma toglie ogni pensiero.'],
     goals: [goal('habitats', '>=', 1), goal('approval', '>=', 52), goal('pollution', '<=', 10)],
@@ -341,18 +341,23 @@ export function buildDemoCity(game, { fill = 0.93, level = 3.2 } = {}) {
   // services first: they claim whole blocks at regular intervals
   const used = new Set(), list = (type, every, start, min = 0) => { let k = start; for (; k < town.length; k += every) { const c = town.slice(k).find(q => !used.has(q) && q.d >= min); if (!c) break; if (run({ tool: 'b_' + type, x0: c.X + 1, y0: c.Y + 1 })) { used.add(c); c.kind = type; const d = BUILDINGS[type]; // companions share the block
     if (d.w <= 3) { run({ tool: 'b_s_library', x0: c.X + 4, y0: c.Y + 4 }); run({ tool: 'b_p_plaza', x0: c.X + 4, y0: c.Y + 1 }); run({ tool: 'b_p_garden', x0: c.X + 1, y0: c.Y + 4 }); run({ tool: 'b_s_clinic', x0: c.X + 5, y0: c.Y + 2 }); run({ tool: 'b_p_garden', x0: c.X + 2, y0: c.Y + 5 }); } else for (let q = 1; q < 6; q++) { run({ tool: 'b_p_garden', x0: c.X + 5, y0: c.Y + q }); run({ tool: 'b_p_garden', x0: c.X + q, y0: c.Y + 5 }); } } } };
-  list('s_police', 26, 3); list('s_fire', 26, 9); list('s_school', 22, 6); list('s_hospital', 34, 12); list('p_big', 15, 1); list('s_college', 90, 20); list('s_museum', 90, 4); list('p_arena', 200, 30); list('p_zoo', 200, 44); list('s_prison', 400, Math.floor(town.length * 0.85));
+  list('s_police', 20, 3); list('s_fire', 26, 9); list('s_school', 22, 6); list('s_hospital', 34, 12); list('p_big', 15, 1); list('s_college', 90, 20); list('s_museum', 90, 4); list('p_arena', 200, 30); list('p_zoo', 200, 44); list('s_prison', 400, Math.floor(town.length * 0.85));
   // power, generously sized for the finished city, on the industrial edge
   const plant = s.year >= 2050 ? 'pp_fusion' : s.year >= 1955 ? 'pp_nuclear' : 'pp_coal', need = town.length * 27, plants = [];
   for (let p = 0, got = 0; got < need && p < 14; p++) { const c = [...town].reverse().find(q => !used.has(q)); if (!c) break; used.add(c); c.kind = plant; if (run({ tool: 'b_' + plant, x0: c.X + 1, y0: c.Y + 1 })) { plants.push({ x: c.X + 1, y: c.Y + 1 }); got += BUILDINGS[plant].power; } }
-  for (let k = 0; k < (s.year >= 1970 ? Math.ceil(town.length / 40) : 0); k++) { const c = [...town].reverse().find(q => !used.has(q)); if (c && run({ tool: 'b_g_recycle', x0: c.X + 1, y0: c.Y + 1 })) { used.add(c); run({ tool: 'b_g_landfill', x0: c.X + 3, y0: c.Y + 3 }); } }
-  for (const c of town) {
-    if (used.has(c)) continue;
-    const r = c.d / far, h = hash2(c.a, c.b, 31), ind = r > 0.45 && delta(c) < 0.85;
-    const tool = ind ? (h > 0.45 ? 'z_ih' : 'z_il') : r < 0.22 ? (h > 0.3 ? 'z_ch' : 'z_rh') : r < 0.55 ? (h > 0.8 ? 'z_ch' : h > 0.62 ? 'z_cl' : 'z_rh') : h > 0.86 ? 'z_cl' : 'z_rl';
-    c.kind = tool;
-    run({ tool, x0: c.X + 1, y0: c.Y + 1, x1: c.X + L - 1, y1: c.Y + L - 1 });
+  // rubbish: about a block for every thirteen, incinerators and recycling once they exist
+  for (let k = 0; k < Math.ceil(town.length / 13); k++) {
+    const c = [...town].reverse().find(q => !used.has(q)); if (!c) break; used.add(c); c.kind = 'waste';
+    run({ tool: s.year >= 1975 ? 'b_g_incin' : 'b_g_landfill', x0: c.X + 1, y0: c.Y + 1 }); if (s.year >= 1970) for (const [x, y] of [[4, 1], [1, 4], [4, 4]]) run({ tool: 'b_g_recycle', x0: c.X + x, y0: c.Y + y });
   }
+  // Homes everywhere, then offices from the centre outwards and works from the far edge inwards, until jobs match hands.
+  const lots = town.filter(c => !used.has(c)), PER = { z_rl: 16, z_rh: 90, z_cl: 14, z_ch: 110, z_il: 18, z_ih: 70 }, sum = re => lots.reduce((t, c) => t + (re.test(c.kind) ? PER[c.kind] : 0), 0);
+  for (const c of lots) { c.r = c.d / far; c.h = hash2(c.a, c.b, 31); c.kind = c.r < 0.62 || c.h > 0.7 ? 'z_rh' : 'z_rl'; }
+  const edge = lots.filter(c => c.r > 0.45), works = (edge.length ? edge : lots.slice(1)).sort((p, q) => delta(p) - p.r * 0.6 - delta(q) + q.r * 0.6), shops = [...lots].sort((p, q) => p.r + p.h * 0.45 - q.r - q.h * 0.45);
+  const big = Math.max(0, Math.min(1, Math.log10(Math.max(1, sum(/^z_r/) * 23 / 10000)))); // a town lives of workshops, a metropolis of offices
+  for (let k = 0; k < works.length && sum(/^z_i/) < sum(/^z_r/) * (0.19 - 0.035 * big); k++) works[k].kind = works[k].h > 0.4 ? 'z_ih' : 'z_il';
+  for (let k = 0; k < shops.length && sum(/^z_c/) < sum(/^z_r/) * (0.18 + 0.055 * big); k++) if (/^z_r/.test(shops[k].kind)) shops[k].kind = shops[k].r < 0.6 ? (shops[k].h > 0.36 ? 'z_cl' : 'z_ch') : 'z_cl';
+  for (const c of lots) run({ tool: c.kind, x0: c.X + 1, y0: c.Y + 1, x1: c.X + L - 1, y1: c.Y + L - 1 });
   // one pylon over each street makes every block share the grid; buried mains follow the block centres
   for (const c of town) spine(game, c.X, c.Y, L);
   for (const c of town) {
@@ -363,9 +368,11 @@ export function buildDemoCity(game, { fill = 0.93, level = 3.2 } = {}) {
   let river = null, rd = 1e9;
   for (let i = 0; i < n * n; i++) if (w.water[i] === WATER.FRESH && w.isFlat(i % n, (i / n) | 0)) { const d = Math.hypot(i % n - hub.x, ((i / n) | 0) - hub.y); if (d < rd) { rd = d; river = { x: i % n, y: (i / n) | 0 }; } }
   const main = p => { let t = hub, d = 1e9; for (const c of town) { const q = Math.abs(c.X + 3 - p.x) + Math.abs(c.Y + 3 - p.y); if (q < d) { d = q; t = { x: c.X + 3, y: c.Y + 3 }; } } run({ tool: 'pipe', x0: p.x, y0: p.y, x1: t.x, y1: t.y }); };
+  // a plant that cannot be wired is worse than none
+  const keep1 = at => { if (wireTo(game, at)) { main(at); return true; } run({ tool: 'bulldoze', x0: at.x, y0: at.y }); return false; };
   const wet = river || hub, pumps = Math.ceil(town.length / 4);
-  for (let p = 0; p < pumps; p++) { const at = placeNear(game, 'w_pump', wet.x, wet.y, 26, { access: false }); if (!at) break; wireTo(game, at); main(at); }
-  if (year('b_w_desal')) for (let p = 0; p < 3; p++) { const at = placeNear(game, 'w_desal', hub.x, hub.y, n, { access: false }); if (!at) break; wireTo(game, at); main(at); }
+  for (let p = 0; p < pumps; p++) { const at = placeNear(game, 'w_pump', wet.x, wet.y, 26, { access: false }); if (!at) break; keep1(at); }
+  if (year('b_w_desal')) for (let p = 0, bad = 0; p < 4 && bad < 3; p++) { const at = placeNear(game, 'w_desal', hub.x + bad * 9, hub.y - bad * 9, n, { access: false }); if (!at) break; if (!keep1(at)) { bad++; p--; } }
   for (let p = 0; p < 2; p++) { const at = placeNear(game, 'w_tower', wet.x, wet.y, 26, { access: false }); if (at) { wireTo(game, at); main(at); } }
   for (const at of plants) wireTo(game, at);
   // public transport: a tram cross, a metro ring under the centre, a railway to the border
@@ -395,7 +402,7 @@ export function buildDemoCity(game, { fill = 0.93, level = 3.2 } = {}) {
   const made = populate(game, { share: fill, level });
   s.sandbox = keep.sandbox; s.unlocked = keep.unlocked; s.editor = keep.editor;
   game.clearUndo();
-  game.sim.recomputeUtilities?.();
+  game.sim.prime();
   return { blocks: town.length, buildings: w.buildings.size, grown: made, links: bridges, centre: hub };
 }
 function railway(game, town, L) {

@@ -17,13 +17,15 @@ export function rng(seed) {
   f.pick = a => a[(f() * a.length) | 0];
   f.range = (a, b) => a + f() * (b - a);
   f.chance = p => f() < p;
+  f.fork = () => rng(f() * 1e9 | 0); // for details some levels of detail skip: the main sequence stays the same
   return f;
 }
 
 const V = (x, y, z) => [x, y, z];
 export class Builder {
-  constructor(hi = true) {
-    this.hi = hi; this.p = []; this.n = []; this.t = []; this.c = []; this.a = []; this.i = [];
+  // lod 0 = full detail, 1 = no small trims, 2 = silhouette only: anything smaller than a few pixels from afar is dropped
+  constructor(lod = 0) {
+    this.lod = lod === true ? 0 : lod === false ? 1 : lod; this.hi = this.lod === 0; this.far = this.lod === 2; this.p = []; this.n = []; this.t = []; this.c = []; this.a = []; this.i = [];
     this.st = []; this.tx = 0; this.ty = 0; this.tz = 0; this.rc = 1; this.rs = 0; this.sc = 1;
   }
   // transform stack: translation, rotation about Y, uniform scale
@@ -48,6 +50,7 @@ export class Builder {
   }
   // counter-clockwise quad seen from outside
   quad(a, b, c, d, col, o = {}) {
+    if (this.far && small(a, b, c, d, this.sc)) return this;
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     let l = Math.hypot(nx, ny, nz);
@@ -63,6 +66,7 @@ export class Builder {
     return this;
   }
   tri(a, b, c, col, o = {}) {
+    if (this.far && small(a, b, c, a, this.sc)) return this;
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     const m = o.mat ?? 0, ac = o.acc ?? col, s = o.style ?? 0;
@@ -74,6 +78,7 @@ export class Builder {
   }
   // box: x,z centre, y bottom. o.top = colour of the top, o.noTop
   box(x, y, z, w, h, d, col, o = {}) {
+    if (this.far) { const m = this.sc * Math.max(Math.min(w, d), h), q = this.sc * Math.max(w, h, d); if (q < .16 || m < .035) return this; }
     const a = x - w / 2, b = x + w / 2, e = z - d / 2, f = z + d / 2, t = y + h;
     this.quad(V(a, y, f), V(b, y, f), V(b, t, f), V(a, t, f), col, o);
     this.quad(V(b, y, e), V(a, y, e), V(a, t, e), V(b, t, e), col, o);
@@ -98,6 +103,7 @@ export class Builder {
     return this;
   }
   parapet(x, y, z, w, d, h, th, col) {
+    if (this.far) return this;
     this.box(x, y, z - d / 2 + th / 2, w, h, th, col).box(x, y, z + d / 2 - th / 2, w, h, th, col);
     return this.box(x - w / 2 + th / 2, y, z, th, h, d - th * 2, col).box(x + w / 2 - th / 2, y, z, th, h, d - th * 2, col);
   }
@@ -108,7 +114,7 @@ export class Builder {
     const r = { mat: o.mat ?? M.TILES };
     this.quad(V(a, lo, f), V(b, lo, f), V(b, t, z), V(a, t, z), col, r).quad(V(b, lo, e), V(a, lo, e), V(a, t, z), V(b, t, z), col, r);
     const wc = o.wall ?? 0xead9b8, ga = x - w / 2, gb = x + w / 2;
-    this.tri(V(gb, y, z + d / 2), V(gb, y, z - d / 2), V(gb, t, z), wc).tri(V(ga, y, z - d / 2), V(ga, y, z + d / 2), V(ga, t, z), wc);
+    this.tri(V(gb, y, z + d / 2), V(gb, y, z - d / 2), V(gb, t, z), wc, { mat: o.wallMat ?? M.PLASTER }).tri(V(ga, y, z - d / 2), V(ga, y, z + d / 2), V(ga, t, z), wc, { mat: o.wallMat ?? M.PLASTER });
     if (this.hi) { // eaves thickness
       const k = 0.022, tc = o.trim ?? 0x8c5a3c;
       this.quad(V(a, lo - k, f), V(b, lo - k, f), V(b, lo, f), V(a, lo, f), tc).quad(V(b, lo - k, e), V(a, lo - k, e), V(a, lo, e), V(b, lo, e), tc);
@@ -136,7 +142,8 @@ export class Builder {
   }
   // surface of revolution: profile [[r,y],...] bottom to top
   lathe(x, y, z, prof, seg, col, o = {}) {
-    const sg = Math.max(5, this.hi ? seg : Math.ceil(seg * 0.6)), a0 = o.a0 ?? 0, a1 = o.a1 ?? Math.PI * 2, sx = o.sx ?? 1, sz = o.sz ?? 1;
+    if (this.far) { let r = 0; for (const q of prof) r = Math.max(r, q[0]); if (r * this.sc < .045 && (prof[prof.length - 1][1] - prof[0][1]) * this.sc < .5) return this; if (prof.length > 5 && !o.cols && !o.mats) prof = prof.filter((_, k) => k % 2 === 0 || k === prof.length - 1); }
+    const sg = this.seg(seg), a0 = o.a0 ?? 0, a1 = o.a1 ?? Math.PI * 2, sx = o.sx ?? 1, sz = o.sz ?? 1;
     const smooth = o.smooth ?? true, vlen = o.uv ? o.uv[1] : 1, ulen = o.uv ? o.uv[0] : 6;
     for (let k = 0; k < prof.length - 1; k++) {
       const [r0, y0] = prof[k], [r1, y1] = prof[k + 1]; let ny = r0 - r1, nr = y1 - y0; const l = Math.hypot(ny, nr) || 1; ny /= l; nr /= l;
@@ -157,9 +164,10 @@ export class Builder {
     }
     return this;
   }
+  seg(n) { return this.far ? Math.max(4, Math.ceil(n * .4)) : Math.max(5, this.hi ? n : Math.ceil(n * .6)); }
   _strip(a, b) { this.i.push(a, a + 1, b + 1, a, b + 1, b); }
   disc(x, y, z, r, seg, col, o = {}) {
-    const sx = o.sx ?? 1, sz = o.sz ?? 1, m = o.mat ?? 0, sg = Math.max(5, this.hi ? seg : Math.ceil(seg * 0.6));
+    const sx = o.sx ?? 1, sz = o.sz ?? 1, m = o.mat ?? 0, sg = this.seg(seg); if (this.far && r * this.sc < .07) return this;
     const c = this.vert(x, y, z, 0, 1, 0, 0, 0, col, m, o.acc ?? col, o.style ?? 0);
     let pr = -1;
     for (let j = 0; j <= sg; j++) {
@@ -174,15 +182,17 @@ export class Builder {
     return this;
   }
   dome(x, y, z, r, h, seg, col, o = {}) {
-    const n = this.hi ? 5 : 3, pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI / 2 * k / n; pr.push([Math.cos(t) * r, Math.sin(t) * h]); }
+    const n = this.hi ? 5 : this.far ? 2 : 3, pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI / 2 * k / n; pr.push([Math.cos(t) * r, Math.sin(t) * h]); }
     return this.lathe(x, y, z, pr, seg, col, o);
   }
   blob(x, y, z, r, h, seg, col, o = {}) { // closed rounded volume, y = bottom
-    const n = this.hi ? (o.rings ?? 4) : 3, pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI * k / n; pr.push([Math.sin(t) * r, h / 2 - Math.cos(t) * h / 2]); }
+    if (this.far && Math.max(r, h) * this.sc < .13) return this;
+    const n = this.hi ? (o.rings ?? 4) : this.far ? 2 : 3, pr = []; for (let k = 0; k <= n; k++) { const t = Math.PI * k / n; pr.push([Math.sin(t) * r, h / 2 - Math.cos(t) * h / 2]); }
     return this.lathe(x, y, z, pr, seg, col, o);
   }
   // beam between two points
   beam(a, b, r, col, o = {}) {
+    if (this.far && r * this.sc < .02) return this;
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1; const d = [dx / l, dy / l, dz / l];
     const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     let s = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]]; const sl = Math.hypot(...s); s = s.map(v => v / sl * r);
@@ -224,5 +234,7 @@ export class Builder {
   }
 }
 const _v = new Vector3();
+// true when a face is too small to matter from afar
+function small(a, b, c, d, k) { const p = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), q = Math.hypot(d[0] - b[0], d[1] - b[1], d[2] - b[2]); return Math.max(p, q) * k < .15; }
 export function shade(c, f) { const k = v => Math.max(0, Math.min(255, Math.round(v * f))); return k(c >> 16 & 255) << 16 | k(c >> 8 & 255) << 8 | k(c & 255); }
 export function mixc(a, b, t) { const k = s => Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t); return k(16) << 16 | k(8) << 8 | k(0); }

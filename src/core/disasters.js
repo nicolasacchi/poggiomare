@@ -9,6 +9,7 @@ export const UNIT_NAMES = { police: 'Pattuglia', fire: 'Squadra dei pompieri', m
 const NO_UNITS = { police: 'Nessuna pattuglia: serve una stazione di polizia attiva', fire: 'Nessuna squadra: serve una caserma dei pompieri attiva', medic: 'Nessuna squadra di protezione civile disponibile' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SOLID = NET.BRIDGE | NET.TUNNEL;
+const DEFS = new Map(), defOf = type => { let d = DEFS.get(type); if (d === undefined) DEFS.set(type, d = buildingDef(type)); return d; }; // the catalog rebuilds grown types on every call
 
 export class Disasters {
   constructor(game) { this.game = game; this.dirty = null; }
@@ -21,7 +22,8 @@ export class Disasters {
   // ---------------------------------------------------------------- units
   capacity(kind) {
     const s = this.s, f = k => ((s.strikes?.[k] || 0) > 0 ? 0 : clamp((s.funding?.[k] ?? 100) / 100, 0, 1.2));
-    const count = t => { let c = 0; for (const b of this.w.buildings.values()) if (b.type === t && !b.abandoned) c++; return c; };
+    const seen = { s_police: 0, s_fire: 0, s_hospital: 0, s_clinic: 0 }, count = t => seen[t];
+    for (const b of this.w.buildings.values()) if (b.type[0] === 's' && seen[b.type] !== undefined && !b.abandoned) seen[b.type]++;
     if (kind === 'police') return Math.round(count('s_police') * 2 * f('police'));
     if (kind === 'fire') return Math.round(count('s_fire') * 2 * f('fire')) + (s.ordinances?.volunteer_fire ? 1 : 0);
     if (kind === 'medic') return 1 + Math.round((count('s_hospital') + count('s_clinic') / 3) * f('health'));
@@ -76,7 +78,20 @@ export class Disasters {
     return true;
   }
   randomTile(test, tries = 400) { const N = this.n * this.n; for (let k = 0; k < tries; k++) { const i = this.rng.int(N); if (test(i)) return i; } return -1; }
-  nearestTile(x, y, test) { let best = -1, bd = 1e9; for (let i = 0; i < this.n * this.n; i++) if (test(i)) { const d = (i % this.n - x) ** 2 + (((i / this.n) | 0) - y) ** 2; if (d < bd) { bd = d; best = i; } } return best; }
+  /** Closest tile that passes the test, searched ring by ring from the centre. */
+  nearestTile(x, y, test) {
+    const n = this.n; x = clamp(Math.round(x), 0, n - 1); y = clamp(Math.round(y), 0, n - 1);
+    let best = -1, bd = Infinity;
+    for (let r = 0; r < n && r * r < bd; r++) for (let Y = Math.max(0, y - r); Y <= Math.min(n - 1, y + r); Y++) {
+      const rim = Math.abs(Y - y) === r;
+      for (let X = x - r; X <= x + r; X += rim || !r ? 1 : 2 * r) {
+        if (X < 0 || X >= n) continue;
+        const d = (X - x) ** 2 + (Y - y) ** 2;
+        if (d < bd && test(Y * n + X)) { bd = d; best = Y * n + X; }
+      }
+    }
+    return best;
+  }
   randomBuilding(test = () => true) { const l = []; for (const b of this.w.buildings.values()) if (test(b)) l.push(b); return l.length ? this.rng.pick(l) : null; }
   centre() { const b = this.randomBuilding(); if (b) return [b.x, b.y]; const i = this.randomTile(j => !this.w.water[j]); return i < 0 ? [this.n >> 1, this.n >> 1] : [i % this.n, (i / this.n) | 0]; }
   terraform(targets) {
@@ -132,7 +147,7 @@ export class Disasters {
       this.s.units.police = []; this.s.units.fire = []; this.s.units.medic = [];
       this.game.emit('dispatch', { kind: null });
     }
-    if (this.s.units) for (const k of ['police', 'fire', 'medic']) { const c = this.capacity(k); while (this.s.units[k].length > c) this.s.units[k].shift(); }
+    if (this.s.units) for (const k of ['police', 'fire', 'medic']) { if (!this.s.units[k].length) continue; const c = this.capacity(k); while (this.s.units[k].length > c) this.s.units[k].shift(); }
   }
 
   /** Random events: frequency depends on difficulty and size, kind on the actual weaknesses of the city. */
@@ -230,7 +245,8 @@ export class Disasters {
     for (const i of tiles) {
       if (w.hazard[i] !== HAZ.FLOOD) continue;
       const b = w.buildings.get(w.bld[i]);
-      if (b && rng.next() < (0.03 * k) / (b.w * b.h) * (b.type[1] === 'L' ? 1.4 : 0.7)) this.wreck(i);
+      const dry = this.near('medic', i % this.n, (i / this.n) | 0, 6) ? 0.4 : 1;
+      if (b && rng.next() < (0.03 * k * dry) / (b.w * b.h) * (b.type[1] === 'L' ? 1.4 : 0.7)) this.wreck(i);
       else if (w.net[i] && !(w.net[i] & SOLID) && rng.next() < 0.012 * k) { w.net[i] = 0; this.touch(i); }
     }
   }
@@ -247,7 +263,7 @@ const START = {
     if (i < 0) return 'Non c\'è nulla che possa bruciare';
     this.ignite(i); place(d, i, this.n);
     const b = this.w.buildingAt(d.x, d.y);
-    d.news = ['Fiamme in città', b ? `Il fumo sale da ${buildingDef(b.type).name.toLowerCase()}: i vicini passano i secchi.` : 'Brucia la macchia: il vento decide dove andare.'];
+    d.news = ['Fiamme in città', b ? `Il fumo sale da ${defOf(b.type).name.toLowerCase()}: i vicini passano i secchi.` : 'Brucia la macchia: il vento decide dove andare.'];
   },
   flood(d, x, y) {
     const w = this.w, shore = i => w.water[i] && neighbours(i, this.n).some(j => !w.water[j] && this.avg(j) <= this.avg(i) + 1.01);
@@ -280,7 +296,7 @@ const START = {
   },
   riot(d, x, y) {
     let c = x === undefined ? null : [x, y];
-    if (!c) { let best = null, bs = -1; for (let k = 0; k < 40; k++) { const b = this.randomBuilding(); if (!b) break; const s = this.w.crime[b.y * this.n + b.x] + (b.people || 0) * 0.1 + this.rng.next() * 40; if (s > bs) { bs = s; best = b; } } c = best ? [best.x, best.y] : this.centre(); }
+    if (!c) { let best = null, bs = -1; const all = [...this.w.buildings.values()]; for (let k = 0; k < 40 && all.length; k++) { const b = this.rng.pick(all); const s = this.w.crime[b.y * this.n + b.x] + (b.people || 0) * 0.1 + this.rng.next() * 40; if (s > bs) { bs = s; best = b; } } c = best ? [best.x, best.y] : this.centre(); }
     const i = this.nearestTile(c[0], c[1], j => !this.w.water[j] && !this.w.hazard[j]);
     if (i < 0) return 'Nessun posto dove radunarsi';
     place(d, i, this.n); d.crowd = Math.round(120 + (100 - (this.s.approval ?? 50)) * 4 + this.rng.next() * 120); d.radius = 1; d.until = 40;
@@ -332,7 +348,7 @@ const START = {
   },
   blackout(d, x, y) {
     let c = null;
-    for (const b of this.w.buildings.values()) if (buildingDef(b.type)?.cat === 'power') { c = b; break; }
+    for (const b of this.w.buildings.values()) if (defOf(b.type)?.cat === 'power') { c = b; break; }
     if (!c) return 'Non c\'è una rete elettrica da spegnere';
     d.x = x ?? c.x; d.y = y ?? c.y; d.until = this.rng.int(4, 9); d.radius = 0;
     this.s.blackoutUntil = this.s.totalDays + d.until;
@@ -355,8 +371,12 @@ const START = {
 // Each STEP handler evolves one day; returning true ends the disaster.
 const STEP = {
   fire(d) {
-    let count = 0, sx = 0, sy = 0; const n = this.n, hz = this.w.hazard;
-    for (let i = 0; i < n * n; i++) if (hz[i] === HAZ.FIRE) { count++; sx += i % n; sy += (i / n) | 0; }
+    // each blaze follows its own flames: two fires in different quarters are two markers, not one in between
+    const n = this.n, hz = this.w.hazard; let count = 0, sx = 0, sy = 0;
+    for (const reach of [d.radius + 6, 24]) {
+      for (const [i] of this.disk(d.x, d.y, reach)) if (hz[i] === HAZ.FIRE) { count++; sx += i % n; sy += (i / n) | 0; }
+      if (count) break;
+    }
     if (count) { d.x = Math.round(sx / count); d.y = Math.round(sy / count); d.radius = Math.max(1, Math.round(Math.sqrt(count))); d.count = count; }
     return !count;
   },
@@ -364,6 +384,7 @@ const STEP = {
     const rising = d.days <= d.peak * 2 + 1, rain = this.s.weather?.rain || 0;
     if (rain > 0.6 && d.days < d.until && !d.extended) { d.until += 3; d.extended = true; }
     d.level = d.days >= d.until - 2 ? d.base : d.base + Math.min(d.peak - 1, rising ? Math.floor((d.days - 1) / 2) : d.peak);
+    if (this.near('medic', d.x, d.y, d.radius + 2) && this.rng.chance(0.4)) d.until--; // pumps at work
     if (d.days >= d.until) return true;
     const src = at(d, this.n), reach = Math.min(16, 3 + d.days * 2), cx = d.x, cy = d.y;
     if (!this.w.water[src]) return true;
@@ -378,9 +399,10 @@ const STEP = {
       const a = Math.atan2(d.vy, d.vx) + rng.range(-0.45, 0.45);
       d.vx = Math.cos(a); d.vy = Math.sin(a); d.x += d.vx; d.y += d.vy; d.trail.push([Math.round(d.x * 10) / 10, Math.round(d.y * 10) / 10]);
       if (d.x < 0 || d.y < 0 || d.x > n - 1 || d.y > n - 1) { d.x = clamp(d.x, 0, n - 1); d.y = clamp(d.y, 0, n - 1); return true; }
+      const shored = this.near('medic', d.x, d.y, 5) > 0; // shutters nailed, scaffolding taken down
       for (const [i] of this.disk(d.x, d.y, d.radius)) {
         const b = w.buildings.get(w.bld[i]);
-        if (b) { if (rng.next() < 0.7 / (b.w * b.h) ** 0.55) this.wreck(i, { nets: false }); } else if (w.trees[i] && rng.chance(0.75)) { w.trees[i] = 0; this.touch(i); }
+        if (b) { if (rng.next() < (shored ? 0.35 : 0.7) / (b.w * b.h) ** 0.55) this.wreck(i, { nets: false }); } else if (w.trees[i] && rng.chance(0.75)) { w.trees[i] = 0; this.touch(i); }
         if (w.net[i] & NET.WIRE && !(w.net[i] & SOLID)) { w.net[i] &= ~NET.WIRE; this.touch(i); } else if (w.net[i] && !(w.net[i] & SOLID) && rng.chance(0.08)) this.wreck(i);
         if (w.hazard[i] === HAZ.TOXIC || w.hazard[i] === HAZ.RIOT) this.setHaz(i, 0); // the wind sweeps everything
       }
@@ -485,7 +507,7 @@ const STEP = {
   landslide(d) { return d.days >= d.until || !slide.call(this, d); },
   blackout(d) {
     let help = 0;
-    for (const u of this.s.units.medic) { for (const b of this.w.buildings.values()) if (buildingDef(b.type)?.cat === 'power' && u.x >= b.x - 3 && u.x < b.x + b.w + 3 && u.y >= b.y - 3 && u.y < b.y + b.h + 3) { help = 1; break; } }
+    for (const u of this.s.units.medic) { for (const b of this.w.buildings.values()) if (defOf(b.type)?.cat === 'power' && u.x >= b.x - 3 && u.x < b.x + b.w + 3 && u.y >= b.y - 3 && u.y < b.y + b.h + 3) { help = 1; break; } }
     if (help) { d.until--; this.s.blackoutUntil--; }
     if (d.days < d.until) return false;
     this.s.blackoutUntil = this.s.totalDays;
@@ -512,7 +534,7 @@ const STEP = {
   crab(d) {
     const w = this.w, n = this.n, rng = this.rng, g = this.game;
     // jets of water delight it, lemon ices delight it more, sirens annoy it
-    d.mood = clamp(d.mood + this.near('fire', d.x, d.y, 4) * 16 + this.near('medic', d.x, d.y, 4) * 24 - this.near('police', d.x, d.y, 4) * 5, 0, 100);
+    d.mood = clamp(d.mood + Math.min(2, this.near('fire', d.x, d.y, 4)) * 11 + Math.min(2, this.near('medic', d.x, d.y, 4)) * 15 - this.near('police', d.x, d.y, 4) * 5, 0, 100);
     if (d.stage === 'wander' && (d.mood >= 100 || d.hats.length >= 3 || d.days >= d.until - 8)) {
       d.stage = 'home';
       const i = this.nearestTile(d.x, d.y, j => w.water[j] === (w.water[d.home[1] * n + d.home[0]] || WATER.SEA)); // the nearest shore will do
@@ -521,7 +543,7 @@ const STEP = {
     if (d.stage === 'wander' && (!d.target || !w.buildings.has(d.target))) {
       let best = null, bs = -1e9;
       for (const b of w.buildings.values()) {
-        const def = buildingDef(b.type);
+        const def = defOf(b.type);
         if (!def || b.w > 3 || def.cat === 'power') continue;
         const shiny = b.type === 'r_light' ? 60 : def.cat === 'reward' ? 45 : def.cat === 'leisure' ? 30 : def.service === 'culture' ? 22 : b.type[0] === 'C' ? 10 : 2;
         const s = shiny - Math.hypot(b.x - d.x, b.y - d.y) * 0.9 + rng.next() * 4;
@@ -539,7 +561,7 @@ const STEP = {
       if (w.net[i] === NET.WIRE) { w.net[i] = 0; this.touch(i); }
       if (b && b.id !== d.target && b.w === 1 && rng.chance(0.3 * (1 - d.mood / 130))) this.wreck(i, { nets: false });
       if (b && b.id === d.target && d.stage === 'wander') {
-        const def = buildingDef(b.type);
+        const def = defOf(b.type);
         d.hats.push(b.type); d.target = null; g.removeBuilding(b.id, { rubble: false });
         this.news('Il granchio ha un cappello nuovo', `Ha provato ${def.name.toLowerCase()}, si è guardato in una vetrina e l'ha tenuto.`, 'bad', d);
         break;
@@ -561,8 +583,8 @@ function shake(d, mag) {
   const hit = [];
   for (const b of w.buildings.values()) {
     const q = Math.hypot(b.x + b.w / 2 - d.x, b.y + b.h / 2 - d.y); if (q > R) continue;
-    const tall = b.type[1] === 'H' ? 1.25 : 1;
-    if (rng.next() < power * (1 - q / R) * 0.42 * tall * safe) hit.push(b);
+    const tall = b.type[1] === 'H' ? 1.25 : b.type.startsWith('pp_') ? 0.4 : 1; // power stations are built to stand
+    if (rng.next() < power * (1 - q / R) * 0.42 * tall * safe * (this.near('medic', b.x, b.y, 8) ? 0.4 : 1)) hit.push(b); // rescue teams prop up cracked walls before the aftershocks
   }
   for (const b of hit) {
     if (!w.buildings.has(b.id)) continue;
@@ -576,14 +598,16 @@ function shake(d, mag) {
     if (rng.next() < power * (1 - q / R) * 0.09 * safe * (w.net[i] & SOLID ? 1.4 : 1)) this.wreck(i);
   }
   // the ground settles where nothing stands
+  const dr = new Draft(w); let moved = 0;
   for (let k = 0; k < mag * 3; k++) {
     const a = rng.range(0, 6.283), r = rng.range(0, R * 0.7), x = Math.round(d.x + Math.cos(a) * r), y = Math.round(d.y + Math.sin(a) * r);
     if (!w.inb(x, y) || w.water[y * n + x]) continue;
-    const c = y * (n + 1) + x, h = w.height[c] + (rng.chance(0.65) ? -1 : 1);
+    const c = y * (n + 1) + x, h = dr.H(c) + (rng.chance(0.65) ? -1 : 1);
     if (h <= w.seaLevel || h > 24) continue;
-    const dr = new Draft(w), res = reshape(dr, new Map([[c, h]]), { maxChanged: 6, keepWater: true });
-    if (res.ok && res.steps) applyDraft(this.game, dr);
+    const res = reshape(dr, new Map([[c, h]]), { maxChanged: 6, keepWater: true });
+    if (res.ok) moved += res.steps;
   }
+  if (moved) applyDraft(this.game, dr);
 }
 function crowd(d) {
   d.radius = d.crowd > 450 ? 3 : d.crowd > 200 ? 2 : 1;
@@ -605,6 +629,7 @@ function fallout(d, R, density) {
 function slide(d) {
   const w = this.w, n = this.n;
   let i = d.path[d.path.length - 1];
+  if (d.days && this.near('medic', d.x, d.y, 5) && this.rng.chance(0.6)) return false; // nets and barriers hold the slope
   for (let k = 0; k < 2; k++) {
     const here = this.avg(i);
     this.wreck(i); if (!w.water[i]) this.setHaz(i, HAZ.RUBBLE);

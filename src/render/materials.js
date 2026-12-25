@@ -1,6 +1,6 @@
 // One uber material family. Lighting comes from MeshLambert; albedo, windows, roofs, snow, night light,
 // construction, decay, data overlays are procedural and driven by the shared uniforms U.
-import { MeshLambertMaterial, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, NearestFilter, RepeatWrapping, LinearMipmapLinearFilter, Vector3, Vector2, Color, FrontSide } from 'three';
+import { MeshLambertMaterial, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, RepeatWrapping, LinearMipmapLinearFilter, Vector3, Vector2, Color, FrontSide } from 'three';
 import { rng } from './builder.js';
 
 function noiseTexture(n = 256) {
@@ -25,17 +25,18 @@ export function createUniforms() {
     uTime: { value: 0 }, uNight: { value: 0 }, uLit: { value: 0.6 }, uSnow: { value: 0 }, uWind: { value: 0.3 }, uAutumn: { value: 0 }, uDry: { value: 0.3 }, uBare: { value: 0 }, uWet: { value: 0 },
     uOver: { value: 0 }, uUnder: { value: 0 }, uSize: { value: 64 }, uGrid: { value: 0 }, uFlash: { value: 0 }, uEra: { value: 2000 }, uSea: { value: 1.6 },
     uSky: { value: new Color(0.6, 0.8, 0.95) }, uHorizon: { value: new Color(0.95, 0.9, 0.8) }, uSun: { value: new Vector3(0.5, 0.8, 0.3) }, uSunCol: { value: new Color(1, 0.95, 0.85) },
-    tNoise: { value: noiseTexture() }, tTile: { value: blank() }, tSoft: { value: blank() }, tOver: { value: blank() }, uCloud: { value: new Vector2() }, uCloudAmt: { value: 0.35 },
+    tNoise: { value: noiseTexture() }, tTile: { value: blank() }, tSoft: { value: blank() }, tOver: { value: blank() }, tBake: { value: blank() }, uCloud: { value: new Vector2() }, uCloudAmt: { value: 0.35 },
   };
 }
 export const HEAD = /* glsl */`
 uniform float uTime,uNight,uLit,uSnow,uWind,uAutumn,uDry,uBare,uWet,uOver,uUnder,uSize,uGrid,uFlash,uEra,uSea,uCloudAmt;
 uniform vec3 uSky,uHorizon,uSun,uSunCol; uniform vec2 uCloud;
-uniform sampler2D tNoise,tTile,tSoft,tOver;
+uniform sampler2D tNoise,tTile,tSoft,tOver,tBake;
 vec3 lin(vec3 c){return c*(c*(c*0.305306011+0.682171111)+0.012522878);}
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float cloudShade(vec2 w){float n=texture2D(tNoise,w*.011+uCloud).r;return 1.-uCloudAmt*smoothstep(.5,.68,n);}
+vec3 townLight(vec4 b){return uNight*(vec3(1.,.60,.27)*b.g*1.25+vec3(1.,.74,.44)*b.b*.55);}
 `;
 // Direct sunlight dimmed by drifting cloud shadows: patched right after lights are accumulated.
 export const CLOUDS = `reflectedLight.directDiffuse*=cloudShade(vW.xz);`;
@@ -97,6 +98,10 @@ const FRAG_COLOR = /* glsl */`
       if(vLY>cut){ vec2 s=abs(fract(vec2(vW.x+vW.z,vLY)*7.)-.5); if(max(s.x,s.y)<.4) discard; col=lin(vec3(.86,.66,.36)); mid=0; }
       else if(vLY>cut-.22) { col=mix(col,lin(vec3(.74,.70,.63)),.75); if(mid==1) mid=0; } }
   #endif
+  #ifdef CITY_BLD
+    // the same model never looks twice the same: every address has its own shade of plaster and shutters
+    if(mid==1||mid==18){ float a=fract(seed*7.31), b=fract(seed*3.77); vec3 k=mix(vec3(1.05,.985,.90),vec3(.95,1.,1.045),a)*(.90+.14*b); if(fract(seed*11.9)<.22) k*=vec3(1.04,.90,.80); col*=k; acc=mix(acc,acc.brg,step(.80,fract(seed*5.13))*.55)*(.82+.36*fract(seed*9.7)); }
+  #endif
   float grain=texture2D(tNoise,(vW.xz+vW.yy*vec2(.7,1.3))*.9).b;
   vec3 V=normalize(cameraPosition-vW);
   if(mid==1){
@@ -109,11 +114,11 @@ const FRAG_COLOR = /* glsl */`
     if(sty==3) glass=mix(glass,acc*.8,.32);
     if(abandoned>.5){ glass=rn<.45?lin(vec3(.45,.35,.24)):vec3(.012); s.z*=.6; col=mix(col,vec3(dot(col,vec3(.33)))*vec3(.8,.76,.66),.55)*(.62+.35*texture2D(tNoise,vec2(vW.x+vW.z,vW.y*.3)*.6).g); }
     if(abandoned<.5&&powered<.5) glass*=.35;
-    float on=step(sty==3?h21(vec2(floor(cell.x*.25),cell.y)+seed*53.)*.6+rn*.4:rn,sty==3?uLit*.72:uLit)*powered*(1.-abandoned)*uNight;
+    float on=step(sty==3?h21(vec2(floor(cell.x*.34),cell.y)+seed*53.)*.55+rn*.45:rn,sty==3?uLit*.56:uLit*.82)*powered*(1.-abandoned)*uNight;
     vec3 warm=mix(vec3(1.,.62,.26),vec3(.95,.86,.66),step(.75,fract(rn*17.))); if(sty==3||sty==2) warm=mix(vec3(1.,.80,.50),vec3(.70,.88,1.),step(.86,fract(rn*13.))); if(sty==8) warm=mix(vec3(.3,1.,.8),vec3(1.,.7,.4),fract(rn*7.));
     col=mix(col,sty==3?acc*.35:sty==2?col*.8:lin(vec3(.95,.91,.82)),s.y); col=mix(col,acc,s.z); col*=1.-dark; col=mix(col,glass,s.x);
     if(sty==4) on=powered*(1.-abandoned)*uNight;
-    emi+=warm*s.w*on*(sty==4?1.0:.85)*(.35+.65*fract(rn*31.));
+    emi+=warm*s.w*on*(sty==4?.95:sty==3?.52:.80)*(.30+.70*fract(rn*31.))*(.72+.28*f.y);
     if(sty==4) emi+=acc*s.z*uNight*powered*(1.-abandoned)*.25;
   } else if(mid==2){ // terracotta courses
     vec2 q=vUv2*vec2(26.,17.); vec2 w=fwidth(q); float far=smoothstep(.25,.8,max(w.x,w.y)); float r=abs(fract(q.x)-.5)*2.; float c=fract(q.y); float t=h21(floor(q));
@@ -137,23 +142,23 @@ const FRAG_COLOR = /* glsl */`
     #endif
     col+=uSky*.05;
   } else if(mid==14){ emi+=col*(.15+1.25*uNight)*powered*(1.-abandoned);
-  } else if(mid==15){ float n=texture2D(tNoise,vW.xz*.8).g; col*=.75+.5*n; col=mix(col,lin(vec3(.80,.69,.38)),uDry*.35); 
+  } else if(mid==15){ float n=texture2D(tNoise,vW.xz*.8).g, px=length(fwidth(vW.xz)), nk=1.-smoothstep(.010,.034,px); float bl=texture2D(tNoise,vec2(vW.x*1.6+vW.z*.4,vW.z*.42)).b; col*=(.75+.5*n)*(1.+(bl-.5)*.8*nk)*(1.+.045*sign(sin((vW.x+vW.z)*17.))*(1.-smoothstep(.02,.07,px))); col=mix(col,lin(vec3(.80,.69,.38)),uDry*.35); 
   } else if(mid==16){ vec2 q=vW.xz*7.; vec2 w=fwidth(q); vec2 g=abs(fract(q)-.5); float l=max(smoothstep(.45-w.x,.46+w.x,g.x),smoothstep(.45-w.y,.46+w.y,g.y))*(1.-smoothstep(.2,.6,max(w.x,w.y))); col*=(.9+.16*h21(floor(q)))*(1.-.16*l);
-  } else if(mid==17){ vec3 R=reflect(-V,N); float fr=pow(1.-max(dot(N,V),0.),3.); col=mix(col*.7,mix(uHorizon,uSky,clamp(R.y*.5+.6,0.,1.)),.3+.5*fr); emi+=uSunCol*pow(max(dot(R,uSun),0.),60.)*.8*(1.-uNight)+vC*vec3(1.,.8,.5)*uNight*powered*(1.-abandoned)*.35;
+  } else if(mid==17){ vec3 R=reflect(-V,N); float fr=pow(1.-max(dot(N,V),0.),3.); col=mix(col*.7,mix(uHorizon,uSky,clamp(R.y*.5+.6,0.,1.)),.3+.5*fr); emi+=uSunCol*pow(max(dot(R,uSun),0.),60.)*.8*(1.-uNight)+vC*vec3(1.,.74,.42)*uNight*powered*(1.-abandoned)*(.05+.34*smoothstep(.75,.0,N.y));
   } else { col*=.92+.14*grain; if(abandoned>.5) col=mix(col,vec3(.17,.15,.12),.35); }
   #ifdef CITY_INST
     col*=lin(vInst.rgb);
   #endif
   #ifdef CITY_BLD
-    col*=mix(.70,1.,smoothstep(0.,.30,vLY)); // contact shading
+    col*=mix(.74,1.,smoothstep(0.,.32,vLY)); // contact shading
     if(burning>.5){ float n=texture2D(tNoise,vec2(vW.x*.8+vW.y*.35,vW.z*.8+vW.y*.6-uTime*.4)).g; float ch=texture2D(tNoise,vec2(vW.x+vW.y*.5,vW.z+vW.y*.4)*.35).g; col*=mix(.22,.75,smoothstep(.35,.65,ch)); emi+=vec3(.95,.19,.012)*smoothstep(.56,.74,n)*smoothstep(.62,.38,ch)*(1.+.3*sin(uTime*11.+vW.x*5.)); }
     if(state>=16.){ emi+=vec3(.25,.18,.04)*(.6+.4*sin(uTime*4.)); }
   #endif
   // snow settles on whatever faces the sky
   float sn=uSnow*smoothstep(.35,.75,N.y+(grain-.5)*.35); if(mid!=4&&mid!=8&&mid!=11&&mid!=14) col=mix(col,vec3(.86,.90,.96),sn*.92);
   col*=1.-uWet*.22;
-  // street light spill
-  vec3 spill=texture2D(tSoft,vW.xz/uSize).ggg; emi+=col*vec3(1.,.66,.34)*spill*uNight*.75*(1.-smoothstep(.1,1.3,vLY));
+  // baked shade between buildings and the light of the street, both fading with height
+  vec4 bk=texture2D(tBake,vW.xz/uSize); col*=1.-bk.r*.62*(1.-smoothstep(.0,.9,vLY))*(1.-uOver); emi+=col*townLight(bk)*(1.-smoothstep(.15,1.15,vLY))*(N.y>.5?1.:.8);
   emi+=col*uFlash;
   if(uOver>.01){ vec3 pale=mix(vec3(dot(col,vec3(.3,.5,.2))),vec3(.62,.60,.56),.65);
     #ifdef CITY_BLD

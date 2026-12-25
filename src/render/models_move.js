@@ -1,5 +1,5 @@
 // Everything that moves: vehicles, vessels, aircraft, people, animals, disaster actors. Nose towards +z, y=0 on the ground.
-import { Builder, M, W, shade } from './builder.js';
+import { Builder, M, W } from './builder.js';
 import { P } from './palette.js';
 import { plane } from './models_civic.js';
 const GL = 0x2f444c, wheels = (b, x, zs, r = .034) => { for (const z of zs) for (const s of [-1, 1]) b.box(s * x, 0, z, .022, r * 2, r * 2, 0x26262a); }, lights = (b, w, z, y = .05) => { for (const s of [-1, 1]) { b.box(s * w, y, z, .022, .018, .012, 0xfff0c0, { mat: M.LAMP }); b.box(s * w, y, -z, .022, .016, .012, 0xff3a28, { mat: M.LAMP }); } }, T = { mat: M.TINT, topMat: M.TINT };

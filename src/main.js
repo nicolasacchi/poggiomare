@@ -9,6 +9,7 @@ async function boot() {
   const { App } = await import('./ui/app.js'), app = window.__app = new App(), q = new URLSearchParams(location.search);
   if (['low', 'medium', 'high', 'auto'].includes(q.get('quality'))) { app.settings.quality = q.get('quality'); app.applySettings(false); }
   if (q.get('autostart') === '1' || q.get('demo') === '1') {
+    await Promise.all([app.engine(), app.windows.load()]);
     const { seedFrom } = await import('./ui/title.js'), size = ['small', 'medium', 'large'].includes(q.get('size')) ? q.get('size') : 'medium', demo = q.get('demo') === '1';
     app.start({ seed: seedFrom(q.get('seed') ?? '42'), size, year: +q.get('year') || (demo ? 2000 : 1950), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', sandbox: demo, terrain: {} }, { tutorial: false });
     if (demo) { const { buildDemoCity } = await import('./core/scenarios.js'); buildDemoCity(app.game); app.game.runDays(60); app.windows.closeAll(); app.hud.update(); }

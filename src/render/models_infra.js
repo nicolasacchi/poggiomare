@@ -1,5 +1,5 @@
 // Energy, water, waste and transport buildings.
-import { M, W, P, shade, lot, lawn, tree, hedge, flowers, bench, umbrella, lamp, flag, chimney, coolingTower, tank, ac, antenna, fence, wall, car, carPark, boat, steps, columns, container, balcony } from './kit.js';
+import { M, W, P, shade, lot, lawn, tree, hedge, flowers, bench, umbrella, lamp, flag, chimney, coolingTower, tank, ac, antenna, fence, wall, car, carPark, columns } from './kit.js';
 
 export const INFRA = {
   pp_coal(b, r) {
@@ -90,7 +90,7 @@ export const INFRA = {
   },
   g_landfill(b, r) {
     lot(b, 3, 3, 0x9a7b56, M.MATTE); b.lathe(-.25, .02, -.35, [[1.05, 0], [.9, .22], [.55, .45], [.2, .58], [0, .6]], 11, 0x86704c, { smooth: false }); b.lathe(.75, .02, .65, [[.55, 0], [.35, .22], [0, .3]], 9, 0x7a6547, { smooth: false });
-    const c = [0xd9d3c4, 0x4a7fa5, 0xc65b3f, 0xe1b84a, 0x3e4245, 0x7ba05c, 0xe9e4d8]; for (let i = 0; i < (b.hi ? 90 : 26); i++) { const t = r() * 6.283, q = Math.sqrt(r()) * .95, y = .60 * (1 - Math.pow(q / 1.02, 1.6)), s = r.range(.03, .075); b.at(-.25 + Math.cos(t) * q, .0 + y, -.35 + Math.sin(t) * q, r() * 3, k => k.box(0, 0, 0, s, s * .9, s * 1.3, r.pick(c))); }
+    const c = [0xd9d3c4, 0x4a7fa5, 0xc65b3f, 0xe1b84a, 0x3e4245, 0x7ba05c, 0xe9e4d8]; r = r.fork(); for (let i = 0; i < (b.hi ? 90 : 26); i++) { const t = r() * 6.283, q = Math.sqrt(r()) * .95, y = .60 * (1 - Math.pow(q / 1.02, 1.6)), s = r.range(.03, .075); b.at(-.25 + Math.cos(t) * q, .0 + y, -.35 + Math.sin(t) * q, r() * 3, k => k.box(0, 0, 0, s, s * .9, s * 1.3, r.pick(c))); }
     b.at(.45, .50, -.25, .7, k => { k.box(0, .05, 0, .16, .08, .24, P.yellow).box(0, .13, -.03, .11, .09, .1, 0x35474f, { top: P.yellow }).box(0, .02, .15, .24, .10, .02, P.steelD); for (const s of [-1, 1]) k.box(s * .09, 0, 0, .04, .07, .25, P.dark); });
     b.block(1.1, .02, -1.15, .5, .3, .35, 0xe8d5af, { style: W.SMALL, cw: .25, ch: .3, top: P.roofs[2] }); fence(b, 2.85, 2.85, 0x77705f, .22); tree.bush(b, 1.3, .02, -.4, .1, 0x8b8a55);
   },

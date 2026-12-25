@@ -1,11 +1,12 @@
 // Compact, versioned, validated saves. Layers are run-length encoded and stored as base64; everything else is plain JSON.
 import { World, LAYERS } from './world.js';
-import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER } from './constants.js';
+import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER, INDUSTRY_SECTORS } from './constants.js';
 import { buildingDef } from './catalog.js';
 import { RNG } from './rng.js';
 import { slopesValid } from './terrain.js';
 import { cleanText, MAX_SIGNS, MAX_TREES } from './commands.js';
 import { createInitialState } from './sim/index.js';
+import { METRICS } from './scenarios.js';
 
 export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 1;
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
@@ -51,11 +52,47 @@ const kind = v => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 function conform(obj, template) {
   for (const k in template) {
     const t = template[k], v = obj[k];
-    if (v === undefined) obj[k] = plain(t);
+    if (v === undefined || (typeof v === 'number' && Math.abs(v) > 1e15)) obj[k] = plain(t);
     else if (t !== null && kind(v) !== kind(t)) { if (!(k === 'seed')) obj[k] = plain(t); } else if (kind(t) === 'object' && v) conform(v, t);
     else if (kind(t) === 'array' && t.length && typeof t[0] === 'number') { if (v.length !== t.length || v.some(q => typeof q !== 'number')) obj[k] = t.slice(); }
   }
   return obj;
+}
+
+/** Removes holes from lists of records, in place. */
+function compact(v) {
+  if (Array.isArray(v)) { if (v.some(q => q && typeof q === 'object')) { const keep = v.filter(q => q && typeof q === 'object'); v.length = 0; for (const q of keep) v.push(compact(q)); } } else if (v && typeof v === 'object') for (const k in v) compact(v[k]);
+  return v;
+}
+const num = (o, ...ks) => ks.every(k => Number.isFinite(o[k]) && Math.abs(o[k]) < 1e12), str = (o, ...ks) => ks.every(k => typeof o[k] === 'string');
+const within = (o, k, a, b, d) => { o[k] = Number.isFinite(o[k]) ? Math.max(a, Math.min(b, o[k])) : d; };
+/** Lists and figures that conform() cannot judge from a template: entries of the wrong shape are dropped, figures brought back to range. */
+function tidy(s, fresh) {
+  const keep = (k, ok, max = 1000) => { s[k] = s[k].filter(q => q && typeof q === 'object' && !Array.isArray(q) && ok(q)).slice(-max); };
+  const at = q => (q.x === undefined || q.x === null) || num(q, 'x', 'y');
+  keep('loans', l => num(l, 'amount', 'rate', 'remaining', 'payment') && l.remaining >= 0 && l.payment >= 0, 40);
+  keep('offers', o => (num(o, 'id', 'expires') && str(o, 'kind', 'title', 'text') && o.data && typeof o.data === 'object' && at(o)), 12);
+  keep('pledges', q => num(q, 'due') && (q.kind === 'build' ? num(q, 'x', 'y', 'r') && str(q, 'type') && !!buildingDef(q.type)?.w : num(q, 'trees', 'gain', 'left')), 40);
+  keep('news', q => str(q, 'headline') && (q.body === undefined || str(q, 'body')) && q.date && num(q.date, 'year', 'month', 'day') && at(q), 200);
+  for (const k of ['achievements', 'unlocked']) s[k] = s[k].filter(q => typeof q === 'string' || (q && typeof q === 'object' && typeof q.id === 'string')).slice(0, 500);
+  s.neighbors = fresh.neighbors.map((f, i) => {
+    const q = s.neighbors[i], r = q && typeof q === 'object' && !Array.isArray(q) ? conform(q, f) : plain(f);
+    r.side = f.side; r.name = cleanText(r.name, 40) || f.name; within(r, 'population', 0, 1e9, f.population);
+    r.deals = r.deals.filter(d => d && typeof d === 'object' && ['power', 'water', 'waste'].includes(d.kind) && ['buy', 'sell'].includes(d.dir) && num(d, 'amount', 'price', 'months') && d.amount >= 0).slice(0, 12);
+    return r;
+  });
+  for (const k in s.history) s.history[k] = Array.isArray(s.history[k]) ? s.history[k].map(v => (Number.isFinite(v) ? v : 0)).slice(-1200) : [];
+  for (const k in s.strikes) if (!(k in fresh.funding) || !(s.strikes[k] > 0)) delete s.strikes[k];
+  for (const g of ['current', 'last', 'ytd']) for (const h of ['income', 'expense']) for (const k in s.budget[g][h]) if (!Number.isFinite(s.budget[g][h][k])) delete s.budget[g][h][k];
+  for (const k of ['R', 'C', 'I']) { within(s.taxes, k, 0, 20, 7); within(s.demand, k, -1, 1, 0); }
+  for (const k in fresh.taxes.industries) { within(s.taxes.industries, k, 0, 20, 7); within(s.industries[k], 'size', 0, 1e9, 0); within(s.industries[k], 'demand', 0, 5, 1); within(s.industries[k], 'tax', 0, 20, 7); }
+  for (const k in fresh.funding) within(s.funding, k, 0, 120, 100);
+  within(s, 'funds', -1e12, 1e12, fresh.funds); within(s, 'population', 0, 1e9, 0); within(s, 'approval', 0, 100, 50); within(s, 'unemployment', 0, 100, 0); within(s, 'eq', 0, 200, 60); within(s, 'tourism', 0, 1e9, 0);
+  s.ages = s.ages.map(v => Math.max(0, Math.min(1e9, v)));
+  within(s.weather, 'wind', 0, 1, 0.3); within(s.weather, 'rain', 0, 1, 0); within(s.weather, 'wetness', 0, 1, 0.5); within(s.weather, 'temp', -40, 60, 15);
+  const c = s.scenario;
+  if (c && !(typeof c === 'object' && str(c, 'id', 'name', 'status') && num(c, 'month') && c.deadline && num(c.deadline, 'year', 'month') && Array.isArray(c.goals) && c.goals.length && c.goals.every(g => g && Object.hasOwn(METRICS, g.metric) && num(g, 'value')))) s.scenario = null;
+  return s;
 }
 
 export function saveGame(game) {
@@ -89,7 +126,12 @@ export function loadGame(obj, Game) {
     if (src.layers?.[k] === undefined && !(k in caps)) continue; // a data field added later: the simulation refills it
     decodeArray(src.layers?.[k], w[k], caps[k] ?? 255, k);
   }
-  for (let i = 0; i < n * n; i++) if (w.net[i] && w.water[i] && !(w.net[i] & NET.BRIDGE)) bad('strade sull\'acqua');
+  for (let i = 0; i < n * n; i++) {
+    if (!w.water[i]) continue;
+    if (w.net[i] && !(w.net[i] & NET.BRIDGE)) bad('strade sull\'acqua');
+    if (w.water[i] === WATER.SEA && w.maxH(i % n, (i / n) | 0) > w.seaLevel) bad('mare sopra la terraferma');
+    w.trees[i] = 0; w.zone[i] = 0;
+  }
 
   if (!Array.isArray(src.buildings) || src.buildings.length > n * n) bad('elenco degli edifici');
   let top = 0;
@@ -102,7 +144,11 @@ export function loadGame(obj, Game) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || b.w !== def.w || b.h !== def.h || x + def.w > n || y + def.h > n) bad('posizione di un edificio');
     if (!Number.isFinite(b.level) || b.level < 1 || b.level > 5) b.level = 1;
     if (!Number.isInteger(b.variant) || b.variant < 0) b.variant = 0;
-    for (const k of ['people', 'built', 'builtDay']) if (!Number.isFinite(b[k])) b[k] = 0;
+    for (const k of ['people', 'built', 'builtDay']) if (!Number.isFinite(b[k]) || Math.abs(b[k]) > 1e9) b[k] = 0;
+    if (b.people < 0) b.people = 0;
+    for (const k of ['commute', 'fill', 'freight', 'stress', 'empty', 'score', 'wear', 'output', 'stored', 'burn']) if (k in b && !(Number.isFinite(b[k]) && Math.abs(b[k]) < 1e9)) delete b[k];
+    if ('why' in b && typeof b.why !== 'string') delete b.why;
+    if ('sector' in b && !INDUSTRY_SECTORS.includes(b.sector)) delete b.sector;
     for (const k of ['abandoned', 'powered', 'watered']) b[k] = !!b[k];
     for (let yy = y; yy < y + b.h; yy++) for (let xx = x; xx < x + b.w; xx++) {
       const i = yy * n + xx;
@@ -125,7 +171,8 @@ export function loadGame(obj, Game) {
   s.name = cleanText(s.name, 40) || 'Poggiomare'; s.mayor = cleanText(s.mayor, 40) || 'Sindaco';
   if (typeof s.seed !== 'number' && typeof s.seed !== 'string') s.seed = 1;
   s.size = size;
-  conform(s, createInitialState({ size, seed: s.seed, year: Number.isInteger(s.startYear) ? s.startYear : s.year, difficulty: s.difficulty, name: s.name, mayor: s.mayor, sandbox: !!s.sandbox }));
+  const fresh = createInitialState({ size, seed: s.seed, year: Number.isInteger(s.startYear) ? s.startYear : s.year, difficulty: s.difficulty, name: s.name, mayor: s.mayor, sandbox: !!s.sandbox });
+  tidy(conform(s, fresh), fresh);
   const spot = u => u && typeof u === 'object' && Number.isFinite(u.x) && Number.isFinite(u.y);
   for (const k of ['police', 'fire', 'medic']) s.units[k] = (Array.isArray(s.units[k]) ? s.units[k] : []).filter(spot).slice(0, 200);
   s.disasters = s.disasters.filter(d => spot(d) && validDisaster(d, n)).slice(0, 12);
@@ -135,8 +182,9 @@ export function loadGame(obj, Game) {
   const game = new Game(w, s, rng);
   game.acc = Number.isFinite(obj.acc) ? Math.max(0, Math.min(1e4, obj.acc)) : 0;
   try {
+    game.sim.monthlyFactors?.(true); // fills the ordinance effects, so that the template below is complete
     const fresh = game.sim.serialize?.();
-    game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(plain(obj.sim), fresh) : null);
+    game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(compact(plain(obj.sim)), fresh) : null);
   } catch { bad('dati della simulazione'); }
   // Undelivered utility changes are recomputed only when they were pending, so that a round trip is exact.
   game.utilDirty = obj.utilDirty !== false;

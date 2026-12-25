@@ -8,7 +8,7 @@ const EMPTY = new Map();
 export class Draft {
   constructor(world, parent = null) {
     this.world = world; this.parent = parent; this.size = world.size; this.sea = world.seaLevel;
-    this.cells = {}; this.heights = new Map(); this.removed = new Map(); this.added = [];
+    this.cells = {}; this.flat = null; this.removed = new Map(); this.added = [];
   }
   child() { return new Draft(this.world, this); }
   get(layer, i) {
@@ -16,15 +16,11 @@ export class Draft {
     return this.world[layer][i];
   }
   set(layer, i, v) { (this.cells[layer] ??= new Map()).set(i, v); }
-  H(c) {
-    for (let d = this; d; d = d.parent) if (d.heights.size) { const v = d.heights.get(c); if (v !== undefined) return v; }
-    return this.world.height[c];
-  }
-  setH(c, v) { this.heights.set(c, v); }
+  /** Only a root draft moves corners (see reshape): `flat` is its full height map, missing until something moves. */
+  H(c) { const d = this.parent || this; return (d.flat || this.world.height)[c]; }
   commit() {
     const p = this.parent;
     for (const l in this.cells) { const t = (p.cells[l] ??= new Map()); for (const [i, v] of this.cells[l]) t.set(i, v); }
-    for (const [c, v] of this.heights) p.heights.set(c, v);
     for (const [id, o] of this.removed) p.removed.set(id, o);
     p.added.push(...this.added);
   }
@@ -68,11 +64,14 @@ export function touchesSea(get, n, x, y, w = 1, h = 1) {
   return false;
 }
 
-const STRICT = NET.RAIL | NET.HIGHWAY;
+const STRICT = NET.RAIL | NET.HIGHWAY, LANES = [NET.ROAD | NET.TRAM | NET.BIKE | NET.RAMP, NET.RAIL, NET.HIGHWAY];
+/** Two families of ways on one tile: they meet on the level (a power line above them does not count). */
+const crossing = net => { let c = 0; for (const f of LANES) if (net & f) c++; return c > 1; };
 export const RESHAPE_ERRORS = {
   building: 'Un edificio impedisce di modificare il terreno',
   net: 'Una linea di trasporto impedisce di modificare il terreno',
   bridge: 'Un ponte o una galleria impedisce di modificare il terreno',
+  crossing: 'Un incrocio deve restare in piano',
   flood: 'Il mare allagherebbe costruzioni esistenti',
   limit: 'Quota massima o minima raggiunta',
   far: 'Il dislivello è troppo grande da spianare',
@@ -80,66 +79,69 @@ export const RESHAPE_ERRORS = {
 
 /**
  * Moves corners to target heights, cascading to neighbours so that adjacent corners never differ by more than 1.
- * Works on a child draft: on failure the given draft is untouched.
- * opts: maxChanged (corner count limit), force (destroy what is in the way: used by disasters), keepWater (never touch wet tiles)
+ * On failure the given draft (always a root draft) is left as it was.
+ * targets: Map corner -> height, or for large areas a Uint8Array over all corners where 255 means free.
+ * opts: maxChanged (corner count limit), force (destroy what is in the way: used by disasters), keepWater (the shoreline must not move, either way)
  */
 export function reshape(draft, targets, opts = {}) {
-  const n = draft.size, s = n + 1, d = draft.child(), queue = [];
-  for (const [c, h] of targets) {
-    if (h < 0 || h > MAX_HEIGHT) return { ok: false, error: RESHAPE_ERRORS.limit };
-    if (d.H(c) !== h) d.setH(c, h);
-    queue.push(c);
+  const n = draft.size, s = n + 1, F = (draft.flat ??= draft.world.height.slice()), old = new Uint8Array(s * s).fill(255), moved = [], queue = [], max = opts.maxChanged || Infinity;
+  const wide = targets instanceof Uint8Array, pinned = wide ? c => targets[c] !== 255 : c => targets.has(c);
+  const fail = error => { for (const c of moved) F[c] = old[c]; return { ok: false, error }; };
+  const move = (c, h) => { if (old[c] === 255) { old[c] = F[c]; moved.push(c); } F[c] = h; queue.push(c); };
+  if (wide) { for (let c = 0; c < targets.length; c++) if (targets[c] !== 255 && targets[c] !== F[c]) move(c, targets[c]); } else for (const [c, h] of targets) {
+    if (!(h >= 0 && h <= MAX_HEIGHT)) return fail(RESHAPE_ERRORS.limit);
+    if (F[c] !== h) move(c, h);
   }
-  const relax = (nc, h) => {
-    const v = d.H(nc), t = v < h - 1 ? h - 1 : v > h + 1 ? h + 1 : v;
+  const relax = (nc, h) => { // false when the neighbour cannot follow
+    const v = F[nc], t = v < h - 1 ? h - 1 : v > h + 1 ? h + 1 : v;
     if (t === v) return true;
-    if (targets.has(nc)) return false;
-    d.setH(nc, t); queue.push(nc);
-    return !opts.maxChanged || d.heights.size <= opts.maxChanged;
+    if (pinned(nc)) return false;
+    move(nc, t);
+    return moved.length <= max;
   };
   for (let q = 0; q < queue.length; q++) {
-    const c = queue[q], h = d.H(c), x = c % s, y = (c / s) | 0;
-    if ((x > 0 && !relax(c - 1, h)) || (x < n && !relax(c + 1, h)) || (y > 0 && !relax(c - s, h)) || (y < n && !relax(c + s, h))) return { ok: false, error: RESHAPE_ERRORS.far };
+    const c = queue[q], h = F[c], x = c % s;
+    if ((x > 0 && !relax(c - 1, h)) || (x < n && !relax(c + 1, h)) || (c >= s && !relax(c - s, h)) || (c < s * n && !relax(c + s, h))) return fail(RESHAPE_ERRORS.far);
   }
   let steps = 0;
-  const tiles = new Set();
-  for (const [c, h] of d.heights) {
-    const old = draft.H(c);
-    if (old === h) { d.heights.delete(c); continue; }
-    steps += Math.abs(old - h);
-    const x = c % s, y = (c / s) | 0;
-    if (x < n && y < n) tiles.add(y * n + x);
-    if (x > 0 && y < n) tiles.add(y * n + x - 1);
-    if (x < n && y > 0) tiles.add((y - 1) * n + x);
-    if (x > 0 && y > 0) tiles.add((y - 1) * n + x - 1);
+  const seen = new Uint8Array(n * n), tiles = [], touch = i => { if (!seen[i]) { seen[i] = 1; tiles.push(i); } };
+  for (const c of moved) {
+    if (F[c] === old[c]) continue;
+    steps += Math.abs(old[c] - F[c]);
+    const x = c % s, y = (c / s) | 0, i = y * n + x;
+    if (x < n && y < n) touch(i);
+    if (x > 0 && y < n) touch(i - 1);
+    if (x < n && y > 0) touch(i - n);
+    if (x > 0 && y > 0) touch(i - n - 1);
   }
   if (!steps) return { ok: true, steps: 0, tiles };
-  const wet = [];
+  const d = draft.child(), wet = [], sea = d.sea, edgeMoved = (x, y, dx, dy) => { const c = y * s + x, [a, b] = dx === 1 ? [c + 1, c + s + 1] : dx === -1 ? [c, c + s] : dy === 1 ? [c + s, c + s + 1] : [c, c + 1]; return [a, b].some(k => old[k] !== 255 && old[k] !== F[k]); };
   for (const i of tiles) {
-    const x = i % n, y = (i / n) | 0;
+    const x = i % n, y = (i / n) | 0, c = y * s + x, nw = F[c], ne = F[c + 1], sw = F[c + s], se = F[c + s + 1], hi = Math.max(nw, ne, sw, se), lo = Math.min(nw, ne, sw, se);
     const id = d.get('bld', i);
     if (id) {
-      if (!opts.force) return { ok: false, error: RESHAPE_ERRORS.building };
+      if (!opts.force) return fail(RESHAPE_ERRORS.building);
       d.removeBuilding(id, true);
     }
-    const net = d.get('net', i), sh = d.shape(x, y);
+    const net = d.get('net', i);
     if (net) {
       let bad = null;
       if (net & (NET.BRIDGE | NET.TUNNEL)) bad = 'bridge';
-      else if (DIRS.some(([dx, dy]) => d.inb(x + dx, y + dy) && d.get('net', i + dy * n + dx) & NET.BRIDGE && sharedEdgeChanged(draft, d, x, y, dx, dy))) bad = 'bridge';
-      else if ((net & STRICT) && sh.kind !== 'flat' && sh.kind !== 'slope') bad = 'net';
-      else if (sh.kind === 'steep' && net !== NET.WIRE) bad = 'net';
+      else if (DIRS.some(([dx, dy]) => d.inb(x + dx, y + dy) && d.get('net', i + dy * n + dx) & NET.BRIDGE && edgeMoved(x, y, dx, dy))) bad = 'bridge';
+      else if ((net & STRICT) && hi !== lo && !(hi - lo === 1 && ((nw === ne && sw === se) || (nw === sw && ne === se)))) bad = 'net';
+      else if (hi - lo > 1 && net !== NET.WIRE) bad = 'net';
+      else if (hi !== lo && crossing(net)) bad = 'crossing';
       if (bad) {
-        if (!opts.force) return { ok: false, error: RESHAPE_ERRORS[bad] };
+        if (!opts.force) return fail(RESHAPE_ERRORS[bad]);
         for (const t of net & (NET.BRIDGE | NET.TUNNEL) ? spanOf(j => d.get('net', j), n, x, y).tiles : [i]) d.set('net', t, 0);
         if (!d.get('water', i)) { d.set('hazard', i, HAZ.RUBBLE); d.set('hazardT', i, 0); }
       }
     }
     const wat = d.get('water', i);
-    if (wat && opts.keepWater) return { ok: false, error: 'L\'acqua impedisce di spianare qui' };
-    if (wat === WATER.SEA && sh.max > d.sea) d.set('water', i, WATER.NONE);
-    else if (wat === WATER.FRESH && sh.kind === 'steep') d.set('water', i, WATER.NONE);
-    if (sh.max <= d.sea && d.get('water', i) !== WATER.SEA) wet.push(i);
+    if (wat && opts.keepWater && !(wat === WATER.SEA && hi <= sea)) return fail('L\'acqua impedisce di spianare qui');
+    if (wat === WATER.SEA && hi > sea) d.set('water', i, WATER.NONE);
+    else if (wat === WATER.FRESH && hi - lo > 1) d.set('water', i, WATER.NONE);
+    if (hi <= sea && d.get('water', i) !== WATER.SEA) wet.push(i);
   }
   // Sunken land next to the sea fills with sea water, and so does whatever low ground is connected to it.
   const isSea = i => d.get('water', i) === WATER.SEA;
@@ -147,9 +149,11 @@ export function reshape(draft, targets, opts = {}) {
   while (front.length) {
     const next = [];
     for (const i of front) {
-      if (isSea(i) || d.shape(i % n, (i / n) | 0).max > d.sea) continue;
+      const c = i + ((i / n) | 0);
+      if (isSea(i) || Math.max(F[c], F[c + 1], F[c + s], F[c + s + 1]) > sea) continue;
+      if (opts.keepWater) return fail('Il mare allagherebbe lo scavo');
       if (d.get('bld', i) || d.get('net', i)) {
-        if (!opts.force) return { ok: false, error: RESHAPE_ERRORS.flood };
+        if (!opts.force) return fail(RESHAPE_ERRORS.flood);
         if (d.get('bld', i)) d.removeBuilding(d.get('bld', i));
         d.set('net', i, 0);
       }
@@ -158,14 +162,8 @@ export function reshape(draft, targets, opts = {}) {
     }
     front = next;
   }
-  // New sea may touch other low tiles changed in this same call; the loop above already followed them.
   d.commit();
   return { ok: true, steps, tiles };
-}
-function sharedEdgeChanged(a, b, x, y, dx, dy) {
-  const s = a.size + 1, c = y * s + x;
-  const e = dx === 1 ? [c + 1, c + s + 1] : dx === -1 ? [c, c + s] : dy === 1 ? [c + s, c + s + 1] : [c, c + 1];
-  return e.some(k => a.H(k) !== b.H(k));
 }
 export function neighbours(i, n) {
   const x = i % n, r = [];
@@ -335,12 +333,13 @@ function shapeTerrain(world, o, seed) {
 
   // Fresh water: pins corner heights, then the envelope passes blend the banks.
   const wet = new Set();
-  const flags = { land, hasSea };
+  const flags = { land, hasSea, water: o.water };
   if (o.river) for (let r = 0; r < o.river; r++) carveRiver(world, rng, flags, wet, fbm, r);
   const lakes = Math.round(o.water * (n / 32) * rng.range(0.5, 1.1));
   for (let k = 0; k < lakes; k++) carveLake(world, rng, flags, wet, fbm);
+  settleWater(world, wet);
   recomputeSea(world);
-  for (const i of wet) if (world.water[i] === WATER.NONE && world.maxH(i % n, (i / n) | 0) - world.minH(i % n, (i / n) | 0) <= 1) world.water[i] = WATER.FRESH;
+  for (const i of wet) if (world.water[i] === WATER.NONE) world.water[i] = WATER.FRESH;
 
   // Woods: thicker on slopes and along rivers, none on beaches.
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -368,21 +367,29 @@ function despeckle(H, n) {
   }
 }
 
-function carveRiver(world, rng, { land, hasSea }, wet, fbm, index) {
+/**
+ * A river is a smooth centreline (cheapest way down, rounded and made to meander) with a width that grows toward the mouth.
+ * The water level only ever goes down: long level reaches separated by single steps, the falls.
+ */
+function carveRiver(world, rng, { land, hasSea, water = 0.4 }, wet, fbm, index) {
   const n = world.size, s = n + 1, H = world.height, sea = world.seaLevel;
-  const tileMin = i => { const x = i % n, y = (i / n) | 0; return Math.min(H[y * s + x], H[y * s + x + 1], H[(y + 1) * s + x], H[(y + 1) * s + x + 1]); };
-  const isSea = i => { const x = i % n, y = (i / n) | 0; return Math.max(H[y * s + x], H[y * s + x + 1], H[(y + 1) * s + x], H[(y + 1) * s + x + 1]) <= sea; };
+  const tileMin = i => { const c = i + ((i / n) | 0); return Math.min(H[c], H[c + 1], H[c + s], H[c + s + 1]); };
+  const isSea = i => { const c = i + ((i / n) | 0); return Math.max(H[c], H[c + 1], H[c + s], H[c + s + 1]) <= sea; };
   // Spring: among random land tiles, the highest one that is far from the sea.
   let src = -1, best = -1;
+  const clear = (x, y) => { for (const j of wet) if (Math.hypot(j % n - x, ((j / n) | 0) - y) < n * 0.17) return false; return true; }; // no stubby twins
   for (let k = 0; k < 160; k++) {
     const x = rng.int(3, n - 4), y = rng.int(3, n - 4), i = y * n + x;
-    if (isSea(i) || wet.has(i)) continue;
-    const score = tileMin(i) * 2.2 + (hasSea ? Math.min(land[y * s + x], n * 0.7) * 0.22 : Math.min(x, y, n - x, n - y) * 0.2) + rng.next() * 4;
+    if (isSea(i) || (hasSea && land[y * s + x] < n * 0.14) || !clear(x, y)) continue;
+    const score = tileMin(i) * 2.2 + (hasSea ? Math.min(land[y * s + x], n * 0.7) * 0.22 : Math.max(Math.abs(x - n / 2), Math.abs(y - n / 2)) * 0.2) + rng.next() * 4;
     if (score > best) { best = score; src = i; }
   }
+  // Without a sea the river crosses the map: it leaves by a border far from its spring.
+  const out = i => Math.hypot(i % n - src % n, ((i / n) | 0) - ((src / n) | 0)) > n * 0.62;
+  const phase = rng.range(0, 6.283), swing = rng.range(0.7, 1.15);
   if (src < 0) return;
-  // Cheapest way down (Dijkstra with a bucket-free binary heap): climbing is expensive, wandering noise makes bends.
-  const dist = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1), heap = [[0, src]];
+  // Cheapest way down (Dijkstra, binary heap, eight directions): climbing is expensive, wandering noise makes wide bends.
+  const dist = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1), rough = new Float32Array(n * n).fill(-1), heap = [[0, src]];
   dist[src] = 0;
   const push = e => { let k = heap.push(e) - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[k][0] <= heap[c][0]) break; [heap[k], heap[c]] = [heap[c], heap[k]]; k = c; } } return top; };
@@ -391,41 +398,100 @@ function carveRiver(world, rng, { land, hasSea }, wet, fbm, index) {
     const [d, i] = pop();
     if (d > dist[i]) continue;
     const x = i % n, y = (i / n) | 0;
-    if (i !== src && (wet.has(i) || (hasSea ? isSea(i) : x === 0 || y === 0 || x === n - 1 || y === n - 1))) { goal = i; break; }
-    for (const j of neighbours(i, n)) {
-      const up = Math.max(0, tileMin(j) - tileMin(i)), bend = fbm(500 + index * 31 + (j % n) * 0.11, 500 + ((j / n) | 0) * 0.11, 2);
-      const nd = d + 1 + up * 9 + bend * bend * 11;
+    if (i !== src && (wet.has(i) || (hasSea ? isSea(i) : (x === 0 || y === 0 || x === n - 1 || y === n - 1) && out(i)))) { goal = i; break; }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const X = x + dx, Y = y + dy, j = Y * n + X;
+      if ((!dx && !dy) || X < 0 || Y < 0 || X >= n || Y >= n) continue;
+      if (rough[j] < 0) { const v = fbm(500 + index * 31 + X * 0.075, 500 + Y * 0.075, 2), rim = Math.min(X, Y, n - 1 - X, n - 1 - Y); rough[j] = 1 + v * v * 12 + (rim < 5 ? (5 - rim) * 1.5 : 0); }
+      const nd = d + rough[j] * (dx && dy ? 1.4142 : 1) + Math.max(0, tileMin(j) - tileMin(i)) * 9;
       if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push([nd, j]); }
     }
   }
   if (goal < 0) return;
   const path = [];
-  for (let i = goal; i >= 0; i = prev[i]) path.push(i);
+  for (let i = goal; i >= 0; i = prev[i]) path.push([i % n + 0.5, ((i / n) | 0) + 0.5]);
   path.reverse();
   if (path.length < 8) return;
-  const last = path.length - (hasSea && isSea(goal) ? 1 : 0);
-  let level = tileMin(path[0]);
-  const pins = new Map(), pin = (c, h) => pins.set(c, Math.min(pins.get(c) ?? 99, h));
-  const joins = wet.has(goal);
-  for (let k = 0; k < last; k++) {
-    const i = path[k], x = i % n, y = (i / n) | 0, next = path[k + 1], before = path[k - 1];
-    const dir = next !== undefined ? next - i : i - before, straight = before === undefined || next === undefined || next - i === i - before;
-    let want = Math.max(hasSea ? sea + 1 : 0, Math.min(level, tileMin(i), next !== undefined && !(hasSea && isSea(next)) ? tileMin(next) : level));
-    if (joins && k === last - 1) want = Math.min(want, tileMin(i));
-    const up = level, down = straight && k > 1 && want < level ? level - 1 : level;
-    level = down;
-    const wide = k > last * 0.55 && n >= 64;
-    const cells = [[x, y]];
-    if (wide) { const a = Math.abs(dir) === 1; if (a ? y + 1 < n : x + 1 < n) cells.push(a ? [x, y + 1] : [x + 1, y]); if (!straight && x + 1 < n && y + 1 < n) cells.push([x + 1, y + 1], [x + 1, y], [x, y + 1]); }
-    for (const [cx, cy] of cells) {
-      const c = cy * s + cx, vert = Math.abs(dir) === n, fwd = dir > 0;
-      const hNear = fwd ? up : down, hFar = fwd ? down : up;
-      pin(c, hNear); pin(c + 1, vert ? hNear : hFar); pin(c + s, vert ? hFar : hNear); pin(c + s + 1, hFar);
-      wet.add(cy * n + cx);
+  const joins = wet.has(goal), main = joins ? tileMin(goal) : 0;
+
+  // Rounding: a few control points, swung sideways where the ground is gentle, then corner cutting.
+  const step = Math.max(4, Math.min(7, path.length / 5)), knots = [];
+  for (let q = 0; q < path.length - 1 - step * 0.6; q += step) knots.push(path[Math.round(q)]);
+  knots.push(path[path.length - 1]);
+  for (let k = 1; k < knots.length - 1; k++) {
+    const [ax, ay] = knots[k - 1], [bx, by] = knots[k + 1], l = Math.hypot(bx - ax, by - ay) || 1, [x, y] = knots[k];
+    let lo = 99, hi = 0;
+    for (let v = -3; v <= 3; v += 3) for (let u = -3; u <= 3; u += 3) { const c = clampInt(y + v, n) * s + clampInt(x + u, n); lo = Math.min(lo, H[c]); hi = Math.max(hi, H[c]); }
+    const a = Math.sin(phase + k * 1.75) * swing * 3.3 / (1 + (hi - lo) * 0.8);
+    knots[k] = [Math.max(2, Math.min(n - 2, x - (by - ay) / l * a)), Math.max(2, Math.min(n - 2, y + (bx - ax) / l * a))];
+  }
+  { // carry the stream past its end, into the sea, the other river or over the map border
+    const [ax, ay] = knots[knots.length - 2], [bx, by] = knots[knots.length - 1], l = Math.hypot(bx - ax, by - ay) || 1, e = joins ? 0.8 : 5;
+    knots.push([bx + (bx - ax) / l * e, by + (by - ay) / l * e]);
+  }
+  let line = knots;
+  for (let pass = 0; pass < 3; pass++) {
+    const out = [line[0]];
+    for (let k = 0; k < line.length - 1; k++) { const [ax, ay] = line[k], [bx, by] = line[k + 1]; out.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); }
+    out.push(line[line.length - 1]); line = out;
+  }
+  const px = [], py = [], GAP = 0.25; // evenly spaced samples
+  for (let k = 0, rest = 0; k < line.length - 1; k++) {
+    const [ax, ay] = line[k], [bx, by] = line[k + 1], l = Math.hypot(bx - ax, by - ay);
+    let t = rest; for (; t < l; t += GAP) { px.push(ax + (bx - ax) * t / l); py.push(ay + (by - ay) * t / l); }
+    rest = t - l;
+  }
+  if (!joins && hasSea) for (let k = 40; k < px.length; k++) if (land[clampInt(py[k], n) * s + clampInt(px[k], n)] < -1.5) { px.length = py.length = k; break; } // islets off the mouth stay whole
+  const m = px.length, R = new Float32Array(m), L = new Float32Array(m);
+  const mouth = Math.max(1.05, (0.35 + n / 62) * (0.8 + water * 0.5) * Math.min(1, m * GAP / (n * 0.45)) * (joins ? 0.62 : 1));
+  for (let k = 0; k < m; k++) {
+    const t = k / (m - 1), left = (m - 1 - k) * GAP;
+    R[k] = (0.74 + (mouth - 0.74) * t ** 0.85) * (1 + (fbm(700 + index * 17 + k * 0.03, 3, 2) - 0.5) * 0.5 * t);
+    if (!joins && hasSea) R[k] *= 1 + 0.55 * sm(11, 4, left); // estuary
+    if (R[k] < 0.74) R[k] = 0.74; // anything thinner would break into diagonal beads
+  }
+  // Level: never above the ground it crosses, never climbing, at most one step every two tiles.
+  for (let k = m - 1; k >= 0; k--) {
+    const q = R[k] + 0.75; let lo = 99;
+    for (let y = Math.max(0, Math.ceil(py[k] - q)); y <= Math.min(n, py[k] + q); y++) for (let x = Math.max(0, Math.ceil(px[k] - q)); x <= Math.min(n, px[k] + q); x++) if ((x - px[k]) ** 2 + (y - py[k]) ** 2 <= q * q) lo = Math.min(lo, H[y * s + x]);
+    L[k] = Math.min(lo, k + 1 < m ? L[k + 1] + GAP / 2 : 99);
+  }
+  let level = 99;
+  for (let k = 0; k < m; k++) {
+    const inlet = !joins && hasSea && land[clampInt(py[k], n) * s + clampInt(px[k], n)] < 2.5;
+    level = Math.min(level, Math.max(inlet ? sea : joins ? Math.max(main, sea + 1) : sea + 1, Math.floor(L[k])));
+    L[k] = level;
+  }
+  // Raster: every corner and tile centre belongs to its nearest sample.
+  const near = new Float32Array(s * s).fill(99), own = new Int32Array(s * s), cn = new Float32Array(n * n).fill(99), co = new Int32Array(n * n);
+  for (let k = 0; k < m; k++) {
+    const q = R[k] + 1.6, x0 = Math.max(0, Math.floor(px[k] - q)), x1 = Math.min(n, Math.ceil(px[k] + q)), y0 = Math.max(0, Math.floor(py[k] - q)), y1 = Math.min(n, Math.ceil(py[k] + q));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      let d = Math.hypot(x - px[k], y - py[k]); const c = y * s + x;
+      if (d < near[c]) { near[c] = d; own[c] = k; }
+      if (x < n && y < n && (d = Math.hypot(x + 0.5 - px[k], y + 0.5 - py[k])) < cn[y * n + x]) { cn[y * n + x] = d; co[y * n + x] = k; }
     }
   }
-  for (const [c, h] of pins) H[c] = Math.max(h, 0);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x;
+    if (cn[i] > R[co[i]]) continue;
+    for (const c of tileCorners(x, y, n)) H[c] = Math.min(H[c], L[own[c]]);
+    wet.add(i);
+  }
   enforceSlopes(H, n);
+}
+const clampInt = (v, n) => Math.max(0, Math.min(n, Math.round(v)));
+/** Fresh water runs over flats and single steps only: digs whatever is steeper, together with its banks. */
+function settleWater(world, wet) {
+  const n = world.size, H = world.height;
+  for (let pass = 0, dug = true; dug && pass < 40; pass++) {
+    dug = false;
+    for (const i of wet) {
+      const cs = tileCorners(i % n, (i / n) | 0, n), lo = Math.min(H[cs[0]], H[cs[1]], H[cs[2]], H[cs[3]]);
+      for (const c of cs) if (H[c] > lo + 1) { H[c] = lo + 1; dug = true; }
+    }
+    if (dug) enforceSlopes(H, n);
+  }
 }
 
 function carveLake(world, rng, { land }, wet, fbm) {

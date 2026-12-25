@@ -1,5 +1,5 @@
 // SVG charts: one axis, 2px lines, hover crosshair, keyboard readout. Palette validated for colour-blind separation on --paper.
-import { h, s, compact, fmt } from './dom.js';
+import { h, s, compact, fmt, isPhone } from './dom.js';
 export const SERIES = ['#1a6fa8', '#cf5a35', '#1f8f72', '#b9850a', '#6f4fb0', '#c4508a'];
 const DASH = ['', '7 3', '2 3', '10 3 2 3', '', '7 3'];
 export function niceTicks(lo, hi, n = 4) {
@@ -14,7 +14,8 @@ export function thin(arr, max = 240) {
   for (let i = 0; i < max; i++) { const a = Math.floor(i * k), b = Math.max(a + 1, Math.floor((i + 1) * k)); let t = 0; for (let j = a; j < b; j++) t += arr[j]; out.push([(a + b - 1) / 2, t / (b - a)]); }
   return out;
 }
-export function lineChart({ series, labelAt, width = 640, height = 260, format = compact, title }) {
+export function lineChart({ series, labelAt, width = isPhone() ? 352 : 640, height = 260, format = compact, title }) {
+  if (width < 400) height = Math.min(height, 210);
   const len = Math.max(0, ...series.map(q => q.data.length));
   if (!series.length || len < 2) return h('p', { class: 'empty' }, series.length ? 'Il grafico si disegna dopo i primi due mesi di gestione.' : 'Scegli almeno una serie qui sotto.');
   const m = { l: 58, r: 14, t: 12, b: 26 }, W = width - m.l - m.r, H = height - m.t - m.b;
@@ -24,7 +25,7 @@ export function lineChart({ series, labelAt, width = 640, height = 260, format =
   const X = i => m.l + (i / (len - 1)) * W, Y = v => m.t + H - ((v - lo) / (hi - lo)) * H;
   const svg = s('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart', role: 'img', tabindex: 0, 'aria-label': title });
   for (const v of ty) svg.append(s('line', { x1: m.l, x2: width - m.r, y1: Y(v), y2: Y(v), class: v === 0 ? 'ax0' : 'grid' }), s('text', { x: m.l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, format(v)));
-  const nx = Math.min(5, len); for (let k = 0; k < nx; k++) { const i = Math.round(k * (len - 1) / (nx - 1 || 1)); svg.append(s('text', { x: X(i), y: height - 7, 'text-anchor': k === 0 ? 'start' : k === nx - 1 ? 'end' : 'middle' }, labelAt(i))); }
+  const nx = Math.min(width < 400 ? 3 : 5, len); for (let k = 0; k < nx; k++) { const i = Math.round(k * (len - 1) / (nx - 1 || 1)); svg.append(s('text', { x: X(i), y: height - 7, 'text-anchor': k === 0 ? 'start' : k === nx - 1 ? 'end' : 'middle' }, labelAt(i))); }
   for (const q of series) {
     const off = len - q.data.length, pts = thin(q.data).map(([i, v]) => `${X(i + off).toFixed(1)},${Y(v).toFixed(1)}`);
     svg.append(s('polyline', { points: pts.join(' '), fill: 'none', stroke: q.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'stroke-dasharray': DASH[q.slot ?? 0] || null }),

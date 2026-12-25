@@ -29,10 +29,63 @@ export function powerNeed(sim, b, d) {
   return -d.power * load * climate * Math.max(0.3, 1 + sim.fx.power);
 }
 
-export function* powerTask(sim) {
-  const { world, state, game } = sim, n = sim.n, N = n * n, { bld, zone, net, powered } = world;
-  const comp = sim.pComp, q = sim.queue;
+// Heavy loops live in plain functions: engines compile those while they run, generators only between calls.
+function sameWires(cond, bld, zone, net) { let same = true; for (let i = 0; i < cond.length; i++) { const c = bld[i] || zone[i] || net[i] & NET.WIRE ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
+function sumNeeds(sim, comp, cDemand) { const n = sim.n; for (const b of sim.world.buildings.values()) { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d); } }
+function switchLights(sim) {
+  const { world, game, n } = sim, { powered } = world;
+  for (const b of world.buildings.values()) { const p = powered[b.y * n + b.x] === 1; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } }
+}
+// A short network: essential services first, then whoever is closer to the plant.
+function ration(sim, on, q, from, end, left) {
+  const { world, n } = sim, { bld } = world; let served = 0, unserved = 0;
+  for (let pass = 0; pass < 2; pass++) for (let k = from; k < end; k++) {
+    const i = q[k], id = bld[i];
+    if (!id) { if (pass && left > 0.01) on[i] = 1; continue; }
+    const b = world.buildings.get(id);
+    if (!b || b.y * n + b.x !== i) continue;
+    const d = defOf(b.type), vital = d.cat === 'service' || d.cat === 'water';
+    if ((pass === 0) !== vital) continue;
+    const need = powerNeed(sim, b, d);
+    if (left >= need) { left -= need; served += need; for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) on[yy * n + xx] = 1; } else unserved += need;
+  }
+  return [served, unserved];
+}
+function flood(n, cond, comp, q, nc, head, tail, max) {
+  const N = n * n;
+  while (head < tail && max-- > 0) {
+    const i = q[head++], x = i % n;
+    if (x > 0 && cond[i - 1] && !comp[i - 1]) { comp[i - 1] = nc; q[tail++] = i - 1; }
+    if (x < n - 1 && cond[i + 1] && !comp[i + 1]) { comp[i + 1] = nc; q[tail++] = i + 1; }
+    if (i >= n && cond[i - n] && !comp[i - n]) { comp[i - n] = nc; q[tail++] = i - n; }
+    if (i < N - n && cond[i + n] && !comp[i + n]) { comp[i + n] = nc; q[tail++] = i + n; }
+  }
+  flood.head = head; return tail;
+}
+/** Labels everything joined to the seeds in cond; yields every few thousand tiles. Returns [components, tiles]. */
+export function* floodAll(n, seeds, { cond, comp, q, start }) {
+  let tail = 0, nc = 0; start.length = 0; start.push(0);
+  for (const i0 of seeds) {
+    if (comp[i0]) continue;
+    comp[i0] = ++nc; start.push(tail); let head = tail; q[tail++] = i0;
+    while (head < tail) { tail = flood(n, cond, comp, q, nc, head, tail, 6000); head = flood.head; if (head < tail) yield; }
+  }
+  start.push(tail); return [nc, tail];
+}
+// Which tiles hang together. The flood is repeated only when something that conducts, or a source, has changed:
+// a plain comparison of the map costs a few microseconds, a full flood of a big city several milliseconds.
+function* powerGrid(sim, seeds) {
+  const { bld, zone, net } = sim.world, n = sim.n, G = sim.grid, { comp, cond, from } = G;
+  let same = G.ready && from.length === seeds.length / 2;
+  for (let s = 0; s < seeds.length; s += 2) if (from[s / 2] !== seeds[s]) { same = false; from[s / 2] = seeds[s]; }
+  from.length = seeds.length / 2;
+  if (!sameWires(cond, bld, zone, net) || !same) { G.ready = false; } else return;
   comp.fill(0); yield;
+  [G.nc] = yield* floodAll(n, from, G); G.ready = true;
+}
+
+export function* powerTask(sim) {
+  const { world, state } = sim, n = sim.n, { powered } = world, G = sim.grid, { comp, q } = G;
   const seeds = sim.pSeeds; seeds.length = 0;
   const dark = state.totalDays < (state.blackoutUntil || 0);
   let capacity = 0;
@@ -45,28 +98,12 @@ export function* powerTask(sim) {
   }
   const imports = sim.dealFlow('power', 'buy');
   for (let s = 0; s < 4; s++) if (imports[s] > 0 && sim.linkTile.wire[s] >= 0 && !dark) { seeds.push(sim.linkTile.wire[s], imports[s]); capacity += imports[s]; }
+  yield* powerGrid(sim, seeds);
   yield;
-  let tail = 0, nc = 0;
-  const cSupply = sim.cA, cDemand = sim.cB, cStart = sim.cC;
-  cSupply.length = cDemand.length = cStart.length = 0; cSupply.push(0); cDemand.push(0); cStart.push(0);
-  for (let s = 0; s < seeds.length; s += 2) {
-    const i0 = seeds[s];
-    if (comp[i0]) { cSupply[comp[i0]] += seeds[s + 1]; continue; }
-    nc++; cSupply.push(seeds[s + 1]); cDemand.push(0); cStart.push(tail);
-    comp[i0] = nc; q[tail] = i0;
-    let head = tail++, count = 0;
-    while (head < tail) {
-      const i = q[head++], x = i % n;
-      const id = bld[i];
-      if (id) { const b = world.buildings.get(id); if (b && b.y * n + b.x === i) cDemand[nc] += powerNeed(sim, b, defOf(b.type)); }
-      if (x > 0 && !comp[i - 1] && (bld[i - 1] || zone[i - 1] || net[i - 1] & NET.WIRE)) { comp[i - 1] = nc; q[tail++] = i - 1; }
-      if (x < n - 1 && !comp[i + 1] && (bld[i + 1] || zone[i + 1] || net[i + 1] & NET.WIRE)) { comp[i + 1] = nc; q[tail++] = i + 1; }
-      if (i >= n && !comp[i - n] && (bld[i - n] || zone[i - n] || net[i - n] & NET.WIRE)) { comp[i - n] = nc; q[tail++] = i - n; }
-      if (i < N - n && !comp[i + n] && (bld[i + n] || zone[i + n] || net[i + n] & NET.WIRE)) { comp[i + n] = nc; q[tail++] = i + n; }
-      if ((++count & 4095) === 0) yield;
-    }
-  }
-  cStart.push(tail);
+  const nc = G.nc, cSupply = sim.cA, cDemand = sim.cB; cSupply.length = cDemand.length = 0;
+  for (let c = 0; c <= nc; c++) { cSupply.push(0); cDemand.push(0); }
+  for (let s = 0; s < seeds.length; s += 2) cSupply[comp[seeds[s]]] += seeds[s + 1];
+  sumNeeds(sim, comp, cDemand);
   // contracted exports are served first; failing them is recorded as a breach
   const exports = sim.dealFlow('power', 'sell');
   for (let s = 0; s < 4; s++) if (exports[s] > 0) {
@@ -77,39 +114,22 @@ export function* powerTask(sim) {
   }
   yield;
   const on = sim.mark; on.fill(0);
-  let served = 0, demand = 0, unserved = 0;
+  let served = 0, unserved = cDemand[0];
   for (let c = 1; c <= nc; c++) {
-    let left = cSupply[c]; const short = cDemand[c] > left;
-    for (let pass = short ? 0 : 1; pass < 2; pass++) for (let k = cStart[c]; k < cStart[c + 1]; k++) {
-      const i = q[k], id = bld[i];
-      if (!id) { if (pass) on[i] = left > 0.01 || !short ? (cSupply[c] > 0 ? 1 : 0) : 0; continue; }
-      const b = world.buildings.get(id);
-      if (!b || b.y * n + b.x !== i) continue;
-      const d = defOf(b.type), vital = d.cat === 'service' || d.cat === 'water';
-      if (short && (pass === 0) !== vital) continue;
-      const need = powerNeed(sim, b, d);
-      let ok = cSupply[c] > 0;
-      if (short) { ok = left >= need && cSupply[c] > 0; if (ok) left -= need; }
-      if (ok) served += need; else unserved += need;
-      if (ok) for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) on[yy * n + xx] = 1;
-      if (!short) left -= need;
+    const left = cSupply[c], live = left > 0, end = G.start[c + 1];
+    if (cDemand[c] <= left || !live) { // plenty for everybody, or nothing at all
+      if (live) { for (let k = G.start[c]; k < end; k++) on[q[k]] = 1; served += cDemand[c]; } else unserved += cDemand[c];
+      continue;
     }
+    const [yes, no] = ration(sim, on, q, G.start[c], end, left); served += yes; unserved += no;
     yield;
   }
-  let changed = false;
-  for (let i = 0; i < N; i++) if (powered[i] !== on[i]) { powered[i] = on[i]; changed = true; }
+  powered.set(on);
   yield;
-  for (const b of world.buildings.values()) {
-    const p = powered[b.y * n + b.x] === 1, d = defOf(b.type);
-    if (!d) continue;
-    if (!comp[b.y * n + b.x]) unserved += powerNeed(sim, b, d);
-    if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); }
-  }
-  demand = served + unserved;
-  const P = state.power;
+  switchLights(sim);
+  const P = state.power, demand = served + unserved;
   P.capacity = capacity; P.supply = capacity; P.demand = demand; P.unserved = unserved;
   P.shortage = demand > 0 ? unserved / demand : 0;
-  if (changed) sim.dirtyFields = true;
 }
 
 // Monthly: wear, planned replacement, and what happens when nobody plans.

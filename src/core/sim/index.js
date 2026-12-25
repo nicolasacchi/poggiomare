@@ -1,11 +1,11 @@
 // The simulation engine. Owns the calendar and spreads every heavy job over many short slices.
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR, INDUSTRY_SECTORS, ZONE_SECTOR, WATER, NET } from '../constants.js';
 import { BUILDINGS } from '../catalog.js';
-import { edgeConnections } from '../networks.js';
+import { findLinks } from './links.js';
 import { Newspaper, disasterName } from '../newspaper.js';
 import { councilReport } from '../advisors.js';
 import { createInitialState, DEPTS, DEPT_NAMES, HISTORY_KEYS } from './state.js';
-import { SimRng, hashSeed, nowMs, clamp, clamp01, curve } from './util.js';
+import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide } from './util.js';
 import { defOf, capacityOf, ordinanceFx, isPlant } from './shared.js';
 import { powerTask, agePlants, plantOutput } from './power.js';
 import { waterTask, pumpOutput } from './water.js';
@@ -34,8 +34,10 @@ export class Sim {
   alloc() {
     const n = this.n = this.game.world.size, N = n * n;
     for (const k of ['f1', 'f2', 'f3', 'f4', 'tmp']) this[k] = new Float32Array(N);
-    this.pComp = new Int32Array(N); this.queue = new Int32Array(N); this.mark = new Uint8Array(N);
-    this.pSeeds = []; this.wOwn = new Set(); for (const k of 'ABCDEFG') this['c' + k] = [];
+    this.queue = new Int32Array(N); this.mark = new Uint8Array(N);
+    const grid = () => ({ ready: false, nc: 0, start: [], from: [], comp: new Int32Array(N), q: new Int32Array(N), cond: new Uint8Array(N) });
+    this.grid = grid(); this.mains = grid();                         // cached wiring and plumbing, see power.js and water.js
+    this.pSeeds = []; for (const k of 'ABCDEFG') this['c' + k] = [];
     this.tmpList = []; this.tmpIds = []; this.appeal = new Float64Array(INDUSTRY_SECTORS.length); this.sectorSize = {};
     this.rng = new SimRng(hashSeed((this.state?.seed ?? 1) + ':simulazione'));
     this.fx = {}; this.eff = Object.fromEntries(DEPTS.map(d => [d, 1]));
@@ -47,7 +49,7 @@ export class Sim {
     this.cycles = {}; this.marketRef = {}; this.boosts = []; this.anger = {}; this.goodwill = 0; this.crimeWave = 0; this.lastOffer = {}; this.offerSeq = 0; this.researchAsk = 0; this.editionNo = 0;
     this.flags = { popMark: 0 }; this.scars = 0; this.abandonRate = 0; this.cultureReach = 0; this.airPower = 0; this.portPower = 0; this.coastShare = 0; this.popGrowth = 0; this.oldPlants = 0; this.treatment = 0;
     this.freeLots = { R: 0, C: 0, I: 0 }; this.hasZones = false; this.blame = {}; this.flows = {}; this.count = { recovered: 0, collapsed: 0, abandoned: 0, improved: 0, merged: 0 };
-    this.tasks = []; this.current = null; this.inDay = false; this.dirtyUtilities = true; this.dirtyFields = false; this.slices = { max: 0, last: 0 };
+    this.tasks = []; this.current = null; this.inDay = false; this.dirtyUtilities = true; this.utilWanted = false; this.utilJob = null; this.slices = { max: 0, last: 0 };
     this.offDisaster?.(); this.offDisaster = this.game.on?.('disaster', e => this.onDisaster(e));
   }
   dispose() { this.offDisaster?.(); }
@@ -84,18 +86,39 @@ export class Sim {
     const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / water.length * 2);
     this.monthlyFactors(); updateMarkets(this); this.recomputeUtilities();
     this.drain(this.traffic.begin()); this.drain(valueTask(this)); this.drain(valueTask(this)); this.drain(coverageTask(this)); this.drain(demandTask(this)); this.drain(eco.projectTask(this)); eco.publishBudget(this); eco.rateCredit(this); this.census();
+    for (const b of this.world.buildings.values()) if (defOf(b.type)?.g) { this.prime(); break; }
+  }
+  /** A town that did not grow under our eyes (scenarios, demo city): two quiet months, so that maps, traffic, demand and budget are those of a lived-in place. */
+  prime() {
+    const s = this.state; this.recomputeUtilities(); this.monthlyFactors(true);
+    for (let k = 0; k < 3; k++) {
+      this.drain(this.traffic.begin()); for (let d = 0; d < 26; d++) this.drain(this.traffic.daily()); this.drain(this.traffic.freight()); this.drain(this.traffic.commit());
+      for (const task of [densityTask, wasteTask, coverageTask, pollutionTask, valueTask, crimeTask, pollutionTask, valueTask, demandTask, demandTask]) this.drain(task(this));
+    }
+    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.refreshBudget(); eco.rateCredit(this); this.census(); s.migration = 0;
+    this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   drain(gen) { while (!gen.next().done); }
   /** Immediate refresh after network edits: power, water, neighbour links and street access. */
-  recomputeUtilities() {
-    this.findLinks(); ordinanceFx(this.state, this.fx);
-    // never reuse scratch buffers of a half-finished daily task
-    if (this.current) { this.drain(this.current); this.current = null; }
-    this.drain(powerTask(this)); this.drain(waterTask(this)); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
+  recomputeUtilities() { this.requestUtilities(); this.pumpUtilities(1e9); }
+  /** Same refresh, spread over frames: ask once, then call pumpUtilities(budgetMs) each frame until it returns true. */
+  requestUtilities() { this.utilWanted = true; }
+  pumpUtilities(budgetMs = 4) {
+    if (!this.utilWanted && !this.utilJob) return true;
+    const limit = nowMs() + budgetMs;
+    do {
+      if (this.current) { if (this.current.next().done) this.current = null; }      // a half-finished daily task still owns the scratch buffers
+      else if (this.utilWanted) { this.utilWanted = false; this.utilJob = this.refreshTask(); }   // asked again meanwhile: start over
+      else if (this.utilJob.next().done) { this.utilJob = null; return true; }
+    } while (nowMs() < limit);
+    return false;
+  }
+  *refreshTask() {
+    this.findLinks(); ordinanceFx(this.state, this.fx); yield;
+    yield* powerTask(this); yield* waterTask(this, false); yield* this.traffic.graph(); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   findLinks() {
-    const c = edgeConnections(this.world); this.linkCount = 0;
-    c.forEach((e, s) => { const L = this.state.neighbors[s].links; for (const k of ['road', 'rail', 'wire', 'pipe']) { L[k] = e[k]; this.linkTile[k][s] = e[k] ? e.tiles[k][0] : -1; } if (e.road || e.rail) this.linkCount++; });
+    this.linkCount = findLinks(this);
   }
   monthlyFactors(preview = false) {
     const { state } = this; ordinanceFx(state, this.fx);
@@ -111,6 +134,7 @@ export class Sim {
   step(budgetMs = 6) {
     if (this.state.over) return true;
     const t0 = nowMs(), limit = t0 + budgetMs;
+    if (!this.pumpUtilities(budgetMs)) { this.endSlice(t0); return false; }
     if (!this.inDay) this.beginDay();
     for (;;) {
       if (!this.current) { const t = this.tasks.shift(); if (!t) { this.inDay = false; this.endSlice(t0); return true; } const g = t(); this.current = g && typeof g.next === 'function' ? g : null; }
@@ -129,7 +153,7 @@ export class Sim {
     run(() => { weatherDay(this); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); } });
     if (newMonth) this.planMonth(newYear);
     run(() => powerTask(this)); if (s.totalDays % this.waterEvery === 0) run(() => waterTask(this));
-    if (d >= 3 && d <= 28) run(() => this.traffic.daily());
+    run(() => this.traffic.graph()); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
     run(() => this.growth.tick(s.totalDays));
     const fields = { 4: coverageTask, 7: pollutionTask, 10: densityTask, 13: valueTask, 16: crimeTask, 19: wasteTask, 22: pollutionTask, 25: valueTask }[d];
     if (fields) { run(() => fields(this)); run(() => { this.game.emit('fields', { day: d }); }); }
@@ -169,8 +193,8 @@ export class Sim {
     const s = this.state, pop = s.population, top = Object.entries(this.blame).sort((a, b) => b[1] - a[1])[0];
     if (this.count.abandoned >= 4 && top) this.report('blight', { n: this.count.abandoned, cause: WHY_TEXT[top[0]] || 'mancano le condizioni' }, 'bad');
     this.count.abandoned = 0;
-    if (pop > 100 && s.power.shortage > 0.06) this.report('blackout', { pct: Math.round(s.power.shortage * 100) }, 'bad');
-    if (pop > 1000 && s.water.shortage > 0.25 && this.rng.chance(0.3)) this.report('thirst', { pct: Math.round(s.water.shortage * 100) }, 'bad');
+    if (pop > 100 && s.power.shortage > 0.06) this.report('blackout', { pct: elide(Math.round(s.power.shortage * 100)) }, 'bad');
+    if (pop > 1000 && s.water.shortage > 0.25 && this.rng.chance(0.3)) this.report('thirst', { pct: elide(Math.round(s.water.shortage * 100)) }, 'bad');
     if (s.transport.congestion > 0.4 && this.rng.chance(0.25)) this.report('jam', { min: Math.round(s.transport.avgCommute) }, 'bad');
   }
   keepHistory() {
@@ -229,7 +253,7 @@ export class Sim {
     // finish the running day first, so that a save is always a clean midnight
     while (this.inDay) this.step(1e9);
     const T = this.traffic, keep = {}; for (const k of KEEP) keep[k] = this[k];
-    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, origins: T.origins, cum: T.cum, left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
+    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, origins: T.origins, cum: T.cum, sink: sparse(T.sink), left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
   }
   restore(o) {
     this.alloc(); if (!o) { this.onNewGame(); return; }
@@ -238,7 +262,8 @@ export class Sim {
     this.findLinks(); this.drain(T.begin());                       // rebuilds graph and access
     this.rng.s = o.rng >>> 0;
     Object.assign(T, { tripNo: t.tripNo, offset: t.offset, ext: t.ext.slice(), month: t.month, weight: t.weight, workers: t.workers, jobTotal: t.jobTotal, carShare: t.carShare, carCost: t.carCost, transitK: t.transitK, origins: t.origins.slice(), cum: t.cum.slice() });
-    T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
+    T.cj = t.cj ? Float32Array.from(t.cj) : null; T.cl = t.cl ? Float32Array.from(t.cl) : null;
+    T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
     this.dirtyUtilities = false;
   }
 }

@@ -1,20 +1,22 @@
 // Pure helpers about tools: grouping, availability, facts. No DOM.
 import { TOOLS, BUILDINGS, BRIDGE_MULT } from '../core/catalog.js';
 import { toolLock } from '../core/commands.js';
+// Most used first: on a phone the strip shows about six of them before it scrolls.
 export const GROUPS = [
-  { id: 'inspect', name: 'Osserva', icon: 'lens', col: '#4a5f6f', groups: ['inspect'] }, { id: 'terrain', name: 'Terreno', icon: 'raise', col: '#8a6a2f', groups: ['terrain'] },
   { id: 'zone', name: 'Zone', icon: 'house', col: '#1b7358', groups: ['zone'] }, { id: 'transport', name: 'Trasporti', icon: 'road', col: '#5a4a6e', groups: ['transport'] },
   { id: 'power', name: 'Energia', icon: 'bolt', col: '#946200', groups: ['power'] }, { id: 'water', name: 'Acqua', icon: 'drop', col: '#1d5f8f', groups: ['water', 'waste'] },
-  { id: 'service', name: 'Servizi', icon: 'columns', col: '#8a3560', groups: ['service'] }, { id: 'leisure', name: 'Svago', icon: 'leaf', col: '#4b6e1c', groups: ['leisure'] },
-  { id: 'reward', name: 'Onori', icon: 'star', col: '#a2561a', groups: ['reward', 'habitat'] }, { id: 'emergency', name: 'Allerta', icon: 'siren', col: '#a92f1f', groups: ['emergency'] },
-  { id: 'bulldoze', name: 'Demolisci', icon: 'pick', col: '#54382c', groups: ['bulldoze'] },
+  { id: 'bulldoze', name: 'Demolisci', icon: 'pick', col: '#54382c', groups: ['bulldoze'] }, { id: 'service', name: 'Servizi', icon: 'columns', col: '#8a3560', groups: ['service'] },
+  { id: 'leisure', name: 'Svago', icon: 'leaf', col: '#4b6e1c', groups: ['leisure'] }, { id: 'emergency', name: 'Allerta', icon: 'siren', col: '#a92f1f', groups: ['emergency'] },
+  { id: 'terrain', name: 'Terreno', icon: 'raise', col: '#8a6a2f', groups: ['terrain'] }, { id: 'reward', name: 'Onori', icon: 'star', col: '#a2561a', groups: ['reward', 'habitat'] },
+  { id: 'inspect', name: 'Osserva', icon: 'lens', col: '#4a5f6f', groups: ['inspect'] },
 ];
 export const SUBHEAD = { waste: 'Rifiuti', habitat: 'Habitat' };
 export const toolsOf = g => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k));
 export const groupOfTool = t => GROUPS.find(g => g.groups.includes(t.group));
 const it = v => new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(v);
 /** null when available, otherwise the reason in Italian. Grown unlocks and laws are decided by the core. */
-export const lockReason = (tool, game) => toolLock(game, tool.id);
+export const lockReason = (tool, game) => toolLock(game, tool.id) || (tool.id.startsWith('dispatch_') && game.disasters?.capacity(tool.id.slice(9)) === 0 ? NO_CREW[tool.id.slice(9)] : null);
+export const NO_CREW = { police: 'Serve una stazione di polizia attiva', fire: 'Serve una caserma dei pompieri attiva', medic: 'Serve un ospedale attivo' };
 export function toolFacts(tool) {
   const b = tool.building && BUILDINGS[tool.building], f = []; if (!b) {
     if (['road', 'highway', 'rail', 'tram', 'wire'].includes(tool.id)) f.push(['Sull’acqua', `costo ×${BRIDGE_MULT}`]); return f;

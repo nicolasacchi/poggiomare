@@ -5,7 +5,7 @@
 //  - industries[s]: {size: workers, demand: 0..1.5 (1 = neutral market), tax: percent}. taxes.industries mirrors tax.
 //  - demand R/C/I in -1..1; caps[S] = {limit, used} explains the ceiling that leisure/port/airport/links raise.
 //  - weather.type: clear|cloudy|rain|storm|snow|fog|wind|heat; season: spring|summer|autumn|winter; label/seasonLabel are Italian.
-//  - neighbors[i].side: 'N'|'E'|'S'|'W'; links.* are true/false; deals[]: {kind:'power'|'water'|'waste', dir:'buy'|'sell', amount, price (ƒ/year), months, ok}
+//  - neighbors[i].side: 'N'|'E'|'S'|'W'; links.* are true/false, links.trade.road|rail also lead somewhere; deals[]: {kind:'power'|'water'|'waste', dir:'buy'|'sell', amount, price (ƒ/year), months, ok}
 import { DIFFICULTY, INDUSTRY_SECTORS } from '../constants.js';
 import { ORDINANCES } from '../catalog.js';
 import { SimRng, hashSeed } from './util.js';
@@ -30,7 +30,7 @@ export function createInitialState(opts = {}) {
     let name;
     do name = `${rng.pick(TOWN_A)} ${rng.pick(TOWN_B)}`; while (used.has(name.split(' ')[1]) || used.has(name.split(' ')[0]));
     for (const p of name.split(' ')) used.add(p);
-    return { name, side, population: Math.round((2500 + rng.next() * 9000) * (1 + Math.max(0, year - 1900) / 45)), links: { road: false, rail: false, wire: false, pipe: false }, deals: [] };
+    return { name, side, population: Math.round((2500 + rng.next() * 9000) * (1 + Math.max(0, year - 1900) / 45)), links: { road: false, rail: false, wire: false, pipe: false, trade: { road: false, rail: false } }, deals: [] };
   });
   const loans = [];
   // The demanding start is entirely borrowed money: a forty-year founding bond on friendly terms.

@@ -29,7 +29,7 @@ export class AudioEngine {
   constructor(settings) { this.set = settings; this.ctx = null; this.mood = moodOf(); this.comp = { bar: 0 }; this.lastPlay = {}; this.hour = 12; this.env = { city: 0, sea: 0.4, rain: 0, wind: 0.2, alarm: 0 }; }
   /** Must be called from a user gesture. */
   start() {
-    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => {}); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !document.hidden) this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const c = this.ctx = new AC({ latencyHint: 'balanced' }); const g = v => { const n = c.createGain(); n.gain.value = v; return n; };
     this.master = g(0); const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; this.master.connect(comp).connect(c.destination);

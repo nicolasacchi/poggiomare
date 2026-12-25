@@ -15,30 +15,63 @@ export function rampAt(ramp, t) { const x = Math.max(0, Math.min(0.9999, t)) * (
 // Colour-blind safe ramps: monotone lightness, blue-yellow axis only. Installed into the renderer's shared legend table.
 const SAFE = ['#fdf3c4', '#e5c35e', '#a99a62', '#5b6b84', '#12305e'], SAFE_DIV = ['#a8520c', '#e8a860', '#ece4d2', '#7fb0cf', '#174f86'], base = Object.fromEntries(Object.entries(LEGENDS).map(([k, l]) => [k, l.ramp]));
 export function setColourSafe(on) { for (const k in LEGENDS) LEGENDS[k].ramp = on ? t => rampAt(k === 'growth' ? SAFE_DIV : SAFE, t) : base[k]; }
-let off;
-/** Paint the whole world one pixel per tile, then scale. mode: overlay id. */
+const ZRGB = ZONE_COL.map(rgb), LAYER = typeof document === 'undefined' ? null : document.createElement('canvas'), oc = [0, 0, 0, 0]; let ctx, img;
+const surface = N => { if (LAYER.width !== N || !img || img.width !== N) { LAYER.width = LAYER.height = N; ctx = LAYER.getContext('2d'); img = ctx.createImageData(N, N); } return img.data; };
+/** Paint the whole world, then scale. mode: overlay id; contours: the slower drawn chart of the title and the preview. */
 export function paintMap(canvas, w, { mode = 'none', contours = false, px = canvas.width } = {}) {
-  off ||= document.createElement('canvas'); const n = w.size, big = contours ? (px > 700 ? 8 : 5) : 1, N = n * big; off.width = off.height = N;
-  const c = off.getContext('2d'), img = c.createImageData(N, N), d = img.data, meta = MAP_META[mode], oc = [0, 0, 0, 0], muted = !!meta, S = n + 1, ht = w.height, sl = w.seaLevel;
-  // chart mode: bilinear masks give soft coasts, rivers and wood edges instead of tile steps
-  const soft = (a, X, Y, cap) => { const fx = X / big - 0.5, fy = Y / big - 0.5, x0 = Math.max(0, Math.floor(fx)), y0 = Math.max(0, Math.floor(fy)), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), u = Math.max(0, fx - x0), v = Math.max(0, fy - y0), g = (x, y) => Math.min(cap, a[y * n + x]) / cap; return (g(x0, y0) * (1 - u) + g(x1, y0) * u) * (1 - v) + (g(x0, y1) * (1 - u) + g(x1, y1) * u) * v; };
-  for (let Y = 0; Y < N; Y++) for (let X = 0; X < N; X++) {
-    const x = (X / big) | 0, y = (Y / big) | 0, i = y * n + x, u = (X % big) / big, v = (Y % big) / big, a = ht[y * S + x], b = ht[y * S + x + 1], e = ht[(y + 1) * S + x], g = ht[(y + 1) * S + x + 1];
-    const z = (a * (1 - u) + b * u) * (1 - v) + (e * (1 - u) + g * u) * v; let col; const wet = contours ? soft(w.water, X, Y, 1) : w.water[i];
-    if (wet > 0.5) { const dep = Math.max(0, sl - z); col = (w.water[i] || (contours ? 1 : 0)) !== 2 ? [168 - dep * 21, 203 - dep * 16, 214 - dep * 11] : [122, 178, 205]; }
+  if (contours) chart(w, px); else tiles(w, mode);
+  const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours; k.drawImage(LAYER, 0, 0, px, px);
+}
+// one pixel per tile, plain numbers only: it runs while the game does
+function tiles(w, mode) {
+  const n = w.size, d = surface(n), meta = MAP_META[mode], S = n + 1, ht = w.height, sl = w.seaLevel, { water, trees, net: nets, bld: blds, zone, hazard } = w;
+  for (let y = 0, i = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, i++, o += 4) {
+    const q = y * S + x, z = ht[q], net = nets[i], bld = blds[i], wet = water[i]; let r, g, b;
+    if (wet) { if (wet === 2) { r = 122; g = 178; b = 205; } else { const dep = Math.max(0, sl - z); r = 168 - dep * 21; g = 203 - dep * 16; b = 214 - dep * 11; } }
     else {
-      const k = Math.max(0, z - sl) / 14, sh = (a - g) * 9 + (a - b) * 4; col = muted ? [236 - k * 26 + sh, 229 - k * 30 + sh, 211 - k * 36 + sh] : [226 - k * 40 + sh, 220 - k * 62 + sh, 178 - k * 66 + sh];
-      const tr = muted ? 0 : contours ? soft(w.trees, X, Y, 4) + ((X * 7 + Y * 13) % 5) * 0.02 : w.trees[i]; if (tr > (contours ? 0.3 : 0)) { const q = contours ? 0.42 + tr * 0.3 : Math.min(1, 0.45 + tr * 0.09); col = [col[0] + (108 - col[0]) * q, col[1] + (142 - col[1]) * q, col[2] + (94 - col[2]) * q]; }
-      if (contours && Math.floor(z) !== Math.floor((a * (1 - u) + b * u) * (1 - Math.min(1, v + 0.25)) + (e * (1 - u) + g * u) * Math.min(1, v + 0.25))) col = col.map(q => q - 24);
+      const k = Math.max(0, z - sl) / 14, sh = (z - ht[q + S + 1]) * 9 + (z - ht[q + 1]) * 4;
+      if (meta) { r = 236 - k * 26 + sh; g = 229 - k * 30 + sh; b = 211 - k * 36 + sh; }
+      else { r = 226 - k * 40 + sh; g = 220 - k * 62 + sh; b = 178 - k * 66 + sh; const t = trees[i]; if (t) { const f = Math.min(1, 0.45 + t * 0.09); r += (108 - r) * f; g += (142 - g) * f; b += (94 - b) * f; } }
     }
-    if (contours && wet > 0.4 && wet <= 0.5) col = [88, 108, 118];
-    const net = w.net[i], bld = w.bld[i];
     if (!meta) {
-      if (w.zone[i]) { const q = rgb(ZONE_COL[w.zone[i]]), f = bld ? 0.95 : 0.55; col = [0, 1, 2].map(k => col[k] * (1 - f) + q[k] * f - (bld ? 22 : 0)); } else if (bld) col = [178, 84, 58];
-      if (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP)) col = net & NET.HIGHWAY ? [52, 52, 60] : [104, 100, 98]; else if (net & NET.RAIL) col = [92, 62, 48]; else if (net & NET.TRAM) col = [128, 92, 72];
-      if (w.hazard[i]) col = [214, 52, 30];
-    } else { overlayColor(w, mode, i, oc); const q = w.water[i] && !net && !bld ? 0.12 : oc[3] / 255 * 0.92; col = [0, 1, 2].map(j => col[j] * (1 - q) + oc[j] * q); if (net & 11 && mode !== 'traffic') col = col.map(v => v * 0.8); }
-    const o = (Y * N + X) * 4; d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
+      const zn = zone[i];
+      if (zn) { const c = ZRGB[zn], f = bld ? 0.95 : 0.55, m = bld ? 22 : 0; r = r * (1 - f) + c[0] * f - m; g = g * (1 - f) + c[1] * f - m; b = b * (1 - f) + c[2] * f - m; } else if (bld) { r = 178; g = 84; b = 58; }
+      if (net & NET.HIGHWAY) { r = g = 52; b = 60; } else if (net & (NET.ROAD | NET.RAMP)) { r = 104; g = 100; b = 98; } else if (net & NET.RAIL) { r = 92; g = 62; b = 48; } else if (net & NET.TRAM) { r = 128; g = 92; b = 72; }
+      if (hazard[i]) { r = 214; g = 52; b = 30; }
+    } else {
+      overlayColor(w, mode, i, oc); const f = wet && !net && !bld ? 0.12 : oc[3] / 255 * 0.92; r = r * (1 - f) + oc[0] * f; g = g * (1 - f) + oc[1] * f; b = b * (1 - f) + oc[2] * f;
+      if (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP) && mode !== 'traffic') { r *= 0.8; g *= 0.8; b *= 0.8; }
+    }
+    d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
   }
-  c.putImageData(img, 0, 0); const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours; k.drawImage(off, 0, 0, px, px);
+  ctx.putImageData(img, 0, 0);
+}
+/** Heights softened twice, so that the drawn relief has no tile steps. */
+export function softHeights(h, S) {
+  let a = Float32Array.from(h), b = new Float32Array(a.length);
+  for (let r = 0; r < 2; r++) { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { let s = 0, c = 0; for (let j = Math.max(0, y - 1); j <= Math.min(S - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(S - 1, x + 1); i++) { s += a[j * S + i]; c++; } b[y * S + x] = s / c; } [a, b] = [b, a]; }
+  return a;
+}
+function chart(w, px) {
+  const n = w.size, big = px > 700 ? 8 : 5, N = n * big, d = surface(N), S = n + 1, H = softHeights(w.height, S), sl = w.seaLevel, L = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const q = y * S + x; L[q] = ((H[q - (x > 0)] - H[q + (x < n)]) + (H[q - (y > 0) * S] - H[q + (y < n) * S])) * 13; }
+  // bilinear masks give soft coasts, rivers and wood edges
+  const soft = (a, X, Y, cap) => { const fx = X / big - 0.5, fy = Y / big - 0.5, x0 = Math.max(0, Math.floor(fx)), y0 = Math.max(0, Math.floor(fy)), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), u = Math.max(0, fx - x0), v = Math.max(0, fy - y0); return ((Math.min(cap, a[y0 * n + x0]) * (1 - u) + Math.min(cap, a[y0 * n + x1]) * u) * (1 - v) + (Math.min(cap, a[y1 * n + x0]) * (1 - u) + Math.min(cap, a[y1 * n + x1]) * u) * v) / cap; };
+  const mix = (a, q, u, v) => (a[q] * (1 - u) + a[q + 1] * u) * (1 - v) + (a[q + S] * (1 - u) + a[q + S + 1] * u) * v; let up = new Int16Array(N), row = new Int16Array(N);
+  for (let Y = 0, o = 0; Y < N; Y++) {
+    const y = (Y / big) | 0, v = Y % big / big; let left = 0;
+    for (let X = 0; X < N; X++, o += 4) {
+      const x = (X / big) | 0, q = y * S + x, u = X % big / big, z = mix(H, q, u, v), wet = soft(w.water, X, Y, 1), lev = Math.floor((z - sl) / 2); let r, g, b;
+      if (wet > 0.5) { if (w.water[y * n + x] === 2) { r = 122; g = 178; b = 205; } else { const dep = Math.max(0, sl - z); r = 168 - dep * 21; g = 203 - dep * 16; b = 214 - dep * 11; } }
+      else if (wet > 0.4) { r = 88; g = 108; b = 118; }
+      else {
+        const k = Math.max(0, z - sl) / 14, sh = mix(L, q, u, v), t = soft(w.trees, X, Y, 4) + (X * 7 + Y * 13) % 5 * 0.02; r = 226 - k * 40 + sh; g = 220 - k * 62 + sh; b = 178 - k * 66 + sh;
+        if (t > 0.3) { const f = 0.42 + t * 0.3; r += (108 - r) * f; g += (142 - g) * f; b += (94 - b) * f; }
+        if (X && Y && (lev !== left || lev !== up[X])) { r -= 24; g -= 24; b -= 24; }
+      }
+      left = row[X] = lev; d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+    }
+    [up, row] = [row, up];
+  }
+  ctx.putImageData(img, 0, 0);
 }

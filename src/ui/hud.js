@@ -11,9 +11,11 @@ export class Hud {
   constructor(app) {
     this.app = app; const ui = app.ui, ib = (ic, label, fn, x = {}) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick: fn, ...x }, icon(ic));
     this.ticks = Array.from({ length: 30 }, () => h('i')); this.frameEl = h('div', { id: 'frame', 'aria-hidden': 'true' }, this.ticks);
-    this.name = h('b'); this.date = h('span'); this.speedBtns = SPEEDS.map(([ic, l], i) => ib(ic, l, () => app.setSpeed(i), { 'aria-pressed': 'false' }));
+    this.name = h('b'); this.date = h('span'); this.sky = h('span', { class: 'sky' }); // on phones the weather sits next to the date
+     this.speedBtns = SPEEDS.map(([ic, l], i) => ib(ic, l, () => app.setSpeed(i), { 'aria-pressed': 'false' }));
+    this.bPlay = ib('pause', 'Ferma il tempo', () => app.setSpeed(app.game.state.speed ? 0 : app.lastSpeed || 1), { class: 'ib play' }); this.bRate = ib('slow', 'Cambia velocità', () => { const s = app.game.state.speed; app.setSpeed(s ? s % 3 + 1 : app.lastSpeed || 1); }, { class: 'ib rate' });
     this.menu = ib('menu', 'Registri e menu', () => app.windows.toggle('menu'), { id: 'menuBtn' }); this.menuDot = h('span', { class: 'dot', hidden: true }); this.menu.append(this.menuDot);
-    this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, this.date), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns), this.menu);
+    this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, h('span', { class: 'when' }, this.date, this.sky)), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns.map(b => (b.classList.add('full'), b)), this.bPlay, this.bRate), this.menu);
     const vit = (cls, label, win) => { const b = h('b'), em = h('em'), el = h('button', { type: 'button', class: 'vit ' + cls, onclick: () => app.windows.toggle(win) }, h('small', null, label), b, em); el.b = b; el.em = em; return el; };
     this.funds = vit('v-fund', 'Cassa', 'budget'); this.pop = vit('v-pop', 'Abitanti', 'population'); this.appr = vit('v-app', 'Consenso', 'approval'); this.wx = vit('v-wx', 'Meteo', 'stats'); this.pop.em.remove(); this.appr.em.remove(); this.wx.em.remove();
     this.bars = ['R', 'C', 'I'].map(k => { const i = h('i'); const d = h('div', null, i, h('span', null, k)); d.i = i; return d; });
@@ -26,22 +28,39 @@ export class Hud {
     this.bindMini(this.canvas);
     this.bUndo = ib('undo', 'Annulla l’ultima costruzione', () => app.undo()); this.bUnder = ib('under', 'Vista sotterranea (U)', () => app.setUnderground(!app.underground), { 'aria-pressed': 'false' }); this.bPan = ib('hand', 'Un dito muove la mappa', () => app.setPanMode(!app.panMode), { 'aria-pressed': 'false' }); this.bMini = ib('compass', 'Mostra la minimappa', () => { this.mini.classList.toggle('small'); this.bMini.setAttribute('aria-pressed', !this.mini.classList.contains('small')); this.paint(); }, { 'aria-pressed': 'false' });
     this.side = h('div', { id: 'side', role: 'group', 'aria-label': 'Strumenti di vista' }, this.bPan, this.bUndo, this.bUnder, this.bMini);
+    this.pinBox = h('div', { id: 'pins' });
     this.legend = h('aside', { class: 'legend', hidden: true, 'aria-label': 'Legenda' }); this.toasts = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); this.live = h('div', { class: 'sr', 'aria-live': 'assertive' });
-    ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
-    app.on('window', ({ id, open }) => this.deskBtns[id]?.setAttribute('aria-expanded', open));
+    ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
+    app.on('window', ({ id, open }) => { this.deskBtns[id]?.setAttribute('aria-expanded', open); });
   }
-  layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.bPan.hidden = !(matchMedia('(any-pointer: coarse)').matches || ph); }
-  visible(v) { for (const e of [this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side]) e.hidden = !v; if (!v) this.legend.hidden = true; }
+  layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); }
+  /** Buttons that would do nothing are not shown on a phone, where every one of them hides some city. */
+  tools() {
+    const ph = this.ph, app = this.app, can = !!app.game?.canUndo?.(); this.bPan.hidden = !(matchMedia('(any-pointer: coarse)').matches || ph) || ph && (!app.tool || app.tool.id === 'query'); this.bUndo.hidden = ph && !can; this.bUndo.disabled = !can;
+  }
+  fresh() { this.day = this.wxType = this.pinKey = null; this.pinBox.replaceChildren(); this.toasts.replaceChildren(); }
+  visible(v) { for (const e of [this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox]) e.hidden = !v; if (!v) this.legend.hidden = true; }
   update() {
-    const game = this.app.game; if (!game) return; const st = game.state, T = (el, v) => { if (el.textContent !== v) el.textContent = v; };
-    this.ticks.forEach((t, i) => t.classList.toggle('on', i < st.day)); T(this.name, st.name); T(this.date, `${st.day} ${MONTH_NAMES[st.month].toLowerCase()} ${st.year}`);
-    this.speedBtns.forEach((b, i) => b.setAttribute('aria-pressed', st.speed === i)); const net = netYear(st.budget?.current);
-    T(this.funds.b, st.sandbox ? 'ƒ ∞' : Math.abs(st.funds) > 999999 ? 'ƒ ' + compact(st.funds) : money(st.funds)); this.funds.b.classList.toggle('neg', st.funds < 0); T(this.funds.em, `${net >= 0 ? '▲' : '▼'} ${signed(net)}`); this.funds.em.classList.toggle('neg', net < 0); this.funds.title = 'Saldo previsto a fine anno: ' + signed(net);
-    T(this.pop.b, fmt(st.population)); T(this.appr.b, Math.round(st.approval) + '%'); this.appr.b.classList.toggle('neg', st.approval < 35);
-    ['R', 'C', 'I'].forEach((k, i) => { const v = clamp(st.demand[k] || 0, -1, 1), b = this.bars[i].i; this.bars[i].classList.toggle('down', v < 0); b.style.height = Math.abs(v) * 48 + '%'; b.style.background = v < 0 ? 'var(--bad)' : ['#2f8f57', '#1d6fae', '#c98a1f'][i]; b.style[v >= 0 ? 'bottom' : 'top'] = '50%'; b.style[v >= 0 ? 'top' : 'bottom'] = 'auto'; });
-    const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Residenziale ${word(st.demand.R)}, commerciale ${word(st.demand.C)}, industriale ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
-    const w = st.weather || {}; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); } T(this.wx.b, Math.round(w.temp ?? 0) + '°'); this.wx.title = `${w.label || ''}, ${w.seasonLabel || ''}`; this.wx.setAttribute('aria-label', `Meteo: ${this.wx.title}, ${Math.round(w.temp ?? 0)} gradi`);
-    const nOff = st.offers?.length || 0; for (const d of [this.deskBtns.offers.dot, this.menuDot]) { d.hidden = !nOff; T(d, String(nOff)); }
+    const game = this.app.game; if (!game) return; const st = game.state, T = (el, v) => { if (el.textContent !== v) el.textContent = v; }, A = (el, k, v) => { v = String(v); if (el.getAttribute(k) !== v) el.setAttribute(k, v); }, C = (el, k, v) => { if (el.classList.contains(k) !== v) el.classList.toggle(k, v); };
+    if (this.day !== st.day) { this.day = st.day; this.ticks.forEach((t, i) => C(t, 'on', i < st.day)); this.tools(); } T(this.name, st.name); C(this.name, 'long', st.name.length > 18); T(this.date, `${st.day} ${(this.ph ? MONTH_NAMES[st.month].slice(0, 3) : MONTH_NAMES[st.month]).toLowerCase()} ${st.year}`);
+    if (this.spd !== st.speed || this.rate !== (st.speed || this.app.lastSpeed || 1)) {
+      this.spd = st.speed; const k = this.rate = st.speed || this.app.lastSpeed || 1; this.speedBtns.forEach((b, i) => A(b, 'aria-pressed', st.speed === i)); this.bPlay.replaceChildren(icon(st.speed ? 'pause' : 'slow')); A(this.bPlay, 'aria-label', st.speed ? 'Ferma il tempo' : 'Avvia il tempo'); C(this.bPlay, 'stopped', !st.speed); C(this.city, 'stopped', !st.speed);
+      this.bRate.replaceChildren(h('span', { class: 'gear', 'aria-hidden': 'true' }, [1, 2, 3].map(i => h('i', { class: i <= k ? 'on' : '' })))); A(this.bRate, 'aria-label', `Velocità ${SPEEDS[k][1].toLowerCase()}, tocca per cambiare`);
+    }
+    const net = netYear(st.budget?.current); T(this.funds.b, st.sandbox ? 'ƒ ∞' : Math.abs(st.funds) > 999999 ? 'ƒ ' + compact(st.funds) : money(st.funds)); C(this.funds.b, 'neg', st.funds < 0); T(this.funds.em, `${net >= 0 ? '▲' : '▼'} ${Math.abs(net) > 99999 ? 'ƒ ' + compact(Math.abs(net)) : signed(net)}`); C(this.funds.em, 'neg', net < 0); A(this.funds, 'title', 'Saldo previsto a fine anno: ' + signed(net));
+    T(this.pop.b, fmt(st.population)); T(this.appr.b, st.population ? Math.round(st.approval) + '%' : '–'); C(this.appr.b, 'neg', st.population > 0 && st.approval < 35);
+    const dk = ['R', 'C', 'I'].map(k => Math.round(clamp(st.demand[k] || 0, -1, 1) * 48)); if (this.dk !== dk.join()) {
+      this.dk = dk.join(); dk.forEach((v, i) => { const b = this.bars[i].i; C(this.bars[i], 'down', v < 0); b.style.cssText = `height:${Math.abs(v)}%;background:${v < 0 ? 'var(--bad)' : ['#2f8f57', '#1d6fae', '#c98a1f'][i]};${v < 0 ? 'top' : 'bottom'}:50%`; });
+      const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Residenziale ${word(st.demand.R)}, commerciale ${word(st.demand.C)}, industriale ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
+    }
+    const w = st.weather || {}, deg = Math.round(w.temp ?? 0) + '°'; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); this.skyT = h('b'); this.sky.replaceChildren(icon(weatherIcon(w.type), 15), this.skyT); } T(this.wx.b, deg); T(this.skyT, deg); const wl = `${w.label || ''}, ${w.seasonLabel || ''}`; A(this.wx, 'title', wl); A(this.wx, 'aria-label', `Meteo: ${wl}, ${deg.slice(0, -1)} gradi`); A(this.sky, 'title', wl);
+    const nOff = st.offers?.length || 0; for (const d of [this.deskBtns.offers.dot, this.menuDot]) { if (d.hidden !== !nOff) d.hidden = !nOff; T(d, String(nOff)); } this.pins();
+  }
+  /** Standing reminders under the top bar: what is burning, how far the goals are. */
+  pins() {
+    const g = this.app.game, st = g?.state; if (!st) return; const D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, key = [D.map(d => d.type).join(), goals?.join()].join('|'); if (key === this.pinKey) return; this.pinKey = key;
+    clear(this.pinBox).append(D.length > 0 && h('div', { class: 'pin pin-bad' }, h('button', { type: 'button', onclick: () => { const l = st.disasters.filter(d => Number.isFinite(d.x)); if (l.length) { const d = l[(this.nextD = ((this.nextD ?? -1) + 1) % l.length)]; this.app.jump(d.x, d.y); } } }, icon('siren', 20), D.length > 1 ? `${D.length} emergenze` : this.app.disasterName(D[0])), h('button', { type: 'button', class: 'pin-do', onclick: () => this.app.rescue() }, 'Soccorsi')),
+      goals && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('scenario') }, icon('flag', 20), `Obiettivi ${goals[0]}/${goals[1]}`)));
   }
   paint() {
     const { game, view } = this.app; if (!game || this.mini.classList.contains('small') || this.mini.hidden) return; const key = this.app.overlay + this.app.settings.cvd, now = performance.now();
@@ -65,7 +84,7 @@ export class Hud {
   toast({ text, tone, x, y, action, onAction, ms }) {
     if (!text) return; const same = [...this.toasts.children].find(t => t.dataset.text === text); if (same) { clearTimeout(same.timer); same.timer = setTimeout(() => same.remove(), 4000); return; }
     const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}`, dataset: { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
-    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.open.size ? 1 : 2) : 4)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
+    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.open.size || this.app.tutorial?.el ? 1 : 2) : 3)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
   }
 }
 export const legendBody = (id, m = MAP_META[id]) => m.cat ? h('ul', { class: 'cats' }, m.cat.map(([n, c]) => h('li', null, h('i', { class: 'sw', style: { '--c': c } }), n))) : h('div', null, h('div', { class: 'ramp', style: { background: `linear-gradient(90deg,${legendStops(id, 8).join(',')})` } }), h('div', { class: 'ramp-l' }, h('span', null, m.lo), h('span', null, m.hi)));

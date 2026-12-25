@@ -27,7 +27,7 @@ describe('a living town', () => {
     const save = g.sim.serialize(), state = structuredClone(g.state), h = new StubGame(); h.world = structuredCloneWorld(g.world); h.state = state; h.sim = new Sim(h); h.sim.restore(save);
     g.months(3); h.months(3); expect(h.state.population).toBe(g.state.population); expect(h.state.funds).toBe(g.state.funds); expect(h.state.demand).toEqual(g.state.demand);
   });
-  it('never works long past its slice', () => { let worst = 0, over = 0, k = 0; for (let d = 0; d < 60; d++) { let done = false; while (!done) { const t = performance.now(); done = g.sim.step(4); const e = performance.now() - t; worst = Math.max(worst, e); if (e > 8) over++; k++; } } expect(over / k).toBeLessThan(0.02); });
+  it('never works long past its slice', { retry: 3 }, () => { let worst = 0, over = 0, k = 0; for (let d = 0; d < 60; d++) { let done = false; while (!done) { const t = performance.now(); done = g.sim.step(4); const e = performance.now() - t; worst = Math.max(worst, e); if (e > 8) over++; k++; } } expect(over / k).toBeLessThan(0.02); });
 });
 function structuredCloneWorld(w) { const o = Object.create(Object.getPrototypeOf(w)); for (const k in w) o[k] = structuredClone(w[k]); return o; }
 

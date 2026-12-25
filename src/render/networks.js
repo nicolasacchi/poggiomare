@@ -7,6 +7,7 @@ import { Builder, M, W } from './builder.js';
 import { P } from './palette.js';
 import { CHUNK } from './terrain.js';
 import { neighborMask, spanAt, isTunnelMouth } from '../core/networks.js';
+import { lampSpots, inTown } from './lamps.js';
 
 const ROADISH = NET.ROAD | NET.RAMP;
 export const cnt = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1) + (m >> 3 & 1);
@@ -46,8 +47,7 @@ const ROAD_FRAG = /* glsl */`
   if(al<.01) discard;
   vec4 T=texture2D(tTile,(floor(vW.xz)+.5)/uSize); float hz=floor(T.g*255.+.5); if(hz==2.) col=mix(col,lin(vec3(.5,.44,.36))*grain,.7*step(.42,n1.g)); if(hz==7.) al*=.15; if(hz==4.) col*=.6;
   col=mix(col,vec3(.84,.88,.94),uSnow*.55*smoothstep(.25,.7,n1.g+.15)); col*=1.-uWet*.32;
-  // pools of light under the lamps
-  vec2 lp=vec2(.12,.12); float pool=0.; if((rm>0||hm>0)&&uNight>.01){ vec2 e1=abs(fract(p-vec2(.36,.64))-.5), e2=abs(fract(p-vec2(.64,.36))-.5); pool=exp(-dot(e1,e1)*9.)+exp(-dot(e2,e2)*9.); emi+=col*vec3(1.,.66,.34)*(.22+.95*pool)*uNight; }
+  vec4 bk=texture2D(tBake,vW.xz/uSize); col*=1.-bk.r*.55*(1.-uOver); emi+=col*(townLight(bk)+vec3(.10,.085,.07)*uNight); // shade of the houses, pools under the lamps
   if(uWet>.05){ vec3 V=normalize(cameraPosition-vW); col=mix(col,uSky*.6,uWet*.22*smoothstep(.45,.6,n2.r)); }
   if(uOver>.01){ vec4 o=texture2D(tOver,(floor(vW.xz)+.5)/uSize); vec3 pale=lin(vec3(.60,.57,.52)); col=mix(col,mix(pale,lin(o.rgb),o.a*.92),uOver*.92); emi*=1.-uOver; }
   al*=1.-uUnder*.85; emi+=col*uFlash;
@@ -76,14 +76,14 @@ export class Networks {
     this.roadMat = patched(U, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, 'road', {
       vPars: 'attribute vec4 aN0; attribute vec4 aN1; varying vec2 vUvT; varying vec4 vN0; varying vec3 vN1;', vMain: 'vUvT=uv; vN0=aN0; vN1=aN1.xyz;', fPars: ROAD_PARS, fMain: ROAD_FRAG });
     this.propMat = cityMaterial(U, 'PLAIN');
-    this.nc = Math.ceil(world.size / CHUNK); this.roads = []; this.props = [];
+    this.nc = Math.ceil(world.size / CHUNK); this.roads = []; this.props = []; this.fine = []; this.lamps = []; this.fineAt = 80;
     for (let i = 0; i < this.nc * this.nc; i++) {
       const r = new Mesh(new BufferGeometry(), this.roadMat), p = new Mesh(new BufferGeometry(), this.propMat); r.renderOrder = 1; r.receiveShadow = true; p.castShadow = p.receiveShadow = true; r.matrixAutoUpdate = p.matrixAutoUpdate = false; r.visible = p.visible = false;
-      this.group.add(r, p); this.roads.push(r); this.props.push(p);
+      const f = new Mesh(new BufferGeometry(), this.propMat); f.castShadow = f.receiveShadow = true; f.matrixAutoUpdate = f.visible = false; this.group.add(r, p, f); this.roads.push(r); this.props.push(p); this.fine.push(f); this.lamps.push([]);
     }
     this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(this.under); this.underDirty = true;
-    const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
-    this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); this.computeDecks(); this.flush(Infinity);
+    const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
+    this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); this.flush(Infinity);
   }
   // connection mask N1 E2 S4 W8
   mask(x, y, bit) {
@@ -113,7 +113,7 @@ export class Networks {
   // height of the travelled surface at any point
   surfaceY(px, py) { const w = this.world, n = w.size, x = Math.max(0, Math.min(n - 1, px | 0)), y = Math.max(0, Math.min(n - 1, py | 0)), i = y * n + x; if (this.axis[i]) { const t = this.axis[i] === 1 ? px - x : py - y; return this.deck[i * 2] * (1 - t) + this.deck[i * 2 + 1] * t; } return w.elevation(px, py); }
   buildChunk(ci) {
-    const w = this.world, n = w.size, cx = ci % this.nc, cy = ci / this.nc | 0, pos = [], nor = [], uv = [], N0 = [], N1 = [], idx = [], b = new Builder(true);
+    const w = this.world, n = w.size, cx = ci % this.nc, cy = ci / this.nc | 0, pos = [], nor = [], uv = [], N0 = [], N1 = [], idx = [], b = new Builder(0), s = new Builder(0), glow = this.lamps[ci] = []; // b = small street furniture, s = large structures seen from afar
     let q = 0; const era = this.U.uEra.value;
     for (let y = cy * CHUNK; y < Math.min(n, (cy + 1) * CHUNK); y++) for (let x = cx * CHUNK; x < Math.min(n, (cx + 1) * CHUNK); x++) {
       const i = y * n + x, v = w.net[i]; if (!v) continue; const m = this.masks(x, y);
@@ -128,58 +128,55 @@ export class Networks {
         const f = (br ? 1 : 0) | (v & NET.RAMP ? 4 : 0); for (let k = 0; k < 4; k++) { nor.push(...normal); N0.push(lone(ROADISH, m.road), lone(NET.HIGHWAY, m.hw), lone(NET.RAIL, m.rail), lone(NET.TRAM, m.tram)); N1.push(lone(NET.BIKE, m.bike), f, 0, 0); }
         if (!br && Math.abs(c[0] - c[2]) > Math.abs(c[1] - c[3])) idx.push(q, q + 1, q + 3, q + 1, q + 2, q + 3); else idx.push(q, q + 1, q + 2, q, q + 2, q + 3); q += 4;
       }
-      this.tileProps(b, x, y, i, v, m, era);
+      this.tileProps(b, s, x, y, i, v, m, era, glow);
     }
-    const r = this.roads[ci], p = this.props[ci]; r.geometry.dispose(); p.geometry.dispose();
+    const r = this.roads[ci], p = this.props[ci], fi = this.fine[ci]; r.geometry.dispose(); p.geometry.dispose(); fi.geometry.dispose(); this.glowDirty = true;
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setAttribute('aN0', new BufferAttribute(new Uint8Array(N0), 4)); g.setAttribute('aN1', new BufferAttribute(new Uint8Array(N1), 4)); g.setIndex(new BufferAttribute(new Uint32Array(idx), 1)); if (q) g.computeBoundingSphere(); else g.boundingSphere = new Sphere();
-    r.geometry = g; r.visible = q > 0; p.geometry = b.geometry(); p.visible = b.i.length > 0;
+    r.geometry = g; r.visible = q > 0; p.geometry = s.geometry(); fi.geometry = b.geometry(); this.show(ci);
   }
-  tileProps(b, x, y, i, v, m, era) {
+  tileProps(b, S, x, y, i, v, m, era, glow) {
     const w = this.world, n = w.size, br = this.axis[i], cx = x + .5, cy = y + .5, gy = (a, c) => this.surfaceY(Math.min(x + .9999, x + a), Math.min(y + .9999, y + c)), old = era < 1935;
-    if (br) this.bridge(b, x, y, i, br, v, era);
+    if (br) this.bridge(S, x, y, i, br, v, era);
     const tun = v & NET.TUNNEL;
     if (tun && isTunnelMouth(w, x, y)) { // portal set into the hillside, facing the open road
       const s = spanAt(w, x, y), sides = s.tiles.length === 1 ? (s.axis ? [0, 2] : [3, 1]) : [this.mouthDir(x, y)];
       for (const d of sides) {
         const ex = cx + DIRS[d][0] * .12, ey = cy + DIRS[d][1] * .12, h = w.elevation(ex, ey), rot = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][d], hw = v & NET.HIGHWAY ? .47 : .34, dp = .66, st = P.stone;
-        b.push(ex, h, ey, rot); b.box(-hw - .06, -.4, -dp / 2, .12, .92, dp, st, { mat: M.STONE }).box(hw + .06, -.4, -dp / 2, .12, .92, dp, st, { mat: M.STONE }).box(0, .44, -dp / 2, hw * 2, .10, dp, st, { mat: M.STONE }).box(0, .52, -dp / 2, hw * 2 + .32, .045, dp + .06, P.trim);
-        b.quad([-hw, -.3, -.05], [hw, -.3, -.05], [hw, .45, -.05], [-hw, .45, -.05], 0x120f0c); b.box(0, .565, -.03, .26, .10, .05, P.trim).box(0, .59, -.003, .16, .05, .01, P.gold);
-        for (const q of [-1, 1]) b.box(q * (hw + .06), .36, .02, .06, .07, .04, 0xffdf9a, { mat: M.LAMP }).beam([q * (hw + .05), .5, 0], [q * (hw + .22), .0, .0], .04, st, { mat: M.STONE });
-        b.pop(); } }
-    // power line
+        S.push(ex, h, ey, rot); S.box(-hw - .06, -.4, -dp / 2, .12, .92, dp, st, { mat: M.STONE }).box(hw + .06, -.4, -dp / 2, .12, .92, dp, st, { mat: M.STONE }).box(0, .44, -dp / 2, hw * 2, .10, dp, st, { mat: M.STONE }).box(0, .52, -dp / 2, hw * 2 + .32, .045, dp + .06, P.trim);
+        S.quad([-hw, -.3, -.05], [hw, -.3, -.05], [hw, .45, -.05], [-hw, .45, -.05], 0x120f0c); S.box(0, .565, -.03, .26, .10, .05, P.trim).box(0, .59, -.003, .16, .05, .01, P.gold);
+        for (const q of [-1, 1]) S.box(q * (hw + .06), .36, .02, .06, .07, .04, 0xffdf9a, { mat: M.LAMP }).beam([q * (hw + .05), .5, 0], [q * (hw + .22), .0, .0], .04, st, { mat: M.STONE });
+        S.pop(); } }
+    // power line: lattice towers in the open country, slim street poles where people live
     if (v & NET.WIRE) {
-      const over = v & ~NET.WIRE & 0x3b, wm = m.wire, straight = wm === 5 || wm === 10, H = 1.18, g0 = Math.max(gy(.5, .5), w.water[i] ? this.terrain.waterY(x, y) : -9), steel = old ? P.woodD : P.steel;
-      const ns = !!(wm & 5) && !(wm & 10), off = over ? .44 : 0, px = cx + (ns ? off : 0), pz = cy + (ns ? 0 : off);
-      const pole = !(straight && (x + y) & 1) || over === 0 && w.water[i] === 0 && !straight; // every other tile on straight runs
-      const ax = ns || wm === 0 ? 1 : 0, arm = (k) => ax ? [k, 0] : [0, k], arms3 = [-.19, 0, .19];
-      if (pole) { const gr = Math.max(w.elevation(px, pz), g0); const base = w.water[i] ? gr - .3 : gr - .05;
-        if (old) { b.box(px, base, pz, .045, gr + H - base, .045, steel); const a = arm(.24); b.beam([px - a[0], gr + H - .1, pz - a[1]], [px + a[0], gr + H - .1, pz + a[1]], .02, steel, { caps: true }); b.beam([px - a[0] * .5, gr + H - .1, pz - a[1] * .5], [px, gr + H - .3, pz], .01, steel); }
-        else { const s = .1, t = .022; for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.beam([px + sx * s, base, pz + sz * s], [px + sx * t, gr + H, pz + sz * t], .011, steel);
-          for (let k = 0; k < 4; k++) { const f = k / 4, r0 = s + (t - s) * f, r1 = s + (t - s) * (f + .25), y0 = gr + H * f, y1 = gr + H * (f + .25), z = k % 2 ? 1 : -1; b.beam([px - r0 * z, y0, pz + r0], [px + r1 * z, y1, pz + r1], .006, steel).beam([px + r0 * z, y0, pz - r0], [px - r1 * z, y1, pz - r1], .006, steel).beam([px + r0, y0, pz + r0 * z], [px + r1, y1, pz - r1 * z], .006, steel).beam([px - r0, y0, pz - r0 * z], [px - r1, y1, pz + r1 * z], .006, steel); }
-          const a = arm(.24); b.beam([px - a[0], gr + H - .12, pz - a[1]], [px + a[0], gr + H - .12, pz + a[1]], .013, steel, { caps: true }); }
-        for (const k of arms3) { const a = arm(k); b.box(px + a[0], gr + H - (k ? .16 : -.0), pz + a[1], .022, .05, .022, 0x4d7f78); } }
-      // half cables towards each neighbour, meeting at the shared edge
-      const top = (a, c) => { const g = Math.max(w.elevation(a, c), w.water[w.idx(Math.min(n - 1, a | 0), Math.min(n - 1, c | 0))] ? this.terrain.waterY(Math.min(n - 1, a | 0), Math.min(n - 1, c | 0)) : -9); return g + H; };
-      for (let d = 0; d < 4; d++) if (wm & 1 << d) { const [dx, dz] = DIRS[d], a = x + dx, c = y + dz; if (!w.inb(a, c)) continue;
-        const nm = this.mask(a, c, NET.WIRE), nst = nm === 5 || nm === 10, npole = !(nst && (a + c) & 1), nov = w.net[c * n + a] & 0x3b, nns = !!(nm & 5) && !(nm & 10), noff = nov ? .44 : 0, qx = a + .5 + (nns ? noff : 0), qz = c + .5 + (nns ? 0 : noff);
-        const h0 = top(cx, cy) - (pole ? 0 : .17), h1 = top(a + .5, c + .5) - (npole ? 0 : .17), nax = nns || nm === 0 ? 1 : 0;
-        const mid = (h0 + h1) / 2 - (pole && npole ? .06 : .015);
-        for (const k of arms3) { const u = ax ? [k, 0] : [0, k], z = nax ? [k, 0] : [0, k], yy = k ? -.16 : .05; const A = [px + u[0], h0 + yy, pz + u[1]], C = [qx + z[0], h1 + yy, qz + z[1]], E = [(A[0] + C[0]) / 2, mid + yy, (A[2] + C[2]) / 2], S = [(A[0] * 3 + C[0]) / 4 , (A[1] + E[1]) / 2 - (pole && npole ? .022 : .004), (A[2] * 3 + C[2]) / 4]; b.beam(A, S, .006, 0x2c2c30).beam(S, E, .006, 0x2c2c30); } }
+      const N = this.wireNode(x, y, m.wire), steel = old ? P.woodD : P.steel; if (N.pole) N.town ? this.streetPole(b, N, old) : this.pylon(b, N, old, steel, w.water[i]);
+      for (let d = 0; d < 4; d++) if (m.wire & 1 << d) { const a = x + DIRS[d][0], c = y + DIRS[d][1]; if (!w.inb(a, c)) continue; const Q = this.wireNode(a, c, this.mask(a, c, NET.WIRE)), sag = N.pole && Q.pole ? .05 : .012, r = N.town ? .0042 : .0058; // half of each cable, meeting its twin at the shared edge
+        for (let k = 0; k < 3; k++) { const A = N.pts[k], C = Q.pts[k], my = (A[1] + C[1]) / 2 - sag, E = [(A[0] + C[0]) / 2, my, (A[2] + C[2]) / 2], T = [(A[0] * 3 + C[0]) / 4, (A[1] + my) / 2 - sag * .35, (A[2] * 3 + C[2]) / 4]; b.beam(A, T, r, 0x2c2c30).beam(T, E, r, 0x2c2c30); } }
     }
     if (tun) return;
-    const c4 = cnt(m.road);
-    // street lamps on alternate pavements
-    if (v & NET.ROAD && !(v & (NET.RAMP | NET.HIGHWAY)) || v & NET.HIGHWAY && (x + y) % 2 === 0) {
-      const hwy = v & NET.HIGHWAY, spots = hwy ? [] : (x + y) & 1 ? [[.89, .11, -1, 1]] : [[.11, .89, 1, -1]];
-      for (const [u, z, sx, sz] of spots) { const g = gy(u, z), col = old ? 0x34463f : 0x4b5358, X = x + u, Z = y + z; if (old) { b.box(X, g, Z, .03, .30, .03, col).box(X, g + .30, Z, .055, .07, .055, 0xffe2a0, { mat: M.LAMP }).box(X, g + .37, Z, .07, .018, .07, col); } else { b.box(X, g, Z, .022, .44, .022, col).beam([X, g + .44, Z], [X + sx * .1, g + .47, Z + sz * .1], .010, col).box(X + sx * .11, g + .455, Z + sz * .11, .06, .018, .06, 0xffe0a0, { mat: M.LAMP }); } }
-      if (hwy && (m.hw === 5 || m.hw === 10)) { const g = gy(.5, .5); b.box(cx, g, cy, .025, .62, .025, 0x7d878c); const e = m.hw === 5 ? [.22, 0] : [0, .22]; b.beam([cx - e[0], g + .62, cy - e[1]], [cx + e[0], g + .62, cy + e[1]], .012, 0x7d878c); for (const s of [-1, 1]) b.box(cx + e[0] * s, g + .60, cy + e[1] * s, .07, .018, .07, 0xffe6b8, { mat: M.LAMP }); }
-    }
+    for (const [k, l] of lampSpots(w, x, y).entries()) { const X = x + l.x, Z = y + l.y, g = gy(l.x, l.y), hx = x + l.hx, hz = y + l.hy;
+      if (l.hw) { if (!k) b.box(X, g, Z, .025, .62, .025, 0x7d878c); b.beam([X, g + .62, Z], [hx, g + .62, hz], .010, 0x7d878c).box(hx, g + .60, hz, .07, .018, .07, 0xffe6b8, { mat: M.LAMP }); glow.push(hx, g + .59, hz); }
+      else if (old) { b.box(X, g, Z, .042, .05, .042, 0x34463f).box(X, g + .05, Z, .022, .27, .022, 0x34463f).box(X, g + .32, Z, .052, .07, .052, 0xffe2a0, { mat: M.LAMP }).box(X, g + .39, Z, .07, .018, .07, 0x34463f); glow.push(X, g + .355, Z); }
+      else { const ex = X + l.sx * .085, ez = Z + l.sy * .085; b.box(X, g, Z, .018, .42, .018, 0x4b5358).beam([X, g + .42, Z], [ex, g + .455, ez], .008, 0x4b5358).box(ex, g + .442, ez, .055, .015, .055, 0xffe0a0, { mat: M.LAMP }); glow.push(ex, g + .435, ez); } }
     if (v & NET.HIGHWAY && !br && (m.hw === 5 || m.hw === 10)) { const ns = m.hw === 5; for (const s of [.015, .985]) { const A = ns ? [s, 0] : [0, s], B = ns ? [s, 1] : [1, s]; b.beam([x + A[0], gy(A[0], A[1]) + .09, y + A[1]], [x + B[0], gy(B[0], B[1]) + .09, y + B[1]], .013, 0xb9c0c2); for (const t of [.25, .75]) { const u = ns ? s : t, z = ns ? t : s; b.box(x + u, gy(u, z), y + z, .02, .09, .02, 0x8b9396); } } }
     // level crossing barriers
     if (v & NET.RAIL && v & (NET.ROAD | NET.HIGHWAY)) { const railNS = m.rail & 5 && !(m.rail & 10); for (const s of [-1, 1]) { const u = railNS ? .5 + s * .30 : .5 - s * .36, z = railNS ? .5 + s * .36 : .5 + s * .30, g = gy(u, z), X = x + u, Z = y + z; b.box(X, g, Z, .03, .24, .03, P.white).box(X, g + .2, Z, .06, .06, .06, 0xe23b2a, { mat: M.BEACON }).beam([X, g + .13, Z], railNS ? [X, g + .24, Z - s * .34] : [X + s * .34, g + .24, Z], .010, 0xd8432f); } }
     // tram poles and contact wire
     if (v & NET.TRAM) { const ns = !!(m.tram & 5), g = gy(.5, .5); if (!((x + y) % 2)) { const e = ns ? [.30, 0] : [0, .30]; b.box(cx + e[0], g, cy + e[1], .02, .56, .02, 0x3f544c).beam([cx + e[0], g + .55, cy + e[1]], [cx, g + .55, cy], .007, 0x3f544c); } for (let d = 0; d < 4; d++) if (m.tram & 1 << d) { const X = cx + DIRS[d][0] * .499, Z = cy + DIRS[d][1] * .499; b.beam([cx, g + .53, cy], [X, this.surfaceY(X, Z) + .53, Z], .005, 0x33302c); } }
     if (v & NET.RAIL && cnt(m.rail) === 1 && !br) { const d = [1, 2, 4, 8].indexOf(m.rail), e = DIRS[(d + 2) % 4], g = gy(.5, .5); b.box(cx + e[0] * .34, g, cy + e[1] * .34, e[0] ? .06 : .3, .12, e[0] ? .3 : .06, 0xc8452f); }
+  }
+  // where the cables of a wire tile hang: shared by both halves of every span
+  wireNode(x, y, wm) {
+    const w = this.world, i = y * w.size + x, over = w.net[i] & 0x3b, straight = wm === 5 || wm === 10, ns = !!(wm & 5) && !(wm & 10), town = inTown(w, x, y), off = over ? .42 : 0, X = x + .5 + (ns || !wm ? off : 0), Z = y + .5 + (ns || !wm ? (wm ? 0 : -off) : off), g = Math.max(w.elevation(X, Z), over ? this.surfaceY(X, Z) : -9, w.water[i] ? this.terrain.waterY(x, y) : -9), H = town ? .66 : 1.08, pole = !(straight && (x + y) & 1), ax = ns || !wm ? 1 : 0, r = town ? .062 : .18, top = g + H - (pole ? 0 : town ? .06 : .15);
+    return { X, Z, g, H, ax, town, pole, pts: [-1, 0, 1].map(k => [X + (ax ? k * r : 0), top + (k ? (town ? 0 : -.13) : town ? .05 : .04), Z + (ax ? 0 : k * r)]) };
+  }
+  streetPole(b, { X, Z, g, H, ax, pts }, old) { const c = old ? P.woodD : 0x8d8a80; b.cyl(X, g - .04, Z, .014, .010, H + .07, 5, c, { noTop: true }); b.box(X, g + H - .02, Z, ax ? .16 : .016, .016, ax ? .016 : .16, c); for (const p of pts) b.box(p[0], p[1] - .022, p[2], .012, .02, .012, 0x6f9a92); }
+  pylon(b, { X: px, Z: pz, g, H, ax, pts }, old, steel, wet) {
+    const base = wet ? g - .3 : g - .05, arm = k => ax ? [k, 0] : [0, k], a = arm(.22);
+    if (old) { b.box(px, base, pz, .04, g + H - base, .04, steel); b.beam([px - a[0], g + H - .1, pz - a[1]], [px + a[0], g + H - .1, pz + a[1]], .016, steel, { caps: true }).beam([px - a[0] * .5, g + H - .1, pz - a[1] * .5], [px, g + H - .3, pz], .009, steel); }
+    else { const s = .085, t = .018; for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.beam([px + sx * s, base, pz + sz * s], [px + sx * t, g + H, pz + sz * t], .009, steel);
+      for (let k = 0; k < 3; k++) { const f = k / 3, r0 = s + (t - s) * f, r1 = s + (t - s) * (f + .333), y0 = g + H * f, y1 = g + H * (f + .333), z = k % 2 ? 1 : -1; b.beam([px - r0 * z, y0, pz + r0], [px + r1 * z, y1, pz + r1], .005, steel).beam([px + r0 * z, y0, pz - r0], [px - r1 * z, y1, pz - r1], .005, steel).beam([px + r0, y0, pz + r0 * z], [px + r1, y1, pz - r1 * z], .005, steel).beam([px - r0, y0, pz - r0 * z], [px - r1, y1, pz + r1 * z], .005, steel); }
+      b.beam([px - a[0], g + H - .10, pz - a[1]], [px + a[0], g + H - .10, pz + a[1]], .011, steel, { caps: true }); }
+    for (const p of pts) b.box(p[0], p[1] - .01, p[2], .02, .045, .02, 0x4d7f78);
   }
   bridge(b, x, y, i, ax, v, era) {
     const w = this.world, D = this.deck, h0 = D[i * 2], h1 = D[i * 2 + 1], n = w.size, st = ax === 1 ? 1 : n, pos = ax === 1 ? x : y; let a = 0, e = 0; while (pos - a - 1 >= 0 && this.axis[i - st * (a + 1)] === ax) a++; while (pos + e + 1 < n && this.axis[i + st * (e + 1)] === ax) e++;
@@ -214,16 +211,21 @@ export class Networks {
     for (const b of w.buildings.values()) if (b.type === 't_metro' || b.type === 't_junction') { const x = b.x + .5, y = b.y + .5; ring(x, y, .46, [.1, .06, .05], .09); ring(x, y, .40, [1, .95, .85], .1); ring(x, y, .26, b.type === 't_metro' ? [.85, .25, .15] : [.2, .5, .75], .11); } else if (/^w_/.test(b.type)) { const x = b.x + b.w / 2, y = b.y + b.h / 2; ring(x, y, .42 * b.w, [.05, .10, .16], .05); ring(x, y, .34 * b.w, [.30, .75, .95], .06); }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3)); g.setIndex(new BufferAttribute(new Uint32Array(idx), 1)); this.under.geometry.dispose(); this.under.geometry = g; this.under.frustumCulled = false; this.underDirty = false; this.underEmpty = !idx.length;
   }
-  setUnder(on) { this.isUnder = on; if (on) this.buildUnder(); this.under.visible = on && !this.underEmpty; for (const p of this.props) p.visible = !on && p.geometry.index?.count > 0; }
+  setUnder(on) { this.isUnder = on; if (on) this.buildUnder(); this.under.visible = on && !this.underEmpty; for (const k of this.props.keys()) this.show(k); }
+  show(k) { const p = this.props[k], f = this.fine[k], on = !this.isUnder; p.visible = on && p.geometry.index?.count > 0; f.visible = on && f.geometry.index?.count > 0 && !f.far; }
+  // street furniture disappears chunk by chunk once it is thinner than a pixel
+  cull(cam) { const e = cam.matrixWorld.elements; for (let k = 0; k < this.fine.length; k++) { const f = this.fine[k], s = f.geometry.boundingSphere; if (!s) continue; const c = s.center, far = -((c.x - e[12]) * e[8] + (c.y - e[13]) * e[9] + (c.z - e[14]) * e[10]) - s.radius > this.fineAt; if (far !== !!f.far) { f.far = far; this.show(k); } } }
   // called for any tile change: rebuilds only when the network really changed there
   update(x0, y0, x1, y1, force) {
     const w = this.world, n = w.size; let ch = force, bridge = force; x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(n - 1, x1); y1 = Math.min(n - 1, y1);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * n + x; if (this.netCopy[i] !== w.net[i]) { if ((this.netCopy[i] | w.net[i]) & NET.BRIDGE) bridge = true; this.netCopy[i] = w.net[i]; ch = true; } }
-    this.underDirty = true; if (!ch) return false;
+    // houses arriving or leaving turn steel towers into street poles and back
+    let town = false; for (let y = Math.max(0, y0 - 2); y <= Math.min(n - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(n - 1, x1 + 2); x++) { const i = y * n + x; if (!(w.net[i] & NET.WIRE)) continue; const t = inTown(w, x, y) ? 1 : 0; if (t !== this.townCopy[i]) { this.townCopy[i] = t; this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0)); if (x % CHUNK === 0 && x) this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0) - 1); if (y % CHUNK === 0 && y) this.dirty.add(((y / CHUNK | 0) - 1) * this.nc + (x / CHUNK | 0)); town = true; } }
+    this.underDirty = true; if (!ch) return town;
     if (bridge) { this.computeDecks(); for (let i = 0; i < n * n; i++) if (this.axis[i]) this.dirty.add((i / n / CHUNK | 0) * this.nc + (i % n / CHUNK | 0)); }
     const f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / CHUNK))); for (let cy = f(y0 - 2); cy <= f(y1 + 2); cy++) for (let cx = f(x0 - 2); cx <= f(x1 + 2); cx++) this.dirty.add(cy * this.nc + cx); return true;
   }
   rebuildAll() { for (const k of this.roads.keys()) this.dirty.add(k); }
-  flush(max = 2) { let k = 0; for (const c of this.dirty) { if (k++ >= max) break; this.buildChunk(c); if (this.isUnder) this.props[c].visible = false; this.dirty.delete(c); } if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } return k > 0; }
-  dispose() { for (const m of [...this.roads, ...this.props, this.under]) m.geometry.dispose(); this.roadMat.dispose(); this.propMat.dispose(); this.under.material.dispose(); this.group.removeFromParent(); }
+  flush(max = 2) { let k = 0; for (const c of this.dirty) { if (k++ >= max) break; this.buildChunk(c); this.dirty.delete(c); } if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } return k > 0; }
+  dispose() { for (const m of [...this.roads, ...this.props, ...this.fine, this.under]) m.geometry.dispose(); this.roadMat.dispose(); this.propMat.dispose(); this.under.material.dispose(); this.group.removeFromParent(); }
 }

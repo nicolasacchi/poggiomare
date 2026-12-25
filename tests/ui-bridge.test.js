@@ -22,3 +22,10 @@ describe('ponte fra interfaccia e motore', () => {
   it('la guida parte da zero e riconosce una città avviata', () => { const a = { ...measure(empty), camera: 0, budget: false }, b = { ...measure(demo), camera: 99, budget: true }; expect(STEPS.filter(s => s.done(a))).toHaveLength(0); expect(STEPS.filter(s => !s.done(b)).map(s => s.id)).toEqual([]); });
   it('esporta e reimporta la stessa città', () => { const g = Game.load(parseImport(wrapExport(demo.save()))); expect(g.state.population).toBe(demo.state.population); expect(g.world.buildings.size).toBe(demo.world.buildings.size); });
 });
+
+describe('scheda di una casella', () => {
+  let cards;
+  beforeAll(() => { const n = demo.world.size, at = [...demo.world.buildings.values()].filter((b, i) => i % 7 === 0).map(b => [b.x, b.y]); for (let k = 0; k < n; k += 5) at.push([k, k], [n - 1 - k, k]); cards = at.map(([x, y]) => api.inspect(demo, x, y)); });
+  it('ha titolo e fatti leggibili ovunque', () => { for (const c of cards) { expect(c.title).toBeTruthy(); expect(JSON.stringify([c.facts, c.place, c.cover, c.notes, c.problems])).not.toMatch(/undefined|NaN|\bnull\b|\[object/); } });
+  it('non ripete lo stesso problema due volte', () => { const flat = t => t.toLowerCase().replace(/[^a-zà-ù]/g, ''); for (const c of cards) { const l = [...c.problems, ...c.notes].map(flat); expect(new Set(l).size).toBe(l.length); } });
+});

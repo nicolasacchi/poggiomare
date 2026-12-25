@@ -8,7 +8,10 @@ export const nowMs = () => performance.now();
 export const fmt = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 export const florins = n => `${fmt(n)} ƒ`;
 // Italian article before a percentage: il 7, l'8, l'11, l'80.
-export const elide = n => (n === 8 || n === 11 || (n >= 80 && n < 90) ? `l'${n}` : `il ${n}`);
+const vowel = n => n === 1 || n === 8 || n === 11 || (n >= 80 && n < 90);
+export const elide = n => (n === 0 ? 'lo 0' : vowel(n) ? `l'${n}` : `il ${n}`);
+/** "al 7", "all'8", "allo 0"; decimals are read by their whole part. */
+export const at = n => { const k = Math.floor(n), t = String(n).replace('.', ','); return k === 0 ? `allo ${t}` : vowel(k) ? `all'${t}` : `al ${t}`; };
 export const dec = n => String(n).replace('.', ',');
 export const dateLabel = s => `${s.day} ${MONTH_NAMES[s.month].toLowerCase()} ${s.year}`;
 export const dayOf = (year, month = 0, day = 1) => (year * MONTHS_PER_YEAR + month) * DAYS_PER_MONTH + day - 1;
