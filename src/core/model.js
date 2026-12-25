@@ -3,6 +3,7 @@
 // the resulting table, rewritten by `node scripts/model_table.mjs --write`. To change a number, change its cause.
 //
 // Unit of account: one florin pays a hundred days of work. A tile is a 40 m lot, sixteen hundred square metres.
+import { MODERN_INPUTS } from './modern/definitions.js';
 export const FLORIN_DAYS = 100, TILE_M = 40, WORK_YEAR = 250, TILE_AREA = TILE_M * TILE_M / 100; // area in hundreds of m²
 export const WAGE = WORK_YEAR / FLORIN_DAYS;          // florins a year for one permanent worker
 export const GROUND = 9;                              // florins to open one tile: 900 days for survey, terraces, drains and dry walls
@@ -101,6 +102,7 @@ export const INPUTS = {
   hw_vivaio:    { size: [2, 2], staff: 7, places: 90 },
   hw_ruota:     { size: [2, 2], staff: 3, places: 220 },
   hw_officina:  { size: [3, 2], cover: .45, floors: 1.5, staff: 34 },
+  ...MODERN_INPUTS, // the contemporary city, see modern/definitions.js
 };
 
 // --- lots built by private citizens: people per tile = floor space of the level / space each one takes

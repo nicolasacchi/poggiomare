@@ -1,4 +1,5 @@
 // Everything that moves: vehicles, vessels, aircraft, people, animals, disaster actors. Nose towards +z, y=0 on the ground.
+import { MODERN_MOVE } from './modern/vehicles.js';
 import { Builder, M, W } from './builder.js';
 import { P } from './palette.js';
 import { plane } from './models_civic.js';
@@ -39,4 +40,5 @@ export const MOVE = {
   tug: b => { hull(b, .3, .085, .08, P.orange); b.box(0, .08, .01, .09, .07, .10, P.white).box(0, .11, .062, .085, .03, .004, 0x2f444c).cyl(0, .15, -.02, .02, .02, .06, 7, P.dark); },
 };
 function hull(b, L, w, h, col, tint) { const o = tint ? { mat: M.TINT } : {}; const s = [[w * .85, -L * .5], [w, 0], [w * .8, L * .28], [0, L * .52]]; for (const q of [-1, 1]) for (let i = 0; i < 3; i++) { const [x0, z0] = s[i], [x1, z1] = s[i + 1], u = i === 2 ? 1.25 : i === 1 ? 1 : .95, A = [q * x0 * .7, -.03, z0], B = [q * x1 * .7, -.03, z1], C = [q * x1, h * (i === 2 ? 1.25 : 1), z1 * (i === 2 ? 1.08 : 1)], D = [q * x0, h, z0]; q > 0 ? b.quad(B, A, D, C, col, o) : b.quad(A, B, C, D, col, o); } b.quad([-w * .6, -.03, -L * .5], [-w * .85, h, -L * .5], [w * .85, h, -L * .5], [w * .6, -.03, -L * .5], col, o); b.quad([-w * .8, h * .9, 0], [w * .8, h * .9, 0], [w * .78, h * .9, -L * .5], [-w * .78, h * .9, -L * .5], P.wood).quad([w * .8, h * .9, 0], [-w * .8, h * .9, 0], [-w * .75, h * .9, L * .28], [w * .75, h * .9, L * .28], P.wood).tri([-w * .75, h * .9, L * .28], [0, h * 1.1, L * .5], [w * .75, h * .9, L * .28], P.wood).tri([w * .75, h * .9, L * .28], [0, h * 1.1, L * .5], [-w * .75, h * .9, L * .28], P.wood); }
+Object.assign(MOVE, MODERN_MOVE);
 export function moveGeometry(k) { const b = new Builder(true); MOVE[k](b); return b.geometry(); }

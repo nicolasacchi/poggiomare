@@ -7,7 +7,7 @@ import { eraEq, eraLife } from './population.js';
 import { treatmentLevel } from './water.js';
 import { clamp01, florins } from './util.js';
 
-const CLEAN = new Set(['pp_hydro', 'pp_wind', 'pp_solar', 'pp_tidal', 'pp_geo', 'pp_wave', 'pp_deep', 'pp_fusion']);
+const CLEAN = new Set(['pp_hydro', 'pp_wind', 'pp_solar', 'pp_tidal', 'pp_geo', 'pp_wave', 'pp_deep', 'pp_fusion', 'pp_offshore', 'm_battery']);
 /** How the sea in front of town is doing, 0..1: sewage, smoke over the shore, spilt oil, and what the town gives back. */
 export function* seaTask(sim) {
   const { world, state, n } = sim; if (sim.coastShare <= 0) { state.averages.sea = 0; return; }

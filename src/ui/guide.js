@@ -3,6 +3,7 @@ import { BRIDGE_MULT, BUILDINGS } from '../core/catalog.js';
 import { INDUSTRY_SECTORS, NEUTRAL_TAX, DIFFICULTY, ERAS } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
 import { HONOUR_POP, LEVELS } from '../core/honours.js';
+import { MODERN_TOPICS, MODERN_TOPIC_OF } from './modern/words.js';
 const T = (tool, label) => ({ tool, label }), P = (panel, label) => ({ panel, label }), M = (overlay, label) => ({ overlay, label }), G = (group, label) => ({ group, label });
 const it = v => new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(v), B = BUILDINGS;
 /** {id, part, title, icon, words, text[], links[]}. `words`: other names a player may search for. */
@@ -66,11 +67,12 @@ export const TOPICS = [
   { id: 'undo', part: 'Usare il gioco', title: 'Annullare, demolire, cartelli', icon: 'undo', words: 'errore sbagliato rimborso indietro cancellare abbattere nome', links: [T('bulldoze', 'Demolisci'), T('dezone', 'Rimuovi zona'), T('sign', 'Cartello')], text: [
     'La freccia che torna indietro annulla l’ultima costruzione e restituisce la spesa. Vale per le ultime venti, entro un mese di gioco, se in quel punto non è cambiato nulla.', 'Demolisci abbatte tutto ciò che sta nell’area. Per togliere solo la destinazione usa Rimuovi zona.', 'Un lotto più lungo che largo si volta con il tasto V o con il pulsante accanto allo strumento.', 'Un cartello dà un nome a un luogo: scrivi un testo vuoto per toglierlo.'] },
   { id: 'maps', part: 'Usare il gioco', title: 'Mappe dei dati', icon: 'map', words: 'sovrapposizione colori legenda grafici statistiche minimappa', links: [P('datamap', 'Mappe'), P('graphs', 'Grafici')], text: [
-    'Colorano la città secondo un solo aspetto: corrente, traffico, pregio, crimine e altri dodici. La legenda resta sulla mappa finché non la chiudi.', 'Nelle impostazioni trovi colori adatti a chi non distingue bene il rosso dal verde.'] },
+    'Colorano la città secondo un solo aspetto: corrente, traffico, pregio, crimine, affitti e molto altro. La legenda resta sulla mappa finché non la chiudi.', 'Nelle impostazioni trovi colori adatti a chi non distingue bene il rosso dal verde.'] },
   { id: 'saves', part: 'Usare il gioco', title: 'Salvataggi', icon: 'save', words: 'salvare caricare esportare importare file autosalvataggio copia', links: [P('saves', 'Città salvate')], text: [
     'Le città stanno nel tuo browser. Ogni città ha le sue copie automatiche, che non toccano mai quelle delle altre.', 'Se cancelli i dati del sito le perdi: ogni tanto esporta un file. Lo stesso file si riapre su un altro dispositivo.'] },
   { id: 'scenarios', part: 'Usare il gioco', title: 'Scenari e partita libera', icon: 'flag', words: 'missione obiettivo scadenza sandbox vincere perdere', links: [P('scenario', 'Obiettivi')], text: [
     'Uno scenario affida una città con un problema, degli obiettivi e una scadenza. Il segnalino con la bandiera dice quanti sono già raggiunti.', 'Gli obiettivi devono valere tutti insieme. A tempo scaduto la città resta tua.', 'La partita libera ha fondi senza limite e tutti gli strumenti aperti, tranne quelli legati al luogo.'] },
+  ...MODERN_TOPICS,
 ];
 const flat = t => t.toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[’']/g, ' ');
 const STOP = new Set(['il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'una', 'di', 'a', 'da', 'in', 'con', 'su', 'per', 'e', 'o', 'non', 'che', 'come', 'cosa', 'perche', 'si', 'del', 'della', 'dei', 'mi', 'fa', 'faccio', 'c']);
@@ -85,4 +87,4 @@ export function searchGuide(query) {
   return out.sort((a, b) => b[0] - a[0]).map(e => e[1]);
 }
 /** Which page explains the register or map that is open. */
-export const TOPIC_OF = { budget: 'budget', taxes: 'budget', loans: 'loans', ordinances: 'ordinances', industry: 'demand', population: 'people', education: 'people', approval: 'approval', advisors: 'approval', offers: 'approval', neighbors: 'neighbors', disasters: 'disasters', achievements: 'honours', honours: 'honours', works: 'works', datamap: 'maps', graphs: 'maps', stats: 'traffic', scenario: 'scenarios', saves: 'saves' };
+export const TOPIC_OF = { ...MODERN_TOPIC_OF, budget: 'budget', taxes: 'budget', loans: 'loans', ordinances: 'ordinances', industry: 'demand', population: 'people', education: 'people', approval: 'approval', advisors: 'approval', offers: 'approval', neighbors: 'neighbors', disasters: 'disasters', achievements: 'honours', honours: 'honours', works: 'works', datamap: 'maps', graphs: 'maps', stats: 'traffic', scenario: 'scenarios', saves: 'saves' };

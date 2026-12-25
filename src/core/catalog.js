@@ -2,6 +2,7 @@
 // Prices, upkeep (florins a year), outputs, radii, capacities, footprints, lifespans and years come from the economic model (model.js, explained in DESIGN.md);
 // here live names, words and the character of each place. power: MW produced (>0) or used (<0). water likewise. w = front, h = depth, in tiles.
 import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive } from './model.js';
+import { modernBuildings, MODERN_ORDINANCES, MODERN_OVERLAYS } from './modern/definitions.js';
 import { GREAT, greatOf, greatTotal } from './great.js';
 const base = { w: 1, h: 1, cost: 0, upkeep: 0, power: 0, water: 0, pollution: 0, landValue: 0, year: 1900, jobs: 0, desc: '' };
 const B = (id, name, cat, extra = {}) => [id, { ...base, id, name, cat, ...derive(INPUTS[id]), ...extra }];
@@ -56,6 +57,7 @@ export const BUILDINGS = Object.fromEntries([
   B('p_arena','Arena sportiva','leisure',{power:-11,water:-6,landValue:12,tourism:56,desc:'La casa della squadra cittadina.'}),
   B('p_marina','Porticciolo','leisure',{power:-2,landValue:26,tourism:85,terrain:'coast',desc:'Barche a vela e passeggiate.'}),
   B('p_beach','Stabilimento balneare','leisure',{landValue:20,tourism:16,terrain:'coast',desc:'Ombrelloni e granite.'}),
+  ...modernBuildings(B),
   // --- honours: one each, chosen among three when the town earns a merit; the labour is a gift
   B('hw_scalinata','Scalinata dei limoni','honour',{cost:0,honour:true,unique:true,landValue:27,tourism:14,fx:{approval:.01},desc:'Cento gradini, novanta vasi e un soffiatore di fischietti.'}),
   B('hw_vasche','Vasche del mare','honour',{cost:0,honour:true,unique:true,terrain:'coast',landValue:24,tourism:26,fx:{health:.03},desc:'Piscine scavate nello scoglio, riempite dalla marea.'}),
@@ -170,6 +172,7 @@ export const ORDINANCES = [
   { id:'cartoline', group:'Festa e mare', name:'Cartoline dal golfo', cost:15, fx:{ tourism:0.18, demandC:0.025 }, desc:'Un acquerello in ogni stazione del paese.' },
   { id:'sportello', group:'Festa e mare', name:'Sportello delle botteghe', cost:15, fx:{ demandI:0.045, demandC:0.02 }, desc:'Una scrivania sola per aprire bottega.' },
   { id:'festa_lampare', group:'Festa e mare', name:'Festa delle lampare', cost:12, fx:{ approval:0.038, tourism:0.08 }, desc:'Una notte di barche accese e fritto misto.' },
+  ...MODERN_ORDINANCES,
 ];
 export const DISASTERS = {
   fire:{name:'Incendio'}, flood:{name:'Alluvione'}, storm:{name:'Mareggiata'}, tornado:{name:'Tromba marina'}, quake:{name:'Terremoto'}, landslide:{name:'Frana'}, volcano:{name:'Eruzione'},
@@ -179,4 +182,5 @@ export const DISASTERS = {
 export const OVERLAYS = {
   none:'Città', zones:'Zone', power:'Elettricità', water:'Acqua', traffic:'Traffico', pollution:'Inquinamento', value:'Valore dei terreni', crime:'Criminalità',
   police:'Copertura polizia', fire:'Copertura pompieri', fireRisk:'Rischio incendi', health:'Sanità', education:'Istruzione', density:'Densità', growth:'Crescita', transit:'Trasporto pubblico', waste:'Rifiuti',
+  ...MODERN_OVERLAYS,
 };

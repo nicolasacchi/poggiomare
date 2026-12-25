@@ -24,6 +24,7 @@ import { milestonesMonth, techYear } from './milestones.js';
 import { Honours, seaTask } from './honours.js';
 import { Works } from './works.js';
 import { weatherDay } from './weather.js';
+import { Modern } from '../modern/index.js';
 
 export { createInitialState };
 export const HISTORY_MAX = 1200; // months kept at full detail (a century)
@@ -51,6 +52,7 @@ export class Sim {
     this.cycles = {}; this.marketRef = {}; this.boosts = []; this.anger = {}; this.goodwill = 0; this.crimeWave = 0; this.lastOffer = {}; this.offerSeq = 0; this.editionNo = 0;
     this.flags = { popMark: 0 }; this.scars = 0; this.abandonRate = 0; this.cultureReach = 0; this.airPower = 0; this.portPower = 0; this.coastShare = 0; this.popGrowth = 0; this.oldPlants = 0; this.treatment = 0;
     this.freeLots = { R: 0, C: 0, I: 0 }; this.hasZones = false; this.blame = {}; this.flows = {}; this.count = { recovered: 0, collapsed: 0, abandoned: 0, improved: 0, merged: 0 };
+    this.modern = new Modern(this.game);
     this.tasks = []; this.current = null; this.inDay = false; this.dirtyUtilities = true; this.utilWanted = false; this.utilJob = null; this.slices = { max: 0, last: 0 };
     this.offDisaster?.(); this.offDisaster = this.game.on?.('disaster', e => this.onDisaster(e));
   }
@@ -86,7 +88,7 @@ export class Sim {
     for (const t of INDUSTRY_SECTORS) s.industries[t].tax = s.taxes.industries[t];
     const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / water.length * 2);
     this.monthlyFactors(); updateMarkets(this); this.recomputeUtilities();
-    this.drain(this.traffic.begin()); this.drain(valueTask(this)); this.drain(valueTask(this)); this.drain(coverageTask(this)); this.drain(demandTask(this)); this.drain(eco.projectTask(this)); eco.publishBudget(this); eco.rateCredit(this); this.census();
+    this.drain(this.traffic.begin()); this.drain(valueTask(this)); this.drain(valueTask(this)); this.drain(coverageTask(this)); this.drain(demandTask(this)); this.modern.settle(); this.drain(eco.projectTask(this)); eco.publishBudget(this); eco.rateCredit(this); this.census();
     for (const b of this.world.buildings.values()) if (defOf(b.type)?.g) { this.prime(); break; }
   }
   /** A town that did not grow under our eyes (scenarios, demo city): two quiet months, so that maps, traffic, demand and budget are those of a lived-in place. */
@@ -96,7 +98,7 @@ export class Sim {
       this.drain(this.traffic.begin()); for (let d = 0; d < 26; d++) this.drain(this.traffic.daily()); this.drain(this.traffic.freight()); this.drain(this.traffic.commit());
       for (const task of [densityTask, wasteTask, coverageTask, pollutionTask, valueTask, crimeTask, pollutionTask, valueTask, demandTask, demandTask]) this.drain(task(this));
     }
-    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.refreshBudget(); eco.rateCredit(this); this.drain(this.census()); s.migration = 0;
+    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.modern.settle(); this.monthlyFactors(true); this.refreshBudget(); eco.rateCredit(this); this.drain(this.census()); s.migration = 0;
     this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   drain(gen) { while (!gen.next().done); }
@@ -151,7 +153,7 @@ export class Sim {
     let newMonth = false, newYear = false;
     if (s.day > DAYS_PER_MONTH) { s.day = 1; s.month++; newMonth = true; if (s.month >= MONTHS_PER_YEAR) { s.month = 0; s.year++; newYear = true; } }
     const T = this.tasks, d = s.day, run = f => T.push(f);
-    run(() => { weatherDay(this); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); } });
+    run(() => { weatherDay(this); this.modern.daily(); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); } });
     if (newMonth) this.planMonth(newYear);
     run(() => powerTask(this)); if (s.totalDays % this.waterEvery === 0) run(() => waterTask(this));
     run(() => this.traffic.graph()); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
@@ -177,7 +179,7 @@ export class Sim {
       eco.publishBudget(this);
     });
     run(() => agePlants(this)); run(() => { eco.dealsMonth(this); this.works.month(); }); run(() => { eco.strikesMonth(this); eco.potholes(this); });
-    run(() => this.census()); run(() => seaTask(this));
+    run(() => this.census()); run(() => this.modern.month()); run(() => seaTask(this));
     run(() => { pollMonth(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); });
     if (newYear) run(() => techYear(this));
     run(() => { if (s.population > 0 && s.month % 3 === 0) this.paper.edition(); });
@@ -267,7 +269,7 @@ export class Sim {
     T.cj = t.cj ? Float32Array.from(t.cj) : null; T.cl = t.cl ? Float32Array.from(t.cl) : null;
     for (const k in T.mem) if (t.mem?.[k]?.length === T.mem[k].length) T.mem[k].set(t.mem[k]); T.outlets = t.outlets || 0;
     T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
-    this.dirtyUtilities = false;
+    this.dirtyUtilities = false; this.modern.restore();
   }
 }
 const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'leisure', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];

@@ -17,7 +17,7 @@ export function plantOutput(sim, b, d = defOf(b.type)) {
     case 'pp_wave': k *= clamp(0.35 + w.wind * 1.5, 0.2, 1.7) * (b.clogged > state.totalDays ? 0.6 : 1); break;
     case 'g_incin': k *= clamp01(b.burn ?? 0); break;
   }
-  return d.power * (b.legacy || 1) * Math.max(0, k);
+  return d.power * (b.legacy || 1) * Math.max(0, k) * (sim.modern?.output(b, w.wind) ?? 1);
 }
 
 export function powerNeed(sim, b, d) {
@@ -27,7 +27,7 @@ export function powerNeed(sim, b, d) {
   const climate = s === 'winter' ? 1.08 : s === 'summer' ? (state.year >= 1965 ? 1.12 : 0.96) : 1;
   const era = state.year < 1950 ? 0.6 + 0.4 * (state.year - 1900) / 50 : 1;
   const load = d.g ? (0.35 + 0.65 * occupancy(b, d)) * (0.6 + 0.2 * (b.level || 1)) * 0.2 * era : 1;
-  return -d.power * load * climate * Math.max(0.3, 1 + sim.fx.power);
+  return -d.power * load * climate * Math.max(0.3, 1 + sim.fx.power) * (sim.modern?.load(b, d) ?? 1);
 }
 
 // Heavy loops live in plain functions: engines compile those while they run, generators only between calls.
@@ -163,6 +163,6 @@ export function explodePlant(sim, b, d = defOf(b.type)) {
   sim.report('plantExplodes', { x, y, name: d.name }, 'bad');
   if (b.type === 'pp_nuclear') { game.triggerDisaster('meltdown', x, y); if (!sim.world.buildings.has(b.id)) return; }
   game.removeBuilding(b.id, { rubble: true });
-  if (!/^pp_(solar|wind|wave|tidal)$/.test(b.type)) game.triggerDisaster('fire', x, y);
+  if (!/^pp_(solar|wind|wave|tidal|offshore)$/.test(b.type)) game.triggerDisaster('fire', x, y);
   sim.dirtyUtilities = true;
 }

@@ -63,7 +63,7 @@ export function* pollutionTask(sim) {
   f1.fill(0); yield;
   // cleaner engines and filters arrive with the decades
   const tech = curve([[1900, 1], [1950, 1.1], [1975, 1.05], [2000, 0.75], [2030, 0.5], [2100, 0.3]], year);
-  const fumes = curve([[1900, 0.25], [1930, 0.6], [1960, 1.1], [1980, 1.1], [2005, 0.75], [2035, 0.35], [2100, 0.12]], year);
+  const fumes = curve([[1900, 0.25], [1930, 0.6], [1960, 1.1], [1980, 1.1], [2005, 0.75], [2035, 0.35], [2100, 0.12]], year) * (state.modern?.fumes ?? 1);
   let k = 0;
   for (const b of world.buildings.values()) {
     const d = defOf(b.type); if (!d || !d.pollution || b.abandoned) continue;
@@ -112,7 +112,7 @@ export function* valueTask(sim) {
     if (f2[i] > 95) f2[i] = 95 + (f2[i] - 95) * 0.25; else if (f2[i] < -24) f2[i] = -24;   // blight hurts, but never past recovery
     let v = f1[i] + f2[i] + world.police[i] * 0.05 + world.fire[i] * 0.03 + world.health[i] * 0.09 + world.education[i] * 0.13 + world.transit[i] * 0.09 + world.density[i] * 0.12;
     v -= Math.max(0, world.pollution[i] - 12) * 0.62 + world.crime[i] * 0.3 + world.waste[i] * 0.3;
-    const t = world.traffic[i]; if (t) v -= t * 0.06;
+    const t = world.traffic[i]; if (t) v -= t * 0.06 * (state.modern?.noise ?? 1);
     if (world.hazard[i] && world.hazard[i] !== HAZ.RUBBLE) v -= 50;
     if (world.water[i] === WATER.SEA) v = 0;
     tmp[i] = v;

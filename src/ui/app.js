@@ -144,7 +144,7 @@ export class App {
     if (/^Digit\d$/.test(e.code) && !this.editing) { const g = GROUPS[(+e.code[5] + 9) % 10]; if (g) this.palette.toggle(g.id); return true; } if (this.editing && !['BracketLeft', 'BracketRight'].includes(e.code)) return false;
     const st = this.game.state, W = w => () => this.windows.toggle(w), K = {
       Space: () => this.setSpeed(st.speed ? 0 : this.lastSpeed || 1), Comma: () => this.setSpeed(Math.max(0, st.speed - 1)), Period: () => this.setSpeed(Math.min(3, st.speed + 1)), KeyU: () => this.setUnderground(!this.underground), KeyZ: () => this.undo(), KeyX: () => this.setTool('bulldoze'), KeyI: () => this.setTool('query'), KeyP: () => this.setPhoto(true),
-      KeyB: W('budget'), KeyM: W('datamap'), KeyG: W('graphs'), KeyN: W('news'), KeyC: W('advisors'), KeyO: W('offers'), KeyH: W('help'), KeyL: W('saves'), KeyT: W('taxes'), KeyV: () => { if (this.input.rotate()) this.audio.play('tap'); }, KeyJ: W('works'), KeyK: W('honours'),
+      KeyY: W('today'), KeyB: W('budget'), KeyM: W('datamap'), KeyG: W('graphs'), KeyN: W('news'), KeyC: W('advisors'), KeyO: W('offers'), KeyH: W('help'), KeyL: W('saves'), KeyT: W('taxes'), KeyV: () => { if (this.input.rotate()) this.audio.play('tap'); }, KeyJ: W('works'), KeyK: W('honours'),
       BracketLeft: () => { this.palette.radius(this.input.radius - 1); }, BracketRight: () => { this.palette.radius(this.input.radius + 1); },
     }; const f = e.key === '?' ? W('help') : K[e.code]; if (!f) return false; f(); return true;
   }

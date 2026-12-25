@@ -1,5 +1,6 @@
 // 2D nautical-chart painter shared by title preview, minimap and data maps.
 import { NET } from '../core/constants.js';
+import { MODERN_MAPS } from './modern/glyphs.js';
 import { overlayColor, LEGENDS, ZONE_COLORS } from '../render/overlay.js';
 export const css = v => '#' + v.toString(16).padStart(6, '0');
 export const ZONE_COL = ZONE_COLORS.map(css);
@@ -11,6 +12,7 @@ export const SAFE_NET = { power: [0xf9d93c, 0x091467, 0x6fb1ca, 0xa04428], water
 export const SAFE_ZONES = [0, 0xf0a260, 0x921d00, 0x54a3fc, 0x0030c0, 0x9c92aa, 0x662d7a, 0x030417, 0xffffd7], PLAIN_ZONES = [...ZONE_COLORS];
 const cat = (...a) => ({ cat: a }), f = (lo, hi) => ({ field: true, lo, hi });
 export const MAP_META = {
+  ...MODERN_MAPS,
   zones: cat(...ZONE_NAMES.map((n, i) => [n, ZONE_COL[i + 1]])), power: cat(...UTILITY_NAMES.power.map((n, i) => [n, css(PLAIN.power[i])])), water: cat(...UTILITY_NAMES.water.map((n, i) => [n, css(PLAIN.water[i])])),
   traffic: f('Scorrevole', 'Bloccato'), pollution: f('Aria pulita', 'Malsana'), value: f('Economico', 'Pregiato'), crime: f('Sicuro', 'Pericoloso'), police: f('Scoperto', 'Presidiato'), fire: f('Scoperto', 'Presidiato'), fireRisk: f('Basso', 'Alto'), health: f('Assente', 'Ottima'), education: f('Assente', 'Ottima'),
   density: f('Rado', 'Affollato'), growth: f('Declino', 'Crescita'), transit: f('Lontano', 'Ben servito'), waste: f('Pulito', 'Sporco'),

@@ -4,15 +4,16 @@ import { LINE_KEEP as K } from '../model.js';
 import { ORDINANCES } from '../catalog.js';
 import { DEPTS } from './state.js';
 import { defOf } from './shared.js';
+import { MODERN_LINES } from '../modern/definitions.js';
 import { clamp, clamp01, curve, florins, dec } from './util.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
-  income: { taxR: 'Tasse sulle case', taxC: 'Tasse sulle botteghe', taxI: 'Tasse sulle officine', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi' },
-  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', works: 'Grandi opere', construction: 'Costruzioni' },
+  income: { taxR: 'Tasse sulle case', taxC: 'Tasse sulle botteghe', taxI: 'Tasse sulle officine', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi', ...MODERN_LINES.income },
+  expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', works: 'Grandi opere', ...MODERN_LINES.expense, construction: 'Costruzioni' },
 };
 export const RATINGS = [['ottimo', 2.8], ['solido', 3.5], ['buono', 4.4], ['discreto', 5.4], ['incerto', 7], ['fragile', 9.2], ['pessimo', 12]];
-const deptOf = d => d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat];
+const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
 
 export const fundingEffect = pct => pct >= 100 ? 1 + (pct - 100) * 0.005 : Math.pow(clamp(pct, 0, 100) / 100, 1.15);
 
@@ -56,7 +57,7 @@ export function* projectTask(sim) {
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) { inc.ordinances += (o.income || 0) * th; exp.ordinances += (o.cost || 0) * th; }
   let fare = 1; for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.perVisitor || o.fareShare) && (o.year || 0) <= state.year) { inc.ordinances += state.tourism * (o.perVisitor || 0); fare *= o.fareShare ?? 1; }
   inc.fares = (state.transport.riders || 0) * 0.055 * fare;
-  inc.grants = regionalAid(state);
+  inc.grants = regionalAid(state); sim.modern?.bookYear(inc, exp);
   inc.tourism = state.tourism * 0.22;
   inc.trade = sim.airPower * 26 + sim.portPower * 22;
   for (const nb of state.neighbors) for (const d of nb.deals) { if (d.dir === 'sell') inc.deals += d.price; else exp.deals += d.price; }

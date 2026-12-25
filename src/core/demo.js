@@ -1,4 +1,5 @@
 // The demo city: a large, serviced, varied town that shows every system at work. For the title screen, visual checks and performance tests.
+import { eveningPeak } from './modern/energy.js';
 import { NET, WATER, DIRS } from './constants.js';
 import { BUILDINGS, TOOLS } from './catalog.js';
 import { hash2 } from './rng.js';
@@ -173,7 +174,7 @@ class Demo {
   energy() {
     const { year, town, g, n, w, hub } = this, sideX = Math.cos(this.side), sideY = Math.sin(this.side), away = (x, y) => -((x - hub.x) * sideX + (y - hub.y) * sideY) * 0.35;
     const outside = (id, test = away, opt) => { const d = BUILDINGS[id], at = this.room(d.w, d.h, test, opt); if (!at || !this.run('b_' + id, at.x, at.y)) return 0; if (!this.join(at)) { this.run('bulldoze', at.x, at.y); return 0; } this.sites[id] = at; return d.power; };
-    let need = town.length * 16.5;
+    let need = town.length * 16.5 * eveningPeak(year);
     // clean sources first: turbines on falls, mills on the ridges, panels on the plain
     for (let i = 0, k = 0, bad = 0; i < n * n && k < 3 && bad < 12; i++) if (w.water[i] === WATER.FRESH && !w.isFlat(i % n, (i / n) | 0)) { const at = { x: i % n, y: (i / n) | 0 }; if (this.run('b_pp_hydro', at.x, at.y) && wireTo(g, at, 30)) { k++; need -= BUILDINGS.pp_hydro.power; i += 3; } else { bad++; this.run('bulldoze', at.x, at.y); } }
     if (this.known('pp_wind')) for (let k = 0; k < (n > 90 ? 9 : 4); k++) { const last = this.mills?.at(-1), at = this.room(2, 2, (x, y) => (last && Math.max(Math.abs(x - last.x), Math.abs(y - last.y)) < 3 ? null : 30 - this.height(x, y) * 1.5 + (last ? Math.hypot(x - last.x, y - last.y) * 1.2 : 0)), { relief: 1, near: 2, far: 16 }); if (!at || !this.run('b_pp_wind', at.x, at.y)) break; if (!wireTo(g, at, 24)) { this.run('bulldoze', at.x, at.y); break; } (this.mills ??= []).push(at); need -= BUILDINGS.pp_wind.power * .7; }

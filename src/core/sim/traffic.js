@@ -75,7 +75,7 @@ export class Traffic {
     for (const b of world.buildings.values()) {
       const d = defOf(b.type);
       if (!d || d.cat !== 'transport' || b.abandoned || !b.powered || T <= 0) continue;
-      const kind = { t_rail: RAIL, t_metro: METRO, t_ferry: FERRY, t_junction: -1, t_bus: BUS }[b.type];
+      const kind = { t_rail: RAIL, t_metro: METRO, t_ferry: FERRY, t_junction: -1, t_bus: BUS, m_ebus: BUS }[b.type];
       if (kind === BUS) {
         const r = d.radius, cx = b.x + (b.w - 1) / 2, cy = b.y + (b.h - 1) / 2;
         for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(n - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(n - 1, cx + r); x++) {

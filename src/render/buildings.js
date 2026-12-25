@@ -2,6 +2,7 @@
 // Per instance colour texel = (seed, construction cut height, state bits, 1).
 // Every instance picks its own level of detail from its distance, near ones first so hidden walls are rejected early;
 // the shadow pass always uses the simplest silhouettes.
+import { MODERN_COAST } from './modern/buildings.js';
 import { BatchedMesh, Matrix4, Vector3, Vector4 } from 'three';
 import { HEIGHT_SCALE as HS, HAZ, NET } from '../core/constants.js';
 import { cityMaterial } from './materials.js';
@@ -10,7 +11,7 @@ import { buildModel, modelKey, eraOf } from './models.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { isDock, lowered, quayY, BASIN_OPEN } from './basins.js';
 
-const DONE = 1000, FACE_WATER = new Set(['p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
+const DONE = 1000, FACE_WATER = new Set([...MODERN_COAST, 'p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
 const facesWater = t => FACE_WATER.has(t) || t.startsWith('gw_laguna') || t.startsWith('gw_saline');
 const ONE = [1, 1, 1], _s = new Vector3(), _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
 // six frustum planes (normalised) of a view-projection matrix

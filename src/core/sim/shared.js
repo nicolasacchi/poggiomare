@@ -28,6 +28,7 @@ export const FX_KEYS = ['traffic', 'transit', 'health', 'education', 'demandR', 
 export function ordinanceFx(state, out = {}, world = null) {
   for (const k of FX_KEYS) out[k] = 0;
   if (world) for (const b of world.buildings.values()) { const d = defOf(b.type); if (d?.fx && !b.abandoned && (d.power >= 0 || b.powered)) for (const k in d.fx) out[k] = (out[k] || 0) + d.fx[k]; }
+  for (const k in state.modern?.fx) out[k] = (out[k] || 0) + state.modern.fx[k];
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) for (const k in o.fx) out[k] = (out[k] || 0) + o.fx[k];
   return out;
 }

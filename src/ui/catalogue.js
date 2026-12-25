@@ -22,7 +22,7 @@ export function toolFacts(tool) {
     if (['road', 'highway', 'rail', 'tram', 'wire'].includes(tool.id)) f.push(['Sull’acqua', `costo ×${BRIDGE_MULT}`]); return f;
   }
   f.push(['Area', `${b.w}×${b.h}`]); if (b.upkeep) f.push(['Gestione', `ƒ ${it(b.upkeep)}/anno`]); if (b.power) f.push([b.power > 0 ? 'Produce' : 'Consuma', `${it(Math.abs(b.power))} MW`]);
-  if (b.water) f.push([b.water > 0 ? 'Fornisce acqua' : 'Usa acqua', it(Math.abs(b.water))]); if (b.radius) f.push(['Raggio', `${b.radius} caselle`]); if (b.capacity) f.push(['Capienza', it(b.capacity)]); if (b.storage) f.push(['Riserva', it(b.storage)]); if (b.waste) f.push(['Rifiuti', it(b.waste)]);
+  if (b.water) f.push([b.water > 0 ? 'Fornisce acqua' : 'Usa acqua', it(Math.abs(b.water))]); if (b.radius) f.push(['Raggio', `${b.radius} caselle`]); if (b.reach) f.push(['Arriva a', `${b.reach} caselle`]); if (b.capacity) f.push(['Capienza', it(b.capacity)]); if (b.storage) f.push(['Riserva', it(b.storage)]); if (b.waste) f.push(['Rifiuti', it(b.waste)]);
   if (b.jobs) f.push(['Impieghi', it(b.jobs)]); if (b.housing) f.push(['Abitanti', it(b.housing)]); if (b.tourism) f.push(['Turismo', '+' + b.tourism]); if (b.pollution) f.push(['Inquina', b.pollution > 30 ? 'molto' : b.pollution > 12 ? 'abbastanza' : 'poco']); if (b.landValue) f.push(['Pregio della zona', (b.landValue > 0 ? '+' : '') + b.landValue]); if (b.life) f.push(['Durata', `${b.life} anni`]);
   if (b.terrain) f.push(['Posizione', { coast: 'in riva al mare', sea: 'sul mare, accanto alla riva', hill: 'in alto, tre livelli sopra il mare', ridge: 'in quota' }[b.terrain] || 'pendio con acqua dolce']); return f;
 }

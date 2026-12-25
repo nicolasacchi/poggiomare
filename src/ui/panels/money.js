@@ -1,6 +1,8 @@
 // Budget, taxes, loans, ordinances.
 import { h, fmt, money as ƒ, signed, slider, toggle, btn, roving } from '../dom.js';
 import { sum, netYear, running, annuity } from '../economy.js';
+import { icon } from '../icons.js';
+import { lawIcon } from '../modern/glyphs.js';
 import { ORDINANCES } from '../../core/catalog.js';
 import { INDUSTRY_SECTORS, DIFFICULTY, NEUTRAL_TAX, MAX_TAX } from '../../core/constants.js';
 import { BUDGET_LINES } from '../../core/sim/economy.js';
@@ -51,7 +53,7 @@ export function money(app) {
     title: 'Ordinanze', icon: 'scroll', width: 560, live: 'year',
     build(b) {
       const st = S(), tot = h('p', { class: 'note', 'aria-live': 'polite' }), upd = () => { let n = 0, c = 0; for (const o of ORDINANCES) if (S().ordinances[o.id]) { n += ((o.income || 0) - (o.cost || 0)) * S().population / 1000; c++; } tot.textContent = c ? `${c} in vigore, effetto sui conti ${signed(n)} l’anno.` : 'Nessuna ordinanza in vigore.'; }; upd(); b.append(tot);
-      for (const g of [...new Set(ORDINANCES.map(o => o.group))]) b.append(h('h3', { class: 'sec' }, g), h('div', null, ORDINANCES.filter(o => o.group === g).map(o => { const lock = !st.sandbox && (o.year || 0) > st.year; return toggle({ label: o.name, desc: lock ? `Disponibile dal ${o.year}` : o.desc, value: st.ordinances[o.id], disabled: lock, extra: h('small', null, forecast(o.cost, o.income, st.population)), onChange: (v, inp) => { const r = G().setOrdinance(o.id, v); if (r === false || r?.ok === false) { inp.checked = !v; app.toast({ text: r?.error || 'Ordinanza non applicabile ora.', tone: 'warn' }); } else app.audio.play('paper'); upd(); } }); })));
+      for (const g of [...new Set(ORDINANCES.map(o => o.group))]) b.append(h('h3', { class: 'sec' }, g), h('div', null, ORDINANCES.filter(o => o.group === g).map(o => { const lock = !st.sandbox && (o.year || 0) > st.year; return toggle({ label: h('span', { class: 'law' }, icon(lawIcon(o), 24), o.name), desc: lock ? `Disponibile dal ${o.year}` : o.then ? `${o.desc} ${o.then}` : o.desc, value: st.ordinances[o.id], disabled: lock, extra: h('small', null, forecast(o.cost, o.income, st.population)), onChange: (v, inp) => { const r = G().setOrdinance(o.id, v); if (r === false || r?.ok === false) { inp.checked = !v; app.toast({ text: r?.error || 'Ordinanza non applicabile ora.', tone: 'warn' }); } else app.audio.play('paper'); upd(); } }); })));
     },
   });
 }

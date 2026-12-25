@@ -3,6 +3,7 @@
 import { Game } from '../src/core/game.js';
 import { buildDemoCity, placeNear, wireTo } from '../src/core/scenarios.js';
 import { ORDINANCES } from '../src/core/catalog.js';
+import { MODERN_LEVERS } from '../src/core/modern/levers.js';
 import { demandTask } from '../src/core/sim/demand.js';
 
 const FIG = ['congestion', 'transit', 'life', 'eq', 'crime', 'pollution', 'fireRisk', 'value', 'approval', 'tourism', 'waste', 'waterDemand', 'powerDemand', 'demandR', 'demandC', 'demandI', 'population', 'jobsC', 'jobsI', 'income', 'expense', 'police', 'fire', 'health', 'education', 'commute', 'sea'];
@@ -24,7 +25,7 @@ export const LEVERS = {
   passo_uomo: [['congestion', -1], ['life', 1]], orari_sfalsati: [['congestion', -1]], biglietto_unico: [['transit', 1]], merci_alba: [['congestion', -1]], canone_banchi: [['income', 1], ['demandC', -1]], case_vuote: [['income', 1], ['demandR', -1]],
   affissioni: [['income', 1], ['approval', -1]], diritto_approdo: [['income', 1], ['tourism', -1]], portinaie: [['crime', -1]], bottega_scuola: [['crime', -1], ['eq', 1]], cisterne: [['fireRisk', -1]], secchi_campane: [['fireRisk', -1], ['fire', 1]], tiranti: [['demandI', -1]],
   mense: [['life', 1]], infermiere: [['life', 1]], libri_barca: [['eq', 1]], banchi_sera: [['eq', 1]], camini: [['pollution', -1], ['demandI', -1]], vuoto_rendere: [['waste', -1]], acqua_piovana: [['waterDemand', -1]], persiane: [['powerDemand', -1]], tetti_vivi: [['powerDemand', -1], ['pollution', -1]],
-  notte_stellata: [['powerDemand', -1], ['tourism', 1], ['crime', 1]], fermo_pesca: [['sea', 1], ['demandI', -1]], cartoline: [['tourism', 1], ['demandC', 1]], sportello: [['demandI', 1], ['demandC', 1]], festa_lampare: [['approval', 1], ['tourism', 1]],
+  notte_stellata: [['powerDemand', -1], ['tourism', 1], ['crime', 1]], fermo_pesca: [['sea', 1], ['demandI', -1]], cartoline: [['tourism', 1], ['demandC', 1]], sportello: [['demandI', 1], ['demandC', 1]], festa_lampare: [['approval', 1], ['tourism', 1]], ...MODERN_LEVERS,
 };
 export const FUNDS = { police: [['police', -1], ['crime', 1]], fire: [['fire', -1], ['fireRisk', 1]], health: [['health', -1], ['life', -1]], school: [['education', -1], ['eq', -1]], college: [['eq', -1]], culture: [['education', -1], ['eq', -1]], transport: [['congestion', 1], ['transit', -1]], parks: [['value', -1], ['approval', -1]] };
 export const LOSSES = { s_police: [['crime', 1]], s_prison: [['crime', 1]], s_fire: [['fireRisk', 1]], 's_hospital|s_clinic': [['life', -1], ['value', -1]], s_school: [['eq', -1]], s_college: [['eq', -1]], 's_library|s_museum': [['eq', -1]], 'p_garden|p_plaza|p_big': [['value', -1], ['approval', -1]], t_bus: [['transit', -1]], w_treat: [['pollution', 1]], 'p_beach|p_marina|p_zoo|p_arena': [['tourism', -1]], 'g_recycle|g_incin|g_landfill': [['approval', -1], ['value', -1]] };

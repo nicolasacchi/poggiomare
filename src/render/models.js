@@ -1,4 +1,6 @@
 // Model registry: type + level + variant + era -> BufferGeometry (three levels of detail)
+import { MODERN_MODELS } from './modern/buildings.js';
+import { stillParts } from './modern/still.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { Builder, rng } from './builder.js';
 import { INFRA } from './models_infra.js';
@@ -9,7 +11,7 @@ import { GREAT_MODELS } from './models_great.js';
 import { MOVE } from './models_move.js';
 import { isDock } from './basins.js';
 export { eraOf };
-const SPECIAL = { ...INFRA, ...CIVIC, ...GULF, ...GREAT_MODELS };
+const SPECIAL = { ...MODERN_MODELS, ...INFRA, ...CIVIC, ...GULF, ...GREAT_MODELS };
 export const growMatch = t => /^([RCI][LH])_(\d)$/.exec(t);
 export function modelKey(type, level = 1, variant = 0, era = 2) { return growMatch(type) ? `${type}|${level}|${variant & 7}|${era}` : type === 'z_runway' ? `${type}|${variant & 1}` : /^z_(cargo|pier)$/.test(type) ? `${type}|${variant & 3}` : isDock(type) ? `${type}|${variant & 3}` : type; }
 export function buildModel(type, level = 1, variant = 0, era = 2, lod = 0, still = false) {
@@ -18,6 +20,7 @@ export function buildModel(type, level = 1, variant = 0, era = 2, lod = 0, still
   else if (SPECIAL[type]) SPECIAL[type](b, r = rng(Math.abs(h) % 9973 + (/^z_/.test(type) ? variant * 7 : 0)), variant);
   else { const s = BUILDINGS[type]; b.box(0, -.5, 0, (s?.w || 1) - .1, .9, (s?.h || 1) - .1, 0xd9b98a); }
   if (still && type === 'pp_wind') WIND_HUBS.forEach(([x, z, s], i) => b.at(x, 1.6 * s + .03, z + .09, 0, k => MOVE.rotor(k), s)); // portraits and ghosts need blades: in town they are a moving part
+  if (still) stillParts(b, type);
   const q = b.geometry(); if (r) q.userData.dice = r(); return q; // the next roll tells whether two levels of detail made the same choices
 }
 export const hasModel = t => !!SPECIAL[t] || !!growMatch(t);

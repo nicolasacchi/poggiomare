@@ -7,6 +7,7 @@ function hasWebGL() { try { const c = document.createElement('canvas'), g = c.ge
 async function boot() {
   if (!hasWebGL()) { fatal('Qui la mappa non si può disegnare', 'Il browser non offre WebGL 2. Aggiornalo o attiva l’accelerazione grafica, poi ricarica.'); return; }
   const { App } = await import('./ui/app.js'), app = window.__app = new App(), q = new URLSearchParams(location.search);
+  import('./ui/remote.js').then(m => m.installRemote(app)).catch(e => console.warn('comando esterno non disponibile', e));
   if (['low', 'medium', 'high', 'auto'].includes(q.get('quality'))) { app.settings.quality = q.get('quality'); app.applySettings(false); }
   if (q.get('autostart') === '1' || q.get('demo') === '1') {
     await Promise.all([app.engine(), app.windows.load()]);

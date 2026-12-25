@@ -181,6 +181,26 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Vivaio di posidonia | 2×2 | dono | 18 |  | 7 |  |  | 360 |  | 1900 |
 | Ruota dell'acqua | 2×2 | dono | 8 |  | 3 |  |  | 880 |  | 1900 |
 | Officina dei mestieri | 3×2 | dono | 90 |  | 34 |  |  |  |  | 1900 |
+| Parco di accumulatori | 2×2 | 920 | 14 | 40 | 1 |  |  |  | 18 | 2023 |
+| Vento al largo | 3×1 | 3.700 | 80 | 96 | 14 |  |  |  | 27 | 2028 |
+| Reattore da cantiere | 3×3 | 7.300 | 310 | 220 | 46 |  |  |  | 60 | 2036 |
+| Casa del calore | 2×2 | 700 | 40 |  | 12 |  |  |  |  | 2006 |
+| Officina dell'idrogeno | 3×2 | 1.000 | 50 |  | 10 |  |  |  |  | 2032 |
+| Setaccio dell'aria | 3×3 | 2.750 | 130 |  | 22 |  |  |  |  | 2034 |
+| Piazzale di ricarica | 2×1 | 180 | 9 |  | 1 |  |  |  |  | 2017 |
+| Rimessa dei bus elettrici | 3×2 | 580 | 55 |  | 20 |  | 14 |  |  | 2021 |
+| Posteggio condiviso | 1×1 | 70 | 11 |  | 4 |  | 7 |  |  | 2011 |
+| Presa di banchina | 2×1 | 270 | 11 |  | 3 |  |  |  |  | 2014 |
+| Centro pacchi | 4×3 | 700 | 170 |  | 64 |  |  |  |  | 2010 |
+| Armadio dei pacchi | 1×1 | 35 | 3 |  |  |  |  |  |  | 2014 |
+| Pista dei droni | 2×2 | 430 | 40 |  | 14 |  |  |  |  | 2029 |
+| Centrale della fibra | 1×1 | 180 | 19 |  | 5 |  |  |  |  | 1999 |
+| Antenna di quartiere | 1×1 | 105 | 7 |  | 1 |  |  |  |  | 1990 |
+| Sala dati | 4×3 | 2.450 | 155 |  | 34 |  |  |  |  | 2010 |
+| Sala dati sommersa | 3×1 | 1.700 | 70 |  | 8 |  |  |  |  | 2031 |
+| Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
+| Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
+| Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

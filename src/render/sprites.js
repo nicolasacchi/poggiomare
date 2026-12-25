@@ -1,5 +1,6 @@
 // Two cheap sprite layers: halos around lit street lamps, and the patch under every vehicle and passer-by
 // (a soft shadow by day at every quality, the beam of the headlights after dark).
+import { MODERN_FOOT } from './modern/vehicles.js';
 import { InstancedBufferGeometry, BufferAttribute, InstancedBufferAttribute, ShaderMaterial, Mesh, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, DynamicDrawUsage } from 'three';
 const quad = () => { const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
 export class Halos {
@@ -14,7 +15,7 @@ export class Halos {
   dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); this.mesh.removeFromParent(); }
 }
 // half width, half length, headlight strength
-const FOOT = { car: [.062, .125, 1], small: [.056, .098, 1], van: [.064, .145, 1], truck: [.07, .20, 1], buggy: [.055, .14, .25], bus: [.076, .24, 1], tram: [.08, .47, 1], loco: [.095, .30, 1.3], steam: [.095, .30, .8], coach: [.095, .29, 0], freight: [.09, .28, 0], person: [.022, .022, 0], protester: [.03, .03, 0], policecar: [.066, .13, 1], firetruck: [.075, .20, 1], medic: [.075, .16, 1], plane: [.3, .5, 0], prop: [.2, .35, 0], rubble: [.42, .42, 0], tent: [.14, .14, 0] };
+const FOOT = { ...MODERN_FOOT, car: [.062, .125, 1], small: [.056, .098, 1], van: [.064, .145, 1], truck: [.07, .20, 1], buggy: [.055, .14, .25], bus: [.076, .24, 1], tram: [.08, .47, 1], loco: [.095, .30, 1.3], steam: [.095, .30, .8], coach: [.095, .29, 0], freight: [.09, .28, 0], person: [.022, .022, 0], protester: [.03, .03, 0], policecar: [.066, .13, 1], firetruck: [.075, .20, 1], medic: [.075, .16, 1], plane: [.3, .5, 0], prop: [.2, .35, 0], rubble: [.42, .42, 0], tent: [.14, .14, 0] };
 export class Blobs {
   constructor(U, scene, max = 1500) {
     this.max = max; const g = quad(); this.a = new InstancedBufferAttribute(new Float32Array(max * 4), 4); this.d = new InstancedBufferAttribute(new Float32Array(max * 4), 4); for (const [k, v] of [['iA', this.a], ['iD', this.d]]) { v.setUsage(DynamicDrawUsage); g.setAttribute(k, v); }
