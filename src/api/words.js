@@ -7,6 +7,7 @@ import { GREAT, PACES, greatOf } from '../core/great.js';
 import { florins } from '../core/sim/util.js';
 import { cleanText } from '../core/commands.js';
 import { greatTotal } from './running.js';
+import { REGION_SAY } from './region.js';
 
 const TAX = { R: 'sulle case', C: 'sulle botteghe', I: 'su tutte le officine' }, GOODS = { power: 'corrente', water: 'acqua', waste: 'smaltimento dei rifiuti' }, OPTIONS = { autoBudget: 'approvazione automatica del bilancio', autoReplace: 'sostituzione automatica delle centrali a fine vita', disasters: 'disastri casuali' }, UNITS = { police: 'la polizia', fire: 'i pompieri', medic: 'la protezione civile' };
 const jobName = j => (j.tool === 'bulldoze' ? 'Demolizione' : TOOLS[j.tool]?.name || j.tool);
@@ -40,6 +41,6 @@ const SAY = {
   new_game: i => `Lasciare questa città e fondarne un'altra${i.name ? `: ${i.name}` : ''}, difficoltà ${DIFFICULTY[i.difficulty].label.toLowerCase()}`,
   start_scenario: ({ id }) => `Lasciare questa città e cominciare lo scenario «${SCENARIOS.find(q => q.id === id).name}»`,
   land: ({ action, level }) => ({ regenerate: 'Rifare da capo il terreno', sea_level: `Portare il mare al livello ${level}`, found: 'Chiudere l\'editor e fondare la città' })[action],
-  load: ({ id }) => `Lasciare questa città e aprire il salvataggio «${id}»`,
+  load: ({ id }) => `Lasciare questa città e aprire il salvataggio «${id}»`, ...REGION_SAY,
 };
 export function sentence(ctx, c, input) { const f = SAY[c.name]; return cleanText(f ? f(input, ctx) : `${c.title}${Object.keys(input).length ? `: ${Object.entries(input).map(([k, v]) => `${k} ${v !== null && typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ')}` : ''}`, 420); }

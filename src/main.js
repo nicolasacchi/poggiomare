@@ -5,6 +5,9 @@ function fatal(title, text) {
 }
 function hasWebGL() { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } }
 async function boot() {
+  if (new URLSearchParams(location.search).has('accesso')) { // the tab where the login of the gulf was renewed: the town is open in the other one
+    history.replaceState(null, '', './'); document.body.append(h('div', { class: 'fatal', role: 'status' }, h('h1', null, 'Accesso rinnovato'), h('p', { class: 'lead' }, 'Torna alla scheda della tua città: si ricollega da sola.'), h('p', null, h('button', { type: 'button', class: 'btn btn-main', onclick: () => { window.close(); setTimeout(() => location.reload(), 300); } }, 'Chiudi questa scheda')))); return;
+  }
   if (!hasWebGL()) { fatal('Qui la mappa non si può disegnare', 'Il browser non offre WebGL 2. Aggiornalo o attiva l’accelerazione grafica, poi ricarica.'); return; }
   const { App } = await import('./ui/app.js'), app = window.__app = new App(), q = new URLSearchParams(location.search);
   import('./ui/remote.js').then(m => m.installRemote(app)).catch(e => console.warn('comando esterno non disponibile', e));

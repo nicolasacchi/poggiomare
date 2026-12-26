@@ -5,12 +5,16 @@ import { TOOLS } from '../src/core/catalog.js';
 import { CityApi, REGISTRY, validate, journalOf, GUIDE, openapi, toolsOf, mapText } from '../src/api/index.js';
 import { parseCode } from '../src/api/pair.js';
 import { readFileSync } from 'node:fs';
+import { ANNA, TOWN, gulf, viewOf } from './region-fixture.js';
+import { applyOp } from '../src/net/protocol.js';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 90000 }); // the machine may be busy with other work
 
 const small = (o = {}) => Game.create({ size: 'small', seed: 'prova', year: 1950, settle: false, ...o });
 const starter = [{ tool: 'road', x0: 10, y0: 56, x1: 28, y1: 56 }, { tool: 'z_rl', x0: 10, y0: 57, x1: 18, y1: 59 }, { tool: 'z_il', x0: 21, y0: 57, x1: 27, y1: 59 }, { tool: 'wire', x0: 18, y0: 59, x1: 21, y1: 59 }, { tool: 'z_cl', x0: 10, y0: 53, x1: 14, y1: 55 }, { tool: 'wire', x0: 12, y0: 55, x1: 12, y1: 57 }, { tool: 'b_pp_oil', x0: 24, y0: 53 }, { tool: 'wire', x0: 25, y0: 55, x1: 25, y1: 57 }];
-let game, api, ok, no;
+let game, api, ok, no, sea;
+/** A gulf kept in memory in the place of the server. The clock is just after the last photograph, so that the emergency is still fresh. */
+const region = (o = {}) => { sea = gulf(); const now = Math.max(...Object.values(sea.cities).map(c => c.snapAt)) + 1000; api.room.host.region = () => { const view = viewOf(ANNA, sea); return { view, me: view.cities[TOWN.a], online: [TOWN.b], link: 'online', drives: true, run: async op => { const r = applyOp(sea, op, ANNA, now); if (r.ok) sea = r.region; return r.ok ? { ok: true, made: r.made } : { ok: false, error: { code: r.error, text: 'No' } }; }, ...o }; }; };
 beforeEach(() => {
   game = small(); api = new CityApi(game, { actor: 'prova' });
   ok = async (name, input) => { const r = await api.call(name, input); expect(r, `${name} ${JSON.stringify(input)}: ${JSON.stringify(r.error)}`).toMatchObject({ ok: true, command: name }); return r.data; };
@@ -32,6 +36,8 @@ describe('registro dei comandi', () => {
     answer_offer: [{ id: 77, accept: false }, () => expect(game.state.offers).toHaveLength(0), () => { game.state.offers.push({ id: 77, kind: 'park', title: 'Una prova', text: 'Testo', expires: 90, data: {} }); }],
     sign_deal: [() => deal, () => expect(game.state.neighbors[deal.side].deals).toHaveLength(1), () => border()], cancel_deal: [() => ({ side: deal.side, index: 0 }), () => expect(game.state.neighbors[deal.side].deals).toHaveLength(0), async () => { await border(); await ok('sign_deal', deal); }],
     choose_honour: [{ proposal: 5, work: 'hw_teatro' }, d => { expect(d.tool).toBe('b_hw_teatro'); expect(game.state.unlocked).toContain('hw_teatro'); }, () => { game.state.honours.proposals.push({ id: 5, quality: 'mare', options: ['hw_teatro', 'hw_loggia', 'hw_officina'], day: 0 }); }],
+    region: [{}, d => { expect(d.cities.find(c => c.city === TOWN.b)).toMatchObject({ border: 'E', can_trade: { power: { we_can_sell: expect.any(Number) } } }); expect(d.contracts[0].status).toBe('waiting_for_us'); }, () => region()], region_offer: [{ city: TOWN.b, goods: 'power', direction: 'sell', amount: 40, price: 160 }, d => expect(d.contract).toMatch(/^c\d+$/), () => region()], region_answer: [() => ({ contract: sea.contracts[0].id, action: 'accept' }), () => expect(sea.contracts[0].status).toBe('active'), () => region()],
+    region_give: [{ work: 'fari', amount: 500 }, d => { expect(d.cost).toBe(500); expect(sea.works[0].given[TOWN.a]).toBe(500); }, () => region()], region_aid: [{ city: TOWN.c, unit: 'fire' }, d => expect(d.sent).toBe('fire'), () => region()], region_work: [{ kind: 'vena' }, () => expect(sea.works).toHaveLength(2), () => region()], region_say: [{ text: 'Buonasera' }, () => expect(sea.chat.at(-1).text).toBe('Buonasera'), () => region()],
     choose_work: null, set_work_pace: null, // proven below, on a city that has building sites
     trigger_disaster: [{ type: 'storm' }, () => expect(game.state.disasters.length).toBe(1)], set_option: [{ option: 'autoReplace', value: false }, () => expect(game.state.settings.autoReplace).toBe(false)], new_game: [{ name: 'Altra', size: 'small', seed: 'altra' }, d => { expect(d).toMatchObject({ city: 'Altra', population: 0 }); expect(api.game).not.toBe(game); }], start_scenario: [{ id: 'ginestra' }, d => expect(d.scenario).toBe('ginestra')],
     land: [{ action: 'found' }, d => expect(d.editor).toBe(false), async () => { await ok('new_game', { size: 'small', seed: 'x', editor: true }); await ok('land', { action: 'sea_level', level: 3 }); await ok('land', { action: 'regenerate', seed: 'y' }); }], save: [{ id: 'uno' }, d => expect(d.saved).toBe('uno')], load: [{ id: 'uno' }, () => expect(api.game).not.toBe(game), () => ok('save', { id: 'uno' })],
@@ -97,3 +103,20 @@ describe('tempo', () => {
 });
 
 describe('codice di collegamento', () => { it('si legge comunque sia scritto', () => { const c = 'ABCDEFGHJKMNPQRS'; for (const t of ['7341-ABCD-EFGH-JKMN-PQRS', ' 7341-abcd-efgh-jkmn-pqrs ', '7341 ABCD EFGH JKMN PQRS']) expect(parseCode(t)).toEqual({ host: '127.0.0.1', port: 7341, code: c }); expect(parseCode('192.168.1.5:7341-ABCD-EFGH-JKMN-PQRS').host).toBe('192.168.1.5'); for (const t of ['', 'ciao', '7341-ABCD', '99999-ABCD-EFGH-JKMN-PQRS', null]) expect(parseCode(t)).toBeNull(); }); });
+
+describe('il golfo comandato da fuori', () => {
+  let guard, buying; 
+  beforeEach(() => { guard = api.room.guard; region(); buying = i => api.call('region_offer', { city: TOWN.b, goods: 'power', direction: 'buy', ...i }); });
+  it('senza un golfo risponde che non è disponibile', async () => { api.room.host.region = () => null; for (const [c, i] of [['region', {}], ['region_give', { city: TOWN.b, amount: 5 }]]) expect((await no(c, i)).code).toBe('unavailable'); });
+  it('con la linea giù non agisce', async () => { region({ link: 'offline' }); expect((await no('region_give', { city: TOWN.b, amount: 5 })).code).toBe('unavailable'); await ok('region', {}); });
+  it('chi può solo guardare legge ma non dona', async () => { guard.level = 'look'; await ok('region', {}); expect((await no('region_give', { city: TOWN.b, amount: 5 })).code).toBe('not_allowed'); });
+  it('chi deve chiedere lascia una proposta con il prezzo e una frase chiara', async () => { guard.level = 'suggest'; const r = await api.call('region_give', { city: TOWN.b, amount: 700, note: 'per il faro' }); expect(r).toMatchObject({ ok: true, pending: true, data: { cost: 700 } }); expect(r.data.asks).toContain('Montesale'); expect(sea.cities[TOWN.b].book.sum).toBe(-3000); await api.room.decide(r.data.proposal, true); expect(sea.cities[TOWN.b].book.sum).toBe(-2300); });
+  it('doni e opere contano nel limite di spesa', async () => { guard.limit = 1000; await ok('region_give', { city: TOWN.b, amount: 600 }); expect((await no('region_give', { work: 'fari', amount: 600 })).code).toBe('limit'); await ok('region_give', { work: 'fari', amount: 400 }); });
+  it('le rate di un contratto contano finché il contratto c\'è', async () => {
+    guard.limit = 100; sea.contracts = []; sea.cities[TOWN.b].snap.power = { supply: 900, demand: 100 }; expect((await buying({ amount: 300, price: 1500 })).error.code).toBe('limit'); const r = await buying({ amount: 150, price: 900 }); expect(r.ok, JSON.stringify(r)).toBe(true); expect(guard.yearly(game.state)).toBe(900);
+    await ok('region_answer', { contract: r.data.contract, action: 'withdraw' }); expect(guard.yearly(game.state)).toBe(0);
+  });
+  it('non dona più di quanto c\'è in cassa', async () => { expect((await no('region_give', { city: TOWN.b, amount: 40000 })).code).toBe('refused'); });
+  it('parlare agli altri a nome della persona richiede sempre il suo sì', () => { expect(guard.verdict(REGISTRY.region_say, true, {})).toBe('ask'); });
+  it('vuole una destinazione sola', async () => { expect((await no('region_give', { amount: 5 })).code).toBe('invalid_input'); expect((await no('region_give', { amount: 5, city: TOWN.b, work: 'fari' })).code).toBe('invalid_input'); });
+});

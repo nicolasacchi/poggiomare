@@ -6,6 +6,7 @@ import { DEPTS } from './state.js';
 import { defOf } from './shared.js';
 import { MODERN_LINES } from '../modern/definitions.js';
 import { clamp, clamp01, curve, florins, dec } from './util.js';
+import { realSide, wayOf } from '../region.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
@@ -60,7 +61,7 @@ export function* projectTask(sim) {
   inc.grants = regionalAid(state); sim.modern?.bookYear(inc, exp);
   inc.tourism = state.tourism * 0.22;
   inc.trade = sim.airPower * 26 + sim.portPower * 22;
-  for (const nb of state.neighbors) for (const d of nb.deals) { if (d.dir === 'sell') inc.deals += d.price; else exp.deals += d.price; }
+  for (const nb of state.neighbors) for (const d of nb.deals) { if (d.region && !d.ok) continue; if (d.dir === 'sell') inc.deals += d.price; else exp.deals += d.price; }
   for (const l of state.loans) exp.loans += l.remaining > 0 ? l.payment ?? l.remaining * l.rate / 100 : 0;
   // Everything is quoted in the money of the day.
   for (const key of ['taxR', 'taxC', 'taxI', 'fares', 'tourism', 'trade']) inc[key] *= price;
@@ -180,6 +181,7 @@ export const dealInfo = kind => DEAL[kind];
 export function dealQuote(sim, side, kind, dir) {
   const { state } = sim, nb = state.neighbors[side], D = DEAL[kind];
   if (!nb || !D || (dir !== 'buy' && dir !== 'sell')) return { ok: false, error: 'Accordo sconosciuto.' };
+  if (realSide(state, side)) return { ok: false, error: `Con ${nb.name} si tratta di persona, dalla finestra «Il golfo».` };
   const linked = kind === 'waste' ? nb.links.trade.road || nb.links.trade.rail : nb.links[D.link];
   if (!linked) return { ok: false, error: { wire: 'Serve una linea elettrica fino al confine.', pipe: 'Serve una tubatura fino al confine.', road: 'Serve una strada fino al confine.' }[D.link] };
   if (nb.deals.some(d => d.kind === kind)) return { ok: false, error: `Con ${nb.name} c'è già un contratto di questo tipo.` };
@@ -201,23 +203,25 @@ export function signDeal(sim, side, kind, dir, given) {
   return { ok: true, ...q };
 }
 export function cancelDeal(sim, side, index) {
-  const nb = sim.state.neighbors[side], d = nb?.deals[index]; if (!d) return { ok: false, error: 'Contratto inesistente.' };
+  const nb = sim.state.neighbors[side], d = nb?.deals[index]; if (!d) return { ok: false, error: 'Contratto inesistente.' }; if (d.region) return { ok: false, error: `Il contratto con ${nb.name} si disdice dalla finestra «Il golfo».` };
   const fee = Math.round(d.price * Math.min(1, d.months / 60)); nb.deals.splice(index, 1); sim.charge('penalties', fee); sim.dirtyUtilities = true;
   sim.report('dealBroken', { town: nb.name, fee: florins(fee) }, 'bad'); return { ok: true, cost: fee };
 }
 export function dealsMonth(sim) {
   const { state } = sim;
-  for (const nb of state.neighbors) {
-    nb.population = Math.round(nb.population * (1.0007 + (sim.rng.next() - 0.45) * 0.0016));
+  for (const [s, nb] of state.neighbors.entries()) {
+    const town = realSide(state, s)?.was || nb; // the invented town goes on living behind the real one, ready to come back
+    town.population = Math.round(town.population * (1.0007 + (sim.rng.next() - 0.45) * 0.0016));
     for (let i = nb.deals.length - 1; i >= 0; i--) {
-      const d = nb.deals[i], linked = d.kind === 'waste' ? nb.links.trade.road || nb.links.trade.rail : nb.links[DEAL[d.kind].link];
+      const d = nb.deals[i], linked = wayOf(nb.links, d.kind);
+      if (d.region) { if (d.months > 0) d.months--; continue; } // the region keeps the count, the fines and the end
       d.months--;
       if (!linked) d.ok = false;
       if (!d.ok) {
         d.broken = (d.broken || 0) + 1;
-        if (d.broken >= 3) { const fee = d.dir === 'sell' ? Math.round(d.price * 0.75) : Math.round(d.price * 0.15); nb.deals.splice(i, 1); sim.charge('penalties', fee); sim.report('dealBroken', { town: nb.name, fee: florins(fee) }, 'bad'); continue; }
+        if (d.broken >= 3) { const fee = d.dir === 'sell' ? Math.round(d.price * 0.75) : Math.round(d.price * 0.15); nb.deals.splice(i, 1); sim.charge('penalties', fee); sim.report('dealBroken', { town: d.town || nb.name, fee: florins(fee) }, 'bad'); continue; }
       } else d.broken = 0;
-      if (d.months <= 0) { nb.deals.splice(i, 1); sim.report('dealEnded', { town: nb.name, kind: d.kind }, 'neutral'); }
+      if (d.months <= 0) { nb.deals.splice(i, 1); sim.report('dealEnded', { town: d.town || nb.name, kind: d.kind }, 'neutral'); }
       else d.ok = d.dir === 'buy' ? linked : d.ok;
     }
   }

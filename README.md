@@ -2,7 +2,7 @@
 
 Un gioco di città originale, ambientato tra le colline e le coste di un golfo mediterraneo. Sei il sindaco: tracci strade, assegni le zone, porti corrente e acqua, tieni i conti in ordine e accompagni la città dal 1900 fino a oltre il 2150. Le case le costruiscono i cittadini, se il posto li convince.
 
-Gira nel browser, su computer e telefono, senza account. Pubblicato su HTTPS funziona anche senza rete, dopo la prima visita. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
+Gira nel browser, su computer e telefono, senza account. Con un piccolo server, facoltativo, più città si collegano in un [golfo in rete](#il-golfo-in-rete). Pubblicato su HTTPS funziona anche senza rete, dopo la prima visita. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
 
 ## Come si avvia
 
@@ -84,6 +84,23 @@ Nelle impostazioni si trovano la grandezza dei testi fino al 200%, il movimento 
 
 Le città restano nel browser. Per tenerne una copia, o spostarla su un altro dispositivo, usa **Esporta in un file** nella finestra delle città salvate.
 
+## Il golfo in rete
+
+Più sindaci, ognuno con la sua città, collegati in un solo golfo. Ogni città continua a girare nel browser di chi la governa, con il suo calendario; un piccolo server custodisce la mappa dei lotti, i contratti, i doni, le opere comuni e i messaggi. Senza server il gioco resta quello di sempre.
+
+```
+npm run build
+node server/index.mjs --lan     # scrive l'indirizzo e il codice d'invito
+```
+
+Nel gioco apri **Golfo in rete** dal titolo, oppure **Il golfo** dal menu (**Maiusc G**):
+
+1. entra con l'invito, apri un golfo (da 2 a 6 lotti per lato) o scegline uno;
+2. metti su un lotto la città che stai giocando, una salvata o una nuova. Restano fuori gli scenari e le città senza limiti di spesa;
+3. porta una strada, un binario, una linea o una tubatura al bordo della mappa verso un'altra città: quando anche lei fa lo stesso, i due tratti si incontrano e si possono firmare contratti.
+
+La finestra dice sempre che cosa aspettano gli altri da te. Se lo permetti, gli altri possono visitare una copia della tua città: si guarda e basta, e non contiene i conti. La stessa città si governa da una sola scheda alla volta. Il server si può mettere anche dietro un proxy che controlla gli accessi: vedi [docs/SERVER.md](docs/SERVER.md).
+
 ## Giocare insieme a un modello linguistico
 
 Un programma, un modello linguistico o la riga di comando possono lavorare nella stessa città, mentre giochi. È spento finché non lo accendi tu.
@@ -109,6 +126,7 @@ Per provare in fretta: `?demo=1` apre una città già fatta, `?autostart=1` una 
 | `src/render` | la vista 3D con three.js. Ciò che sta fermo si ridisegna solo quando cambia (`panes.js`); a inquadratura in moto si riporta l’ultima immagine finita, un pezzo per fotogramma (`glide.js`) |
 | `src/ui` | finestre, comandi, gesti, manuale (`guide.js`), diagnosi (`why.js`) |
 | `src/api`, `bin` | il comando esterno: elenco dei comandi, server locale, riga di comando, MCP |
+| `src/net`, `server` | il golfo in rete: regole comuni e collegamento della pagina; il server, senza pacchetti |
 | `src/audio` | musica ed effetti, composti sul momento |
 | `public` | icone, manifesto e service worker |
 | `tests` | prove automatiche con Vitest |
@@ -132,6 +150,7 @@ node scripts/ui-prod.mjs dist      # versione costruita: uso senza rete, sicurez
 node scripts/ui-update.mjs         # passaggio a una versione nuova, con e senza rete
 node scripts/ui-long.mjs           # dieci anni di gioco e dieci città di fila: memoria e ascoltatori
 node scripts/ui-firefox.mjs        # le stesse mani in Firefox, desktop e telefono
+node scripts/region_bots.mjs        # sindaci automatici su un server vero, ucciso a metà: alla fine si controllano i conti
 node scripts/sim_scenarios.mjs     # gli scenari giocati da un sindaco automatico
 node scripts/long_games.mjs        # partite intere fino al 2150, una per processo (--jobs 2, small:lampare:7, --from salvataggio, --full)
 ```

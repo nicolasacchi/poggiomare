@@ -1,6 +1,7 @@
 // Real sampled trips. Every month a representative set of workers leaves home, walks to a street or stop, and looks
 // for a job through a layered graph (walking, road, highway, bus, tram, rail, metro, bike, ferry). The cheapest route
 // wins, so mode choice emerges from the network the player built. Vehicles met on the way become traffic.
+import { outletOf } from '../region.js';
 import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
@@ -153,9 +154,9 @@ export class Traffic {
     }
     yield; this.left.set(this.jobs);
     for (let s = 0; s < 4; s++) {
-      const nb = state.neighbors[s]; let e = 0;
-      if (sim.linkTile.road[s] >= 0) { e += Math.min(nb.population * 0.05, 1500); this.sink[sim.linkTile.road[s]] = 1; }
-      if (sim.linkTile.rail[s] >= 0) { e += Math.min(nb.population * 0.05, 2500); this.sink[sim.linkTile.rail[s]] = 1; }
+      let e = 0;
+      if (sim.linkTile.road[s] >= 0) { e += outletOf(state, s, 1500); this.sink[sim.linkTile.road[s]] = 1; }
+      if (sim.linkTile.rail[s] >= 0) { e += outletOf(state, s, 2500); this.sink[sim.linkTile.rail[s]] = 1; }
       this.ext[s] = this.extCap[s] = e;
     }
     this.workers = workers; this.jobTotal = jobs;

@@ -22,20 +22,20 @@ class Remote {
       call: async (name, input) => (await this.ready()).as('console', { local: true }).call(name, input), commands: async () => (await this.ready()).describe(), guide: async () => (await this.ready(), self.M.GUIDE), on(fn) { self.subs.add(fn); self.ready(); return () => self.subs.delete(fn); }, open: () => app.windows.show('remote'),
     });
   }
-  get game() { return this.app.playing ? this.app.game : null; }
+  get game() { return this.app.playing && !this.app.visiting && !this.app.gulf?.parked ? this.app.game : null; }
   /** The command layer, fetched the first time it is needed. */
   ready() {
     return this.loading ||= import('../api/index.js').then(M => { this.M = M; this.guard = new M.Guard({ enabled: this.on, ...this.prefs }); this.api = new M.CityApi(null, { actor: 'console', local: true, getGame: () => this.game, host: this.host(), guard: this.guard, live: true }); this.room = this.api.room; this.room.onChange(w => { if (w === 'proposal') this.asked(); this.refresh(); }); this.follow(); return this.api; }).catch(e => { this.loading = null; throw e; });
   }
   /** Starts the logbook of the city now open, and passes its lines on. */
-  follow() { this.unfollow?.(); this.unfollow = null; const g = this.app.game; if (!g) return; this.book = this.M.journalOf(g); this.unfollow = this.book.subscribe(e => { this.send({ t: 'event', event: e }); for (const f of [...this.subs]) { try { f(e); } catch (x) { console.warn(x); } } if (e.kind === 'note' && e.actor && Date.now() - (this.said || 0) > 6000 && !this.app.windows.open.has('remote')) { this.said = Date.now(); this.app.toast({ slot: 'remote', text: `${e.actor}: ${e.text}`, tone: 'info', ...(Number.isFinite(e.x) ? { x: e.x, y: e.y } : {}) }); } if (e.actor) this.refresh(); }); this.room.expire(); this.tellCity(); this.refresh(); }
+  follow() { this.unfollow?.(); this.unfollow = null; const g = this.game; if (!g) return; this.book = this.M.journalOf(g); this.unfollow = this.book.subscribe(e => { this.send({ t: 'event', event: e }); for (const f of [...this.subs]) { try { f(e); } catch (x) { console.warn(x); } } if (e.kind === 'note' && e.actor && Date.now() - (this.said || 0) > 6000 && !this.app.windows.open.has('remote')) { this.said = Date.now(); this.app.toast({ slot: 'remote', text: `${e.actor}: ${e.text}`, tone: 'info', ...(Number.isFinite(e.x) ? { x: e.x, y: e.y } : {}) }); } if (e.actor) this.refresh(); }); this.room.expire(); this.tellCity(); this.refresh(); }
   tellCity() { this.send({ t: 'city', city: this.game ? { name: this.game.state.name } : null }); }
 
   /** What this page can do for the commands: its own saves, its own way to open a city, its camera. */
   host() {
     const app = this.app, keep = async () => { if (app.playing && !app.editing && app.game?.state.population > 0 && !(await app.autosave(true))) throw new this.M.ApiError('refused', 'La copia della città aperta non è riuscita: non la chiudo.', 'La persona liberi spazio nel browser o esporti la città in un file, poi riprova.'); }, open = async f => { await keep(); const g = await f(); if (!g) throw new this.M.ApiError('busy', 'Il gioco sta già aprendo una città.', 'Riprova tra qualche secondo.'); return g; };
     return {
-      kind: 'pagina', newGame: ({ editor, ...o }) => open(() => app.start(o, { tutorial: false, editor })), load: async id => { const r = await getSave(id); return r ? open(() => app.load(r.data)) : null; }, found: () => app.found(),
+      kind: 'pagina', region: () => { const g = app.gulf; return g && !app.visiting ? { view: g.view, me: g.me, online: g.client.online, link: g.client.link, drives: g.drives, run: op => g.client.op(op) } : null; }, newGame: ({ editor, ...o }) => open(() => app.start(o, { tutorial: false, editor })), load: async id => { const r = await getSave(id); return r ? open(() => app.load(r.data)) : null; }, found: () => app.found(),
       // names given from outside live apart from the person's own copies, and can never replace them
       save: async (id = this.M.slug(app.game.state.name)) => { id = id.startsWith(SAFE) ? id : (SAFE + id).slice(0, 60); const old = (await listSaves()).filter(r => r.id.startsWith(SAFE)); if (old.length >= 10 && !old.some(r => r.id === id)) throw new this.M.ApiError('busy', 'Ci sono già dieci salvataggi fatti da fuori.', 'Riusa uno dei nomi in saves, oppure chiedi alla persona di toglierne qualcuno.'); app.notch(); const r = await putSave(id, app.game.save(), await app.thumb()); app.windows.refresh('saves'); return { id: r.id }; },
       saves: async () => (await listSaves()).map(r => ({ id: r.id, saved_at: new Date(r.saved).toISOString(), automatic: !!r.auto, ...r.meta, month: r.meta.month + 1 })),

@@ -8,6 +8,7 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
+    "region": "node server/index.mjs",
     "test": "vitest run"
   },
   "dependencies": {

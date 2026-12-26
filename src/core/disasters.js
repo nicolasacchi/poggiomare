@@ -2,6 +2,7 @@
 // Everything is plain serialisable data and every random draw comes from game.rng, so a loaded game continues identically.
 import { HAZ, NET, WATER, DIRS, DIFFICULTY } from './constants.js';
 import { DISASTERS, ORDINANCES, buildingDef } from './catalog.js';
+import { crewsAway } from './region.js';
 import { Draft, reshape, tileCorners, neighbours, spanOf } from './terrain.js';
 import { applyDraft } from './commands.js';
 import { florins } from './sim/util.js';
@@ -21,7 +22,9 @@ export class Disasters {
   get n() { return this.w.size; }
 
   // ---------------------------------------------------------------- units
-  capacity(kind) {
+  /** Units of the town, plus those lent by the other cities of the region or minus those away to help them. */
+  capacity(kind) { const own = this.crews(kind), away = crewsAway(this.s, kind); return away ? Math.max(0, own + away) : own; }
+  crews(kind) {
     const s = this.s, f = k => ((s.strikes?.[k] || 0) > 0 ? 0 : clamp((s.funding?.[k] ?? 100) / 100, 0, 1.2));
     const seen = { s_police: 0, s_fire: 0, s_hospital: 0, s_clinic: 0 }, count = t => seen[t]; let rooms = 0;
     for (const b of this.w.buildings.values()) if (b.type[0] === 's' && seen[b.type] !== undefined && !b.abandoned) seen[b.type]++; else if (b.type === 'hw_soccorso') rooms = 1;

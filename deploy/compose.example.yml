@@ -1,0 +1,30 @@
+# Example: the game behind Traefik and Authelia. Change the host name, and put the secret in a file named .env beside this one:
+#   REGION_PROXY_SECRET=...   made with: openssl rand -hex 32
+services:
+  poggiomare:
+    image: poggiomare:latest
+    build: ..
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 64
+    stop_grace_period: 10s
+    environment:
+      REGION_AUTH: proxy
+      REGION_ORIGIN: https://gioco.example.org
+      REGION_PROXY_SECRET: ${REGION_PROXY_SECRET:?manca il segreto}
+    volumes: [poggiomare:/data]
+    networks: [proxy] # no published port: only the proxy reaches it
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.poggiomare.rule: Host(`gioco.example.org`)
+      traefik.http.routers.poggiomare.entrypoints: websecure
+      traefik.http.routers.poggiomare.tls.certresolver: letsencrypt
+      # first who you are, then the secret: in this order the login service never receives the secret
+      traefik.http.routers.poggiomare.middlewares: authelia@docker,poggiomare-secret
+      traefik.http.middlewares.poggiomare-secret.headers.customrequestheaders.X-Region-Proxy: ${REGION_PROXY_SECRET:?manca il segreto}
+      traefik.http.services.poggiomare.loadbalancer.server.port: "8080"
+volumes: { poggiomare: {} }
+networks: { proxy: { external: true } }

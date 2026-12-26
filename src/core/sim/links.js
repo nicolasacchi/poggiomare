@@ -1,6 +1,7 @@
 // Ways out of town. A street or a line at the border opens trade only if it leads somewhere: a street to buildings, a line to a station.
 import { NET } from '../constants.js';
 import { edgeConnections } from '../networks.js';
+import { meetLinks } from '../region.js';
 
 const WAYS = { road: NET.ROAD | NET.HIGHWAY | NET.RAMP, rail: NET.RAIL }, REACH = 3;
 
@@ -24,12 +25,11 @@ function serves(sim, kind, from) {
 }
 /** Refreshes neighbours' links (`road`, `rail`: something reaches the border; `trade`: it also leads somewhere) and the border tiles the networks use. Returns how many neighbours trade by land. */
 export function findLinks(sim) {
-  let count = 0;
   edgeConnections(sim.world).forEach((e, s) => {
     const L = sim.state.neighbors[s].links;
     for (const k of ['road', 'rail', 'wire', 'pipe']) { const at = !e[k] ? -1 : WAYS[k] ? serves(sim, k, e.tiles[k]) : e.tiles[k][0]; L[k] = e[k]; sim.linkTile[k][s] = at; }
     L.trade = { road: sim.linkTile.road[s] >= 0, rail: sim.linkTile.rail[s] >= 0 };
-    if (L.trade.road || L.trade.rail) count++;
   });
-  return count;
+  meetLinks(sim); // a real city must have come to the border too
+  return sim.state.neighbors.filter(({ links: { trade } }) => trade.road || trade.rail).length;
 }

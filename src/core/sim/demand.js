@@ -2,6 +2,7 @@
 import { INDUSTRY_SECTORS, DIFFICULTY, NEUTRAL_TAX } from '../constants.js';
 import { defOf, capacityOf } from './shared.js';
 import { industryClimate } from './industry.js';
+import { outletOf, handsAcross } from '../region.js';
 import { clamp, clamp01, lerp, curve } from './util.js';
 
 export function* demandTask(sim) {
@@ -29,7 +30,7 @@ export function* demandTask(sim) {
   const pop = homes, W = pop * sim.workShare, D = DIFFICULTY[state.difficulty].demand, links = sim.linkCount;
   sim.cultureReach = culture * 14000 / Math.max(5000, pop);
   sim.abandonRate = grown ? abandoned / grown : 0;
-  const ext = state.neighbors.reduce((a, nb) => a + (nb.links.trade?.road || nb.links.trade?.rail ? Math.min(nb.population * 0.05, 2500) : 0), 0);
+  const ext = state.neighbors.reduce((a, nb, s) => a + (nb.links.trade?.road || nb.links.trade?.rail ? outletOf(state, s, 2500) : 0), 0);
   // --- ceilings the player lifts with leisure, docks, runways and roads out of town
   leisure *= sim.eff.parks;
   const limitR = 9000 + leisure * 1.15, limitC = 3200 + links * 3500 + sim.airPower * 420 + leisure * 0.08, limitI = 4200 + links * 4200 + sim.portPower * 380;
@@ -61,7 +62,7 @@ export function* demandTask(sim) {
   const vacant = (v, have) => clamp(((have > 0 ? v / have : 0) - 0.2) * 3, 0, 1.4) * clamp01(pop / 1500);
   const cool = (v, k) => v > -0.1 ? Math.max(-0.1, v - k) : v;                    // it stops newcomers, it does not close who is there
   // and when the whole city already has more open posts than people looking for one, a new firm would only steal hands from the others
-  const lack = clamp01((vacC + vacI - W * (state.unemployment * 0.015 + 0.04)) / (W * 0.06 + 100)) * clamp01(pop / 1500);
+  const lack = clamp01((vacC + vacI - W * (state.unemployment * 0.015 + 0.04) - handsAcross(state)) / (W * 0.06 + 100)) * clamp01(pop / 1500);
   C = cool(C, vacant(vacC + shutC, capC + shutC) + lack * 0.25); I = cool(I, vacant(vacI + shutI, capI + shutI) + lack * 0.5);
   const push = v => v > 0 ? v * D : v / D;
   sim.pull = { R, C, I };                                                        // before ceilings and rounding, for checks and explanations

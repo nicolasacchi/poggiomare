@@ -2,6 +2,8 @@
 import { h, add, focusables, isPhone, clamp, nextId } from './dom.js';
 import { icon } from './icons.js';
 const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.childNodes].every((n, i) => n.isEqualNode(b.childNodes[i])) && (q => [...a.querySelectorAll('input')].every((n, i) => n.value === q[i].value && n.checked === q[i].checked))(b.querySelectorAll('input'));
+/** What a guest may open in the town of somebody else: only what is read. */
+const FOR_GUESTS = new Set(['query', 'gulf', 'help', 'settings', 'datamap', 'stats', 'graphs', 'population', 'approval', 'education', 'industry']);
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
@@ -13,6 +15,7 @@ export class Windows {
   toggle(id, arg) { return this.open.has(id) && !arg ? this.close(id) : this.show(id, arg); }
   /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
   show(id, arg, inline) {
+    if (this.app.visiting && !inline && !FOR_GUESTS.has(id)) { this.app.guest(); return null; }
     const def = inline || this.defs.get(id); if (!def) { if (!this.loaded) this.load().then(() => { this.loaded = true; if (this.defs.has(id)) this.show(id, arg); }, () => {}); return null; }
     if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.untuck(w); this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);

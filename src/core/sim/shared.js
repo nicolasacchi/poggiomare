@@ -2,6 +2,7 @@
 import { buildingDef, GROW, ORDINANCES } from '../catalog.js';
 import { NET } from '../constants.js';
 import { clamp } from './util.js';
+import { addRegionFx } from '../region.js';
 
 const cache = new Map();
 // The same fields in the same order for every type: the daily loops read them hundreds of thousands of times.
@@ -32,6 +33,7 @@ export function ordinanceFx(state, out = {}, world = null) {
   if (world) for (const b of world.buildings.values()) { const d = defOf(b.type); if (d?.fx && !b.abandoned && (d.power >= 0 || b.powered)) for (const k in d.fx) out[k] = (out[k] || 0) + d.fx[k]; }
   for (const k in state.modern?.fx) out[k] = (out[k] || 0) + state.modern.fx[k];
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) for (const k in o.fx) out[k] = (out[k] || 0) + o.fx[k];
+  addRegionFx(state, out);
   return out;
 }
 export const isPlant = d => d.cat === 'power' || (d.cat === 'waste' && d.power > 0);

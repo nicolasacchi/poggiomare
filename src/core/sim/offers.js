@@ -5,6 +5,7 @@ import { SECTOR_NAMES } from './state.js';
 import { SECTOR_INFO } from './industry.js';
 import { dealQuote, signDeal, rescueTerms, acceptRescue } from './economy.js';
 import { clamp, florins, fmt } from './util.js';
+import { realSide } from '../region.js';
 
 const spot = (sim, sector) => { const l = sim.tmpList; l.length = 0; for (const b of sim.world.buildings.values()) if (defOf(b.type)?.sector === sector && !b.abandoned) l.push(b); return l.length ? sim.rng.pick(l) : null; };
 const count = (sim, type) => { let c = 0; for (const b of sim.world.buildings.values()) if (b.type === type) c++; return c; };
@@ -58,8 +59,8 @@ const KINDS = {
     yes(sim, o) { if (sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('living', o.data.cost); sim.goodwill += 7; }, no(sim) { sim.goodwill -= 4; },
   },
   gulf: {
-    weight: 3, make(sim) { const s = sim.state, inc = sim.lastIncome || 0, near = s.neighbors.map((nb, k) => k).filter(k => s.neighbors[k].population < 200000 && (s.neighbors[k].links.trade?.road || s.neighbors[k].links.trade?.rail)); if (!near.length || s.population < 3000 || s.funds < inc * 2 || s.funds < 15000) return null; const side = sim.rng.pick(near), nb = s.neighbors[side], cost = Math.round(inc * 0.25 / 50) * 50; return { title: `${nb.name} chiede una mano`, text: `Per rifare scuole e acquedotto servono ${florins(cost)}. Un vicino che cresce compra di più, vende di più e dà lavoro a chi abita qui: in pochi anni avrebbe un dodicesimo di abitanti in più.`, data: { side, cost } }; },
-    yes(sim, o) { const nb = sim.state.neighbors[o.data.side]; if (!nb) return { ok: false, error: 'La proposta non è più valida.' }; if (!sim.state.sandbox && sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('admin', o.data.cost); nb.population = Math.round(nb.population * 1.085); sim.goodwill += 1; },
+    weight: 3, make(sim) { const s = sim.state, inc = sim.lastIncome || 0, near = s.neighbors.map((nb, k) => k).filter(k => !realSide(s, k) && s.neighbors[k].population < 200000 && (s.neighbors[k].links.trade?.road || s.neighbors[k].links.trade?.rail)); if (!near.length || s.population < 3000 || s.funds < inc * 2 || s.funds < 15000) return null; const side = sim.rng.pick(near), nb = s.neighbors[side], cost = Math.round(inc * 0.25 / 50) * 50; return { title: `${nb.name} chiede una mano`, text: `Per rifare scuole e acquedotto servono ${florins(cost)}. Un vicino che cresce compra di più, vende di più e dà lavoro a chi abita qui: in pochi anni avrebbe un dodicesimo di abitanti in più.`, data: { side, cost } }; },
+    yes(sim, o) { const nb = sim.state.neighbors[o.data.side]; if (!nb || realSide(sim.state, o.data.side)) return { ok: false, error: 'La proposta non è più valida.' }; if (!sim.state.sandbox && sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('admin', o.data.cost); nb.population = Math.round(nb.population * 1.085); sim.goodwill += 1; },
   },
   // --- the second half of the twenty-first century and after: other things are asked of a town, and each has its price
   eyes: {

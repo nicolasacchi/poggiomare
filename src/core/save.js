@@ -10,6 +10,7 @@ import { PACES } from './great.js';
 import { QUALITY, LEVELS } from './honours.js';
 import { createInitialState } from './sim/index.js';
 import { METRICS } from './scenarios.js';
+import { cleanRegionState, cleanDeal } from './region.js';
 
 export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 2;
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
@@ -78,10 +79,11 @@ function tidy(s, fresh) {
   keep('pledges', q => num(q, 'due') && (q.kind === 'build' ? num(q, 'x', 'y', 'r') && str(q, 'type') && !!buildingDef(q.type)?.w : num(q, 'trees', 'gain', 'left')), 40);
   keep('news', q => str(q, 'headline') && (q.body === undefined || str(q, 'body')) && q.date && num(q.date, 'year', 'month', 'day') && at(q), 200);
   for (const k of ['achievements', 'unlocked']) s[k] = s[k].filter(q => typeof q === 'string' || (q && typeof q === 'object' && typeof q.id === 'string')).slice(0, 500);
+  const known = cleanRegionState(s);
   s.neighbors = fresh.neighbors.map((f, i) => {
     const q = s.neighbors[i], r = q && typeof q === 'object' && !Array.isArray(q) ? conform(q, f) : plain(f);
-    r.side = f.side; r.name = cleanText(r.name, 40) || f.name; within(r, 'population', 0, 1e9, f.population);
-    r.deals = r.deals.filter(d => d && typeof d === 'object' && ['power', 'water', 'waste'].includes(d.kind) && ['buy', 'sell'].includes(d.dir) && num(d, 'amount', 'price', 'months') && d.amount >= 0).slice(0, 12);
+    r.side = f.side; r.name = (known && cleanText(r.name, 40)) || f.name; if (!s.region?.sides[i]) delete r.links.own; within(r, 'population', 0, 1e9, f.population);
+    r.deals = r.deals.filter(d => d && typeof d === 'object' && ['power', 'water', 'waste'].includes(d.kind) && ['buy', 'sell'].includes(d.dir) && num(d, 'amount', 'price', 'months') && d.amount >= 0 && cleanDeal(s, i, d)).slice(0, 12);
     return r;
   });
   for (const k in s.history) s.history[k] = Array.isArray(s.history[k]) ? s.history[k].map(v => (Number.isFinite(v) ? v : 0)).slice(-1200) : [];

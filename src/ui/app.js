@@ -18,9 +18,11 @@ import { setColourSafe, tintLayer, ZONE_COL } from './mapdraw.js';
 /** Who goes first to each kind of trouble. The drawer still offers the others. */
 export const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const HOURS = { auto: null, day: 13, sunset: 18.6, night: 22.5 };
+/** Nothing can change the town of another mayor, not even by mistake: every door of the engine that builds, pays or signs answers no. Its date stands still while its streets move. */
+export function lookOnly(g) { const no = { ok: false, cost: 0, changed: 0, error: 'Sei in visita: qui puoi guardare, non cambiare.' }; g.refreshUtilities?.(); g.state.speed = 1; for (const k of ['exec', 'setTax', 'setFunding', 'setOrdinance', 'takeLoan', 'repayLoan', 'answerOffer', 'chooseHonour', 'chooseWork', 'setWorkPace', 'triggerDisaster', 'setSpeed', 'update', 'runDays', 'setSeaLevel', 'regenerate', 'found']) if (typeof g[k] === 'function') g[k] = () => no; g.undo = g.canUndo = () => false; return g; }
 export class App {
   constructor() {
-    this.canvas = document.getElementById('gl'); this.ui = document.getElementById('ui'); this.subs = new Map(); this.settings = loadSettings(); this.game = this.view = this.tool = null; this.playing = this.editing = this.panMode = this.underground = this.photo = false; this.overlay = 'none';
+    this.canvas = document.getElementById('gl'); this.ui = document.getElementById('ui'); this.subs = new Map(); this.settings = loadSettings(); this.game = this.view = this.tool = this.visiting = null; this.playing = this.editing = this.panMode = this.underground = this.photo = false; this.overlay = 'none';
     this.audio = new AudioEngine(this.settings); this.windows = new Windows(this.ui, this); this.hud = new Hud(this); this.palette = new Palette(this); this.input = new Input(this, this.canvas); this.tutorial = new Tutorial(this); this.title = new Title(this); this.loader = new Loader(this); this.windows.loader = () => import('./panels/index.js').then(m => m.registerPanels(this)); this.applySettings(false);
     this.last = performance.now(); this.t = { hud: 0, map: 0, slow: 0 }; addEventListener('resize', () => this.view?.resize()); addEventListener('orientationchange', () => setTimeout(() => this.view?.resize(), 250));
     const first = () => this.audio.start(); addEventListener('pointerdown', first, { capture: true }); addEventListener('keydown', first, { capture: true });
@@ -31,7 +33,7 @@ export class App {
   /** Rules and renderer, fetched once. Rejects with a visible message when the files cannot be reached. */
   engine() { return this.loading ||= import('./engine.js').then(m => { this.E = m; return m; }).catch(e => { this.loading = null; console.warn('motore non caricato', e); this.toast({ text: 'Il gioco non si è caricato: controlla la connessione e riprova.', tone: 'bad' }); throw e; }); }
   preload() { const go = () => { this.windows.load().catch(() => {}); this.engine().catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 500); }
-  leave() { if (this.playing && !this.editing && this.game) this.autosave(true); }
+  leave() { if (this.playing && !this.editing && !this.visiting && this.game) this.autosave(true); }
   on(ev, fn) { if (!this.subs.has(ev)) this.subs.set(ev, new Set()); this.subs.get(ev).add(fn); return () => this.subs.get(ev).delete(fn); }
   emit(ev, p) { for (const f of [...(this.subs.get(ev) || [])]) f(p); }
   setPlaying(v) { this.playing = v; this.hud.visible(v); this.palette.visible(v); if (!v) this.tutorial.stop(false); }
@@ -45,17 +47,26 @@ export class App {
       const v = this.view; v.onProgress = (p, t) => L.set(0.4 + 0.6 * p, t); while (v.job && !v.lost) { v.update(16); await painted(); } v.onProgress = null; await L.step(1); hold(true); this.hud.paint(); this.last = performance.now(); L.close(); after?.(g); return g;
     } catch (e) { if (this.game && was) hold(true); else { this.setPlaying(false); this.title.show(); } throw e; } finally { this.opening = false; L.close(); }
   }
-  attach(game, { editing = false, tutorial = false } = {}) {
-    this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.game = window.__game = game; this.editing = editing; document.body.classList.toggle('editing', editing); this.input.reset(); this.setPhoto(false); this.tool = null; this.overlay = 'none'; this.hud.fresh(); this.notes = null; this.lastNews = -Infinity; this.lastThumb = ''; this.autoSlot = undefined; this.saveFailed = false; game.state.cityId ||= Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  attach(game, { editing = false, tutorial = false, visit = null } = {}) {
+    this.visiting = visit; document.body.classList.toggle('visiting', !!visit); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.game = window.__game = game; this.editing = editing; document.body.classList.toggle('editing', editing); this.input.reset(); this.setPhoto(false); this.tool = null; this.overlay = 'none'; this.hud.fresh(); this.notes = null; this.lastNews = -Infinity; this.lastThumb = ''; this.autoSlot = undefined; this.saveFailed = false; if (!visit) game.state.cityId ||= Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
     if (!this.view) { this.view = new this.E.View(this.canvas, game, { quality: this.settings.quality, reducedMotion: this.settings.reducedMotion }); window.__view = this.view; this.view.resize(); } else this.view.setGame(game); tintLayer(this.view.maps);
-    this.view.setOverlay('none'); this.setUnderground(false); this.applySettings(false); this.title.hide(); this.setPlaying(true); this.listen(game); this.palette.close(); this.hud.update(); this.last = performance.now(); this.canvas.focus({ preventScroll: true });
+    this.view.setOverlay('none'); this.setUnderground(false); this.applySettings(false); this.title.hide(); this.setPlaying(true); if (visit) this.palette.visible(false); else this.listen(game); this.palette.close(); this.hud.update(); this.last = performance.now(); this.canvas.focus({ preventScroll: true });
     if (editing) this.startEditor(); else { this.editorBar?.remove(); if (tutorial && !this.settings.tutorialDone) this.guide(); } this.emit('game', game);
   }
   /** The clock waits while a newcomer learns to build. */
   guide() { this.game.setSpeed(0); this.tutorial.start(); this.hud.update(); }
+  /** Another mayor's town, from a published copy: to look at, never to keep. The own town waits in memory, already put away, and comes back as it was. meta: {region, city, name, mayor}. */
+  async visit(data, meta) {
+    const own = this.playing && !this.editing && !this.visiting ? this.game : this.visiting?.own || null; if (own && !this.visiting) { this.held = 0; own.setSpeed(0); this.notch(); if (!(await this.putAway())) return null; }
+    return this.begin(meta.name, E => { const g = E.Game.load(data); lookOnly(g); return g; }, { visit: { ...meta, own }, wait: 'Apro la copia pubblicata' }, g => { this.lookAgain(g.state.camera); this.emit('visit', this.visiting); });
+  }
+  /** Back to the own town, or to the title when there was none. */
+  async endVisit() { const own = this.visiting?.own; if (!this.visiting) return null; if (!own) { await this.toTitle(true); return null; } return this.begin(own.state.name, () => own, { wait: 'Torno in municipio' }, g => { this.lookAgain(g.state.camera); this.toast({ slot: 'clock', text: `Di nuovo a ${g.state.name}. Il calendario è fermo.`, tone: 'good', action: 'Avvia', onAction: () => this.setSpeed(1), ms: 9000 }); }); }
+  /** True, and says so, when what is asked cannot be done in the town of somebody else. */
+  guest() { if (!this.visiting) return this.gulf?.parkedNote() || false; this.toast({ slot: 'guest', text: 'Sei in visita: qui puoi guardare, non cambiare.', tone: 'info', action: 'Torna alla tua città', onAction: () => this.endVisit() }); return true; }
   start(opts, { editor = false, tutorial = true, prepare } = {}) { return this.begin(opts.name || 'Nuova città', async E => { const g = E.Game.create(editor ? { ...opts, settle: false } : opts); g.pendingEra = editor && opts.settle !== false ? opts.era : null; g.state.settings.disasters = this.settings.disasters; await prepare?.(g); return g; }, { editing: editor, tutorial }, () => { if (!editor && opts.scenario) this.windows.show('scenario'); }); }
   load(data) {
-    return this.begin(cleanText(data?.state?.name, 32) || 'Città salvata', E => { const g = E.Game.load(data); g.state.settings ||= {}; g.setSpeed(0); return g; }, { wait: 'Rileggo i registri' }, g => { this.lookAgain(g.state.camera); if (g.state.over) this.overNote(); else this.toast({ slot: 'clock', text: `Bentornato a ${g.state.name}. Il calendario è fermo.`, tone: 'good', action: 'Avvia', onAction: () => this.setSpeed(1), ms: 9000 }); });
+    return this.begin(cleanText(data?.state?.name, 32) || 'Città salvata', E => { const g = E.Game.load(data); g.state.settings ||= {}; g.setSpeed(0); return g; }, { wait: 'Rileggo i registri' }, g => { this.lookAgain(g.state.camera); if (g.state.over) this.overNote(); else if (!this.gulf?.parked) this.toast({ slot: 'clock', text: `Bentornato a ${g.state.name}. Il calendario è fermo.`, tone: 'good', action: 'Avvia', onAction: () => this.setSpeed(1), ms: 9000 }); });
   }
   /** The point of view travels with the city. */
   notch() { const q = this.view?.rig?.goal, r = v => Math.round(v * 100) / 100; if (q && this.game && [q.x, q.z, q.d, q.yaw, q.pitch].every(Number.isFinite)) this.game.state.camera = { x: r(q.x), y: r(q.z), d: r(q.d), yaw: r(q.yaw), pitch: r(q.pitch) }; }
@@ -64,12 +75,12 @@ export class App {
     const g = this.game, w = g.world, land = () => { let n = 0; for (const v of w.water) if (!v) n++; note.textContent = `Terraferma ${Math.round(n / w.water.length * 100)}%. Tutto è gratuito finché non fondi la città.`; }, note = h('small'), sea = slider({ label: 'Livello del mare', min: 0, max: 12, value: w.seaLevel, onChange: v => { g.setSeaLevel(v); land(); this.hud.paint(); } }); g.setEditor(true); this.editorBar?.remove();
     this.editorBar = h('div', { id: 'editorbar', class: 'paper' }, h('div', { class: 'ed-txt' }, h('b', null, 'Modella il terreno'), note), sea, h('button', { type: 'button', class: 'btn', onclick: () => { g.regenerate({}, randomSeed()); sea.set(w.seaLevel); land(); this.hud.paint(); } }, 'Rigenera'), h('button', { type: 'button', class: 'btn', onclick: () => this.toTitle(true) }, 'Esci'), h('button', { type: 'button', class: 'btn btn-main', onclick: () => this.found() }, 'Fonda la città')); land(); this.ui.append(this.editorBar); this.palette.visible(true); this.setTool('raise'); if (!isPhone()) this.palette.show('terrain');
   }
-  found() { const g = this.game; g.found(); this.editorBar.remove(); this.editing = false; document.body.classList.remove('editing'); this.setTool(null); this.palette.close(); this.palette.visible(true); g.setSpeed(1); this.hud.update(); this.audio.play('fanfare'); this.toast({ text: `${g.state.name} è fondata. Buon lavoro!`, tone: 'good' }); if (!this.settings.tutorialDone) this.guide(); this.windows.refresh('live'); }
+  found() { const g = this.game; setTimeout(() => this.emit('founded', g), 0); g.found(); this.editorBar.remove(); this.editing = false; document.body.classList.remove('editing'); this.setTool(null); this.palette.close(); this.palette.visible(true); g.setSpeed(1); this.hud.update(); this.audio.play('fanfare'); this.toast({ text: `${g.state.name} è fondata. Buon lavoro!`, tone: 'good' }); if (!this.settings.tutorialDone) this.guide(); this.windows.refresh('live'); }
   /** A copy before this town leaves the screen. False when there is no copy and the player would rather stay. */
   async putAway() { return (await this.autosave()) || this.windows.confirm({ title: 'La copia non è riuscita', text: 'Il browser non ha potuto conservare questa città: se vai avanti, ciò che non hai già salvato va perso. Puoi restare ed esportarla in un file.', ok: 'Vai avanti lo stesso', cancel: 'Resta qui', danger: true }); }
   async toTitle(force) {
-    if (!force && this.playing && !this.editing) { const ok = await this.windows.confirm({ title: 'Tornare al titolo?', text: 'Salvo prima una copia automatica della città.', ok: 'Salva ed esci', cancel: 'Resta qui' }); if (!ok) return; if (!(await this.putAway())) return; }
-    this.setPhoto(false); this.game?.setSpeed(0); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.editorBar?.remove(); this.editing = false; document.body.classList.remove('editing'); this.input.reset(); this.setPlaying(false); this.title.show();
+    if (!force && this.playing && !this.editing && !this.visiting) { const ok = await this.windows.confirm({ title: 'Tornare al titolo?', text: 'Salvo prima una copia automatica della città.', ok: 'Salva ed esci', cancel: 'Resta qui' }); if (!ok) return; if (!(await this.putAway())) return; }
+    this.setPhoto(false); this.game?.setSpeed(0); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.editorBar?.remove(); this.editing = false; this.visiting = null; document.body.classList.remove('editing', 'visiting'); this.input.reset(); this.setPlaying(false); this.title.show(); this.emit('title');
   }
   listen(g) {
     const on = (e, f) => this.off.push(g.on(e, f)), T = (kind, t) => this.notice(kind, t);
@@ -101,7 +112,7 @@ export class App {
 
   // ---- commands
   setTool(id) {
-    if (this.held && !/^dispatch_/.test(id || '')) this.release();
+    if (id && id !== 'query' && this.guest()) return; if (this.held && !/^dispatch_/.test(id || '')) this.release();
     const t = id ? TOOLS[id] : null; if (t) this.windows.dropTucked(); if (t && t.id !== 'query' && this.game.state.over) return this.overNote(); if (t && !this.editing) { const lock = lockReason(t, this.game); if (lock) { this.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); return; } }
     if (t?.id === 'rubble') { this.clearRubble(); return; }
     this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query') this.prevTool = this.tool; this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } this.input.turn = null; if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
@@ -109,19 +120,22 @@ export class App {
   heaps() { let n = 0; for (const v of this.game.world.hazard) if (v === HAZ.RUBBLE) n++; return n; }
   /** Every heap in town at once: there is nothing to aim at, so it asks and does. */
   async clearRubble() {
+    if (this.guest()) return false;
     const n = this.heaps(), cmd = { tool: 'rubble', x0: 0, y0: 0 }; if (!n) { this.toast({ text: 'In città non ci sono macerie.', tone: 'info' }); return false; }
     const p = this.game.preview(cmd); if (p.ok && !(await this.windows.confirm({ title: 'Sgomberare tutte le macerie?', icon: 'pick', text: `${fmt(n)} caselle, ${money(p.cost)} in tutto. Le zone restano: chi abitava lì può ricostruire.`, ok: 'Sgombera', cancel: 'Non ora' }))) return false;
     this.palette.close(); return this.run(cmd);
   }
   async commit(cmd) {
+    if (this.guest()) return false;
     const t = TOOLS[cmd.tool]; if (t.id === 'sign') { const old = this.game.world.signs.find(q => q.x === cmd.x0 && q.y === cmd.y0), text = await this.windows.confirm({ title: old ? 'Modifica il cartello' : 'Nuovo cartello', icon: 'sign', ok: 'Pianta', input: { label: 'Testo del cartello', value: old?.text, max: 40, placeholder: 'Per esempio: Belvedere' }, text: 'Lascia vuoto per rimuoverlo.' }); if (text == null) return false; cmd.text = cleanText(text, 40); }
     return this.run(cmd);
   }
   run(cmd) {
+    if (this.guest()) return false;
     const t = TOOLS[cmd.tool], r = this.game.exec(cmd); if (!r.ok) { this.audio.play('error'); this.toast({ text: r.error || 'Qui non si può costruire.', tone: 'warn' }); return false; }
     this.audio.play(soundForTool(t)); this.emit('exec', { tool: t, cmd, result: r }); if (t.group === 'emergency') this.release(); this.hud.update(); if (t.building && this.palette.open) this.palette.render(); if (t.building && BUILDINGS[t.building].unique) { this.setTool(null); this.windows.refresh('works'); } this.hud.tools(); return true;
   }
-  undo() { const had = this.game.canUndo(), ok = this.game.undo(); this.audio.play(ok ? 'undo' : 'error'); if (ok || !had) this.toast({ text: ok ? 'Ultima costruzione annullata e rimborsata.' : 'Niente da annullare: si può tornare indietro solo sulle costruzioni dell’ultimo mese.', tone: ok ? 'info' : 'warn' }); this.hud.update(); this.hud.tools(); return ok; }
+  undo() { if (this.guest()) return false; const had = this.game.canUndo(), ok = this.game.undo(); this.audio.play(ok ? 'undo' : 'error'); if (ok || !had) this.toast({ text: ok ? 'Ultima costruzione annullata e rimborsata.' : 'Niente da annullare: si può tornare indietro solo sulle costruzioni dell’ultimo mese.', tone: ok ? 'info' : 'warn' }); this.hud.update(); this.hud.tools(); return ok; }
   query(x, y) { this.windows.load().then(() => { if (!this.windows.open.has('query')) { const p = this.view.worldToScreen(x + 0.5, y + 0.5); if (!isPhone() && p.x < 460) this.windows.pos.set('query', { x: innerWidth - (this.palette.open ? 850 : 500), y: 104 }); else this.windows.pos.delete('query'); } this.windows.show('query', { x, y }); this.reveal(x, y); }); this.view.setCursor({ tiles: [{ x, y, ok: true }], ok: true, tool: 'query' }); this.emit('query'); }
   /** Slides the map just enough to keep a tile clear of the open sheet and of the top bars. Zoom does not change. */
   reveal(x, y) {
@@ -135,7 +149,7 @@ export class App {
   /** A data map asked for by a register: on a phone the register makes room. */
   map(id) { this.windows.tuck(); this.setOverlay(id); }
   jump(x, y) { this.windows.tuck(); this.view.focus(x + 0.5, y + 0.5, { animate: !this.settings.reducedMotion }); }
-  setSpeed(n) { this.held = 0; if (this.editing) return; if (n && this.game.state.over) return this.overNote(); if (n) this.lastSpeed = n; this.game.setSpeed(n); this.audio.play('tap'); this.hud.update(); this.emit('speed', n); }
+  setSpeed(n) { this.held = 0; if (this.editing || this.guest()) return; if (n && this.game.state.over) return this.overNote(); if (n) this.lastSpeed = n; this.game.setSpeed(n); this.audio.play('tap'); this.hud.update(); this.emit('speed', n); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }
   setUnderground(v) { this.underground = v; this.view?.setUnderground(v); this.hud.bUnder.setAttribute('aria-pressed', v); }
   setPanMode(v) { this.panMode = v; this.hud.bPan.setAttribute('aria-pressed', v); }
@@ -143,6 +157,7 @@ export class App {
     if (this.photo) { this.setPhoto(false); return true; } if (this.input.pending) { this.input.setPending(null); return true; } if (this.input.kc?.a) { this.input.kc.a = null; return true; } if (this.tool) { this.setTool(null); return true; } if (this.palette.open) { this.palette.close(); return true; } if (this.windows.closeTop()) return true; if (this.overlay !== 'none') { this.setOverlay('none'); return true; } if (this.underground) { this.setUnderground(false); return true; } return false;
   }
   shortcut(e) {
+    if (e.shiftKey && e.code === 'KeyG' && !this.editing) { this.windows.toggle('gulf'); return true; } if (this.visiting && !['KeyU', 'KeyI', 'KeyP', 'KeyM', 'KeyH', 'KeyG'].includes(e.code) && e.key !== '?') return false;
     if (/^Digit\d$/.test(e.code) && !this.editing) { const g = GROUPS[(+e.code[5] + 9) % 10]; if (g) this.palette.toggle(g.id); return true; } if (this.editing && !['BracketLeft', 'BracketRight'].includes(e.code)) return false;
     const st = this.game.state, W = w => () => this.windows.toggle(w), K = {
       Space: () => this.setSpeed(st.speed ? 0 : this.lastSpeed || 1), Comma: () => this.setSpeed(Math.max(0, st.speed - 1)), Period: () => this.setSpeed(Math.min(3, st.speed + 1)), KeyU: () => this.setUnderground(!this.underground), KeyZ: () => this.undo(), KeyX: () => this.setTool('bulldoze'), KeyI: () => this.setTool('query'), KeyP: () => this.setPhoto(true),
@@ -153,23 +168,23 @@ export class App {
 
   // ---- persistence
   thumb() { try { const src = this.view?.screenshot(); if (!src) return Promise.resolve(''); return new Promise(res => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 312; c.height = 198; const r = Math.max(312 / i.width, 198 / i.height); c.getContext('2d').drawImage(i, (312 - i.width * r) / 2, (198 - i.height * r) / 2, i.width * r, i.height * r); res(c.toDataURL('image/jpeg', 0.75)); }; i.onerror = () => res(''); i.src = src; }); } catch { return Promise.resolve(''); } }
-  async save(id = `c-${Date.now().toString(36)}`, auto = false) { try { this.notch(); const data = this.game.save(), rec = await putSave(id, data, await this.thumb(), auto); this.emit('saved', rec); return rec; } catch (e) { console.warn('salvataggio non riuscito', e); this.toast({ text: 'Salvataggio non riuscito: libera spazio o esporta la città in un file.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity() }); return null; } }
-  exportCity() { download(`${fileSlug(this.game.state.name)}-${this.game.state.year}.json`, wrapExport(this.game.save())); }
+  async save(id = `c-${Date.now().toString(36)}`, auto = false) { if (this.guest()) return null; try { this.notch(); const data = this.game.save(), rec = await putSave(id, data, await this.thumb(), auto); this.emit('saved', rec); return rec; } catch (e) { console.warn('salvataggio non riuscito', e); this.toast({ text: 'Salvataggio non riuscito: libera spazio o esporta la città in un file.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity() }); return null; } }
+  exportCity() { if (!this.guest()) download(`${fileSlug(this.game.state.name)}-${this.game.state.year}.json`, wrapExport(this.game.save())); }
   /** Text size asked by the player, held back over the map, where the bars would hide the town: sheets take the whole of it (--uiw). */
   fit() { const ph = isPhone(), k = this.scale = Math.min(this.settings.uiScale, ph ? 1.3 : Math.min(1.3, Math.max(1, innerWidth / 860))); document.body.classList.toggle('huge', this.settings.uiScale >= 1.5); this.ui.style.setProperty('--ui', this.scale); this.ui.style.setProperty('--uiw', this.settings.uiScale / this.scale); document.body.classList.toggle('tight', !ph && innerWidth / k <= 1120); }
   async quickSave() {
-    if (this.editing) return; const r = await this.save(`q-${cityKey(this.game.state)}`); if (!r) return; this.audio.play('coin'); this.windows.refresh('saves');
+    if (this.editing || this.guest()) return; const r = await this.save(`q-${cityKey(this.game.state)}`); if (!r) return; this.audio.play('coin'); this.windows.refresh('saves');
     if (await isPersistent()) { this.toast({ text: 'Città salvata.', tone: 'good' }); navigator.storage?.persist?.().catch(() => {}); } else this.toast({ text: 'Copia tenuta solo finché la pagina resta aperta: il browser non conserva dati.', tone: 'warn', action: 'Esporta', onAction: () => this.exportCity() });
   }
   /** Each city keeps its own copies: two alternating ones plus the one made on leaving. Other cities are never overwritten. */
-  autosave(quick) { if (this.saving) return this.saving; if (!this.game || this.game.state.over) return Promise.resolve(true); return this.saving = this.copy(quick).finally(() => { this.saving = null; }); }
+  autosave(quick) { if (this.saving) return this.saving; if (!this.game || this.game.state.over || this.visiting || this.gulf?.parked) return Promise.resolve(true); return this.saving = this.copy(quick).finally(() => { this.saving = null; }); }
   /** Tells whether the copy is safe: leaving a town asks first when it is not. */
   async copy(quick) {
     this.notch(); const g = this.game;
     try { const id = `auto-${cityKey(g.state)}-`; if (quick) await putSave(id + 'x', g.save(), this.lastThumb || '', true); else { this.lastThumb = await this.thumb(); await putSave(id + (this.autoSlot = (this.autoSlot ?? 1) ^ 1), g.save(), this.lastThumb, true); } for (const old of stale(await listSaves())) await deleteSave(old); this.saveFailed = false; return true; } catch (e) { console.warn('autosalvataggio non riuscito', e); if (!this.saveFailed) { this.saveFailed = true; this.toast({ text: 'Copia automatica non riuscita: memoria piena o negata.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity(), ms: 12000 }); } return false; }
   }
   setPhoto(v) {
-    if (v === this.photo) return; this.photo = v; document.body.classList.toggle('photo', v); this.photoEl?.remove(); if (!v) { this.applySettings(false); if (this.playing) this.game.setSpeed(this.photoSpeed); return; } this.photoSpeed = this.game.state.speed; this.windows.closeAll(); this.palette.close(); this.setTool(null); const b = (t, f, c = '') => h('button', { type: 'button', class: 'btn ' + c, onclick: f }, t); this.game.setSpeed(0);
+    if (v === this.photo) return; this.photo = v; document.body.classList.toggle('photo', v); this.photoEl?.remove(); if (!v) { this.applySettings(false); if (this.playing && !this.visiting) this.game.setSpeed(this.photoSpeed); return; } this.photoSpeed = this.game.state.speed; this.windows.closeAll(); this.palette.close(); this.setTool(null); if (this.visiting) this.photoSpeed = 1; const b = (t, f, c = '') => h('button', { type: 'button', class: 'btn ' + c, onclick: f }, t); if (!this.visiting) this.game.setSpeed(0);
     this.photoEl = h('div', { id: 'photo' }, h('div', { class: 'paper', role: 'toolbar', 'aria-label': 'Fotografia' }, b('Giorno', () => this.view.setTimeOfDay(13)), b('Tramonto', () => this.view.setTimeOfDay(18.6)), b('Notte', () => this.view.setTimeOfDay(22.5)), b('Scatta', () => { this.audio.play('shutter'); download(`${fileSlug(this.game.state.name)}-${this.game.state.year}.png`, this.view.screenshot()); this.toast({ text: 'Fotografia salvata tra i download.', tone: 'good' }); }, 'btn-main'), b('Fine', () => this.setPhoto(false)))); this.ui.append(this.photoEl); this.photoEl.querySelector('.btn-main').focus();
   }
 
@@ -184,7 +199,7 @@ export class App {
   hour() { const v = this.view; return HOURS[this.settings.dayNight] ?? v?.hour ?? v?.timeOfDay ?? 12; }
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const dt = Math.min(100, Math.max(0, now - this.last)); this.last = now; if (!this.playing) return;
-    this.input.frame(dt); if (!this.windows.modal || this.game.state.speed === 0) this.game.update(dt); this.view.update(dt); this.palette.frame(); const t = this.t;
+    this.input.frame(dt); if (!this.visiting && (!this.windows.modal || this.game.state.speed === 0)) this.game.update(dt); this.view.update(dt); this.palette.frame(); const t = this.t;
     if ((t.hud += dt) > 200) { t.hud = 0; this.hud.update(); } if ((t.map += dt) > 600) { t.map = 0; this.hud.paint(); } if ((t.slow += dt) > 1000) { t.slow = 0; this.audio.follow(this.game.state, this.hour()); this.windows.refresh('live'); this.tutorial.tick(); }
   }
 }

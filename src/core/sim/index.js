@@ -71,8 +71,8 @@ export class Sim {
   isHome(b) { const d = defOf(b.type); return !!d && (d.sector === 'R' || d.housing > 0); }
   /** The rule of the builder and of the traffic: a street within three tiles, and not one that passes overhead or below. */
   hasRoad(b) { return !!findRoadAccess(this.world, b.x, b.y, b.w, b.h, 3, NET.ROAD | NET.TRAM | NET.BIKE); }
-  dealFlow(kind, dir) { const f = this.flows[kind + dir] || (this.flows[kind + dir] = [0, 0, 0, 0]); for (let s = 0; s < 4; s++) { f[s] = 0; const nb = this.state.neighbors[s]; if (nb) for (const d of nb.deals) if (d.kind === kind && d.dir === dir) f[s] += d.amount; } return f; }
-  dealStatus(kind, dir, side, ok) { for (const d of this.state.neighbors[side].deals) if (d.kind === kind && d.dir === dir) d.ok = ok; }
+  dealFlow(kind, dir) { const f = this.flows[kind + dir] || (this.flows[kind + dir] = [0, 0, 0, 0]); for (let s = 0; s < 4; s++) { f[s] = 0; const nb = this.state.neighbors[s]; if (nb) for (const d of nb.deals) if (d.kind === kind && d.dir === dir && !d.cut) f[s] += d.amount; } return f; }
+  dealStatus(kind, dir, side, ok) { for (const d of this.state.neighbors[side].deals) if (d.kind === kind && d.dir === dir && !d.cut) d.ok = ok; }
   /** Fraction of earthquake damage avoided thanks to building rules (0..1). */
   quakeResistance() { return clamp01(-this.fx.quake || 0); }
   onDisaster(e) {

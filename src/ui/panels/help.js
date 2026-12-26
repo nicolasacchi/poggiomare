@@ -8,9 +8,9 @@ const KEYS = [
   ['Al tocco', [['Un dito', 'Usa lo strumento, o sposta la mappa se non ne hai uno'], ['Due dita', 'Sposta, avvicina, ruota'], ['Tocco', 'Ispeziona la casella'], ['Tieni premuto', 'Ispeziona, senza strumento in mano'], ['Tocco sull’area scelta', 'Conferma la costruzione'], ['Dito al bordo', 'La mappa scorre mentre disegni']]],
   ['Vista', [['W A S D', 'Sposta'], ['Q E', 'Ruota'], ['R F', 'Inclina'], ['Rotella', 'Avvicina'], ['Tasto destro', 'Trascina la mappa'], ['Alt + trascina', 'Orbita libera'], ['U', 'Sottosuolo'], ['P', 'Fotografia']]],
   ['Costruire', [['1 … 0', 'Cassetti degli strumenti'], ['← ↑ ↓ →', 'Cursore da tastiera, con Maiusc a passi di 5'], ['Invio', 'Fissa l’angolo, poi costruisce'], ['[ ]', 'Ampiezza del pennello'], ['V', 'Volta il lotto'], ['X', 'Demolisci'], ['I', 'Ispeziona'], ['Z', 'Annulla'], ['Esc', 'Posa lo strumento o chiude']]],
-  ['Tempo e registri', [['Spazio', 'Pausa'], [', .', 'Rallenta, accelera'], ['B', 'Bilancio'], ['T', 'Tasse'], ['M', 'Mappe'], ['Y', 'Città di oggi'], ['G', 'Grafici'], ['C', 'Consiglio'], ['N', 'Giornale'], ['O', 'Proposte'], ['K', 'Lodi'], ['J', 'Grandi opere'], ['L', 'Città salvate'], ['Ctrl S', 'Salvataggio rapido'], ['H', 'Questo manuale'], ['Tab', 'Passa da un comando all’altro']]],
+  ['Tempo e registri', [['Spazio', 'Pausa'], [', .', 'Rallenta, accelera'], ['B', 'Bilancio'], ['T', 'Tasse'], ['M', 'Mappe'], ['Y', 'Città di oggi'], ['G', 'Grafici'], ['C', 'Consiglio'], ['N', 'Giornale'], ['O', 'Proposte'], ['K', 'Lodi'], ['J', 'Grandi opere'], ['Maiusc G', 'Il golfo in rete'], ['L', 'Città salvate'], ['Ctrl S', 'Salvataggio rapido'], ['H', 'Questo manuale'], ['Tab', 'Passa da un comando all’altro']]],
 ];
-const WORDS = /^(Un dito|Due dita|Tocco|Tieni premuto|Tocco sull’area scelta|Dito al bordo|Rotella|Tasto destro|Alt \+ trascina|Spazio|Invio)$/;
+const WORDS = /^(Un dito|Due dita|Tocco|Tieni premuto|Tocco sull’area scelta|Dito al bordo|Rotella|Tasto destro|Alt \+ trascina|Spazio|Invio|Maiusc G)$/;
 export function help(app) {
   const W = app.windows, view = { tab: 'guide', q: '', topic: null, back: null };
   const link = l => btn(l.label, () => app.go(l), 'btn-link', { 'data-k': 'go-' + (l.tool || l.panel || l.overlay || l.group) });
