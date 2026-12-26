@@ -20,4 +20,5 @@ export default defineConfig({
   base: './',
   build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } } }, chunkSizeWarningLimit: 800 },
   plugins: [offlineList()],
+  test: { testTimeout: 30000, hookTimeout: 60000 }, // whole towns are simulated: on a busy machine the 5 s default is too short
 });

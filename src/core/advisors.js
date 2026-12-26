@@ -1,8 +1,8 @@
 // The five members of the council. Pure functions of the current state: they never invent a number.
 // portrait index follows src/ui/portraits.js: 0 accounts, 1 public works, 2 health and school, 3 land and environment, 4 safety.
 import { SECTOR_INFO } from './sim/industry.js';
-import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
-import { BUDGET_LINES } from './sim/economy.js';
+import { SECTOR_NAMES, DEPT_NAMES, DEPTS } from './sim/state.js';
+import { BUDGET_LINES, mandateLeft, waysOut } from './sim/economy.js';
 import { landfillMonths } from './sim/waste.js';
 import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
@@ -28,9 +28,11 @@ export function councilReport(game) {
   const spare = P.capacity - P.demand, income = sim.lastIncome || 0, expense = sim.lastExpense || 0, net = income - expense, debt = s.loans.reduce((a, l) => a + l.remaining, 0);
 
   // --- accounts
-  if (s.commissioner) say(conti, 10, 'bad', `Il commissario resta finché il saldo non torna positivo: oggi siamo a ${florins(s.funds)}.`, { panel: 'budget' });
-  else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed === 1 ? 'un mese' : `${s.monthsInRed} mesi`}. A ${DIFFICULTY[s.difficulty].patience[0]} arriva il commissario.`, { panel: 'budget' });
+  const left = mandateLeft(sim), ways = s.funds < 0 ? waysOut(sim) : [], out1 = ways.length ? ` ${cap(ways.join('; '))}.` : '';
+  if (s.commissioner) say(conti, 10, 'bad', `Il commissario resta finché il saldo non torna positivo: oggi siamo a ${florins(s.funds)}.${left === null || net > 0 ? '' : ` ${left <= 1 ? 'Il mandato finisce fra un mese' : `Il mandato finisce fra ${left} mesi`} se si continua a perdere.`}${out1}`, { panel: s.offers.some(o => o.kind === 'rescue') ? 'offers' : 'budget' });
+  else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed === 1 ? 'un mese' : `${s.monthsInRed} mesi`}. A ${DIFFICULTY[s.difficulty].patience[0]} arriva il commissario.${out1}`, { panel: 'budget' });
   if (net < 0 && pop > 100) { const [k, v] = worst(sim.proj.expense)[0] || []; const months = s.funds > 0 ? Math.floor(s.funds / (-net / 12)) : 0; say(conti, net < -income * 0.2 ? 8 : 6, 'bad', `Perdiamo ${florins(-net)} l'anno${s.funds > 0 ? ` ${months > 48 ? 'ma la cassa regge ancora per anni' : months < 2 ? 'e la cassa è quasi vuota' : `e la cassa dura circa ${months} mesi`}` : ''}.${k ? ` Voce più pesante: ${BUDGET_LINES.expense[k].toLowerCase()}, ${florins(v)}.` : ''}`, { panel: 'budget' }); }
+  const lean = DEPTS.filter(d => s.funding[d] < 90 && (sim.proj.expense[d] || 0) > 0); if (lean.length && !s.commissioner && s.funds > 0 && net > 0) say(conti, 4, 'neutral', `${lean.length === 1 ? 'Un settore lavora' : `${lean.length} settori lavorano`} ancora con i fondi ridotti: i conti di oggi permettono di rimetterli, un poco alla volta.`, { panel: 'budget' });
   if (s.taxes.R > 13) say(conti, 5, 'bad', `Le tasse sulle case ${at(s.taxes.R)}% frenano gli arrivi: sotto il 13% la domanda respira.`, { panel: 'budget' });
   else if (net < 0 && s.taxes.R <= NEUTRAL_TAX) say(conti, 4, 'neutral', `Un punto di tassa sulle case vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno.`, { panel: 'budget' });
   if (debt > 0) { const dear = s.loans.reduce((a, l) => l.rate > a.rate ? l : a, s.loans[0]); say(conti, s.funds > dear.remaining * 1.6 ? 5 : 1, 'neutral', s.funds > dear.remaining * 1.6 ? `Possiamo estinguere il prestito ${at(dear.rate)}%: mancano ${florins(dear.remaining)}.` : `Debito residuo ${florins(debt)}, credito ${s.creditRating}.`, { panel: 'loans' }); }
@@ -58,10 +60,11 @@ export function councilReport(game) {
 
   if (s.strikes.transport) say(opere, 9, 'bad', `Sciopero: ${DEPT_NAMES.transport.toLowerCase()}. I fondi sono ${at(s.funding.transport)}%.`, { panel: 'budget' });
 
-  // --- health and school
+  // --- health and school. Schools are sized on the whole town (catalog.js), but it is pupils who sit in them
+  const pupils = Math.max(1, s.ages.slice(1, 4).reduce((a, v) => a + v, 0));
   if (pop > 700) {
     if (A.health < 60) say(cura, 7, 'bad', S.healthCap <= 0 ? 'La città non ha un posto dove farsi curare.' : S.healthRatio < 0.95 ? `Le strutture curano ${fmt(S.healthCap)} persone su ${fmt(pop)}.` : 'I posti letto bastano, ma alcuni quartieri sono troppo lontani.', { overlay: 'health' });
-    if (S.schoolRatio < 0.9) say(cura, 6, 'bad', S.schoolCap <= 0 ? 'Senza una scuola l\'istruzione calerà a ogni generazione.' : `Le scuole servono ${fmt(S.schoolCap)} abitanti su ${fmt(pop)}.`, { overlay: 'education' });
+    if (S.schoolRatio < 0.9) say(cura, 6, 'bad', S.schoolCap <= 0 ? 'Senza una scuola l\'istruzione calerà a ogni generazione.' : `Nelle scuole c'è posto per ${fmt(S.schoolRatio * pupils)} ragazzi su ${fmt(pupils)}: servono altre aule${s.funding.school < 100 ? ', o fondi pieni a quelle aperte' : ''}.`, { overlay: 'education' });
     if (pop > 8000 && S.collegeRatio < 0.5) say(cura, 4, 'neutral', `Con istruzione media ${Math.round(s.eq)} i settori avanzati esitano: un'università cambierebbe le cose.`, { overlay: 'education' });
     if (pop > 5000 && sim.cultureReach < 0.4) say(cura, 3, 'neutral', 'Senza biblioteche e musei gli adulti dimenticano in fretta.', { overlay: 'education' });
     if (s.lifeExpectancy > 0) say(cura, 1, 'neutral', `Aspettativa di vita: ${Math.round(s.lifeExpectancy)} anni. Istruzione media: ${Math.round(s.eq)}.`, { panel: 'population' });

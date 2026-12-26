@@ -2,7 +2,7 @@
 // for a job through a layered graph (walking, road, highway, bus, tram, rail, metro, bike, ferry). The cheapest route
 // wins, so mode choice emerges from the network the player built. Vehicles met on the way become traffic.
 import { NET, UNDER } from '../constants.js';
-import { spanAt } from '../networks.js';
+import { spanAt, findRoadAccess } from '../networks.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
 import { clamp, clamp01, curve } from './util.js';
 
@@ -10,6 +10,7 @@ const WALK = 0, ROAD = 1, HWY = 2, BUS = 3, TRAM = 4, RAIL = 5, METRO = 6, BIKE 
 export const MODE_NAMES = ['walk', 'car', 'car', 'bus', 'tram', 'rail', 'metro', 'bike', 'ferry'];
 const MAXC = 900;            // cost budget of a trip; 10 units are one minute
 const POOL = 90000, MAX_SETTLED = 5000;
+const WEST = 1, EAST = 2, NORTH = 4, SOUTH = 8, SWAP = 16, RAMPS = 32, LINK = 64; // one byte for each tile of each layer, see lanes()
 const REACH = 3;             // tiles between a lot and its nearest street or stop
 const TRIPS_PER_DAY = 20, WORK_DAYS = 26;
 const CAP_ROAD = 950, CAP_HWY = 4200;
@@ -32,13 +33,15 @@ export class Traffic {
     this.axis = new Uint8Array(N);           // bridges and tunnels only join along their axis: 1 = east-west, 2 = north-south
     this.flow = new Float32Array(N); this.foot = new Float32Array(N); this.footfall = new Float32Array(N);
     this.key = new Int32Array(N * MODES); this.par = new Int32Array(N * MODES); this.g = 0;
+    this.lane = new Uint8Array(N * MODES);   // where one can go from here, worked out with the graph: directions, and changes of mode
     this.gate = new Uint8Array(N); this.stepCost = -1;
     this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(POOL); this.val = new Int32Array(POOL); this.top = 0;
     this.sign = new Uint16Array(N); this.stops = []; this.era = -1; // what the graph was built from
-    this.q = new Int32Array(N); this.free = new Uint8Array(N);
+    this.q = new Int32Array(N);
     this.origins = []; this.cum = []; 
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
+    this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; // every field from the start: the engine compiles search() once
     this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 };
   }
   resetStats() { this.stat = { trips: 0, cost: 0, isolated: 0, jobless: 0, external: 0, modes: new Float64Array(MODES) }; }
@@ -113,7 +116,25 @@ export class Traffic {
       }
       from = to; to = tail;
     }
+    for (let i = 0; i < N; i += 4096) { yield; this.lanes(i, Math.min(N, i + 4096)); }
     this.era = era;
+  }
+  // The moves open at every tile of every layer in one byte: the searches settle thousands of nodes for each trip and would
+  // otherwise read the masks and the axes of the four neighbours every time.
+  lanes(from, to) {
+    const { n, N, mask, board, axis, lane, link } = this, { net } = this.sim.world;
+    for (let t = from; t < to; t++) {
+      const k = mask[t], x = t % n, on = board[t], here = axis[t];
+      for (let m = 0; m < MODES; m++) {
+        const node = m * N + t, bit = 1 << m; if (!k && !link[t]) { lane[node] = 0; continue; }
+        const free = m >= METRO && m !== BIKE; let v = 0;                          // tunnels of the metro and ferries know no axis
+        if (free || here !== 2) { if (x > 0 && mask[t - 1] & bit && (free || axis[t - 1] !== 2)) v |= WEST; if (x < n - 1 && mask[t + 1] & bit && (free || axis[t + 1] !== 2)) v |= EAST; }
+        if (free || here !== 1) { if (t >= n && mask[t - n] & bit && (free || axis[t - n] !== 1)) v |= NORTH; if (t < N - n && mask[t + n] & bit && (free || axis[t + n] !== 1)) v |= SOUTH; }
+        if (m === WALK ? on : k & 1 && (m === ROAD || on & bit)) v |= SWAP;
+        if ((m === ROAD || m === HWY) && net[t] & NET.RAMP) v |= RAMPS; if ((m === METRO || m === RAIL) && link[t]) v |= LINK;
+        lane[node] = v;
+      }
+    }
   }
   // This month's workforce and job offers.
   *begin() {
@@ -160,7 +181,8 @@ export class Traffic {
   accessOf(b) {
     const n = this.n;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const a = this.access[y * n + x]; if (a >= 0) return a; }
-    return -1;
+    // a quarter that floats is moored: a gangway reaches the nearest street within three tiles, the same distance the builder was asked for
+    if (!this.sim.world.water[b.y * n + b.x]) return -1; const q = findRoadAccess(this.sim.world, b.x, b.y, b.w, b.h, REACH, NET.ROAD | NET.TRAM | NET.BIKE); return q ? this.access[q.y * n + q.x] : -1;
   }
   // Minutes per tile for every level of traffic: worked out once a month instead of at every step of every trip.
   steps(k) { const T = { road: new Uint16Array(256), hwy: new Uint16Array(256), bus: new Uint16Array(256) }; for (let v = 0; v < 256; v++) { const j = v / 255; T.road[v] = this.carCost * k * (1 + 2.6 * j * j) | 0; T.hwy[v] = 4 + (8 * j * j | 0); T.bus[v] = 11 * (1 + 1.2 * j * j) | 0; } return T; }
@@ -172,59 +194,61 @@ export class Traffic {
     const e = this.top++; this.val[e] = node; this.nxt[e] = this.head[cost]; this.head[cost] = e;
   }
   // The workers' search: people take the first position that suits them (intervening-opportunity draw).
+  // This is the hottest loop of the game: nodes enter the queue in place, and only for the rare changes of mode through push().
   search(origin, hasCar, want) {
     if (++this.g > 2e6) { this.g = 1; this.key.fill(0); }
-    const { n, N, mask, board, sim, left, jobs, head, nxt, val, res, link, key, ext } = this, { net, traffic } = sim.world;
+    const { n, N, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane } = this, { net, traffic } = sim.world;
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const road = sim.linkTile.road, rail = sim.linkTile.rail, tk = this.transitK, g0 = this.g * 1024;
     const { road: roadStep, hwy: hwyStep, bus: busStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0;
     const gate = this.gate; for (let s = 0; s < 4; s++) { if (road[s] >= 0) gate[road[s]] = 1; if (rail[s] >= 0) gate[rail[s]] = 1; }
     res.found = 0; res.end = -1; res.cost = 0; res.ext = -1;
-    let settled = 0, seen = 0, best = -1, bestC = 0;
+    const N2 = 2 * N; let settled = 0, seen = 0, best = -1, bestC = 0;
     this.push(origin, 0, -1);
     if (hasCar) this.push(ROAD * N + origin, 35, origin);
+    let top = this.top;                                // five thousand nodes at most, ten entries each: the pool cannot run out here
     walk: for (let c = 0; c <= MAXC; c++) for (let e = head[c]; e >= 0; e = head[c]) {
       head[c] = nxt[e];
       const node = val[e];
       if (key[node] !== g0 + c) continue;            // reached more cheaply meanwhile
-      const m = (node / N) | 0, t = node - m * N;
+      const m = node < N ? 0 : node < N2 ? 1 : (node / N) | 0, t = node - m * N, way = lane[node];
       if (++settled > MAX_SETTLED) break walk;
-      if (m === WALK) {
-        if (jobs[t] > 0) { res.found = 1; if (left[t] > 0) { seen += left[t]; best = node; bestC = c; res.ext = -1; if (seen >= want) break walk; } }
-      } else if (gate[t] && (m === ROAD || m === HWY || m === RAIL)) for (let s = 0; s < 4; s++) if ((m === RAIL ? rail[s] : road[s]) === t && ext[s] > 0) {
-        res.found = 1; seen += ext[s] * 0.5; best = node; bestC = c; res.ext = s;
-      }
-      if (seen >= want && best >= 0) break walk;
-      // --- change of mode on the spot
       let step = 3;
       if (m === WALK) {
-        const bd = board[t]; step = 30;
-        if (bd) {
+        if (jobs[t] > 0) { res.found = 1; if (left[t] > 0) { seen += left[t]; best = node; bestC = c; res.ext = -1; if (seen >= want) break walk; } }
+        step = 30;
+        if (way & SWAP) {
+          const bd = board[t]; this.top = top;
           if (bd & (1 << BUS)) this.push(BUS * N + t, c + busAt, node);
           if (bd & (1 << TRAM)) this.push(TRAM * N + t, c + tramAt, node);
           if (bd & (1 << BIKE)) this.push(BIKE * N + t, c + 10, node);
           if (bd & (1 << METRO)) this.push(METRO * N + t, c + metroAt, node);
           if (bd & (1 << FERRY)) this.push(FERRY * N + t, c + ferryAt, node);
           if (bd & (1 << RAIL)) this.push(RAIL * N + t, c + railAt, node);
+          top = this.top;
         }
       } else {
-        if (mask[t] & 1 && (m === ROAD || board[t] & (1 << m))) this.push(t, c + (m === ROAD ? 15 : 3), node);
-        if (net[t] & NET.RAMP) { if (m === ROAD) this.push(HWY * N + t, c + 4, node); else if (m === HWY) this.push(ROAD * N + t, c + 4, node); }
-        if (link[t]) { if (m === METRO && mask[t] & (1 << RAIL)) this.push(RAIL * N + t, c + 30, node); else if (m === RAIL && mask[t] & (1 << METRO)) this.push(METRO * N + t, c + 30, node); }
+        if (gate[t] && (m === ROAD || m === HWY || m === RAIL)) {
+          for (let s = 0; s < 4; s++) if ((m === RAIL ? rail[s] : road[s]) === t && ext[s] > 0) { res.found = 1; seen += ext[s] * 0.5; best = node; bestC = c; res.ext = s; }
+          if (seen >= want && best >= 0) break walk;
+        }
+        if (way & SWAP) { const nc = c + (m === ROAD ? 15 : 3), old = key[t]; if (nc <= MAXC && (old < g0 || old > g0 + nc)) { key[t] = g0 + nc; par[t] = node; val[top] = t; nxt[top] = head[nc]; head[nc] = top++; } }
+        if (way & (RAMPS | LINK)) {
+          this.top = top;
+          if (way & RAMPS && net[t] & NET.RAMP) this.push((m === ROAD ? HWY : ROAD) * N + t, c + 4, node);
+          if (way & LINK) { if (m === METRO && mask[t] & (1 << RAIL)) this.push(RAIL * N + t, c + 30, node); else if (m === RAIL && mask[t] & (1 << METRO)) this.push(METRO * N + t, c + 30, node); }
+          top = this.top;
+        }
         if (m === ROAD) step = roadStep[traffic[t]]; else if (m === HWY) step = hwyStep[traffic[t]]; else if (m === BUS) step = busStep[traffic[t]]; else if (m === TRAM) step = 7; else if (m === BIKE) step = 14; else if (m === FERRY) step = 8;
       }
       // --- move
       const nc = c + step; if (nc > MAXC) continue;
-      const x = t % n, bit = 1 << m, ax = m < METRO || m === BIKE ? this.axis : this.free, here = ax[t];
-      if (here !== 2) {
-        if (x > 0 && mask[t - 1] & bit && ax[t - 1] !== 2) this.push(node - 1, nc, node);
-        if (x < n - 1 && mask[t + 1] & bit && ax[t + 1] !== 2) this.push(node + 1, nc, node);
-      }
-      if (here !== 1) {
-        if (t >= n && mask[t - n] & bit && ax[t - n] !== 1) this.push(node - n, nc, node);
-        if (t < N - n && mask[t + n] & bit && ax[t + n] !== 1) this.push(node + n, nc, node);
-      }
+      const k = g0 + nc; let q, old;
+      if (way & WEST) { q = node - 1; old = key[q]; if (old < g0 || old > k) { key[q] = k; par[q] = node; val[top] = q; nxt[top] = head[nc]; head[nc] = top++; } }
+      if (way & EAST) { q = node + 1; old = key[q]; if (old < g0 || old > k) { key[q] = k; par[q] = node; val[top] = q; nxt[top] = head[nc]; head[nc] = top++; } }
+      if (way & NORTH) { q = node - n; old = key[q]; if (old < g0 || old > k) { key[q] = k; par[q] = node; val[top] = q; nxt[top] = head[nc]; head[nc] = top++; } }
+      if (way & SOUTH) { q = node + n; old = key[q]; if (old < g0 || old > k) { key[q] = k; par[q] = node; val[top] = q; nxt[top] = head[nc]; head[nc] = top++; } }
     }
     for (let s = 0; s < 4; s++) { if (road[s] >= 0) gate[road[s]] = 0; if (rail[s] >= 0) gate[rail[s]] = 0; }
     if (best < 0) return res;
@@ -242,7 +266,7 @@ export class Traffic {
   }
   // Settles about `count` nodes from cost c on; returns the cost to go on from. Every edge is crossed against its direction.
   spread(c, count) {
-    const { n, N, mask, board, sim, head, nxt, val, link, key } = this, { net, traffic } = sim.world, { road: roadStep, hwy: hwyStep } = this.haul, g0 = this.g * 1024, railAt = 58 * this.transitK | 0;
+    const { n, N, mask, board, sim, head, nxt, val, link, key, lane } = this, { net, traffic } = sim.world, { road: roadStep, hwy: hwyStep } = this.haul, g0 = this.g * 1024, railAt = 58 * this.transitK | 0;
     for (; c <= MAXC; c++) for (let e = head[c]; e >= 0; e = head[c]) {
       if (count-- <= 0) return c;
       head[c] = nxt[e]; const node = val[e]; if (key[node] !== g0 + c) continue;
@@ -253,9 +277,9 @@ export class Traffic {
         if (net[t] & NET.RAMP) { if (m === ROAD) this.push(HWY * N + t, c + 4, node); else if (m === HWY) this.push(ROAD * N + t, c + 4, node); }
         if (link[t]) { if (m === METRO && k & (1 << RAIL)) this.push(RAIL * N + t, c + 30, node); else if (m === RAIL && k & (1 << METRO)) this.push(METRO * N + t, c + 30, node); }
       }
-      const x = t % n, bit = 1 << m, ax = m < METRO ? this.axis : this.free, here = ax[t], cost = u => m === WALK ? 30 : m === ROAD ? roadStep[traffic[u]] : m === HWY ? hwyStep[traffic[u]] : 3;
-      if (here !== 2) { if (x > 0 && mask[t - 1] & bit && ax[t - 1] !== 2) this.push(node - 1, c + cost(t - 1), node); if (x < n - 1 && mask[t + 1] & bit && ax[t + 1] !== 2) this.push(node + 1, c + cost(t + 1), node); }
-      if (here !== 1) { if (t >= n && mask[t - n] & bit && ax[t - n] !== 1) this.push(node - n, c + cost(t - n), node); if (t < N - n && mask[t + n] & bit && ax[t + n] !== 1) this.push(node + n, c + cost(t + n), node); }
+      const way = lane[node], step = m === ROAD ? roadStep : m === HWY ? hwyStep : null, flat = c + (m === WALK ? 30 : 3);
+      if (way & WEST) this.push(node - 1, step ? c + step[traffic[t - 1]] : flat, node); if (way & EAST) this.push(node + 1, step ? c + step[traffic[t + 1]] : flat, node);
+      if (way & NORTH) this.push(node - n, step ? c + step[traffic[t - n]] : flat, node); if (way & SOUTH) this.push(node + n, step ? c + step[traffic[t + n]] : flat, node);
     }
     return c;
   }
@@ -269,7 +293,7 @@ export class Traffic {
   }
   // Walk the route back, leaving vehicles on the streets. Returns the main mode.
   trace(end, vehicles, people) {
-    const { N, flow, foot } = this, use = this.use || (this.use = new Int32Array(MODES)); use.fill(0);
+    const { N, flow, foot } = this, use = this.use; use.fill(0);
     for (let node = end; node >= 0; node = this.par[node]) {
       const m = (node / N) | 0, t = node - m * N;
       use[m]++; foot[t] += people;

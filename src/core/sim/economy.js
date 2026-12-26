@@ -1,5 +1,5 @@
 // Municipal accounts: monthly cash flow, per-line yearly projection, credit rating, loans, neighbour contracts, receivership.
-import { INDUSTRY_SECTORS, NET, UNDER, DIFFICULTY, TAX_BITE } from '../constants.js';
+import { INDUSTRY_SECTORS, NET, UNDER, DIFFICULTY, TAX_BITE, MAX_TAX } from '../constants.js';
 import { LINE_KEEP as K } from '../model.js';
 import { ORDINANCES } from '../catalog.js';
 import { DEPTS } from './state.js';
@@ -124,23 +124,54 @@ export function repayLoan(sim, index) {
   return { ok: true, cost: due };
 }
 
-// Prolonged debt: warnings, then a commissioner, then the end of the mandate.
+// Prolonged debt: warnings, then a commissioner, then the end of the mandate. Every warning says what is left to try.
+const CALLS = [12, 6, 3, 1];   // months before the end when the prefecture writes again
+/** Where money can come from, today, in words: a loan, the plan of the region, a point of tax. Empty when there is nothing left but cuts. */
+export function waysOut(sim) {
+  const { state } = sim, out = [], point = Math.round((sim.proj.income.taxR || 0) / Math.max(1, state.taxes.R));
+  if (state.offers.some(o => o.kind === 'rescue')) out.push('il piano della regione è sulla scrivania');
+  if (state.loanLimit >= 500 && state.loans.length < 10) out.push(`la banca presta fino a ${florins(state.loanLimit)}`);
+  if (state.taxes.R < MAX_TAX && point > 0) out.push(`un punto di tassa sulle case vale ${florins(point)} l'anno`);
+  return out;
+}
+/** The books of a normal month close with something left: nobody dissolves a council that is climbing back. */
+const climbing = sim => (sim.lastIncome || 0) > (sim.lastExpense || 0);
+/** Months left before the end of the mandate, or null when nothing threatens it. */
+export function mandateLeft(sim) { const { state } = sim; return state.funds >= 0 || state.sandbox || state.over ? null : Math.max(0, DIFFICULTY[state.difficulty].patience[1] - state.monthsInRed); }
+/** One way out that is always open once: the region takes over the red and the old loans, in thirty years at a low rate. */
+export function rescueTerms(sim) {
+  const { state } = sim, due = state.loans.reduce((a, l) => a + l.remaining, 0), amount = Math.ceil((due + Math.max(0, -state.funds) + Math.max(1000, (sim.lastIncome || 0) * 0.12)) / 100) * 100, rate = 3, years = 30, i = rate / 100;
+  return { amount, rate, years, payment: Math.round(amount * i / (1 - (1 + i) ** -years)), before: Math.round(state.loans.reduce((a, l) => a + (l.payment || 0), 0)) };
+}
+export function acceptRescue(sim) {
+  const { state } = sim, t = rescueTerms(sim), due = state.loans.reduce((a, l) => a + l.remaining, 0);
+  state.loans.length = 0; state.loans.push({ amount: t.amount, rate: t.rate, year: state.year, remaining: t.amount, years: t.years, payment: t.payment });
+  if (!state.sandbox) state.funds = Math.round((state.funds + t.amount - due) * 100) / 100;
+  sim.flags.rescued = state.totalDays; sim.goodwill -= 4; rateCredit(sim); sim.game.emit('funds', state.funds); return { ok: true, ...t };
+}
 export function solvency(sim) {
   const { state, game } = sim;
   if (state.sandbox || state.over) return;
   if (state.funds >= 0) { if (state.monthsInRed > 0) state.monthsInRed = Math.max(0, state.monthsInRed - 2); if (state.commissioner && state.monthsInRed === 0) { state.commissioner = false; sim.report('commissionerOut', {}, 'good'); game.emit('toast', { text: 'Conti risanati: il commissario restituisce le chiavi.', tone: 'good' }); } return; }
-  const m = ++state.monthsInRed, [soon, last] = DIFFICULTY[state.difficulty].patience, half = soon >> 1;
-  if (m === 1 || m === half) { sim.report('inTheRed', { funds: florins(state.funds) }, 'bad'); game.emit('toast', { text: `Casse in rosso da ${m === 1 ? 'questo mese' : `${half} mesi`}: a ${soon} arriva il commissario.`, tone: 'bad' }); }
+  const m = ++state.monthsInRed, [soon, last] = DIFFICULTY[state.difficulty].patience, half = soon >> 1, left = last - m;
+  const hint = () => { const w = waysOut(sim); return w.length ? ` ${w[0][0].toUpperCase()}${w[0].slice(1)}.` : ''; };
+  if (m === 1 || m === half) { sim.report('inTheRed', { funds: florins(state.funds) }, 'bad'); game.emit('toast', { text: `Casse in rosso da ${m === 1 ? 'questo mese' : `${half} mesi`}: a ${soon} arriva il commissario.${hint()}`, tone: 'bad' }); }
+  if ((m === soon || (state.commissioner && left === 6)) && !state.scenario && !(state.totalDays - sim.flags.rescued < 5400)) sim.offerRescue();
   if (m === soon && !state.commissioner) {
     state.commissioner = true;
     for (const d of DEPTS) state.funding[d] = Math.min(state.funding[d], 75);
     for (const s of ['R', 'C', 'I']) state.taxes[s] = Math.max(state.taxes[s], 13);
     for (const s of INDUSTRY_SECTORS) state.taxes.industries[s] = Math.max(state.taxes.industries[s], 13);
     for (const o of ORDINANCES) if (o.cost && !o.income) state.ordinances[o.id] = false;
-    sim.report('commissionerIn', {}, 'bad'); game.emit('toast', { text: 'Arriva il commissario: tagli ai servizi e tasse al 13%.', tone: 'bad' });
+    sim.report('commissionerIn', {}, 'bad'); game.emit('toast', { text: `Arriva il commissario: tagli ai servizi e tasse al 13%. Restano ${left} mesi per rialzarsi.${hint()}`, tone: 'bad' });
+  }
+  if (m > soon && CALLS.includes(left) && !climbing(sim)) {
+    const when = left === 1 ? 'Fra un mese' : `Fra ${left} mesi`;
+    sim.report('lastCall', { when: when.toLowerCase(), ways: waysOut(sim).join('; ') || 'restano solo i tagli' }, 'bad'); game.emit('toast', { text: `${when} la prefettura scioglie il consiglio, se i conti non tornano in attivo.${hint()}`, tone: 'bad' });
   }
   const floor = -Math.max(15000, 1.5 * (sim.lastIncome || 0));
-  if (m >= last || (state.commissioner && state.funds < floor * 1.6)) { state.over = true; sim.report('mandateOver', {}, 'bad'); game.emit('gameover', { reason: 'debt', text: 'Dopo un debito senza fine la prefettura scioglie il consiglio comunale.' }); }
+  if (state.commissioner && state.funds < floor && !sim.flags.deepRed) { sim.flags.deepRed = true; game.emit('toast', { text: `Debito fuori misura: oltre ${florins(-floor * 1.6)} la prefettura non aspetta la scadenza.${hint()}`, tone: 'bad' }); } else if (state.funds >= floor) sim.flags.deepRed = false;
+  if ((m >= last && !climbing(sim)) || (state.commissioner && state.funds < floor * 1.6)) { state.over = true; sim.report('mandateOver', {}, 'bad'); game.emit('gameover', { reason: 'debt', text: 'Dopo un debito senza fine la prefettura scioglie il consiglio comunale.' }); }
 }
 
 // --- Neighbour contracts -------------------------------------------------------------------------

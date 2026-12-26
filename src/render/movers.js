@@ -1,19 +1,29 @@
 // One BatchedMesh for everything that moves. Slots are pooled per kind.
-import { BatchedMesh, Vector4, Color } from 'three';
+import { BatchedMesh, Vector4, Color, Matrix4, Sphere } from 'three';
 import { cityMaterial } from './materials.js';
 import { live } from './panes.js';
 import { MOVE, moveGeometry } from './models_move.js';
 import { buildModel } from './models.js';
 
-const _v = new Vector4(), _c = new Color();
+const _v = new Vector4(), _c = new Color(), _m = new Matrix4(), _s = new Sphere(), P = new Float64Array(24);
 export class Movers {
-  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; this.mesh.renderOrder = -1; scene.add(live(this.mesh)); this.mesh._initColorsTexture(); this.mesh._initializeGeometry(moveGeometry('car')); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; this.on = []; this.lift = []; }
+  constructor(U, scene) { this.mat = cityMaterial(U, 'MOV'); this.mesh = new BatchedMesh(512, 30000, 50000, this.mat); this.mesh.sortObjects = false; this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.name = 'movers'; this.mesh.renderOrder = -1; scene.add(live(this.mesh)); this.mesh._initColorsTexture(); this.mesh._initializeGeometry(moveGeometry('car')); this.geos = new Map(); this.free = new Map(); this.live = 0; this.kind = []; this.on = []; this.lift = []; this.size = []; this.shape = []; this.mesh._updateDrawParameters = (cam, geo) => this.draw(cam, geo); }
+  /** Lists what the camera sees straight into the multi-draw buffers; the stock way makes a few hundred small objects in every frame. */
+  draw(cam, geometry) {
+    const M = this.mesh; if (!geometry.index) { M._multiDrawCount = 0; return; } const e = _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; for (let k = 0; k < 6; k++) { const r = k >> 1, s = k & 1 ? 1 : -1, a = e[3] + s * e[r], b = e[7] + s * e[4 + r], c = e[11] + s * e[8 + r], d = e[15] + s * e[12 + r], l = Math.hypot(a, b, c); P[k * 4] = a / l; P[k * 4 + 1] = b / l; P[k * 4 + 2] = c / l; P[k * 4 + 3] = d / l; }
+    const A = M._matricesTexture.image.data, info = M._geometryInfo, bytes = geometry.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, C = M._multiDrawCounts, I = M._indirectTexture.image.data; let n = 0;
+    for (let id = 0; id < this.on.length; id++) {
+      if (!this.on[id]) continue; const o = id * 16, x = A[o + 12], y = A[o + 13], z = A[o + 14], big = Math.max(A[o] * A[o] + A[o + 1] * A[o + 1] + A[o + 2] * A[o + 2], A[o + 4] * A[o + 4] + A[o + 5] * A[o + 5] + A[o + 6] * A[o + 6], A[o + 8] * A[o + 8] + A[o + 9] * A[o + 9] + A[o + 10] * A[o + 10]); if (big < 1e-9) continue;
+      const r = -this.size[id] * Math.sqrt(big); let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * x + P[k + 1] * y + P[k + 2] * z + P[k + 3] < r) { out = true; break; } if (out) continue; const g = info[this.shape[id]]; S[n] = g.start * bytes; C[n] = g.count; I[n] = id; n++;
+    }
+    M._indirectTexture.needsUpdate = true; M._multiDrawCount = n; M._visibilityChanged = false;
+  }
   geo(k) {
     let g = this.geos.get(k); if (g !== undefined) return g; const src = MOVE[k] ? moveGeometry(k) : buildModel(k.slice(4), 2, 1, 1, 1), M = this.mesh, nv = src.attributes.position.count, ni = src.index.count;
     if (M._geometryInitialized && (nv > M.unusedVertexCount || ni > M.unusedIndexCount)) M.setGeometrySize(M.geometry.attributes.position.count * 2 + nv, M.geometry.index.count * 2 + ni); g = M.addGeometry(src); src.dispose(); this.geos.set(k, g); return g;
   }
   get(k, tint = 0xffffff) {
-    const f = this.free.get(k); let id; if (f && f.length) { id = f.pop(); this.mesh.setVisibleAt(id, true); } else { const g = this.geo(k), M = this.mesh; if (M.instanceCount >= M.maxInstanceCount) M.setInstanceCount(Math.ceil(M.maxInstanceCount * 1.8)); id = M.addInstance(g); this.kind[id] = k; }
+    const f = this.free.get(k); let id; if (f && f.length) { id = f.pop(); this.mesh.setVisibleAt(id, true); } else { const g = this.geo(k), M = this.mesh; if (M.instanceCount >= M.maxInstanceCount) M.setInstanceCount(Math.ceil(M.maxInstanceCount * 1.8)); id = M.addInstance(g); this.kind[id] = k; this.shape[id] = g; M.getBoundingSphereAt(g, _s); this.size[id] = _s.center.length() + _s.radius; }
     this.live++; this.on[id] = 1; this.lift[id] = 0; this.tint(id, tint); return id;
   }
   tint(id, c) { _c.setHex(c, ''); this.mesh.setColorAt(id, _v.set((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255, 1)); }

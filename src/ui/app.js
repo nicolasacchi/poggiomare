@@ -42,7 +42,7 @@ export class App {
     if (this.opening) return null; this.opening = true; this.held = 0; const L = this.loader, was = this.playing, hold = v => { this.playing = v; }; L.open(name);
     try {
       await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); await L.step(0.12, opts.wait || 'Preparo il territorio'); hold(false); const g = await make(E); await L.step(0.4, 'Disegno la città'); this.attach(g, opts); hold(false);
-      const v = this.view; v.onProgress = (p, t) => L.set(0.4 + 0.6 * p, t); while (v.job && !v.lost) { v.update(16); await painted(); } v.onProgress = null; await L.step(1); hold(true); this.last = performance.now(); L.close(); after?.(g); return g;
+      const v = this.view; v.onProgress = (p, t) => L.set(0.4 + 0.6 * p, t); while (v.job && !v.lost) { v.update(16); await painted(); } v.onProgress = null; await L.step(1); hold(true); this.hud.paint(); this.last = performance.now(); L.close(); after?.(g); return g;
     } catch (e) { if (this.game && was) hold(true); else { this.setPlaying(false); this.title.show(); } throw e; } finally { this.opening = false; L.close(); }
   }
   attach(game, { editing = false, tutorial = false } = {}) {
@@ -65,8 +65,10 @@ export class App {
     this.editorBar = h('div', { id: 'editorbar', class: 'paper' }, h('div', { class: 'ed-txt' }, h('b', null, 'Modella il terreno'), note), sea, h('button', { type: 'button', class: 'btn', onclick: () => { g.regenerate({}, randomSeed()); sea.set(w.seaLevel); land(); this.hud.paint(); } }, 'Rigenera'), h('button', { type: 'button', class: 'btn', onclick: () => this.toTitle(true) }, 'Esci'), h('button', { type: 'button', class: 'btn btn-main', onclick: () => this.found() }, 'Fonda la città')); land(); this.ui.append(this.editorBar); this.palette.visible(true); this.setTool('raise'); if (!isPhone()) this.palette.show('terrain');
   }
   found() { const g = this.game; g.found(); this.editorBar.remove(); this.editing = false; document.body.classList.remove('editing'); this.setTool(null); this.palette.close(); this.palette.visible(true); g.setSpeed(1); this.hud.update(); this.audio.play('fanfare'); this.toast({ text: `${g.state.name} è fondata. Buon lavoro!`, tone: 'good' }); if (!this.settings.tutorialDone) this.guide(); this.windows.refresh('live'); }
+  /** A copy before this town leaves the screen. False when there is no copy and the player would rather stay. */
+  async putAway() { return (await this.autosave()) || this.windows.confirm({ title: 'La copia non è riuscita', text: 'Il browser non ha potuto conservare questa città: se vai avanti, ciò che non hai già salvato va perso. Puoi restare ed esportarla in un file.', ok: 'Vai avanti lo stesso', cancel: 'Resta qui', danger: true }); }
   async toTitle(force) {
-    if (!force && this.playing && !this.editing) { const ok = await this.windows.confirm({ title: 'Tornare al titolo?', text: 'Salvo prima una copia automatica della città.', ok: 'Salva ed esci', cancel: 'Resta qui' }); if (!ok) return; await this.autosave(); }
+    if (!force && this.playing && !this.editing) { const ok = await this.windows.confirm({ title: 'Tornare al titolo?', text: 'Salvo prima una copia automatica della città.', ok: 'Salva ed esci', cancel: 'Resta qui' }); if (!ok) return; if (!(await this.putAway())) return; }
     this.setPhoto(false); this.game?.setSpeed(0); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.editorBar?.remove(); this.editing = false; document.body.classList.remove('editing'); this.input.reset(); this.setPlaying(false); this.title.show();
   }
   listen(g) {
@@ -160,9 +162,11 @@ export class App {
     if (await isPersistent()) { this.toast({ text: 'Città salvata.', tone: 'good' }); navigator.storage?.persist?.().catch(() => {}); } else this.toast({ text: 'Copia tenuta solo finché la pagina resta aperta: il browser non conserva dati.', tone: 'warn', action: 'Esporta', onAction: () => this.exportCity() });
   }
   /** Each city keeps its own copies: two alternating ones plus the one made on leaving. Other cities are never overwritten. */
-  async autosave(quick) {
-    if (this.saving || !this.game || this.game.state.over) return; this.saving = true; this.notch(); const g = this.game;
-    try { const id = `auto-${cityKey(g.state)}-`; if (quick) await putSave(id + 'x', g.save(), this.lastThumb || '', true); else { this.lastThumb = await this.thumb(); await putSave(id + (this.autoSlot = (this.autoSlot ?? 1) ^ 1), g.save(), this.lastThumb, true); } for (const old of stale(await listSaves())) await deleteSave(old); this.saveFailed = false; } catch (e) { console.warn('autosalvataggio non riuscito', e); if (!this.saveFailed) { this.saveFailed = true; this.toast({ text: 'Copia automatica non riuscita: memoria piena o negata.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity(), ms: 12000 }); } } finally { this.saving = false; }
+  autosave(quick) { if (this.saving) return this.saving; if (!this.game || this.game.state.over) return Promise.resolve(true); return this.saving = this.copy(quick).finally(() => { this.saving = null; }); }
+  /** Tells whether the copy is safe: leaving a town asks first when it is not. */
+  async copy(quick) {
+    this.notch(); const g = this.game;
+    try { const id = `auto-${cityKey(g.state)}-`; if (quick) await putSave(id + 'x', g.save(), this.lastThumb || '', true); else { this.lastThumb = await this.thumb(); await putSave(id + (this.autoSlot = (this.autoSlot ?? 1) ^ 1), g.save(), this.lastThumb, true); } for (const old of stale(await listSaves())) await deleteSave(old); this.saveFailed = false; return true; } catch (e) { console.warn('autosalvataggio non riuscito', e); if (!this.saveFailed) { this.saveFailed = true; this.toast({ text: 'Copia automatica non riuscita: memoria piena o negata.', tone: 'bad', action: 'Esporta', onAction: () => this.exportCity(), ms: 12000 }); } return false; }
   }
   setPhoto(v) {
     if (v === this.photo) return; this.photo = v; document.body.classList.toggle('photo', v); this.photoEl?.remove(); if (!v) { this.applySettings(false); if (this.playing) this.game.setSpeed(this.photoSpeed); return; } this.photoSpeed = this.game.state.speed; this.windows.closeAll(); this.palette.close(); this.setTool(null); const b = (t, f, c = '') => h('button', { type: 'button', class: 'btn ' + c, onclick: f }, t); this.game.setSpeed(0);

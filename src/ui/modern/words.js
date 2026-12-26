@@ -30,11 +30,14 @@ export function coming(tab, year, count = 4) {
   return out.sort((a, b) => a.year - b.year).slice(0, count);
 }
 const B = id => ({ building: id }), O = id => ({ ordinance: id }), T = id => ({ tool: id });
+/** Carbon, by what weighs most in a town: nobody cleans the air of the cars with a wind farm. */
+const CARBON = { power: [B('pp_offshore'), B('pp_smr'), O('tetti_lucenti')], cars: [O('bonus_spina'), B('m_charge'), O('aria_quieta'), B('m_ebus')], heating: [O('addio_caldaie'), B('m_heat')], works: [O('conto_carbonio'), B('m_capture')], waste: [B('g_recycle'), B('g_reuse')] };
 /** What helps each figure of report(), best first. The advice of the simulation always comes before these. */
 export const CURES = {
   ev: [B('m_charge'), O('bonus_spina'), O('ricarica_notte'), O('aria_quieta')], parcels: [B('m_locker'), O('consegne_piedi'), B('m_logistics')], buses: [B('m_ebus'), O('navette_sole')], grid: [B('m_battery'), B('pp_smr'), B('pp_geo'), B('pp_gas'), B('pp_coal')], bank: [O('ricarica_notte'), B('m_battery')], curtailed: [B('m_battery'), B('m_hydrogen')], roofs: [O('tetti_lucenti'), O('addio_caldaie')],
-  fibre: [B('m_exchange'), O('casa_ufficio')], mobile: [B('m_mast')], data: [O('scudo_rete'), B('m_control'), B('m_datacenter')], rent: [O('case_comune'), O('affitto_calmo'), O('chiavi_residenti'), T('z_rl')], old: [O('nonni_vicini'), B('s_clinic')], carbon: [B('pp_offshore'), O('bonus_spina'), O('addio_caldaie'), B('m_capture')], heat: [O('viali_ombra'), T('tree'), B('m_heat')],
+  fibre: [B('m_exchange'), O('casa_ufficio')], mobile: [B('m_mast')], data: [O('scudo_rete'), B('m_control'), B('m_datacenter')], rent: [O('case_comune'), O('affitto_calmo'), O('chiavi_residenti'), T('z_rl')], old: [O('nonni_vicini'), B('s_clinic')], carbon: Object.values(CARBON).flat(), heat: [O('viali_ombra'), T('tree'), B('m_heat')],
 };
+const curesOf = (g, id) => { if (id !== 'carbon') return CURES[id] || []; const parts = g.state.modern?.carbon?.parts || {}; return [...Object.keys(CARBON).sort((a, b) => (parts[b] || 0) - (parts[a] || 0)).filter(k => parts[k] > 0).flatMap(k => CARBON[k])]; };
 export const MAP_OF = { ev: 'charge', buses: 'transit', parcels: 'traffic', grid: 'power', fibre: 'fibre', mobile: 'mobile', rent: 'rent', heat: 'heat', carbon: 'pollution' };
 /** One thing to do, ready for a button: {key, kind:'build'|'law', tool?|law?, name, cost, yearly?, lock} or null when it makes no sense now. */
 export function deed(g, a) {
@@ -45,11 +48,11 @@ export function deed(g, a) {
 }
 /** At most `count` things to do for a row of report(): first what the simulation advises. */
 export function deeds(g, row, count = 2) {
-  const out = [], list = [row.act, ...(row.tone === 'good' ? [] : CURES[row.id] || [])];
+  const out = [], list = [row.act, ...(row.tone === 'good' ? [] : curesOf(g, row.id))];
   for (const a of list) { const d = a && deed(g, a); if (d && !out.some(q => q.key === d.key)) out.push(d); if (out.length >= count) break; } return out;
 }
 /** Laws already in force that work on this figure. */
-export const inForce = (g, id) => (CURES[id] || []).filter(a => a.ordinance && g.state.ordinances[a.ordinance]).map(a => ORDINANCES.find(o => o.id === a.ordinance)?.name).filter(Boolean);
+export const inForce = (g, id) => [...new Set(curesOf(g, id).map(a => a.ordinance))].map(O).filter(a => a.ordinance && g.state.ordinances[a.ordinance]).map(a => ORDINANCES.find(o => o.id === a.ordinance)?.name).filter(Boolean);
 
 export const EFFECT = { traffic: ['strade', 'Traffico', -1], transit: ['strade', 'Uso dei mezzi pubblici', 1], demandC: ['rete', 'Domanda di botteghe', 1], demandI: ['rete', 'Domanda di officine', 1], education: ['rete', 'Istruzione', 1], water: ['rete', 'Consumo d’acqua', -1], demandR: ['casa', 'Domanda di case', 1], crime: ['casa', 'Criminalità', -1], approval: ['casa', 'Consenso', 1], health: ['clima', 'Salute', 1], tourism: ['casa', 'Turismo', 1], fire: ['clima', 'Rischio d’incendio', -1] };
 const MONEY_TAB = [[/dati|altrove/i, 'rete'], [/carbonio|emissioni/i, 'clima'], [/orto|volo/i, 'casa'], [/ricariche|pacchi/i, 'strade'], [/idrogeno|navi/i, 'corrente']];

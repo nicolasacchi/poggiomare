@@ -42,7 +42,7 @@ Dal 1990 circa contano anche antenne, fibra, auto elettriche, sale dati, affitti
 ## Conti
 - Le tasse neutre sono al 10%. Un punto in più rende subito; oltre 13 frena gli arrivi, oltre 16 li ferma.
 - All'inizio quasi tutte le entrate sono contributi della regione (`grants` in `finances`), che calano con la crescita: guarda quanto rendono le tasse prima di prendere spese fisse.
-- Il deficit dei primi mesi è normale se la cassa regge due anni e la gente arriva. Se la cassa scende sotto zero arriva il commissario.
+- Il deficit dei primi mesi è normale se la cassa regge due anni e la gente arriva. Se la cassa resta sotto zero per mesi arriva il commissario, poi finisce il mandato: `problems` dice quanti mesi restano. Vie d'uscita: `take_loan`, il piano della regione fra le proposte, meno servizi. Con la gestione in attivo il consiglio non viene sciolto.
 - Sole e vento danno poco nei giorni brutti: tieni un margine di corrente, o una centrale che lavora sempre.
 - Un prestito va bene per crescere, non per pagare la gestione.
 - Porta una strada fino al bordo della mappa quando puoi: apre commerci e contratti (`neighbours`).

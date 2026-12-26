@@ -3,7 +3,7 @@ import { INDUSTRY_SECTORS } from '../constants.js';
 import { defOf } from './shared.js';
 import { SECTOR_NAMES } from './state.js';
 import { SECTOR_INFO } from './industry.js';
-import { dealQuote, signDeal } from './economy.js';
+import { dealQuote, signDeal, rescueTerms, acceptRescue } from './economy.js';
 import { clamp, florins, fmt } from './util.js';
 
 const spot = (sim, sector) => { const l = sim.tmpList; l.length = 0; for (const b of sim.world.buildings.values()) if (defOf(b.type)?.sector === sector && !b.abandoned) l.push(b); return l.length ? sim.rng.pick(l) : null; };
@@ -51,16 +51,56 @@ const KINDS = {
     weight: 2, make(sim) { const s = sim.state; return s.population > 3000 && s.averages.police > 0 ? { title: 'Magazzini fuori orario', text: `Un consorzio offre ${florins(500 + s.population * 0.08)} per tenere aperti i depositi di notte senza controlli. La polizia storce il naso.`, data: { gain: Math.round(500 + s.population * 0.08) } } : null; },
     yes(sim, o) { sim.earn('grants', o.data.gain); sim.crimeWave = Math.min(0.5, sim.crimeWave + 0.22); }, no(sim) { sim.goodwill += 1.5; },
   },
+  rescue: { weight: 0, make: () => null, yes: sim => acceptRescue(sim) },
+  // --- a full till is a question too: people and neighbours ask what it is for
+  rebate: {
+    weight: 4, make(sim) { const s = sim.state, inc = sim.lastIncome || 0, cost = Math.round(inc * 0.35 / 50) * 50; return s.population > 3000 && s.funds > inc * 3 && s.funds > 20000 ? { title: 'Cassa piena, tasche vuote', text: `Il comune ha da parte ${florins(s.funds)}, più di tre anni di entrate. I cittadini chiedono indietro ${florins(cost)}, divisi per famiglia. Chi rifiuta deve spiegare che cosa aspetta a spenderli.`, data: { cost } } : null; },
+    yes(sim, o) { if (sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('living', o.data.cost); sim.goodwill += 7; }, no(sim) { sim.goodwill -= 4; },
+  },
+  gulf: {
+    weight: 3, make(sim) { const s = sim.state, inc = sim.lastIncome || 0, near = s.neighbors.map((nb, k) => k).filter(k => s.neighbors[k].population < 200000 && (s.neighbors[k].links.trade?.road || s.neighbors[k].links.trade?.rail)); if (!near.length || s.population < 3000 || s.funds < inc * 2 || s.funds < 15000) return null; const side = sim.rng.pick(near), nb = s.neighbors[side], cost = Math.round(inc * 0.25 / 50) * 50; return { title: `${nb.name} chiede una mano`, text: `Per rifare scuole e acquedotto servono ${florins(cost)}. Un vicino che cresce compra di più, vende di più e dà lavoro a chi abita qui: in pochi anni avrebbe un dodicesimo di abitanti in più.`, data: { side, cost } }; },
+    yes(sim, o) { const nb = sim.state.neighbors[o.data.side]; if (!nb) return { ok: false, error: 'La proposta non è più valida.' }; if (!sim.state.sandbox && sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('admin', o.data.cost); nb.population = Math.round(nb.population * 1.085); sim.goodwill += 1; },
+  },
+  // --- the second half of the twenty-first century and after: other things are asked of a town, and each has its price
+  eyes: {
+    weight: 3, make(sim) { const s = sim.state, gain = Math.round(400 + s.population * 0.07); return s.year >= 2040 && s.population > 2000 ? { title: 'Vogliono comprare i passi della gente', text: `Una compagnia offre ${florins(gain)} per sapere, ora per ora, chi passa in ogni strada. Nomi esclusi, giura. Chi abita qui la prenderebbe male.`, data: { gain } } : null; },
+    yes(sim, o) { sim.earn('grants', o.data.gain); sim.goodwill -= 6; }, no(sim) { sim.goodwill += 1.5; },
+  },
+  nightshift: {
+    weight: 3, make(sim) {
+      const s = sim.state; if (s.year < 2048 || s.population < 2500) return null; const good = INDUSTRY_SECTORS.filter(k => s.industries[k].demand > 0.6); if (!good.length) return null; const sector = sim.rng.pick(good), name = SECTOR_NAMES[sector].toLowerCase();
+      return { title: 'Capannoni che lavorano da soli', text: `Un gruppo chiede il permesso di produrre giorno e notte, quasi senza persone, nel settore ${name}. Il settore crescerebbe per quattro anni; i sindacati ricordano che le macchine non pagano l'affitto.`, data: { sector } };
+    }, yes(sim, o) { sim.boosts.push({ sector: o.data.sector, amount: 0.6, until: sim.state.totalDays + 1440 }); sim.goodwill -= 4; }, no(sim) { sim.goodwill += 1; },
+  },
+  shore: {
+    weight: 3, make(sim) { const s = sim.state, cost = Math.round((600 + s.population * 0.09) / 50) * 50; return s.year >= 2055 && s.population > 2000 && sim.coastShare > 0.03 ? { title: 'Una spiaggia da rifare', text: `Le mareggiate hanno portato via la sabbia. Riportarla costa ${florins(cost)}: tornano i bagnanti e chi vive sul mare ringrazia. Se si lascia perdere, l'estate sarà magra.`, data: { cost } } : null; },
+    yes(sim, o) { if (!sim.state.sandbox && sim.state.funds < o.data.cost) return { ok: false, error: 'Non ci sono fondi a sufficienza.' }; sim.charge('culture', o.data.cost); sim.goodwill += 5; sim.state.tourism = Math.round(sim.state.tourism * 1.2 + 80); }, no(sim) { sim.goodwill -= 2; sim.state.tourism = Math.round(sim.state.tourism * 0.85); },
+  },
+  elders: {
+    weight: 3, make(sim) { const s = sim.state, b = s.year >= 2050 && s.population > 1500 && spot(sim, 'R'); return b && !near(sim, 's_clinic', b.x, b.y, 7) ? { title: 'Il condominio dei nonni', text: 'In questo isolato quasi tutti hanno più di settant\'anni e il medico è lontano. Chiedono un ambulatorio entro sette caselle. Promettere vuol dire costruirlo entro un anno.', x: b.x, y: b.y, data: { type: 's_clinic', r: 7 } } : null; },
+    yes(sim, o) { promise(sim, o, 's_clinic', 7); }, no(sim) { sim.goodwill -= 2.5; },
+  },
+  memory: {
+    weight: 2, make(sim) { const s = sim.state, b = s.year >= 2065 && s.population > 3000 && spot(sim, 'R'); return b && !near(sim, 's_library', b.x, b.y, 12) ? { title: 'Chi ricorda com\'era', text: 'Nel quartiere si raccolgono fotografie, ricette e registrazioni di un secolo. Serve una biblioteca entro dodici caselle prima che finisca tutto in cantina. Se prometti, hai un anno di tempo.', x: b.x, y: b.y, data: { type: 's_library', r: 12 } } : null; },
+    yes(sim, o) { promise(sim, o, 's_library', 12); }, no(sim) { sim.goodwill -= 1.5; },
+  },
   forest: {
     weight: 2, make(sim) { const s = sim.state; if (s.population < 800) return null; let t = 0; for (let i = 0; i < sim.world.trees.length; i += 7) if (sim.world.trees[i]) t++; return t * 7 > sim.n * sim.n * 0.08 ? { title: 'Contributo per i boschi', text: `La regione versa ${florins(300 + t * 3)} l'anno per due anni se i boschi attuali restano in piedi.`, data: { trees: t, gain: Math.round(300 + t * 3) } } : null; },
     yes(sim, o) { sim.state.pledges.push({ kind: 'forest', trees: o.data.trees, gain: o.data.gain, due: sim.state.totalDays + 360, left: 2 }); },
   },
 };
+/** The region offers to take over the debts of a town under a commissioner (economy.js, solvency). It waits longer than any other proposal. */
+export function offerRescue(sim) {
+  if (sim.state.offers.some(o => o.kind === 'rescue')) return null;
+  return pushOffer(sim, 'rescue', { title: 'La regione propone un piano di rientro', text: rescueText(rescueTerms(sim)) }, 330);
+}
+const rescueText = t => `Copre il rosso e i vecchi prestiti con uno solo di ${florins(t.amount)} al ${t.rate}%, da restituire in ${t.years} anni: ${florins(t.payment)} l'anno${t.before ? ` invece di ${florins(t.before)}` : ''}. Si ottiene una volta ogni quindici anni e la gente non la prenderà bene. Resta da rimettere in pari la gestione.`;
 function promise(sim, o, type, r) { sim.state.pledges.push({ kind: 'build', type, x: o.x, y: o.y, r, due: sim.state.totalDays + 360, had: count(sim, type) }); sim.goodwill += 1.5; }
 
 export function offersMonth(sim) {
   const { state, rng } = sim;
   for (let i = state.offers.length - 1; i >= 0; i--) if (state.offers[i].expires <= state.totalDays) state.offers.splice(i, 1);
+  for (const o of state.offers) if (o.kind === 'rescue') o.text = rescueText(rescueTerms(sim)); // the plan follows the debt: what is read is what is signed
   for (let i = state.pledges.length - 1; i >= 0; i--) {
     const p = state.pledges[i];
     if (p.kind === 'build') {
@@ -71,8 +111,8 @@ export function offersMonth(sim) {
       if (t >= p.trees * 0.95) { sim.earn('grants', p.gain); p.due += 360; if (--p.left <= 0) state.pledges.splice(i, 1); } else { state.pledges.splice(i, 1); sim.report('forestLost', {}, 'bad'); }
     }
   }
-  if (state.population < 150 || state.offers.length >= 3 || !rng.chance(0.2)) return;
-  const live = Object.keys(KINDS).filter(k => !state.offers.some(o => o.kind === k) && (sim.lastOffer[k] ?? -9999) < state.totalDays - 540);
+  if (state.population < 150 || state.offers.filter(o => o.kind !== 'rescue').length >= 3 || !rng.chance(0.2)) return;
+  const live = Object.keys(KINDS).filter(k => KINDS[k].weight && !state.offers.some(o => o.kind === k) && (sim.lastOffer[k] ?? -9999) < state.totalDays - 540);
   let sum = 0; for (const k of live) sum += KINDS[k].weight; let r = rng.next() * sum;
   for (const k of live) if ((r -= KINDS[k].weight) <= 0) { const o = KINDS[k].make(sim); if (o) { sim.lastOffer[k] = state.totalDays; pushOffer(sim, k, o); } break; }
 }

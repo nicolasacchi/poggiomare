@@ -70,7 +70,7 @@ const TERRAIN_FRAG = /* glsl */`
   #ifndef CALM
   if(uUnder>.01){ vec2 q=abs(fract(vW.xz)-.5); vec2 aw=fwidth(vW.xz); float l=smoothstep(.5-aw.x*1.3-.01,.5,max(q.x,q.y)); float t=texture2D(tTile,tuv).a*255.; float b=step(1.5,mod(t,4.)); vec3 e=mix(lin(vec3(.27,.20,.17)),lin(vec3(.36,.27,.21)),n2.g)*(.8+.4*n3.g); float cont=smoothstep(.90,1.,fract(vW.y*2.381+.02)); e+=cont*.03; e=mix(e,lin(vec3(.55,.45,.36)),b*.35); e=mix(e,lin(vec3(.62,.52,.42)),l*.30); if(vSide>.5) e=col*.6; col=mix(col,e,uUnder); emi*=1.-uUnder; }
   #endif
-  if(uNight>.01&&vSide<.5&&!deep) emi+=col*townLight(texture2D(tBake,tuv))*(1.-uUnder)*(1.-uOver); emi+=col*uFlash;
+  { float g=dot(col,vec3(.30,.59,.11)); vec3 own=col; col=mix(col,g*vec3(.88,1.,1.12),.38*uNight*(1.-uOver)*(1.-uUnder)); if(uNight>.01&&vSide<.5&&!deep) emi+=mix(own,g*vec3(1.12,.98,.86),.5)*townLight(texture2D(tBake,tuv))*(1.-uUnder)*(1.-uOver); } /* by night the eye sees little colour: grass turns grey-blue, and under a lamp warm instead of acid */ emi+=col*uFlash;
   if(vSide<.5) N=normalize(mix(N,fn,.28));
   diffuseColor.rgb=col; totalEmissiveRadiance+=emi;
 `;
@@ -89,15 +89,15 @@ const WATER_FRAG = /* glsl */`
     vec2 a=vW.xz*sc+uTime*vec2(.006,.004)*(1.+uWind), b=vW.zx*sc*1.9-uTime*vec2(.005,.007);
     vec2 g=(texture2D(tNoise,a).rg-.5)+(texture2D(tNoise,b).gb-.5)*.7; if(px<.08) g+=(texture2D(tNoise,vW.xz*.7+uTime*.02).gb-.5)*.35*(1.-smoothstep(.02,.08,px));
     vec3 N=normalize(vec3(g.x*(.30+.3*uWind),1.,g.y*(.30+.3*uWind)));
-    float fk=min(vK,1.), depth=mix(mix(min(dd,vS),vS,smoothstep(.15,.55,dd)),dd*3.,fk); if(vK>1.5) depth=dd; depth+=(texture2D(tNoise,vW.xz*.05).r-.5)*.30*smoothstep(.1,.7,depth);
+    float fk=min(vK,1.), depth=mix(mix(min(dd,vS),vS,smoothstep(.15,.55,dd)),dd*3.,fk); if(vK>1.5) depth=dd*.6; depth+=(texture2D(tNoise,vW.xz*.05).r-.5)*.30*smoothstep(.1,.7,depth);
     // a river turns into sea little by little: fk is the share of fresh water
     vec3 shallow=mix(vec3(.214,.708,.604),vec3(.178,.539,.420),fk), mid=mix(vec3(.015,.342,.420),vec3(.015,.233,.318),fk), deep=mix(vec3(.004,.089,.214),vec3(.010,.162,.273),fk);
-    if(vK>1.5){ shallow=lin(vec3(.52,.55,.47)); mid=lin(vec3(.39,.49,.47)); deep=mid; }
+    if(vK>1.5){ shallow=lin(vec3(.74,.70,.55)); mid=lin(vec3(.55,.54,.39)); deep=mid; }
     col=mix(shallow,mid,smoothstep(.02,.55,depth)); col=mix(col,deep,smoothstep(.35,1.9,depth));
-    al=mix(.50,.95,smoothstep(.0,.55,depth)); if(vK>1.5) al=.90;
-    float fr=pow(1.-max(dot(V,N),0.),4.); vec3 R=reflect(-V,N); col=mix(col,mix(uHorizon,uSky,clamp(R.y*1.4,0.,1.)),.10+.55*fr);
+    al=mix(.50,.95,smoothstep(.0,.55,depth)); if(vK>1.5){ float e=vD+(texture2D(tNoise,vW.xz*.33+uTime*.004).g-.5)*.34; al=(.42+.34*smoothstep(.45,.95,e))*smoothstep(.40,.50,e)*smoothstep(.04,.5,vS); if(al<.01) discard; }
+    float fr=pow(1.-max(dot(V,N),0.),4.); vec3 R=reflect(-V,N); col=mix(col,mix(uHorizon,uSky,clamp(R.y*1.4,0.,1.)),(vK>1.5?.30:.10)+.55*fr); if(vK>1.5){ float w=texture2D(tNoise,vW.xz*vec2(.22,.30)+g*.35+uTime*vec2(.012,.007)).g; col=mix(col,lin(vec3(.80,.80,.68)),.42*smoothstep(.55,.68,w)); }
     float cs=vCl; vec3 H=normalize(V+uSun); float nh=max(dot(N,H),0.), sheen=pow(nh,42.)*.11; if(sheen>.02&&px<.09) sheen+=smoothstep(.70,.80,texture2D(tNoise,vW.xz*1.9+g*.6+uTime*vec2(.05,-.04)).b)*sheen*4.*(1.-smoothstep(.03,.09,px)); emi+=uSunCol*sheen*cs*(1.-uNight*.8); // a soft path of light, with glints only close by
-    if(depth<.55){ float cau=smoothstep(.56,.64,texture2D(tNoise,vW.xz*.32+g*.15+uTime*.01).g)*(1.-smoothstep(.1,.55,depth)); col+=cau*.07*(1.-uNight); }
+    if(vK<1.5&&depth<.55){ float cau=smoothstep(.56,.64,texture2D(tNoise,vW.xz*.32+g*.15+uTime*.01).g)*(1.-smoothstep(.1,.55,depth)); col+=cau*.07*(1.-uNight); }
     // foam: lapping line at the shore plus a moving ring
     float nn=dd<.32?texture2D(tNoise,vW.xz*.42+uTime*.012).g:.5; float sh=1.-smoothstep(.015,.055+.03*nn,dd); float ring=dd*7.+uTime*.32+nn*1.3; float rr=smoothstep(.80,.93,fract(ring))*(1.-smoothstep(.04,.30,dd))*step(.42,nn);
     float foam=vK<1.5?mix(max(sh,rr*.75),sh*.45,smoothstep(.0,.2,vK))*(1.-.8*smoothstep(.02,.2,vK)*(1.-smoothstep(.85,1.,vK))):0.; if(sp>.05){ // running water stays clear: streaks of white where the bed drops, a full veil only on a real fall
@@ -218,15 +218,15 @@ export class Terrain {
   buildWater() { const it = this.waterSteps(); while (!it.next().done); }
   *waterSteps() {
     yield 0; const SD = this.seaDepth(); yield 0; const FL = this.flowField(); yield 0; const MO = this.mouths(); yield 0; if (this.softDirty) { this.soften(); yield 0; }
-    const w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2, aS: 1 }), A = B.a, seaY = w.seaLevel * HS - DROP, sd = (x, z) => { const X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), k = Z * (n + 1) + X; return (SD[k] * (1 - u) + SD[k + 1] * u) * (1 - v) + (SD[k + n + 1] * (1 - u) + SD[k + n + 2] * u) * v; };
+    const FM = this.world.hazard.includes(HAZ.FLOOD), w = this.world, n = w.size, B = new Buf({ position: 3, normal: 3, aD: 1, aK: 1, aF: 2, aS: 1 }), A = B.a, seaY = w.seaLevel * HS - DROP, sd = (x, z) => { const X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), k = Z * (n + 1) + X; return (SD[k] * (1 - u) + SD[k + 1] * u) * (1 - v) + (SD[k + n + 1] * (1 - u) + SD[k + n + 2] * u) * v; };
     // the slope of running water at the tile corners, spread along the stream: a one-level drop on a slanting river is a staircase of tiles, the foam must cross it as one band
     const flowAt = (x, y) => { const k = (y * (n + 1) + x) * 2; return [FL[k], FL[k + 1]]; };
-    const put = (x, y, z, d, k, fx, fz) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); A.aS.push(k > 1 ? d : sd(x, z)); };
+    const put = (x, y, z, d, k, fx, fz, over = d) => { A.position.push(x, y, z); A.normal.push(0, 1, 0); A.aD.push(d); A.aK.push(k); A.aF.push(fx, fz); A.aS.push(k > 1 ? over : sd(x, z)); };
     const share = (px, py) => { if (!MO) return -1; const ix = Math.floor(px), iy = Math.floor(py); let a = 0, b = 0; for (let y = iy - 1; y <= iy + 1; y++) { const e = Math.abs(py - y - .5), ky = e < .5 ? .75 - e * e : e < 1.5 ? .5 * (1.5 - e) * (1.5 - e) : 0; if (ky) for (let x = ix - 1; x <= ix + 1; x++) { const c = Math.abs(px - x - .5), kx = c < .5 ? .75 - c * c : c < 1.5 ? .5 * (1.5 - c) * (1.5 - c) : 0; if (!kx || x < 0 || y < 0 || x >= n || y >= n) continue; const v = MO[y * n + x]; if (v >= 0) { a += v * kx * ky; b += kx * ky; } } } return b ? Math.min(.999, a / b) : -1; }, kind = (px, py, d) => { const v = share(px, py); return v < 0 ? d : v; };
     for (let y = 0; y < n; y++) { if (y % 2) yield y / n; for (let x = 0; x < n; x++) {
-      const i = y * n + x, t = w.water[i], c = w.corners(x, y), fl = w.hazard[i] === HAZ.FLOOD;
+      const i = y * n + x, t = w.water[i], c = w.corners(x, y);
       if (w.bld[i] && this.loweredAt(x, y) > 1) { for (const [px, py] of [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]]) put(px, seaY, py, .33, 0, 0, 0); B.quad(false); continue; }
-      const beach = !t && !this.hardAt(x, y) ? this.shoreKind(x, y) : 0; if (!t && !fl && !beach) continue;
+      const beach = !t && !this.hardAt(x, y) ? this.shoreKind(x, y) : 0; const muddy = FM && this.floodNear(x, y); if (!t && !muddy && !beach) continue;
       const cs = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]], hs = [c[0], c[3], c[2], c[1]], eps = (p, o) => p === o ? p + 1e-4 : p - 1e-4, f0 = flowAt(x, y), f1 = flowAt(x + 1, y), f2 = flowAt(x + 1, y + 1), f3 = flowAt(x, y + 1), flow = (U, V, a) => (f0[a] * (1 - U) + f1[a] * U) * (1 - V) + (f3[a] * (1 - U) + f2[a] * U) * V;
       if (beach === WATER.SEA || t === WATER.SEA && this.subOf(x, y) > 1) { const s = 5; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; put(x + U, seaY, y + V, seaY - h + this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))), kind(x + U, y + V, 0), flow(U, V, 0), flow(U, V, 1)); } B.quad(false); } }
       else if (t === WATER.SEA) { cs.forEach(([px, py], k) => put(px, seaY, py, seaY - (hs[k] * HS - this.carve(eps(px, x), eps(py, y))), kind(px, py, 0), ...flowAt(px, py))); B.quad(false); }
@@ -234,7 +234,10 @@ export class Terrain {
         const s = 5;
         for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) { const U = u / s, V = v / s, h = ((c[0] * (1 - U) + c[1] * U) * (1 - V) + (c[3] * (1 - U) + c[2] * U) * V) * HS; const cv = this.carve(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); if (t) put(x + U, h - DROP, y + V, cv - DROP, kind(x + U, y + V, 1), flow(U, V, 0), flow(U, V, 1)); else { const F = this.freshAt(x + Math.min(.9999, Math.max(.0001, U)), y + Math.min(.9999, Math.max(.0001, V))); const wy = Math.min(F[0], h - DROP); /* below a stream the ground falls away: its water must not hang in the air */ put(x + U, wy, y + V, wy - h + cv, kind(x + U, y + V, 1), flow(U, V, 0), flow(U, V, 1)); } } B.quad(false); }
       }
-      if (fl && !t) { cs.forEach(([px, py], k) => put(px, hs[k] * HS + .16, py, .25, 2, 0, 0)); B.quad(false); }
+      if (muddy) { // muddy water over the land: it swells towards the middle, thins out along a rounded edge and stains the stream it came from
+        const s = muddy > 1 ? 1 : 4; for (let q = 0; q < s; q++) for (let p = 0; p < s; p++) { for (const [u, v] of [[p, q], [p, q + 1], [p + 1, q + 1], [p + 1, q]]) {
+          const U = u / s, V = v / s, [all, own] = this.floodAt(x + U, y + V), h = Math.max(U > V ? c[0] + (c[1] - c[0]) * U + (c[2] - c[1]) * V : c[0] + (c[3] - c[0]) * V + (c[2] - c[3]) * U, U + V < 1 ? c[0] + (c[1] - c[0]) * U + (c[3] - c[0]) * V : c[2] + (c[3] - c[2]) * (1 - U) + (c[1] - c[2]) * (1 - V)) * HS /* above the fold of the tile, whichever way it runs */, k = Math.max(0, Math.min(1, (all - .3) / .6)); put(x + U, (t === WATER.SEA ? Math.max(seaY, h) : h) + .02 + .14 * k, y + V, all, 2, 0, 0, own); } B.quad(false); }
+      }
       if (t || beach) { // glassy side cut where the water reaches the model edge
         const cut = (ax, ay, bx, by) => { const m = 5; const f = q => { const X0 = ax + (bx - ax) * q, Y0 = ay + (by - ay) * q, bed = this.edgeY(x, y, X0, Y0, t, this.subOf(x, y), q), top = t === WATER.FRESH || beach === WATER.FRESH ? (t ? w.elevation(X0, Y0) - DROP : this.freshAt(X0, Y0)?.[0] ?? -9) : seaY; return [X0, Y0, Math.min(bed, top), top]; }; for (let q = 0; q < m; q++) { const s = f(q / m), e = f((q + 1) / m); if (s[3] - s[2] < .002 && e[3] - e[2] < .002) continue; put(s[0], s[2], s[1], s[3] - s[2], 3, 0, 0); put(e[0], e[2], e[1], e[3] - e[2], 3, 0, 0); put(e[0], e[3], e[1], 0, 3, 0, 0); put(s[0], s[3], s[1], 0, 3, 0, 0); B.quad(false); } };
         const o = .004; if (y === 0) cut(x + 1, -o, x, -o); if (y === n - 1) cut(x, n + o, x + 1, n + o); if (x === 0) cut(-o, y, -o, y + 1); if (x === n - 1) cut(n + o, y + 1, n + o, y);
@@ -242,6 +245,13 @@ export class Terrain {
     } }
     yield 1;
     this.water.geometry.dispose(); this.water.geometry = B.geometry(.1); this.water.visible = B.n > 0; this.waterDirty = false; this.wet.set(w.water);
+  }
+  /** 0: no flood within a tile of here; 1: near its edge; 2: flooded all around, so that one flat piece is enough. */
+  floodNear(x, y) { const w = this.world, n = w.size; let k = 0, all = 0; for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) { if (a < 0 || b < 0 || a >= n || b >= n) { all++; continue; } if (w.hazard[b * n + a] === HAZ.FLOOD) { k++; all++; } } return !k ? 0 : all === 9 ? 2 : 1; }
+  /** Share of water, and of flood alone, around a point: the mask of the tiles through a soft window, so that no edge follows the grid. */
+  floodAt(px, py) {
+    const w = this.world, n = w.size, ix = Math.floor(px), iy = Math.floor(py); let all = 0, own = 0, sum = 0; const win = e => { e = Math.abs(e); return e < .5 ? .75 - e * e : e < 1.5 ? .5 * (1.5 - e) * (1.5 - e) : 0; };
+    for (let y = iy - 2; y <= iy + 1; y++) { const ky = win(py - y - .5); if (ky && y >= 0 && y < n) for (let x = ix - 2; x <= ix + 1; x++) { const k = ky * win(px - x - .5); if (!k || x < 0 || x >= n) continue; const i = y * n + x; sum += k; if (w.hazard[i] === HAZ.FLOOD) { own += k; all += k; } else if (w.water[i]) all += k; } } return [all / sum, own / sum];
   }
   // the water surface depends on the ground only where some water is, or was, close by
   nearWater(x0, y0, x1, y1) { const w = this.world, n = w.size, m = 4; for (let y = Math.max(0, y0 - m); y <= Math.min(n - 1, y1 + m); y++) for (let x = Math.max(0, x0 - m); x <= Math.min(n - 1, x1 + m); x++) { const i = y * n + x; if (w.water[i] || this.wet[i] || w.hazard[i] === HAZ.FLOOD) return true; } return false; }

@@ -2,6 +2,7 @@
 import { Mesh, ShaderMaterial, DoubleSide, BufferGeometry, BufferAttribute } from 'three';
 import { live } from './panes.js';
 import { HAZ, HEIGHT_SCALE as HS, DAY_MS, SPEEDS } from '../core/constants.js';
+const CASTS = new Set(['tornado', 'volcano', 'adrift']);
 const R = Math.random, rr = (a, b) => a + R() * (b - a);
 export class Events {
   constructor(view) { this.v = view; this.world = view.world; this.p = view.particles; this.m = view.movers; this.actors = new Map(); this.haz = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] }; this.rub = new Map(); this.riot = []; this.units = []; this.acc = {}; this.t = 0; this.funnel = this.makeFunnel(); this.scan(); this.syncUnits(); for (const d of view.game.state?.disasters || []) this.start(d, true); }
@@ -12,6 +13,8 @@ export class Events {
   scan() { const w = this.world, n = w.size; for (const k in this.haz) this.haz[k].length = 0; for (let i = 0; i < n * n; i++) { const h = w.hazard[i]; if (h) this.haz[h]?.push(i); } this.syncRubble(); }
   syncRubble() { const s = new Set(this.haz[HAZ.RUBBLE]), w = this.world, n = w.size; for (const [i, id] of this.rub) if (!s.has(i)) { this.m.put(id); this.rub.delete(i); } for (const i of s) if (!this.rub.has(i) && this.rub.size < 1400 && !w.net[i]) { const x = i % n, y = i / n | 0, id = this.m.get('rubble'); this.m.set(id, x + .5, w.elevation(x + .5, y + .5), y + .5, (i * 7 % 13) * .5, 0, 0, .9 + (i % 5) * .06); this.rub.set(i, id); } }
   syncUnits() { for (const u of this.units) this.m.put(u.id); this.units.length = 0; const U = this.v.game.state?.units || {}; for (const [k, g] of [['police', 'policecar'], ['fire', 'firetruck'], ['medic', 'medic']]) (U[k] || []).forEach((u, j) => { for (let c = 0; c < (k === 'medic' ? 1 : 2); c++) { const x = u.x + .5 + (c ? .24 : -.2) * 1, y = u.y + .5 + (c ? .2 : -.18), id = this.m.get(g); this.m.set(id, x, this.v.net.surfaceY(x, y) + .02, y, .6 + c * 1.9 + j, 0, 0, 1.25); this.units.push({ id, k, x, y }); } }); }
+  /** Is something about whose shadow races over the town? Such a picture cannot be put together from kept ones; smoke, floods and fires can. */
+  get casts() { for (const a of this.actors.values()) if (CASTS.has(a.d.type)) return true; return false; }
   // --- disaster actors, moved smoothly between the simulation's daily steps
   start(d, late) {
     if (this.actors.has(d.id)) return; const a = { d, x: d.x + .5, y: d.y + .5, x0: d.x + .5, y0: d.y + .5, x1: d.x + .5, y1: d.y + .5, u: 1, alt: d.altitude ?? 0, alt0: d.altitude ?? 0, alt1: d.altitude ?? 0, ph: 0, ids: {}, age: 0, yaw: 0 }; this.actors.set(d.id, a);

@@ -68,7 +68,7 @@ export class Sky {
     // clouds only from afar, always translucent so they never hide the town
     const vis = Math.max(0, Math.min(1, (D - 52) / 40)) * (.40 + .34 * ov), C = this.cloudU; C.uA.value = vis; this.clouds.visible = vis > .02 && U.uUnder.value < .5 && U.uOver.value < .5;
     if (this.clouds.visible) {
-      C.uLight.value.copy(o.sun).lerp(_d.setRGB(1, 1, 1), .72).multiplyScalar((1 - night * .80) * (1 - ov * .18)); C.uShade.value.copy(o.sky).lerp(o.hor, .5).lerp(grey, ov * .5).multiplyScalar(.92 - night * .35); const n = this.size, k = .6 + n / 150, A = this.pA.array, B = this.pB.array;
+      C.uLight.value.copy(o.sun).lerp(_d.setRGB(1, 1, 1), .72).multiplyScalar((1 - night * .90) * (1 - ov * .18)); C.uShade.value.copy(o.sky).lerp(o.hor, .5).lerp(grey, ov * .5).multiplyScalar(.92 - night * .66); const n = this.size, k = .6 + n / 150, A = this.pA.array, B = this.pB.array;
       for (const q of this.cl) { q.x += dt * .0016 * (.6 + w.wind * 2); if (q.x > 1.4) q.x = -.4; q.ed = Math.min(1, Math.min(q.x + .4, 1.4 - q.x) * 6) * (.55 + .6 * ov) * q.s * k; q.c = Math.cos(q.r); q.n = Math.sin(q.r); }
       this.puffs.forEach((p, i) => { const q = this.cl[p.c], e = q.ed; A[i * 4] = q.x * n + (p.x * q.c + p.z * q.n) * e; A[i * 4 + 1] = q.y + n * .02 + p.y * e; A[i * 4 + 2] = q.z * n + (p.z * q.c - p.x * q.n) * e; A[i * 4 + 3] = p.s * e; B[i * 2] = p.seed; B[i * 2 + 1] = p.y; }); this.pA.needsUpdate = this.pB.needsUpdate = true;
     }
@@ -80,6 +80,10 @@ export class Sky {
     const R = Math.min(this.size * .74, Math.pow(STEP, Math.ceil(Math.log((rig.dist * .72 + 5) * 1.07) / Math.log(STEP)))), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 240; c.updateProjectionMatrix(); }
     const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.size / 2, 1, this.size / 2); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
   }
+  /** Remembers the box of the shadows drawn now. */
+  drawn(rig) { this.box = [rig.tx, rig.tz, this.sun.shadow.camera.right]; }
+  /** After a leap the kept shadows lie somewhere else, or are far too coarse: they cannot wait for the next round. */
+  lost(rig) { const b = this.box; return !b || Math.hypot(rig.tx - b[0], rig.tz - b[1]) + rig.dist * .5 > b[2] || b[2] > (rig.dist * .72 + 5) * 2.2; }
   dispose() { for (const m of [this.back, this.base, this.clouds, this.rain]) { m.geometry.dispose(); m.material.dispose(); m.removeFromParent(); } this.sun.shadow.map?.dispose(); this.sun.removeFromParent(); this.sun.target.removeFromParent(); this.hemi.removeFromParent(); }
 }
 const _c = new Color(), _d = new Color(), _v = new Vector3();

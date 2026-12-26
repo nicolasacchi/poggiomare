@@ -246,9 +246,10 @@ export class Game {
     if (s.speed && !s.over) this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
     if (!this.pumpUtilities(budgetMs)) return; // before the pause check: what is built while paused lights up at once
     if (s.over || !s.speed) return;
-    // between smooth frames the work of a day is shared out over the time it lasts, instead of filling the first frames and leaving the others idle
-    const frames = DAY_MS / SPEEDS[s.speed] / Math.max(1, realMs), calm = realMs < 40 && this.acc < DAY_MS * 2 && this.dayCost > 0;
-    if (calm) budgetMs = Math.min(budgetMs, Math.max(1.5, 1.6 * this.dayCost / Math.max(1, frames)));
+    // the work of a day is shared out over the time it lasts, instead of filling the first frames and leaving the others idle; slow frames too, they need it most.
+    // A quarter more than the average, for the first of the month; whatever falls behind is caught up in proportion.
+    const frames = DAY_MS / SPEEDS[s.speed] / Math.max(1, realMs), calm = realMs < 250 && this.acc < DAY_MS * 2 && this.dayCost > 0;
+    if (calm) budgetMs = Math.min(budgetMs, Math.max(1, 1.25 * this.dayCost / Math.max(1, frames) * Math.max(1, this.acc / DAY_MS)));
     while (this.acc >= DAY_MS) {
       const now = clock(), left = budgetMs - (now - t0);
       if (left <= 0) return;

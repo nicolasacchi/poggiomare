@@ -89,7 +89,7 @@ Le città restano nel browser. Per tenerne una copia, o spostarla su un altro di
 Un programma, un modello linguistico o la riga di comando possono lavorare nella stessa città, mentre giochi. È spento finché non lo accendi tu.
 
 1. Nella cartella del gioco: `node bin/poggiomare.mjs serve`. Stampa un codice per la pagina e un gettone per i programmi.
-2. Nel gioco: menu, **Comando esterno**. Accendilo, scegli che cosa può fare, scrivi il codice e collega.
+2. Nel gioco: **Registri**, poi **Comando esterno**. Accendilo, scegli che cosa può fare, scrivi il codice e collega.
 3. Da un altro terminale: `node bin/poggiomare.mjs status`.
 
 Decidi tu se il programma può solo guardare, se deve chiederti il permesso o se può agire da solo entro un limite di spesa. Lo fermi quando vuoi.
@@ -106,7 +106,7 @@ Per provare in fretta: `?demo=1` apre una città già fatta, `?autostart=1` una 
 | Percorso | Contenuto |
 | --- | --- |
 | `src/core` | il gioco vero e proprio: mondo, comandi, simulazione, disastri, scenari, salvataggi. Non conosce né la pagina né la grafica e gira anche in Node |
-| `src/render` | la vista 3D con three.js |
+| `src/render` | la vista 3D con three.js. Ciò che sta fermo si ridisegna solo quando cambia (`panes.js`); a inquadratura in moto si riporta l’ultima immagine finita, un pezzo per fotogramma (`glide.js`) |
 | `src/ui` | finestre, comandi, gesti, manuale (`guide.js`), diagnosi (`why.js`) |
 | `src/api`, `bin` | il comando esterno: elenco dei comandi, server locale, riga di comando, MCP |
 | `src/audio` | musica ed effetti, composti sul momento |
@@ -133,4 +133,5 @@ node scripts/ui-update.mjs         # passaggio a una versione nuova, con e senza
 node scripts/ui-long.mjs           # dieci anni di gioco e dieci città di fila: memoria e ascoltatori
 node scripts/ui-firefox.mjs        # le stesse mani in Firefox, desktop e telefono
 node scripts/sim_scenarios.mjs     # gli scenari giocati da un sindaco automatico
+node scripts/long_games.mjs        # partite intere fino al 2150, una per processo (--jobs 2, small:lampare:7, --from salvataggio, --full)
 ```

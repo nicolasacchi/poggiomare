@@ -110,6 +110,16 @@ Gli anni sono quelli delle premesse e non sono a intervalli regolari. Ogni epoca
 
 Si chiama come il vento: **Bonaccia, Brezza, Maestrale**. Nessun livello comincia con un debito. Cambiano cassa iniziale, aiuto regionale (sei anni, quattro, nessuno), costo della vita nelle città grandi, umore dei vicini nei contratti, pazienza della prefettura, frequenza dei disastri e severità di chi assegna le lodi.
 
+### Il debito e le vie d'uscita
+
+La pazienza della prefettura si conta in mesi di cassa in rosso. Un avviso arriva subito, uno a metà strada, poi il commissario; da lì altri a 12, 6, 3 e 1 mese dalla fine, e uno quando il debito si avvicina al limite oltre il quale nessuno aspetta. Ogni avviso dice che cosa si può ancora fare: quanto presta la banca, quanto vale un punto di tassa, se sulla scrivania c'è il piano della regione. Il piano di rientro (una volta ogni quindici anni, non negli scenari) sostituisce rosso e vecchi prestiti con uno solo al 3% in trent'anni e costa consenso. Il consiglio non viene sciolto finché un mese normale chiude in attivo: chi sta risalendo ha il tempo di farlo.
+
+### Partite lunghe
+
+`scripts/long_games.mjs` gioca dal 1908 al 2150 con un sindaco automatico. Le città che fallivano avevano cause precise: rioni abitati demoliti per fare posto a servizi e officine, botteghe scomparse e mai riaperte, strade e fili interrotti da un'alluvione e mai rifatti, centrali comprate molto oltre il bisogno, nessun prestito nei mesi in rosso. Chi governa tiene ogni mestiere sopra un decimo della città, ricuce le reti dopo ogni guaio e mette da parte il denaro delle centrali vecchie. Dopo il 2040 arrivano proposte che prima non esistevano, ognuna con un prezzo da entrambi i lati. Una cassa molto piena diventa a sua volta una domanda: i cittadini chiedono indietro una parte, un vicino chiede una mano e poi cresce.
+
+Un quartiere sull'acqua raggiunge la strada più vicina entro tre caselle con una passerella: chi ci abita va al lavoro come gli altri. Un ponte che passa accanto non conta. Se la strada manca, la mappa lo dice.
+
 ## 7. I colori delle zone
 
 Terracotta per le case, verde acqua per le botteghe, grigio violetto per le officine, blu per il porto, ocra per l'aeroporto. Il tono scuro indica sempre la densità alta. Gli stessi colori valgono sul terreno, nella minimappa, nella legenda, nelle icone e negli indicatori. La variante per daltonici è una seconda tavolozza, scelta cercando la massima distanza tra le coppie nelle tre forme di daltonismo.

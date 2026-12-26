@@ -60,7 +60,7 @@ Le risposte hanno una misura contenuta. Gli elenchi hanno `total`, `limit`, `off
 
 **Lavori lunghi.** `advance` risponde entro circa 45 secondi: se non ha finito dà `days_left`, e basta richiamarlo. Chi chiude la richiesta HTTP, o annulla quella MCP, ferma il lavoro. Una riga di comando su `--city` invece va fino in fondo.
 
-Il registro vive con la partita aperta: con `--city` ogni comando è un processo a sé, quindi per usare i cursori servono `repl`, `mcp` o `serve --city`.
+Il registro vive con la partita aperta: con `--city` ogni comando è un processo a sé, quindi per usare i cursori e per annullare con `undo` servono `repl`, `mcp` o `serve --city`.
 
 ## Riga di comando
 

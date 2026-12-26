@@ -4,9 +4,10 @@ import { BUILDINGS, TOOLS, ORDINANCES, buildingDef } from '../core/catalog.js';
 import { conducts } from '../core/networks.js';
 import { councilReport } from '../core/advisors.js';
 import { WHY_TEXT } from '../core/sim/growth.js';
-import { BUDGET_LINES } from '../core/sim/economy.js';
+import { BUDGET_LINES, mandateLeft } from '../core/sim/economy.js';
 import { greatOf } from '../core/great.js';
 import { fmt, florins, elide } from '../core/sim/util.js';
+import { defOf } from '../core/sim/shared.js';
 import { monthsLeft } from '../core/scenarios.js';
 import { sitesFor, areasFor, distances, centreOf, homesOf } from './sites.js';
 import { rehearse } from './running.js';
@@ -114,6 +115,7 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
   }
   // --- lots without a street
   const access = distances(w, i => w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE) && !(w.net[i] & (NET.BRIDGE | NET.TUNNEL))), cut = groups(w, i => w.zone[i] && w.zone[i] < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE) && (access[i] < 0 || access[i] > 3));
+  for (const b of w.buildings.values()) if (defOf(b.type)?.housing && b.people > 60 && sim.traffic.accessOf(b) < 0) { const near = { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }, tiles = []; for (let y = near.y0; y <= near.y1; y++) for (let x = near.x0; x <= near.x1; x++) tiles.push(y * n + x); add(`apart_${b.id}`, 88, `${defOf(b.type).name}: nessuna strada`, `${fmt(b.people)} persone non possono raggiungere un lavoro. Serve una strada entro tre caselle, sulla terraferma.`, () => { const j = joinLine(game, 'road', tiles, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, tiles); return [j && build(j.cmd, 'una strada fino al quartiere', j.cost)]; }, near); }
   for (const g of cut.slice(0, 2)) { const b = box(g, n); add(`road_${g[0]}`, Math.min(84, 38 + g.length * 4), `${g.length === 1 ? 'Una casella di zona lontana' : `${g.length} caselle di zona lontane`} da ogni strada`, 'Un lotto si costruisce solo con una strada entro tre caselle.', () => { const j = joinLine(game, 'road', g, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, g), mid = { tool: 'road', x0: b.x0, y0: (b.y0 + b.y1) >> 1, x1: b.x1, y1: (b.y0 + b.y1) >> 1 }, p = j ? null : game.preview(mid); return [j ? build(j.cmd, 'allacciarle alla rete stradale', j.cost) : p?.ok && build(mid, 'una strada in mezzo alla zona', p.cost)]; }, b); }
 
   // --- water
@@ -140,8 +142,9 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
     s.neighbors.forEach((q, side) => q.deals.forEach((d, index) => { if (d.dir === 'buy' && d.price > exp * 0.06 && net < 0) fixes.push({ command: 'cancel_deal', input: { side, index }, cost: Math.round(d.price * Math.min(1, d.months / 60)), why: `il contratto con ${q.name} costa ${florins(d.price)} l'anno: conviene un impianto proprio; la cifra è la penale` }); }));
     const law = net < 0 && ORDINANCES.filter(o => s.ordinances[o.id] && (o.cost || 0) > (o.income || 0)).sort((a, b) => b.cost - a.cost)[0]; if (law) fixes.push({ command: 'set_ordinance', input: { id: law.id, active: false }, why: `«${law.name}» costa circa ${florins(law.cost * pop / 1000)} l'anno` });
     const dear = net < 0 && ['transport', 'parks', 'culture', 'college', 'police'].map(k => [k, sim.proj.expense[k] || 0]).sort((a, b) => b[1] - a[1])[0]; if (dear && s.funding[dear[0]] > 90 && dear[1] > exp * 0.08) fixes.push({ command: 'set_funding', input: { department: dear[0], percent: 90 }, why: `${BUDGET_LINES.expense[dear[0]].toLowerCase()}: risparmio di circa ${florins(dear[1] * 0.1)} l'anno, senza scioperi` });
-    if (s.loanLimit > 0 && s.funds < 2000 && net > 0) fixes.push({ command: 'take_loan', input: { amount: Math.min(3000, s.loanLimit) }, why: `al ${s.loanRate}%: conviene solo per opere che rendono` });
-    if (s.funds < 0) add('red', 93, 'Cassa in rosso', `Saldo ${florins(s.funds)}, da ${s.monthsInRed} mesi. Se dura arriva il commissario e poi finisce il mandato. ${net < 0 ? `Mancano ${florins(-net)} l'anno. ` : 'I conti di oggi sono in attivo: basta non spendere. '}Voci maggiori: ${heavy}.`, () => fixes);
+    if (s.funds < 0 && s.loanLimit >= 500) fixes.unshift({ command: 'take_loan', input: { amount: Math.min(s.loanLimit, Math.ceil((-s.funds + Math.max(0, -net) + 500) / 500) * 500) }, why: `al ${s.loanRate}%: toglie subito il rosso e ferma il conto dei mesi; poi vanno pareggiati i conti` });
+    else if (s.loanLimit > 0 && s.funds < 2000 && net > 0) fixes.push({ command: 'take_loan', input: { amount: Math.min(3000, s.loanLimit) }, why: `al ${s.loanRate}%: conviene solo per opere che rendono` });
+    if (s.funds < 0) add('red', 93, 'Cassa in rosso', `Saldo ${florins(s.funds)}, da ${s.monthsInRed} mesi. ${s.commissioner ? `Il commissario è già qui e ${mandateLeft(sim) > 1 ? `fra ${mandateLeft(sim)} mesi` : 'fra un mese'} il mandato finisce, se la gestione è ancora in perdita.` : 'Se dura arriva il commissario e poi finisce il mandato.'} ${net < 0 ? `Mancano ${florins(-net)} l'anno. ` : 'I conti di oggi sono in attivo: basta non spendere. '}Voci maggiori: ${heavy}.`, () => fixes);
     else if (net < 0) { const months = s.funds / (-net / 12); add('deficit', months < 12 ? 78 : months < 36 ? 55 : pop < 400 ? 14 : 34, 'Si spende più di quanto entra', `Perdita di ${florins(-net)} l'anno, cassa per ${months > 99 ? 'più di otto anni' : `${Math.floor(months)} mesi`}. Voci maggiori: ${heavy || 'nessuna'}.${pop < 3000 ? ' In un paese piccolo il rimedio è crescere.' : ''}`, () => fixes); }
   }
   // cuts outlive the emergency that made them, the commissioner's too: nothing in the game puts the money back
@@ -157,7 +160,7 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
     for (const k of ['R', 'C', 'I']) { const c = s.caps?.[k]; if (c?.limit && c.used > c.limit * 0.94) add(`cap_${k}`, 58, `Tetto raggiunto per ${name[k]}`, k === 'R' ? 'Per crescere ancora servono svago e cultura.' : 'Per crescere ancora servono strade e ferrovie verso i vicini, porto o aeroporto.', () => [k === 'R' ? place(['p_big', 'p_plaza', 'p_garden'], 'svago per i residenti') : roadOut(), k !== 'R' && { command: 'neighbours', input: {}, why: 'vedere quali vicini non sono collegati' }]); }
   }
   // --- desk
-  for (const o of s.offers || []) add(`offer_${o.id}`, 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
+  for (const o of s.offers || []) add(`offer_${o.id}`, o.kind === 'rescue' ? 94 : 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
   for (const p of s.honours?.proposals || []) add(`honour_${p.id}`, 60, 'Una lode da riscuotere', `Tre opere fra cui scegliere: ${p.options.map(id => BUILDINGS[id]?.name || id).join(', ')}.`, () => p.options.map(id => ({ command: 'choose_honour', input: { proposal: p.id, work: id }, why: BUILDINGS[id]?.desc || id })));
   for (const b of w.buildings.values()) { const g = greatOf(b.type); if (g && g.done === 2 && !b.pick) add(`choice_${b.id}`, 62, 'Un cantiere aspetta una decisione', buildingDef(b.type).name, () => [{ command: 'choose_work', input: { building: b.id, choice: 'a' }, why: 'prima proposta' }, { command: 'choose_work', input: { building: b.id, choice: 'b' }, why: 'seconda proposta' }], { x: b.x, y: b.y }); }
   let rubble = 0, first = -1; for (let i = 0; i < N; i++) if (w.hazard[i] === HAZ.RUBBLE) { rubble++; if (first < 0) first = i; } if (rubble) { add('rubble', rubble > 20 ? 50 : 26, `${rubble} caselle di macerie`, 'Occupano terreno e abbassano il pregio.', () => { const p = game.preview({ tool: 'rubble', x0: 0, y0: 0 }); return [p.ok && build({ tool: 'rubble', x0: 0, y0: 0 }, 'sgomberarle tutte', p.cost)]; }, { x: first % n, y: (first / n) | 0 }); }

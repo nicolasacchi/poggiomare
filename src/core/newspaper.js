@@ -20,6 +20,7 @@ export const TEMPLATES = {
   loanPaid: [['Ultima rata, brindisi in ragioneria', 'Estinto il prestito da {amount}.']],
   loanTaken: [['La banca apre il cassetto', 'Il comune ottiene {amount}. Interesse annuo: {rate}%.'], ['Nuovo prestito per {city}', 'Firmati {amount}: le rate dureranno vent\'anni.']],
   inTheRed: [['Casse comunali in rosso', 'Il saldo segna {funds}. Senza rimedi arriverà un commissario.'], ['In ragioneria finisce l\'inchiostro nero', 'Conti a {funds}: servono entrate o tagli.']],
+  lastCall: [['La prefettura scrive un\'altra volta', 'Il consiglio sarà sciolto {when}, se i conti restano in perdita. Vie ancora aperte: {ways}.']],
   commissionerIn: [['Il commissario ha già le chiavi', 'Tasse al tredici per cento e servizi ridotti finché i conti non tornano.']],
   commissionerOut: [['Conti a posto, il commissario saluta', 'Il consiglio riprende i pieni poteri. Lascia una pianta e un lungo promemoria.']],
   mandateOver: [['Sciolto il consiglio comunale', 'Dopo un debito senza fine il mandato si chiude qui: le chiavi di {city} passano ad altri.']],
@@ -112,5 +113,5 @@ export class Newspaper {
     s.edition = ed; this.sim.game.emit('edition', ed); return ed;
   }
 }
-const weight = a => (a.tone === 'bad' ? 2 : a.tone === 'good' ? 1 : 0) + ({ plantExplodes: 9, disasterStart: 9, commissionerIn: 8, mandateOver: 9, popMark: 4, honour: 6, workDone: 8, workPhase: 5, workChoice: 5, blackout: 5, tech: 3, strikeStarts: 5 }[a.type] || 0);
+const weight = a => (a.tone === 'bad' ? 2 : a.tone === 'good' ? 1 : 0) + ({ plantExplodes: 9, disasterStart: 9, commissionerIn: 8, lastCall: 8, mandateOver: 9, popMark: 4, honour: 6, workDone: 8, workPhase: 5, workChoice: 5, blackout: 5, tech: 3, strikeStarts: 5 }[a.type] || 0);
 export const disasterName = t => DISASTERS[t]?.name || 'Emergenza';

@@ -3,7 +3,8 @@ import { buildingDef } from '../core/catalog.js';
 import { SCENARIOS, METRICS, goalLabel, monthsLeft } from '../core/scenarios.js';
 import { ACHIEVEMENTS } from '../core/sim/milestones.js';
 import { lockReason, careOf } from './catalogue.js';
-import { whyHere, whyCity } from './why.js';
+import { whyHere, whyCity, unrest } from './why.js';
+import { mandateLeft } from '../core/sim/economy.js';
 const ALIAS = { 'Gestione annua': 'Mantenimento', 'Produzione': 'Potenza', 'Impieghi': 'Addetti', 'Lavoratori': 'Posti di lavoro', 'Portata': 'Acqua prodotta' }, cap = t => t.charAt(0).toUpperCase() + t.slice(1), florin = t => t.replace(/^([\d.]+) ƒ/, (_, n) => 'ƒ\u00a0' + n);
 const COVER = { Polizia: 'shield', Pompieri: 'flame', Sanità: 'cross', Istruzione: 'cap' }, PLACE = ['Valore del terreno', 'Inquinamento', 'Criminalità', 'Traffico', 'Rischio incendi'];
 /** Everything the inspect window shows, from the two descriptions of the core: problems first, then facts, then the place.
@@ -32,7 +33,7 @@ const WAY = { road: ['Strada', 'La strada arriva al confine ma non porta a nessu
 /** Pure: how each way out of town stands. state: 'no' | 'idle' (it reaches the border and serves nobody) | 'yes'. */
 export const linkStates = links => Object.entries(WAY).map(([kind, [name, hint]]) => { const state = !links?.[kind] ? 'no' : hint && links.trade && !links.trade[kind] ? 'idle' : 'yes'; return { kind, name, state, word: { no: 'no', idle: 'non ancora collegata alla città', yes: 'sì' }[state], hint: state === 'idle' ? hint : null }; });
 export const api = {
-  inspect, whyHere, whyCity,
+  inspect, whyHere, whyCity, unrest, mandateLeft,
   def: buildingDef, lock: lockReason, scenarios: () => SCENARIOS, monthsLeft, goalText: goalLabel,
   /** Live goal: measured now, not only at month end. progress 0..1, for both "at least" and "at most" goals. */
   goal(g, q) {

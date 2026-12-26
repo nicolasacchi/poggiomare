@@ -6,14 +6,16 @@ import { MODERN_COAST } from './modern/buildings.js';
 import { BatchedMesh, Matrix4, Vector3, Vector4 } from 'three';
 import { HEIGHT_SCALE as HS, HAZ, NET } from '../core/constants.js';
 import { cityMaterial } from './materials.js';
+import { LIVE } from './panes.js';
 import { Builder } from './builder.js';
 import { buildModel, modelKey, eraOf } from './models.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { isDock, lowered, quayY, BASIN_OPEN } from './basins.js';
 
 const DONE = 1000, FACE_WATER = new Set([...MODERN_COAST, 'p_marina', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
+const restless = it => it.cut < DONE || (it.state & 20) > 0;
 const facesWater = t => FACE_WATER.has(t) || t.startsWith('gw_laguna') || t.startsWith('gw_saline');
-const ONE = [1, 1, 1], _s = new Vector3(), _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
+const ONE = [1, 1, 1], ALL = [0, 1], _s = new Vector3(), _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);
 // six frustum planes (normalised) of a view-projection matrix
 function planes(e) { for (let k = 0; k < 6; k++) { const r = k >> 1, s = k & 1 ? 1 : -1; let a = e[3] + s * e[r], b = e[7] + s * e[4 + r], c = e[11] + s * e[8 + r], d = e[15] + s * e[12 + r]; const l = Math.hypot(a, b, c); _pl[k * 4] = a / l; _pl[k * 4 + 1] = b / l; _pl[k * 4 + 2] = c / l; _pl[k * 4 + 3] = d / l; } }
 // Tall houses take their form from the place and not from the simulation's dice, which put five equal towers in a row: lots of one size that touch, corners included, never look alike.
@@ -21,21 +23,21 @@ const FORMS = [0, 5, 2, 7, 3, 6, 1, 4];
 export const tallLook = b => FORMS[(b.x / b.w | 0) + (b.y / b.h | 0) * 3 & 7];
 export class Buildings {
   constructor(world, U, scene, startYear, year = startYear, lazy = false) {
-    this.world = world; this.U = U; this.startYear = startYear; this.year = year; this.items = new Map(); this.models = new Map(); this.growing = new Set(); this.lodAt = [36, 78]; this.order = []; this.missing = new Map(); this.counts = [0, 0, 0]; this.onDust = null; this.smoke = [];
-    this.mat = cityMaterial(U, 'BLD'); const big = world.buildings.size > 150 ? 5 : 1; /* enlarging it later copies everything again */ this.mesh = new BatchedMesh(256, 60000 * big, 100000 * big, this.mat); this.mesh.sortObjects = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.name = 'buildings'; this.mesh.renderOrder = -2; scene.add(this.mesh); this.mesh._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera);
+    this.world = world; this.U = U; this.startYear = startYear; this.year = year; this.items = new Map(); this.models = new Map(); this.growing = new Set(); this.lodAt = [36, 78]; this.order = []; this.missing = new Map(); this.counts = [0, 0, 0]; this.onDust = null; this.smoke = []; this.apart = new Set(); /* drawn in every frame and left out of the kept pictures: what grows, burns or is chosen, and for a while what did, until a picture has it */ this.pictures = 0; /* how many were finished so far (View) */ this.part = 0; /* 1: a kept picture, 2: what moves, 0: everything */ this.fresh = false; this.share = null; /* [from, to]: only this stretch of what is seen, nearest first (glide.js) */
+    this.mat = cityMaterial(U, 'BLD'); const big = world.buildings.size > 150 ? 5 : 1; /* enlarging it later copies everything again */ this.mesh = new BatchedMesh(256, 60000 * big, 100000 * big, this.mat); this.mesh.sortObjects = false; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.name = 'buildings'; this.mesh.renderOrder = -2; this.mesh.layers.enable(LIVE); scene.add(this.mesh); this.mesh._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera);
     this.mesh._initColorsTexture(); this.mesh._initializeGeometry(new Builder().box(0, 0, 0, 1, 1, 1, 0).geometry()); /* so that the shader compiled ahead of time is the one used later */ if (!lazy) for (const b of world.buildings.values()) this.add(b, false);
   }
   // lists what the camera sees, nearest first, straight into the multi-draw buffers
   draw(cam, geometry, shadow) {
     if (!geometry.index) { this.mesh._multiDrawCount = 0; return; } // bare land: nothing was ever built
     planes(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements); const M = this.mesh, V = this.order, [near, mid] = this.lodAt, e = cam.matrixWorld.elements, fx = -e[8], fy = -e[9], fz = -e[10], px = e[12], py = e[13], pz = e[14], P = _pl; let n = 0; this.counts.fill(0);
-    for (const it of this.items.values()) {
-      const r = it.m.r, x = it.cx, y = it.y + it.m.cy, z = it.cz; let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * x + P[k + 1] * y + P[k + 2] * z + P[k + 3] < -r) { out = true; break; } if (out) continue;
+    const part = shadow ? 0 : this.part; for (const it of part === 2 ? this.apart : this.items.values()) {
+      if (part === 1 && restless(it)) continue; const r = it.m.r, x = it.cx, y = it.y + it.m.cy, z = it.cz; let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * x + P[k + 1] * y + P[k + 2] * z + P[k + 3] < -r) { out = true; break; } if (out) continue;
       const d = (x - px) * fx + (y - py) * fy + (z - pz) * fz; let l = shadow ? 2 : d - r < near ? 0 : d - r < mid ? 1 : 2; const g = it.m.g; if (g[l] < 0) { this.missing.set(it.key + l, [it, l]); l = g[1] >= 0 ? 1 : g[2] >= 0 ? 2 : 0; }
       let o = V[n]; if (!o) V[n] = o = { d: 0, i: 0, g: 0 }; o.d = d; o.i = it.id; o.g = g[l]; n++; this.counts[l]++;
     }
     const L = V.length > n ? V.splice(0, n) : V; if (!shadow) L.sort((a, b) => a.d - b.d); if (L !== V) { L.push(...V); this.order = L; }
-    const info = M._geometryInfo, bytes = geometry.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, C = M._multiDrawCounts, I = M._indirectTexture.image.data; for (let k = 0; k < n; k++) { const o = L[k], q = info[o.g]; S[k] = q.start * bytes; C[k] = q.count; I[k] = o.i; } M._indirectTexture.needsUpdate = true; M._multiDrawCount = n; M._visibilityChanged = false;
+    const info = M._geometryInfo, bytes = geometry.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, C = M._multiDrawCounts, I = M._indirectTexture.image.data, [from, to] = !shadow && this.share || ALL, a = Math.round(n * from), b = Math.round(n * to); for (let k = a; k < b; k++) { const o = L[k], q = info[o.g], j = k - a; S[j] = q.start * bytes; C[j] = q.count; I[j] = o.i; } M._indirectTexture.needsUpdate = true; M._multiDrawCount = b - a; M._visibilityChanged = false;
   }
   geo(key, b, era, lod) {
     let m = this.models.get(key); if (!m) this.models.set(key, m = { g: [-1, -1, -1], h: 1, r: 1, cy: .5, smoke: null, refs: 0 }); if (m.g[lod] >= 0) return m;
@@ -70,8 +72,8 @@ export class Buildings {
   /** Buildings of older saves stand on lots of another size: the model is stretched to theirs. */
   fit(b, rot) { const D = BUILDINGS[b.type]; if (!D || D.w * D.h === b.w * b.h && (b.w === D.w || b.w === D.h)) return ONE; const q = Math.abs(Math.sin(rot)) > .5, x = (q ? b.h : b.w) / D.w, z = (q ? b.w : b.h) / D.h; return [x, Math.min(x, z), z]; }
   place(id, x, y, z, rot, sc) { _m.makeRotationY(rot); if (sc !== ONE) _m.scale(_s.set(...sc)); this.mesh.setMatrixAt(id, _m.setPosition(x, y, z)); }
-  write(it) { this.mesh.setColorAt(it.id, _q.set(it.seed, it.cut, it.state, 1)); }
-  remove(id, dust) { const it = this.items.get(id); if (!it) return; this.mesh.deleteInstance(it.id); it.m.refs--; this.items.delete(id); this.growing.delete(it); this.smokeDirty = true; if (dust) this.onDust?.(it, 1); }
+  write(it) { this.mesh.setColorAt(it.id, _q.set(it.seed, it.cut, it.state, 1)); if (restless(it)) { it.since = Infinity; this.apart.add(it); } else if (it.since === Infinity) it.since = this.pictures; }
+  remove(id, dust) { const it = this.items.get(id); if (!it) return; this.mesh.deleteInstance(it.id); it.m.refs--; this.items.delete(id); this.growing.delete(it); this.apart.delete(it); this.smokeDirty = true; if (dust) this.onDust?.(it, 1); }
   change(b) {
     const it = this.items.get(b.id); if (!it) return this.add(b); const era = this.eraFor(b), key = modelKey(b.type, b.level, this.variantOf(b), era);
     if (key !== it.key || it.b !== b) { const up = key !== it.key && !b.abandoned && !(isDock(b.type) && it.key.startsWith(b.type + '|')); const prev = it.h; this.remove(b.id); const n = this.add(b, up); if (up) { n.cut = Math.min(prev * .55, n.h * .5); this.write(n); } return n; }
@@ -83,12 +85,13 @@ export class Buildings {
   select(id) { if (this.selected === id) return; const a = this.selected; this.selected = id; for (const k of [a, id]) { const it = this.items.get(k); if (it) { it.state = this.stateOf(it.b); this.write(it); } } }
   setLod(near, mid) { this.lodAt = [near, mid]; }
   // models requested by the last frames are built a few at a time
-  build(ms = 3) { let far = false; if (!this.missing.size) return far; const t = performance.now(); for (const [k, [it, l]] of this.missing) { this.missing.delete(k); if (this.models.get(it.key) === it.m) { this.geo(it.key, it.b, it.era, l); far ||= l === 2; } if (performance.now() - t > ms) break; } return far; } // true when the silhouettes used by the shadow map changed
+  build(ms = 3) { let far = false; if (!this.missing.size) return far; const t = performance.now(); for (const [k, [it, l]] of this.missing) { this.missing.delete(k); if (this.models.get(it.key) === it.m) { this.geo(it.key, it.b, it.era, l); far ||= l === 2; this.fresh = true; } if (performance.now() - t > ms) break; } return far; } // true when the silhouettes used by the shadow map changed
   update(dt, speed = 1) {
+    for (const it of this.apart) if (this.pictures >= it.since + 3) { this.apart.delete(it); it.since = undefined; } // the picture begun after it came to rest has faded in
     if (this.growing.size) for (const it of this.growing) { const v = Math.max(.22, it.h * .42) * dt * (.6 + speed * .55); it.cut += v; if (it.cut >= it.h + .1) { it.cut = DONE; this.growing.delete(it); this.smokeDirty = true; } this.write(it); }
     if (this.smokeDirty) { this.smokeDirty = false; this.smoke.length = 0; for (const it of this.items.values()) if (it.m.smoke && it.cut === DONE && it.state & 1 && !(it.state & 2)) { const c = Math.cos(it.rot), s = Math.sin(it.rot); for (const q of it.m.smoke) { const x = q[0] * it.sc[0], z = q[2] * it.sc[2]; this.smoke.push([it.cx + x * c + z * s, it.y + q[1] * it.sc[1], it.cz - x * s + z * c, q[3], q[4], 0]); } } }
     return this.build() || this.growing.size > 0;
   }
   heightAt(x, y) { const b = this.world.buildingAt(x, y), it = b && this.items.get(b.id); return it ? it.y + it.h * .92 : 0; }
-  dispose() { this.mesh.removeFromParent(); this.mesh.dispose(); this.mat.dispose(); this.items.clear(); this.models.clear(); }
+  dispose() { this.mesh.removeFromParent(); this.mesh.dispose(); this.mat.dispose(); this.items.clear(); this.models.clear(); this.apart.clear(); }
 }

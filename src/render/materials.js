@@ -80,7 +80,7 @@ const FRAG_COLOR = /* glsl */`
   #ifdef CITY_BLD
     float cut=vInst.g;
     if(cut<900.&&uOver<.5){ // a building site: scaffolding above the walls, never a hole, because a shader that may drop pixels makes the card draw hidden ones too
-      if(vLY>cut){ vec2 s=abs(fract(vec2(vW.x+vW.z,vLY)*7.)-.5); col=max(s.x,s.y)<.4?mix(vec3(.10,.085,.065),col*.45,.5):vec3(.71,.39,.12); mid=0; }
+      if(vLY>cut){ vec2 s=abs(fract((vLY>cut+.41?vec2(vW.x+vW.z,vW.x-vW.z)/* the lid: a pattern by height would make all of it flash while it rises */:vec2(vW.x+vW.z,vLY))*7.)-.5); col=max(s.x,s.y)<.4?mix(vec3(.10,.085,.065),col*.45,.5):vec3(.71,.39,.12); mid=0; }
       else if(vLY>cut-.22) { col=mix(col,vec3(.51,.45,.35),.75); if(mid==1) mid=0; } }
   #endif
   vec4 gn=texture2D(tNoise,(vW.xz+vW.yy*vec2(.7,1.3))*.75); float grain=gn.b, lay=vMS.z, rn=0., rk=0.;

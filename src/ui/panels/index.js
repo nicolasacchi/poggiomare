@@ -3,9 +3,9 @@ import { today } from '../modern/index.js';
 import { api } from '../bridge.js';
 export function registerPanels(app) {
   let day = -1, last = null, of = null; app.hud.goals = g => { const s = g.state; if (of !== g || day !== s.totalDays) { of = g; day = s.totalDays; const l = s.scenario.goals; last = [l.filter(q => api.goal(g, q).done).length, l.length]; } return last; };
-  // What blocks the whole town, said on the map: looked up every few days and right after each job, never while the guide is speaking or an emergency is on.
+  // What blocks the whole town, or makes people lose patience, said on the map: looked up every few days and right after each job, never while the guide is speaking or an emergency is on.
   let mark = '', town = null, word = ''; app.on('exec', () => { mark = ''; }); app.hud.trouble = g => {
     const s = g.state; if (app.tutorial.el || app.editing || s.over || s.disasters.length || g.utilitiesPending) return town === g && !app.tutorial.el ? word : ''; const m = (s.totalDays / 5 | 0) + '|' + app.game.canUndo(); if (town === g && m === mark) return word;
-    town = g; mark = m; word = s.population || s.totalDays > 20 ? api.whyCity(g).items.find(q => q.state === 'bad')?.title || '' : ''; return word;
+    town = g; mark = m; word = s.population || s.totalDays > 20 ? api.whyCity(g).items.find(q => q.state === 'bad')?.title || (s.commissioner ? api.mandateLeft(g.sim) > 1 ? `Commissario: ${api.mandateLeft(g.sim)} mesi per rialzarsi` : 'La città è commissariata' : '') || api.unrest(g)?.title || '' : ''; return word;
   };
   for (const reg of [money, city, places, opere, today, system, help]) reg(app); }

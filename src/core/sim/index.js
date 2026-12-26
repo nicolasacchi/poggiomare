@@ -2,6 +2,7 @@
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR, INDUSTRY_SECTORS, ZONE_SECTOR, WATER, NET, MAX_TAX } from '../constants.js';
 import { BUILDINGS } from '../catalog.js';
 import { findLinks } from './links.js';
+import { findRoadAccess } from '../networks.js';
 import { Newspaper, disasterName } from '../newspaper.js';
 import { councilReport } from '../advisors.js';
 import { createInitialState, DEPTS, DEPT_NAMES, SECTOR_NAMES, HISTORY_KEYS } from './state.js';
@@ -19,7 +20,7 @@ import { SpecialZones } from './special.js';
 import { Growth, WHY_TEXT } from './growth.js';
 import * as eco from './economy.js';
 import { pollMonth } from './approval.js';
-import { offersMonth, answerOffer } from './offers.js';
+import { offersMonth, answerOffer, offerRescue } from './offers.js';
 import { milestonesMonth, techYear } from './milestones.js';
 import { Honours, seaTask } from './honours.js';
 import { Works } from './works.js';
@@ -68,7 +69,8 @@ export class Sim {
   earn(line, v) { const { state } = this, y = state.budget.ytd.income; y[line] = (y[line] || 0) + v; if (!state.sandbox) state.funds += v; this.game.emit('funds', state.funds); }
   unlock(id) { const { state } = this; if (state.unlocked.includes(id)) return; state.unlocked.push(id); this.game.emit('unlock', { what: id, kind: 'building', name: BUILDINGS[id].name }); this.report('unlock', { name: BUILDINGS[id].name }, 'good'); }
   isHome(b) { const d = defOf(b.type); return !!d && (d.sector === 'R' || d.housing > 0); }
-  hasRoad(b) { const { n, world } = this, r = 3; for (let y = Math.max(0, b.y - r); y < Math.min(n, b.y + b.h + r); y++) for (let x = Math.max(0, b.x - r); x < Math.min(n, b.x + b.w + r); x++) if (world.net[y * n + x] & (NET.ROAD | NET.TRAM | NET.BIKE)) return true; return false; }
+  /** The rule of the builder and of the traffic: a street within three tiles, and not one that passes overhead or below. */
+  hasRoad(b) { return !!findRoadAccess(this.world, b.x, b.y, b.w, b.h, 3, NET.ROAD | NET.TRAM | NET.BIKE); }
   dealFlow(kind, dir) { const f = this.flows[kind + dir] || (this.flows[kind + dir] = [0, 0, 0, 0]); for (let s = 0; s < 4; s++) { f[s] = 0; const nb = this.state.neighbors[s]; if (nb) for (const d of nb.deals) if (d.kind === kind && d.dir === dir) f[s] += d.amount; } return f; }
   dealStatus(kind, dir, side, ok) { for (const d of this.state.neighbors[side].deals) if (d.kind === kind && d.dir === dir) d.ok = ok; }
   /** Fraction of earthquake damage avoided thanks to building rules (0..1). */
@@ -173,7 +175,7 @@ export class Sim {
   }
   planMonth(newYear) {
     const s = this.state, run = f => this.tasks.push(f);
-    run(() => { this.findLinks(); this.monthlyFactors(); updateMarkets(this); });
+    run(() => this.findLinks()); run(() => { this.monthlyFactors(); updateMarkets(this); });
     run(() => populationMonth(this)); run(() => demandTask(this)); run(() => this.growth.refill()); run(() => eco.projectTask(this));
     run(() => {
       // the month that just ended is paid before the books of the year are closed
@@ -212,6 +214,7 @@ export class Sim {
   // --- actions the game and the interface can delegate ----------------------------------------------
   takeLoan(a) { return eco.takeLoan(this, a); }
   repayLoan(i) { return eco.repayLoan(this, i); }
+  offerRescue() { return offerRescue(this); }
   answerOffer(id, yes) { return answerOffer(this, id, yes); }
   dealQuote(side, kind, dir) { return eco.dealQuote(this, side, kind, dir); }
   signDeal(side, kind, dir) { return eco.signDeal(this, side, kind, dir); }
@@ -262,14 +265,19 @@ export class Sim {
     const T = this.traffic, keep = {}; for (const k of KEEP) keep[k] = this[k];
     return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, origins: T.origins, cum: T.cum, sink: sparse(T.sink), left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
   }
+  /** Lists that start empty have no template to be judged by: what is not a number would turn the accounts into nonsense for ever. */
+  figuresOnly() {
+    for (const k of ['cycles', 'marketRef', 'anger', 'lastOffer']) for (const q in this[k]) if (!Number.isFinite(this[k][q])) delete this[k][q];
+    this.boosts = this.boosts.filter(p => p && Number.isFinite(p.amount) && Number.isFinite(p.until));
+  }
   restore(o) {
     this.alloc(); if (!o) { this.onNewGame(); return; }
-    this.rng.s = o.rng >>> 0; this.know.set(o.know); Object.assign(this, structuredClone(o.keep)); this.paper.restore(structuredClone(o.paper));
+    this.rng.s = o.rng >>> 0; this.know.set(o.know); Object.assign(this, structuredClone(o.keep)); this.figuresOnly(); this.paper.restore(structuredClone(o.paper));
     const T = this.traffic, t = o.traffic;
     this.findLinks(); this.drain(T.begin());                       // rebuilds graph and access
     this.rng.s = o.rng >>> 0;
     Object.assign(T, { tripNo: t.tripNo, offset: t.offset, ext: t.ext.slice(), month: t.month, weight: t.weight, workers: t.workers, jobTotal: t.jobTotal, carShare: t.carShare, carCost: t.carCost, transitK: t.transitK, origins: t.origins.slice(), cum: t.cum.slice() });
-    T.cj = t.cj ? Float32Array.from(t.cj) : null; T.cl = t.cl ? Float32Array.from(t.cl) : null;
+    const parts = Math.ceil(this.n / 8) ** 2, whole = a => Array.isArray(a) && a.length === parts; if (whole(t.cj) && whole(t.cl)) { T.cj = Float32Array.from(t.cj); T.cl = Float32Array.from(t.cl); } else T.cj = T.cl = null;
     for (const k in T.mem) if (t.mem?.[k]?.length === T.mem[k].length) T.mem[k].set(t.mem[k]); T.outlets = t.outlets || 0;
     T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
     this.dirtyUtilities = false; this.modern.restore();

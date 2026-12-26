@@ -124,7 +124,7 @@ export const SCENARIOS = [
 
 // ------------------------------------------------------------------ evaluation
 const reached = (g, v) => (g.op === '>=' ? v >= g.value : v <= g.value);
-export function goalLabel(g) { const m = METRICS[g.metric]; return g.label || `${m.label}: ${g.op === '>=' ? 'almeno' : 'al massimo'} ${m.unit === 'ƒ' ? florins(g.value) : fmt(g.value) + (m.unit ? ' ' + m.unit : '')}`; }
+export function goalLabel(g) { const m = METRICS[g.metric]; return g.label || `${m.label}: ${g.op === '>=' ? 'almeno' : 'al massimo'} ${m.unit === 'ƒ' ? florins(g.value) : fmt(g.value) + (m.unit === '%' ? '%' : m.unit ? '\u00a0' + m.unit : '')}`; }
 
 export function setupScenario(game, sc) {
   const s = game.state;

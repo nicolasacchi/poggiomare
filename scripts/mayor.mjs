@@ -1,7 +1,7 @@
 // A competent headless mayor. It only uses public commands and spends only what is in the till: used to prove that scenarios
 // can be won (and lost), that big cities are reachable, and to tune the economy.
 import { NET, UNDER, WATER, HAZ, DIRS } from '../src/core/constants.js';
-import { BUILDINGS } from '../src/core/catalog.js';
+import { BUILDINGS, ORDINANCES } from '../src/core/catalog.js';
 import { greatOf, GREAT } from '../src/core/great.js';
 import { placeNear, wireTo } from '../src/core/scenarios.js';
 
@@ -14,7 +14,9 @@ export class Mayor {
     this.survey(); if (!this.town.length) this.found();
   }
   get s() { return this.g.state; }
-  get cash() { return this.s.sandbox ? 1e9 : this.s.funds - (this.o.thrift || 0); }
+  get cash() { return this.s.sandbox ? 1e9 : this.s.funds - (this.o.thrift || 0) - (this.saved || 0); }
+  /** A town with a history: its mayor also looks after what others have built. Scenarios are too short for that. */
+  get settled() { return !this.s.scenario && this.s.totalDays > 12 * 360 && !this.o.reckless; }
   ex(tool, x0, y0, x1 = x0, y1 = y0) { const r = this.g.exec({ tool, x0, y0, x1, y1 }); if (!r.ok) { const k = tool + ': ' + r.error; this.fail[k] = (this.fail[k] || 0) + 1; } return r.ok; }
   key(a, b) { return a + ',' + b; }
   at(a, b) { return this.cells.get(this.key(a, b)); }
@@ -116,10 +118,15 @@ export class Mayor {
     const d = BUILDINGS[id]; if (this.cash < d.cost + room) return null;
     for (const c of this.town) if (c.kind === 'B' && this.fits(id, c)) { const r = this.put(id, c); if (r) return r; }
     if (this.cash < d.cost + room + 400) return null;
-    const c = this.open('B') || this.convert(q => q.kind === 'I', 'B', q => -this.out(q)); return c ? this.put(id, c) : null;
+    // razing works for a plant that then does not fit, over and over, is how a town loses its jobs
+    if (this.settled && this.s.year - ((this.vain ??= {})[id] ?? -99) < 8) return null;
+    const works = this.town.filter(q => q.kind === 'I').length, c = this.open('B') || (!this.settled || works > 1 || this.s.power.unserved > 20 ? this.convert(q => q.kind === 'I', 'B', q => -this.out(q)) : null), at = c ? this.put(id, c) : null; if (!at && this.vain) this.vain[id] = this.s.year; return at;
   }
-  convert(test, kind, v) {
-    const c = this.town.filter(test).sort((p, q) => v(p) - v(q))[0]; if (!c || this.cash < 300) return null; const { X, Y } = c;
+  /** Who lives or works in a block. */
+  crowd(c) { let k = 0; const seen = new Set(); for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { const b = this.w.buildingAt(x, y); if (b && !seen.has(b.id)) { seen.add(b.id); k += b.abandoned ? 0 : b.people || 0; } } return k; }
+  /** Gives a block another use. In a settled town only one that has emptied: a full block is worth more than whatever would replace it. */
+  convert(test, kind, v, most = null) {
+    const c = this.town.filter(q => test(q) && !(this.settled && this.crowd(q) >= (most ?? (q.kind === 'I' ? 400 : 150)))).sort((p, q) => v(p) - v(q))[0]; if (!c || this.cash < 300) return null; const { X, Y } = c;
     this.ex('bulldoze', X + 1, Y + 1, X + 5, Y + 5); this.ex('dezone', X + 1, Y + 1, X + 5, Y + 5); c.kind = kind; c.slots = null;
     if (kind === 'S' || kind === 'B') { c.slots = true; for (let q = 1; q < L; q++) { this.ex('wire', X + q, Y + 3); if (q !== 3) this.ex('wire', X + 3, Y + q); } }
     this.wires(c); this.pipes(c); return c;
@@ -128,25 +135,41 @@ export class Mayor {
   /** A service goes where it reaches most people who lack it. */
   serve(id, room = 400) {
     const d = BUILDINGS[id]; if (this.cash < d.cost + room) return null;
-    const homes = this.homes(), r = (d.radius || 9) * 0.85, same = []; for (const b of this.w.buildings.values()) if (b.type === id || (id === 's_clinic' && b.type === 's_hospital')) same.push(b);
+    const homes = this.homes(), r = (d.radius || d.reach || 9) * 0.85, same = []; for (const b of this.w.buildings.values()) if (b.type === id || (id === 's_clinic' && b.type === 's_hospital')) same.push(b);
     const need = homes.map(b => { let k = 0; for (const o of same) if (Math.hypot(o.x - b.x, o.y - b.y) <= r) k++; return b.people / (1 + 3 * k); });
     const gain = c => { let t = 0; for (let k = 0; k < homes.length; k++) if (Math.hypot(c.X + 3 - homes[k].x, c.Y + 3 - homes[k].y) <= r) t += need[k]; return t; };
+    // when a whole town is far from a doctor or a school, one inhabited block in two years is a fair price
+    const A = this.s.averages, dire = this.settled && this.s.year - (this.cleared ?? -9) >= 2 && (/hospital|clinic/.test(id) && A.health < 70 || id === 's_school' && A.education < 80 || id === 's_fire' && A.fire < 45 || id === 's_police' && A.crime > 60);
     let best = null, bg = 0;
     const slot = this.town.filter(c => c.kind === 'S' && this.fits(id, c)); for (const c of slot) { const v = gain(c); if (v > bg) { bg = v; best = c; } }
     let fresh = null, fg = bg * (this.s.population > 20000 ? 2.4 : 1.35); for (const c of this.frontier()) { const v = gain(c) * (this.out(c) > 3 ? 0.7 : 1); if (v > fg) { fg = v; fresh = c; } }
     let swap = null, wg = Math.max(bg * 1.8, fg * 1.7); if (this.s.population > 6000) for (const c of this.town) if (c.kind === 'R' && !this.around(c).some(o => o.kind === 'S')) { const v = gain(c); if (v > wg) { wg = v; swap = c; } }
-    if (swap && this.cash > d.cost + 800) best = this.convert(q => q === swap, 'S', () => 0); else if (fresh && this.cash > d.cost + 700) best = this.open('S', fresh);
-    if (!best) best = this.town.find(c => c.kind === 'S' && this.fits(id, c)) || (this.cash > d.cost + 800 ? this.open('S') || this.convert(q => q.kind === 'R', 'S', q => this.dist(q)) : null);
-    return best ? this.put(id, best) : null;
+    if (swap && this.cash > d.cost + 800 && !(this.settled && !dire && this.crowd(swap) >= 150)) { best = this.convert(q => q === swap, 'S', () => 0, dire ? Infinity : null); if (dire) this.cleared = this.s.year; } else if (fresh && this.cash > d.cost + 700) best = this.open('S', fresh);
+    if (!best) best = this.town.find(c => c.kind === 'S' && this.fits(id, c)) || (this.cash > d.cost + 800 ? this.open('S') || this.convert(q => q.kind === 'R', 'S', q => dire ? this.crowd(q) : this.dist(q), dire ? Infinity : null) : null);
+    if (dire && best) this.cleared = this.s.year; return best ? this.put(id, best) : null;
   }
 
   // ------------------------------------------------------------------ utilities
   power() {
+    if (this.settled && !this.o.clean) return this.plant();
     const s = this.s, y = s.year, need = Math.max(20, s.power.demand), f = this.cash, pick = [];
     const known = id => y >= BUILDINGS[id].year || s.ahead.includes(id), add = (id, ok = true) => { if (known(id) && ok) pick.push(id); };
     if (this.o.clean) { add('pp_deep', f > 9000); add('pp_geo', f > 4800); add('pp_nuclear', this.o.nuclear && f > 21000); if (known('pp_wind')) for (let k = 0; k < 6 && f > 900; k++) this.mill(); add('pp_solar'); add('pp_wave', false); }
     else { add('pp_oil', need < 36); add('pp_fusion', need > 700 && f > 38000); add('pp_deep', f > 9000); add('pp_nuclear', need > 300 && f > 21500); add('pp_geo', y > 1990 && f > 7000); add('pp_gas', y > 1970); add('pp_coal', !this.o.noCoal); add('pp_gas'); add('pp_oil'); }
     for (const p of pick) if (this.far(p, 200)) { this.g.refreshUtilities(); return true; } return false;
+  }
+  /** The plant that costs least a year, counting its wear, for the power really missing: no reactor for a village. */
+  plant() {
+    const s = this.s, P = s.power, y = s.year, dark = P.unserved > 2, gap = Math.max(15, P.demand / 0.78 - P.capacity), purse = dark ? this.s.funds - 250 : this.cash * 0.6, pick = [];
+    for (const id of ['pp_oil', 'pp_coal', 'pp_gas', 'pp_geo', 'pp_deep', 'pp_smr', 'pp_nuclear', 'pp_fusion']) {
+      const d = BUILDINGS[id]; if (!(y >= d.year || s.ahead.includes(id)) || d.cost > purse || (y > 2005 && /coal|oil/.test(id) && !dark) || (y > 2030 && id === 'pp_gas' && !dark)) continue;
+      pick.push([id, (d.cost / d.life + d.upkeep) / Math.min(d.power, gap * 1.3)]);
+    }
+    for (const [id] of pick.sort((p, q) => p[1] - q[1])) if (this.far(id, 100)) { this.g.refreshUtilities(); return true; }
+    // nowhere to put it: the machine that gives least for its ground makes room for one that gives four times as much
+    const old = [...this.w.buildings.values()].filter(b => /^pp_(coal|oil|gas|geo|solar)$/.test(b.type) && !b.abandoned).sort((p, q) => BUILDINGS[p.type].power / (p.w * p.h) - BUILDINGS[q.type].power / (q.w * q.h))[0], big = ['pp_deep', 'pp_smr'].find(id => y >= BUILDINGS[id].year);
+    if (dark && old && big && purse > BUILDINGS[big].cost * 1.3) { const c = this.town.find(q => old.x > q.X && old.x < q.X + L && old.y > q.Y && old.y < q.Y + L); if (c) { for (const b of [...this.w.buildings.values()]) if (/^pp_(oil|gas|geo|solar|coal)$/.test(b.type) && b.x > c.X && b.x < c.X + L && b.y > c.Y && b.y < c.Y + L) this.ex('bulldoze', b.x, b.y); c.bad = null; const ok = !!this.put(big, c); this.g.refreshUtilities(); return ok; } }
+    return false;
   }
   mill() { // windmills on the highest free ground by the city
     const { w, n } = this; let best = null, bs = -1; for (const c of this.town) for (let y = c.Y - 7; y < c.Y + 14; y += 1) for (let x = c.X - 7; x < c.X + 14; x += 1) { if (!w.inb(x, y)) continue; const i = y * n + x; if (w.water[i] || w.bld[i] || w.net[i] || w.zone[i] || !w.isFlat(x, y) || (x - 1) % L === 0) continue; const h = w.minH(x, y) - w.seaLevel; if (h > bs) { bs = h; best = { x, y }; } }
@@ -168,12 +191,13 @@ export class Mayor {
   // ------------------------------------------------------------------ month
   month() {
     const { g, w } = this, s = this.s, sim = g.sim, y = s.year, pop = s.population, inc = sim.lastIncome, exp = sim.lastExpense, net = inc - exp, o = this.o, D = s.demand;
-    for (const q of [...s.offers]) g.answerOffer(q.id, q.kind === 'deal' ? q.data.dir === 'buy' && s.funds > q.data.price : ['film', 'forest'].includes(q.kind) || (q.kind === 'regatta' && s.funds > 5000));
+    for (const q of [...s.offers]) g.answerOffer(q.id, q.kind === 'deal' ? q.data.dir === 'buy' && s.funds > q.data.price : ['film', 'forest', 'rescue'].includes(q.kind) || (['rebate', 'gulf'].includes(q.kind) && s.funds > q.data.cost * 6 + 4000) || (['regatta', 'shore'].includes(q.kind) && s.funds > 5000));
     for (const id of o.laws || []) if (!s.ordinances[id] && pop > 600 && (net > 200 || o.lawsFirst)) g.setOrdinance(id, true);
     if (s.disasters.length || this.hurt) this.rescue();
     if (s.month % 3 === 0) this.repair();
     if (s.month % 4 === 0) { // taxes follow the books
-      const max = o.maxTax ?? 13, min = o.minTax ?? 8.5; let t = s.taxes.R; if (net < 0 || this.cash < 0) t = Math.min(max, t + 1); else if (net > inc * 0.25 && s.funds > inc * 0.5) t = Math.max(min, t - 0.5); if (t !== s.taxes.R) for (const k of ['R', 'C', 'I']) g.setTax(k, t); }
+      const max = o.maxTax ?? 13, min = o.minTax ?? 8.5; let t = s.taxes.R; if (net < 0 || this.cash < 0) t = Math.min(max, t + 1); else if (net > inc * (this.settled && s.funds > inc * 1.5 ? 0.03 : 0.25) && s.funds > inc * 0.5) t = Math.max(min, t - 0.5); if (t !== s.taxes.R) for (const k of ['R', 'C', 'I']) g.setTax(k, t); }
+    if (this.settled) this.steward(net, inc);
     // power and water first: nothing else matters without them
     const P = s.power, W = s.water; let guard = 0;
     while ((P.demand > P.capacity * (o.clean ? 0.7 : 0.84) || P.unserved > 3 && P.demand > P.capacity) && guard++ < 3) { if (this.power()) continue; if (this.cash < 4500 && P.unserved > 2 && s.loanLimit >= 5000 && !o.frugal) { if (!g.takeLoan(5000).ok) break; } else break; }
@@ -194,20 +218,82 @@ export class Mayor {
     // promote old low blocks once people crowd in
     if (dense && s.month % 2 === 0) for (let t = 0; t < 1 + pop / 10000; t++) { const c = this.town.filter(q => (q.kind === 'R' || q.kind === 'C' || (q.kind === 'I' && o.heavy)) && !q.high && D[q.kind] > 0.1).sort((p, q) => this.dist(p) - this.dist(q))[0]; if (!c || this.cash < keep + 600) break; this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_ih' }[c.kind], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }
     // no land left and one sector starving: turn a block of the sector nobody wants
-    if (pop > 8000 && s.month % 3 === 1 && this.frontier().length < 3) { const [hi, , lo] = ['R', 'C', 'I'].sort((a, b) => D[b] - D[a]); if (D[hi] > 0.35 && D[lo] < -0.05 && F[hi] < 25) { const c = this.convert(q => q.kind === lo, hi, q => (hi === 'I' ? -1 : 1) * this.out(q)); if (c) { this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_il' }[hi], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = hi !== 'I'; } } }
+    if (this.settled) { if (s.month % 3 === 1) this.rebalance(); } else if (pop > 8000 && s.month % 3 === 1 && this.frontier().length < 3) { const [hi, , lo] = ['R', 'C', 'I'].sort((a, b) => D[b] - D[a]); if (D[hi] > 0.35 && D[lo] < -0.05 && F[hi] < 25) { const c = this.convert(q => q.kind === lo, hi, q => (hi === 'I' ? -1 : 1) * this.out(q)); if (c) { this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_il' }[hi], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = hi !== 'I'; } } }
     // blocks that stay empty become homes
-    if (pop > 8000 && s.month % 2 === 0 && D.R > 0.35 && F.R < 40 && F.I > 110) for (let t = 0; t < 2; t++) { const used = c => { let k = 0; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { const b = w.buildingAt(x, y); if (b && !b.abandoned) k++; } return k; }, c = this.convert(q => q.kind === 'I' && used(q) < 7, 'R', used); if (!c) break; this.ex('z_rh', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }
+    if (!this.settled && pop > 8000 && s.month % 2 === 0 && D.R > 0.35 && F.R < 40 && F.I > 110) for (let t = 0; t < 2; t++) { const used = c => { let k = 0; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { const b = w.buildingAt(x, y); if (b && !b.abandoned) k++; } return k; }, c = this.convert(q => q.kind === 'I' && used(q) < 7, 'R', used); if (!c) break; this.ex('z_rh', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }
     this.center();
   }
   civic(net) {
-    const s = this.s, pop = s.population, y = s.year, A = s.averages, S = this.g.sim.services, o = this.o, want = [];
-    const add = (id, target, weight = 1) => { if (y < BUILDINGS[id].year) return; const lack = target - this.count(id); if (lack > 0) want.push([id, lack / Math.max(1, target) * weight]); };
+    const s = this.s, pop = s.population, y = s.year, A = s.averages, o = this.o, want = []; this.goal = {};
+    const add = (id, target, weight = 1) => { if (y < BUILDINGS[id].year) return; this.goal[id] = target; const lack = target - this.count(id); if (lack > 0) want.push([id, lack / Math.max(1, target) * weight]); };
     add('s_clinic', pop < 2500 ? 1 : 0, 3); add('s_school', Math.max(pop / 4000, A.education < 70 ? this.count('s_school') + 0.4 : 0), 3); add('s_hospital', pop > 2500 ? Math.max(pop / 11000, A.health < 80 ? this.count('s_hospital') + 0.4 : 0) : 0, 2.5);
     add('s_fire', pop > 900 ? Math.max(pop / 12000, A.fire < 70 ? this.count('s_fire') + 0.4 : 0) : 0, 2); add('s_police', pop > 1100 ? Math.max(pop / 9000, A.crime > 30 ? this.count('s_police') + 0.4 : 0) : 0, 2);
     add('p_big', Math.min(pop / 2200, 9 + pop / 9000) * (o.green ? 1.4 : 1), 1.2); add('p_garden', Math.min(90, pop / 700), 0.6); add('p_plaza', pop > 1500 ? Math.min(30, pop / 1800) : 0, 0.7); add('s_library', pop > 3000 ? pop / 11000 : 0, 1); add('s_college', pop > 6000 ? pop / 12500 : 0, 1.6); add('w_treat', pop > 2500 ? pop / 15200 * (o.green ? 1.3 : 1) : 0, 1.2);
     add('t_bus', pop > 3500 ? Math.max(pop / 9000, s.transport.congestion > 0.22 ? this.count('t_bus') + 0.4 : 0) : 0, 1.3); add('s_museum', pop > 9000 ? pop / 40000 : 0, 0.8); add('p_arena', pop > 11000 ? pop / 32000 : 0, 1.4); add('p_zoo', pop > 9000 ? pop / 38000 : 0, 1.4); add('s_prison', pop > 22000 && A.crime > 25 ? pop / 90000 : 0, 1);
     want.sort((a, b) => b[1] - a[1]); let done = 0; const max = 1 + pop / 6000;
     for (const [id] of want) { const d = BUILDINGS[id]; if (done >= max) break; if (net < d.upkeep * 0.7 && this.cash < 6000 + d.cost && (pop > 1500 || s.difficulty === 'hard') && !(s.funds > 12000)) continue; if (id === 'w_treat' ? this.far(id, 500) || this.serve(id) : this.serve(id)) done++; }
+  }
+  // --- a town with a history: books, old buildings, streets cut by a flood, trades that nobody opens any more
+  /** Every month. In bad years: a loan for the till, higher taxes, surplus services closed, laws dropped. In good ones: debts repaid, advice of the present followed. */
+  steward(net, inc) {
+    if (this.s.month === 0) for (const c of this.town) c.bad = null;   // what the ground refused years ago may fit now
+    const { g } = this, s = this.s, poor = s.funds < inc * 0.12, bad = net < 0, plants = [...this.w.buildings.values()].filter(b => BUILDINGS[b.type]?.power > 0 && !b.abandoned), P = s.power;
+    if (s.funds < 0 && s.loanLimit >= 1000 && s.loans.length < 6) g.takeLoan(Math.min(s.loanLimit, Math.max(2000, Math.ceil((-s.funds + Math.max(0, -net) + 800) / 500) * 500)));
+    if (s.loans.length && net > 0) { const k = s.loans.findIndex(l => s.funds > l.remaining * 1.3 + 2500 + inc * 0.1); if (k >= 0) g.repayLoan(k); }
+    // machines near their end: what is not needed goes, the money for the others is put aside
+    this.saved = 0; let spare = P.capacity - P.demand / 0.82; for (const b of plants.sort((p, q) => g.sim.ageYears(q) / (BUILDINGS[q.type].life || 1e9) - g.sim.ageYears(p) / (BUILDINGS[p.type].life || 1e9))) { const d = BUILDINGS[b.type]; if (!d.life || g.sim.ageYears(b) < d.life * 0.88) continue; if (spare > d.power * 1.05 && plants.length > 1) { this.ex('bulldoze', b.x, b.y); spare -= d.power; } else this.saved += d.cost * 0.8; }
+    if (s.month % 4 === 0) {
+      const t = s.taxes.R; if (bad && poor && t >= (this.o.maxTax ?? 13) && t < 15) for (const k of ['R', 'C', 'I']) g.setTax(k, t + 1);
+      for (const k of ['parks', 'culture']) { const v = bad && poor ? 82 : 100; if (s.funding[k] !== v && (v === 82 || net > inc * 0.04)) g.setFunding(k, v); }
+      if (net > inc * 0.05 && s.funds > 2000) for (const k in s.funding) if (s.funding[k] < 100 && k !== 'parks' && k !== 'culture') g.setFunding(k, 100);   // cuts left behind by a commissioner
+    }
+    if (bad && s.month % 3 === 0) { const on = ORDINANCES.filter(o => s.ordinances[o.id] && o.cost && !(this.o.laws || []).includes(o.id)).sort((p, q) => q.cost - p.cost)[0]; if (on && poor) g.setOrdinance(on.id, false); this.trim(); }
+    if (s.transport.failed > 0.04 || s.month % 6 === 0) this.mend();
+    if (!bad && s.month === 5) this.today(net, inc);
+  }
+  /** Closes the service that fewest people would miss, when there are more than this population needs. */
+  trim() {
+    const goal = this.goal || {}; let best = null; const homes = this.homes();
+    for (const id in goal) {
+      const d = BUILDINGS[id], all = [...this.w.buildings.values()].filter(b => b.type === id); if (all.length < 2 || all.length < goal[id] + 1.2 || d.upkeep < 15) continue; const r = d.radius || 12;
+      for (const b of all) { let lost = 0; for (const h of homes) if (Math.hypot(h.x - b.x, h.y - b.y) <= r && !all.some(o => o !== b && Math.hypot(h.x - o.x, h.y - o.y) <= r)) lost += h.people; const v = lost / d.upkeep; if (!best || v < best.v) best = { b, v }; }
+    }
+    if (best && best.v < 6) { this.ex('bulldoze', best.b.x, best.b.y); this.note.push(`chiuso ${best.b.type} ${this.s.year}`); }
+  }
+  /** Out of land: the emptiest block of the trade there is most of goes to the one people ask for. Each keeps a share, or it would never come back. */
+  rebalance() {
+    const s = this.s, D = s.demand, F = this.g.sim.freeLots, own = { R: [], C: [], I: [] }; for (const c of this.town) if (own[c.kind]) own[c.kind].push(c); const all = own.R.length + own.C.length + own.I.length;
+    if (all < 6 || this.frontier().length > 2) return;
+    const zone = (c, k) => { this.ex({ R: 'z_rh', C: 'z_ch', I: this.o.heavy ? 'z_ih' : 'z_il' }[k], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = k !== 'I'; };
+    // people without work and no land left: taller works on the same block, before anybody loses a home
+    if (s.unemployment > 9 && D.I > 0.3 && F.I < 12) { const c = own.I.filter(q => !q.high).sort((p, q) => this.out(q) - this.out(p))[0]; if (c && this.ex('z_ih', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5)) { c.high = true; this.note.push(`officine alte ${s.year}`); return; } }
+    const least = { R: 0.45, C: 0.1, I: 0.1 }, short = k => own[k].length < all * least[k], hi = ['C', 'I', 'R'].filter(k => (D[k] > 0.3 || short(k) && D[k] > 0) && F[k] < 12).sort((a, b) => short(b) - short(a) || D[b] - D[a] || own[a].length - own[b].length)[0]; if (!hi) return;
+    // ground that serves nobody any more goes first
+    const idle = this.town.filter(c => (c.kind === 'S' || c.kind === 'B') && !this.built(c)).sort((p, q) => this.dist(p) - this.dist(q))[0];
+    if (idle) { this.ex('bulldoze', idle.X + 1, idle.Y + 1, idle.X + 5, idle.Y + 5); idle.kind = hi; idle.slots = null; zone(idle, hi); this.note.push(`terreno libero in ${hi} ${s.year}`); return; }
+    const lo = ['R', 'C', 'I'].filter(k => k !== hi && own[k].length - 1 >= Math.max(1, all * least[k]) && (D[k] < D[hi] - 0.35 || short(hi))).sort((a, b) => D[a] - D[b])[0]; if (!lo) return;
+    // a trade that has all but vanished, or a third of the town out of work, is worth some homes: one block, then two years to see what grows there
+    const hard = (short(hi) || hi === 'I' && s.unemployment > 20 && s.jobs.C + s.jobs.I + s.jobs.S < s.population * this.g.sim.workShare * 0.85) && s.year - (this.razed ?? -9) >= 2, c = this.convert(q => own[lo].includes(q), hi, q => this.crowd(q) + (hi === 'I' ? -1 : 1) * this.out(q) * 20, hard ? Infinity : null); if (!c) return;
+    if (hard) this.razed = s.year; zone(c, hi); this.note.push(`${lo} in ${hi} ${s.year}`);
+  }
+  built(c) { for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) if (this.w.bld[y * this.n + x]) return true; return false; }
+  /** Every block must reach the others: after a flood or a landslide the cheapest street that joins the piece cut off. */
+  mend() {
+    const { w, n, g } = this, WAY = NET.ROAD | NET.HIGHWAY | NET.RAMP, comp = new Int32Array(n * n), size = [0], q = []; let nc = 0;
+    for (const c of this.town) for (const [x0, y0, dx, dy] of [[c.X, c.Y, 1, 0], [c.X, c.Y, 0, 1]]) for (let k = 0; k <= L; k++) { const x = x0 + dx * k, y = y0 + dy * k, i = y * n + x; if (!w.net[i] && !w.water[i] && !w.bld[i] && !w.zone[i] && w.hazard[i] !== HAZ.RUBBLE && this.cash > 150) this.ex('road', x, y); }
+    for (let i = 0; i < n * n; i++) if (w.net[i] & WAY && !comp[i]) { comp[i] = ++nc; q.length = 0; q.push(i); let k = 0; for (let h = 0; h < q.length; h++) { const j = q[h], x = j % n; k++; for (const [ok, o] of [[x > 0, j - 1], [x < n - 1, j + 1], [j >= n, j - n], [j < n * n - n, j + n]]) if (ok && w.net[o] & WAY && !comp[o]) { comp[o] = nc; q.push(o); } } size.push(k); }
+    const main = size.indexOf(Math.max(...size)), at = (x, y) => comp[y * n + x], corners = c => [[c.X, c.Y], [c.X + L, c.Y], [c.X, c.Y + L], [c.X + L, c.Y + L]], inside = this.town.filter(c => corners(c).some(p => at(...p) === main)); let done = 0;
+    for (const c of this.town) {
+      if (done >= 2 || inside.includes(c) || c.kind === 'W' || c.kind === 'B') continue; let best = null;
+      for (const o of inside.map(o => [o, Math.hypot(o.a - c.a, o.b - c.b)]).sort((p, r) => p[1] - r[1]).slice(0, 5)) for (const a of corners(c)) for (const b of corners(o[0])) if (at(...b) === main) { const p = g.preview({ tool: 'road', x0: a[0], y0: a[1], x1: b[0], y1: b[1] }); if (p.ok && (!best || p.cost < best.cost)) best = { cost: p.cost, a: [...a, ...b] }; }
+      if (best && best.cost < this.cash * 0.7 && this.ex('road', ...best.a)) { done++; this.wires(c); this.pipes(c); this.note.push(`strada ritrovata ${this.s.year}`); }
+    }
+  }
+  /** Once a year, one thing among those the window of the present suggests, when the books allow it. */
+  today(net, inc) {
+    const { g } = this, s = this.s, st = s.modern, pop = s.population, room = net - inc * 0.05, over = st.carbon.perHead > st.carbon.target && s.year >= 2025, ev = st.evShare > 0.08, law = (id, when) => when && !s.ordinances[id] && ORDINANCES.find(o => o.id === id).year <= s.year && (ORDINANCES.find(o => o.id === id).cost || 0) * pop / 1000 < room && g.setOrdinance(id, true);
+    for (const [id, when] of [['m_exchange', st.fibreCover < 0.75], ['m_charge', ev && st.chargeCover < 0.6], ['m_mast', st.mobileCover < 0.7], ['m_heat', over && st.warmed < 0.6], ['m_locker', st.parcels.lockers < 0.4 && s.year > 2020], ['m_startup', s.demand.C > 0 && !this.count('m_startup')]]) { const d = BUILDINGS[id]; if (when && s.year >= d.year && d.upkeep < room && this.cash > d.cost + 1500 && (s.power.capacity - s.power.demand) > -Math.min(0, d.power) * 2 && this.serve(id, 1200)) return; }
+    law('scudo_rete', st.fibreCover > 0.3) || law('conto_carbonio', over && s.demand.I > 0) || law('ricarica_notte', ev && st.grid.short > 0) || law('viali_ombra', st.heatMean > 0.03) || law('addio_caldaie', over) || law('bonus_spina', over);
   }
   rescue() { // units on the spot, then clear the rubble
     const { g, w, n } = this, haz = []; for (let i = 0; i < n * n; i++) { const h = w.hazard[i]; if (h && h !== HAZ.RUBBLE) haz.push(i); }
@@ -222,6 +308,7 @@ export class Mayor {
     for (const b of w.buildings.values()) if (!b.powered && /^(w_|pp_|p_marina)/.test(b.type) && b.type !== 'w_tower') wireTo(this.g, b, 20);
     const P = this.s.power; if (P.unserved > 3 && this.s.funds < 300 && this.s.loanLimit >= 2000) this.g.takeLoan(2000);   // lights first, whatever it costs
     if (P.unserved > 3 && P.capacity > P.demand) { let k = 0; for (const c of this.town) if (!w.powered[(c.Y + 3) * n + c.X + 3] && !w.powered[(c.Y + 2) * n + c.X + 2] && k < 6) { k++; this.wires(c); wireTo(this.g, { x: c.X + 3, y: c.Y + 3 }, 40); this.g.refreshUtilities(); } }   // blocks left in the dark
+    if (P.unserved > 1 && P.capacity > P.demand) { let k = 0; for (const b of w.buildings.values()) if (!b.powered && !b.abandoned && BUILDINGS[b.type]?.power < 0 && !BUILDINGS[b.type].grow && k++ < 5) wireTo(this.g, b, 30); }   // a single place left out: a great work, a mast
     if (P.unserved > 3 && P.capacity > P.demand * 0.9) for (const b of w.buildings.values()) if (/^pp_/.test(b.type)) { const c = this.town.filter(q => q.kind !== 'B').sort((p, q) => Math.hypot(p.X - b.x, p.Y - b.y) - Math.hypot(q.X - b.x, q.Y - b.y))[0]; if (c) this.ex('wire', Math.min(b.x + b.w, n - 1), b.y, c.X + 3, c.Y + 3); } // a plant cut off from town
   }
   /** The town picks the work that answers what it lacks most, then finds it a place. */

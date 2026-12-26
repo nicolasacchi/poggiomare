@@ -33,7 +33,7 @@ class Remote {
 
   /** What this page can do for the commands: its own saves, its own way to open a city, its camera. */
   host() {
-    const app = this.app, keep = async () => { if (app.playing && !app.editing && app.game?.state.population > 0) await app.autosave(true); }, open = async f => { await keep(); const g = await f(); if (!g) throw new this.M.ApiError('busy', 'Il gioco sta già aprendo una città.', 'Riprova tra qualche secondo.'); return g; };
+    const app = this.app, keep = async () => { if (app.playing && !app.editing && app.game?.state.population > 0 && !(await app.autosave(true))) throw new this.M.ApiError('refused', 'La copia della città aperta non è riuscita: non la chiudo.', 'La persona liberi spazio nel browser o esporti la città in un file, poi riprova.'); }, open = async f => { await keep(); const g = await f(); if (!g) throw new this.M.ApiError('busy', 'Il gioco sta già aprendo una città.', 'Riprova tra qualche secondo.'); return g; };
     return {
       kind: 'pagina', newGame: ({ editor, ...o }) => open(() => app.start(o, { tutorial: false, editor })), load: async id => { const r = await getSave(id); return r ? open(() => app.load(r.data)) : null; }, found: () => app.found(),
       // names given from outside live apart from the person's own copies, and can never replace them
