@@ -2,7 +2,7 @@
 
 Un gioco di città originale, ambientato tra le colline e le coste di un golfo mediterraneo. Sei il sindaco: tracci strade, assegni le zone, porti corrente e acqua, tieni i conti in ordine e accompagni la città dal 1900 fino a oltre il 2150. Le case le costruiscono i cittadini, se il posto li convince.
 
-Gira nel browser, su computer e telefono, senza account e anche senza rete dopo la prima visita. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
+Gira nel browser, su computer e telefono, senza account. Pubblicato su HTTPS funziona anche senza rete, dopo la prima visita. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
 
 ## Come si avvia
 
@@ -16,11 +16,21 @@ npm run preview    # prova della versione costruita
 npm test           # prove automatiche
 ```
 
-La cartella `dist` si può mettere su qualsiasi server di file statici, anche in una sottocartella. Per giocare senza rete serve HTTPS (oppure `localhost`).
+### Sul telefono
 
-Per provare in fretta si possono aggiungere parametri all'indirizzo: `?demo=1` apre una città già fatta, `?autostart=1` una mappa vuota. Con entrambi valgono `seed=42`, `size=small|medium|large`, `year=1949` e `quality=low|medium|high|auto`.
+Telefono e computer devono essere sulla stessa rete Wi-Fi. `npm run dev` e `npm run preview` scrivono anche un indirizzo **Network**, per esempio `http://192.168.1.20:5173`: aprilo nel browser del telefono. Se non risponde, di solito è il firewall del computer che blocca quella porta.
 
-## Come si gioca
+La cartella `dist` si può mettere su qualsiasi server di file statici, anche in una sottocartella. Per installare il gioco sul telefono e usarlo senza rete serve un indirizzo HTTPS: con quello della rete di casa si gioca, ma solo finché il computer è acceso.
+
+## Come si comincia
+
+Dalla pagina iniziale si sceglie fra tre strade:
+
+- **Nuova città**: sei epoche, dal borgo delle lampare del 1908 al golfo quieto del 2103, ognuna con un piccolo paese già abitato, oppure una terra vuota. Una guida breve accompagna i primi passi.
+- **Scenari**: otto città con un problema, un obiettivo e una scadenza.
+- **Città pronte**: due città grandi, una di fine secolo e una di oggi, con fondi illimitati. Servono per guardarsi intorno prima di costruire.
+
+I primi passi in una terra vuota:
 
 1. Traccia una strada.
 2. Disegna accanto zone per case, botteghe e officine.
@@ -30,9 +40,24 @@ Per provare in fretta si possono aggiungere parametri all'indirizzo: `?demo=1` a
 
 Se qualcosa non va, tocca l'edificio o la zona e scegli **Perché non cresce?**. Il **Manuale** (tasto `H`, oppure dal menu) spiega ogni sistema e ha una ricerca.
 
-Si può cominciare da sei epoche, dal borgo delle lampare del 1908 al golfo quieto del 2103, ognuna con un piccolo paese già abitato, oppure da una terra vuota. Le qualità che la città mantiene negli anni le valgono **lodi** (tasto `K`): ogni lode fa scegliere una di tre opere. Con le lodi si aprono le **grandi opere** (tasto `J`), quattro cantieri lunghi anni sul colle, sulla riva e sul mare.
+Le qualità che la città mantiene negli anni le valgono **lodi** (tasto `K`): ogni lode fa scegliere una di tre opere. Con le lodi si aprono le **grandi opere** (tasto `J`), quattro cantieri lunghi anni sul colle, sulla riva e sul mare.
 
-Ci sono anche otto scenari con obiettivi e scadenza, la partita libera con fondi illimitati e l'editor del terreno.
+## La città di oggi
+
+Dagli anni Novanta in poi la città cambia mestiere: arrivano fibra e antenne, auto elettriche, sale dati, pacchi a domicilio, affitti che corrono, ondate di caldo. Tutto si legge in una finestra sola, **Città di oggi** (tasto `Y`, oppure dal menu), con sei schede:
+
+| Scheda | Che cosa mostra |
+| --- | --- |
+| Corrente | la giornata ora per ora: chi chiede, chi dà, quando non basta |
+| Strade | auto con la spina, pacchi, bus, posteggi condivisi |
+| Rete | fibra, copertura mobile, calcolo, guasti e intrusioni |
+| Casa | affitti, alloggi per turisti, età di chi abita |
+| Clima | da dove esce il carbonio, riparo dal caldo |
+| Gente | persone con casa, lavoro e opinioni |
+
+Accanto a ogni cifra c'è che cosa si può fare: un edificio da costruire, un'ordinanza da firmare o una mappa da guardare. Nella scheda **Gente**, o con **Chi ci abita** su una casa, si sceglie una persona e si segue la sua giornata sulla mappa.
+
+Regole e numeri sono in [`docs/MODERN.md`](docs/MODERN.md).
 
 ## Comandi
 
@@ -50,6 +75,7 @@ Ci sono anche otto scenari con obiettivi e scadenza, la partita libera con fondi
 | Demolire | cassetto Demolisci | `X` |
 | Pausa, velocità | pulsanti in alto | `Spazio`, `,` e `.` |
 | Bilancio, tasse, mappe, grafici | cassa in alto, menu | `B`, `T`, `M`, `G` |
+| Città di oggi | menu | `Y` |
 | Salvare | menu, Salva | `Ctrl S` |
 
 Si annullano le ultime venti costruzioni, entro un mese di gioco, se in quel punto non è cambiato nulla.
@@ -58,6 +84,23 @@ Nelle impostazioni si trovano la grandezza dei testi fino al 200%, il movimento 
 
 Le città restano nel browser. Per tenerne una copia, o spostarla su un altro dispositivo, usa **Esporta in un file** nella finestra delle città salvate.
 
+## Giocare insieme a un modello linguistico
+
+Un programma, un modello linguistico o la riga di comando possono lavorare nella stessa città, mentre giochi. È spento finché non lo accendi tu.
+
+1. Nella cartella del gioco: `node bin/poggiomare.mjs serve`. Stampa un codice per la pagina e un gettone per i programmi.
+2. Nel gioco: menu, **Comando esterno**. Accendilo, scegli che cosa può fare, scrivi il codice e collega.
+3. Da un altro terminale: `node bin/poggiomare.mjs status`.
+
+Decidi tu se il programma può solo guardare, se deve chiederti il permesso o se può agire da solo entro un limite di spesa. Lo fermi quando vuoi.
+
+- [`docs/API.md`](docs/API.md): riga di comando, HTTP, MCP, permessi, risposte. Funziona anche senza browser, su un file di città.
+- [`docs/llm.md`](docs/llm.md): la guida da dare al modello, con regole, strategia e metodo.
+
+## Parametri dell'indirizzo
+
+Per provare in fretta: `?demo=1` apre una città già fatta, `?autostart=1` una mappa vuota. Con entrambi valgono `seed=42`, `size=small|medium|large`, `year=1949` e `quality=low|medium|high|auto`.
+
 ## Struttura
 
 | Percorso | Contenuto |
@@ -65,6 +108,7 @@ Le città restano nel browser. Per tenerne una copia, o spostarla su un altro di
 | `src/core` | il gioco vero e proprio: mondo, comandi, simulazione, disastri, scenari, salvataggi. Non conosce né la pagina né la grafica e gira anche in Node |
 | `src/render` | la vista 3D con three.js |
 | `src/ui` | finestre, comandi, gesti, manuale (`guide.js`), diagnosi (`why.js`) |
+| `src/api`, `bin` | il comando esterno: elenco dei comandi, server locale, riga di comando, MCP |
 | `src/audio` | musica ed effetti, composti sul momento |
 | `public` | icone, manifesto e service worker |
 | `tests` | prove automatiche con Vitest |
@@ -82,6 +126,7 @@ node scripts/ui-sessions.mjs       # partite intere al telefono, con il conto de
 node scripts/ui-flows.mjs          # mouse, dita, tastiera, salvataggi
 node scripts/ui-stages.mjs         # debito, fine mandato, scenari, rotazione, disco pieno
 node scripts/ui-shots.mjs          # immagini di tutte le finestre
+node scripts/ui-modern-shots.mjs   # la città di oggi: schede, persone, giornata seguita, testi al 200%
 node scripts/ui-cost.mjs           # tempo speso dall'interfaccia
 node scripts/ui-prod.mjs dist      # versione costruita: uso senza rete, sicurezza, audio
 node scripts/ui-update.mjs         # passaggio a una versione nuova, con e senza rete

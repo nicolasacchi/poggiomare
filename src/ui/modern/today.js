@@ -1,5 +1,5 @@
 // «Città di oggi»: electricity hour by hour, streets, network, homes, climate and people. Every figure says what causes it and offers what can be done now.
-import { h, fmt, fmt1, money, signed, btn, segmented } from '../dom.js';
+import { h, fmt, fmt1, money, signed, btn, segmented, isPhone } from '../dom.js';
 import { icon } from '../icons.js';
 import { bars, lineChart, SERIES } from '../charts.js';
 import { tabset, statBox } from '../panels/money.js';
@@ -61,14 +61,14 @@ export function defineToday(app) {
     },
     gente(b) {
       const l = G().sim.modern.detail.sample(8); if (!l.length) { b.append(h('p', { class: 'empty' }, 'Non c’è ancora nessuno. Le prime famiglie arrivano quando le case hanno strada e corrente.')); return; }
-      b.append(h('ul', { class: 'td-people' }, l.map(p => h('li', null, h('button', { type: 'button', 'data-k': 'p-' + p.id, onclick: () => W.show('citizen', { id: p.id, back: 'today' }) }, icon('person', 26), h('span', null, h('b', null, p.name), h('small', null, `${p.age} anni, ${p.job}`)), h('span', { class: 'td-go' }, 'Segui')))))); b.append(h('p', { class: 'q-note' }, 'Per una famiglia precisa tocca la sua casa sulla mappa e scegli «Chi ci abita». Domani in questo elenco ci saranno altre persone.'));
+      b.append(h('ul', { class: 'td-people' }, l.map(p => h('li', null, h('button', { type: 'button', 'data-k': 'p-' + p.id, onclick: () => { if (!isPhone()) W.close('today', false); W.show('citizen', { id: p.id, back: 'today' }); } }, icon('person', 26), h('span', null, h('b', null, p.name), h('small', null, `${p.age} anni, ${p.job}`)), h('span', { class: 'td-go' }, 'Segui')))))); b.append(h('p', { class: 'q-note' }, 'Per una famiglia precisa tocca la sua casa sulla mappa e scegli «Chi ci abita». Domani in questo elenco ci saranno altre persone.'));
     },
   };
   const AFTER = { strade: () => years([['ev', 'Auto elettriche']], 'Auto elettriche, anno per anno'), rete: () => years([['fibre', 'Case con la fibra'], ['remote', 'Ufficio da casa']], 'Rete, anno per anno'), casa: () => years([['burden', 'Affitto sul reddito']], 'Peso dell’affitto, anno per anno', v => `${fmt1(v * 100)}%`), clima: () => (G().state.year >= 1998 ? years([['carbon', 'Tonnellate a testa'], ['target', 'Tetto della regione']], 'Carbonio a testa e tetto', fmt1) : null) };
   W.define('today', {
     title: 'Città di oggi', icon: 'hourcity', width: 620, live: 'month', help: 'm_grid',
     build(b, arg, w) {
-      if (arg?.tab) { if (TABS.some(q => q.id === arg.tab)) view.tab = arg.tab; w.arg = null; } const t = TABS.find(q => q.id === view.tab), st = G().state, m = G().sim.modern; w.def.help = t.topic;
+      if (arg?.tab) { if (TABS.some(q => q.id === arg.tab)) { if (view.tab !== arg.tab) requestAnimationFrame(() => { w.body.scrollTop = 0; }); view.tab = arg.tab; } w.arg = null; } const t = TABS.find(q => q.id === view.tab), st = G().state, m = G().sim.modern; w.def.help = t.topic;
       b.append(tabset(TABS.map(q => [q.id, q.name]), view.tab, id => { view.tab = id; W.render(w); w.body.scrollTop = 0; w.body.querySelector(`[data-k="tab-${id}"]`)?.focus({ preventScroll: true }); }));
       const page = h('div', { role: 'tabpanel', 'aria-label': t.name, class: 'td-page' }), P = { append: (...k) => page.append(...k.flat(9).filter(q => q != null && q !== false)) }; b.append(page);
       if (!once.has('t-' + t.id)) P.append(h('div', { class: 'td-hint' }, icon('hourcity', 24), h('p', null, t.intro), btn('Ho capito', () => { once.add('t-' + t.id); W.render(w); }, 'btn-link', { 'data-k': 'ok' })));

@@ -21,11 +21,12 @@ export function pumpOutput(sim, b, d = defOf(b.type)) {
   const dirty = 1 - 0.45 * clamp01(world.pollution[b.y * n + b.x] / 200) * (1 - (sim.treatment || 0));
   return d.water * (b.legacy || 1) * (table * season + Math.min(3, fresh) * 0.9 * (0.75 + 0.35 * state.weather.wetness)) * dirty;
 }
-export function waterNeed(sim, b, d) {
+/** What the season and the ordinances do to every tap in town. */
+export const thirst = sim => (sim.state.weather.season === 'summer' ? 1.15 : 1) * Math.max(0.3, 1 + sim.fx.water);
+export function waterNeed(sim, b, d, k = thirst(sim)) {
   if (d.water >= 0 || b.abandoned) return 0;
-  const summer = sim.state.weather.season === 'summer' ? 1.15 : 1;
   const load = d.g ? (0.3 + 0.7 * occupancy(b, d)) * (0.6 + 0.2 * (b.level || 1)) * 0.2 : 1;
-  return -d.water * load * summer * Math.max(0.3, 1 + sim.fx.water);
+  return -d.water * load * k;
 }
 
 function samePipes(cond, under, own) { let same = true; for (let i = 0; i < cond.length; i++) { const c = under[i] & UNDER.PIPE || own[i] ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
@@ -38,22 +39,21 @@ function widen(n, comp, q, k, to, tail) {
 }
 // The network that serves a building: the first of its tiles within reach of a pipe.
 function mainOf(b, comp, n) { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const c = comp[y * n + x]; if (c) return c; } return 0; }
-function* sumThirst(sim, comp, dem) { let t = 0; yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.water < 0) { const w = waterNeed(sim, b, d); dem[mainOf(b, comp, sim.n)] += w; t += w; } }); return t; }
+function* sumThirst(sim, comp, dem) { let t = 0; const n = sim.n, k = thirst(sim); yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.water < 0) { const w = waterNeed(sim, b, d, k); dem[mainOf(b, comp, n)] += w; t += w; } }); return t; }
 // Shortages hit a stable, spread-out subset of buildings (low pressure), not random flicker.
-function* openTaps(sim, comp, ratio) {
-  const { world, game, n } = sim; let unserved = 0;
+// `out` already tells which land is reached: what stands on it now speaks for its own tiles.
+function* openTaps(sim, comp, ratio, out) {
+  const { world, game, n } = sim, k = thirst(sim); let unserved = 0;
   yield* inTurns(world.buildings.values(), 400, b => {
     const d = defOf(b.type); if (!d) return;
     const c = mainOf(b, comp, n), ok = c > 0 && (ratio[c] >= 0.999 || (d.cat === 'service' ? ratio[c] > 0.15 : ((b.x * 73 + b.y * 151) % 97) / 97 < ratio[c] - 0.02));
-    if (!ok && d.water < 0) unserved += waterNeed(sim, b, d);
+    if (!ok && d.water < 0) unserved += waterNeed(sim, b, d, k);
     if (!!b.watered !== ok) { b.watered = ok; game.changeBuilding(b, { watered: ok }); }
+    const v = ok ? 1 : 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) out[y * n + x] = v;
   });
   return unserved;
 }
-function markWet(sim, comp, wet, from, to) {
-  const { bld, watered, buildings } = sim.world;
-  for (let i = from; i < to; i++) { const id = bld[i]; let v = wet[comp[i]]; if (id) { const b = buildings.get(id); v = b && b.watered ? 1 : 0; } watered[i] = v; }
-}
+function markWet(comp, wet, out, from, to) { for (let i = from; i < to; i++) out[i] = wet[comp[i]]; }
 // Pipes, pumps and towers that touch, plus the land they serve. Rebuilt only when one of them has changed.
 function* waterGrid(sim, seeds) {
   const { under } = sim.world, n = sim.n, G = sim.mains, { comp, q, cond, from } = G, own = sim.mark;
@@ -118,18 +118,18 @@ export function* waterTask(sim, move = true) {
     else { const use = Math.min(stored[c], -net); flow.push(stored[c] > 0 ? -use / stored[c] : 0); ratio.push(dem[c] > 0 ? clamp01((sup[c] + use / span) / dem[c]) : 1); }
   }
   let total = 0, cap = 0;
-  for (const b of world.buildings.values()) {
-    const d = defOf(b.type);
-    if (!d || !d.storage) continue;
+  for (let s = 2; s < seeds.length; s += 3) {
+    const b = seeds[s], d = b && defOf(b.type);
+    if (!d?.storage) continue;
     const f = flow[comp[b.y * n + b.x]] || 0;
     if (move) b.stored = f >= 0 ? b.stored + (d.storage - b.stored) * f : b.stored * (1 + f);
     total += b.stored; cap += d.storage;
   }
   yield;
-  const unserved = yield* openTaps(sim, comp, ratio);
-  yield;
-  const wet = sim.cC; wet.length = 0; for (let c = 0; c <= nc; c++) wet.push(c && ratio[c] > 0 && (sup[c] > 0 || stored[c] > 0) ? 1 : 0);
-  for (let i = 0; i < n * n; i += 4096) { markWet(sim, comp, wet, i, Math.min(n * n, i + 4096)); yield; }
+  const wet = sim.cC, out = sim.mark; wet.length = 0; for (let c = 0; c <= nc; c++) wet.push(c && ratio[c] > 0 && (sup[c] > 0 || stored[c] > 0) ? 1 : 0);
+  for (let i = 0; i < n * n; i += 16384) { markWet(comp, wet, out, i, Math.min(n * n, i + 16384)); yield; }
+  const unserved = yield* openTaps(sim, comp, ratio, out);
+  world.watered.set(out); yield;
   const W = state.water;
   W.supply = supply; W.demand = demand; W.stored = total; W.storage = cap; W.unserved = unserved; W.shortage = demand > 0 ? unserved / demand : 0;
 }

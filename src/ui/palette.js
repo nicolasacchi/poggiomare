@@ -2,7 +2,7 @@
 import { h, clear, money, isPhone, roving } from './dom.js';
 import { icon, toolIcon, toolMark } from './icons.js';
 import { BUILDINGS } from '../core/catalog.js';
-import { GROUPS, SUBHEAD, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
+import { GROUPS, SUBHEAD, headOf, isFar, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
 export class Palette {
   constructor(app) {
     this.app = app; this.open = null; this.thumbs = new Map();
@@ -32,12 +32,13 @@ export class Palette {
     this.thumbs.set(t.building, u); return u;
   }
   render() {
-    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; this.shown = g.id;
-    const list = h('div', { class: 'tools' }); for (const t of toolsOf(g)) {
-      if (app.editing && t.id === 'bulldoze') continue; if (t.group !== last) { last = t.group; list.append(h('h3', null, SUBHEAD[t.group] || t.group)); }
+    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; if (this.shown !== g.id) this.ahead = false; this.shown = g.id; const all = toolsOf(g).filter(t => !(app.editing && t.id === 'bulldoze')), far = app.editing ? [] : all.filter(t => isFar(t, app.game.state));
+    const list = h('div', { class: 'tools' }); for (const t of all) {
+      if (!this.ahead && far.includes(t)) continue; const head = headOf(t); if (head !== last) { last = head; list.append(h('h3', null, SUBHEAD[head] || head)); }
       const lock = lockReason(t, app.game), th = h('span', { class: 'th' }, toolMark(t, 27)); if (t.building) (this.queue ||= []).push([t, th]);
       list.append(h('button', { type: 'button', class: 'tool' + (app.tutorial?.points(t.id) ? ' pulse' : ''), dataset: { tool: t.id }, 'aria-pressed': String(app.tool === t), 'aria-disabled': lock ? 'true' : null, title: lock || toolDesc(t), onclick: () => { if (lock) { app.audio.play('error'); app.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); } else app.setTool(app.tool === t && t.id !== 'query' ? null : t.id); } }, th, h('span', null, h('b', null, t.name), lock && h('small', null, lock)), h('span', { class: 'cost' }, lock ? icon('lock', 18) : app.editing ? 'Gratis' : costLabel(t).replace(' a casella', ''))));
     }
+    if (far.length) list.append(h('button', { type: 'button', class: 'btn ahead', dataset: { tool: 'ahead' }, 'aria-expanded': String(!!this.ahead), onclick: () => { this.ahead = !this.ahead; this.render(); } }, this.ahead ? 'Nascondi ciò che è lontano' : far.length === 1 ? 'Un altro arriverà più avanti' : `Altri ${far.length} arriveranno più avanti`));
     const t = app.tool && groupOfTool(app.tool) === g ? app.tool : null;
     clear(this.drawer).append(h('header', null, h('h2', null, g.name), h('button', { type: 'button', class: 'win-x', 'aria-label': 'Chiudi il cassetto', onclick: () => this.close() }, icon('close', 19))), g.id === 'opere' && !app.editing ? h('div', { class: 'actions left' }, h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('works') }, 'Grandi opere'), h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('honours') }, 'Lodi')) : '', list); if (t) this.drawer.append(this.spec(t)); list.scrollTop = top; this.mark(); if (act) this.drawer.querySelector(`[data-tool="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
   }

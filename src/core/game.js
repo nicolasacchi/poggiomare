@@ -31,6 +31,7 @@ export class Game {
   constructor(world, state, rng) {
     this.world = world; this.state = state; this.rng = rng;
     this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false; this.pendingEra = null;
+    this.dayCost = 0; this.spent = 0; // running average of the work of a day, in ms: only paces update(), never saved
     this.utilSince = 0; this.linked = null; // refresh in progress (start time) and the links with the neighbours the player already knows of
     this.disasters = new Disasters(this);
     this.sim = new Sim(this);
@@ -245,10 +246,15 @@ export class Game {
     if (s.speed && !s.over) this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
     if (!this.pumpUtilities(budgetMs)) return; // before the pause check: what is built while paused lights up at once
     if (s.over || !s.speed) return;
+    // between smooth frames the work of a day is shared out over the time it lasts, instead of filling the first frames and leaving the others idle
+    const frames = DAY_MS / SPEEDS[s.speed] / Math.max(1, realMs), calm = realMs < 40 && this.acc < DAY_MS * 2 && this.dayCost > 0;
+    if (calm) budgetMs = Math.min(budgetMs, Math.max(1.5, 1.6 * this.dayCost / Math.max(1, frames)));
     while (this.acc >= DAY_MS) {
-      const left = budgetMs - (clock() - t0);
+      const now = clock(), left = budgetMs - (now - t0);
       if (left <= 0) return;
-      if (!this.sim.step(left)) return; // day still in progress: continue next frame
+      const done = this.sim.step(left); this.spent += clock() - now;
+      if (!done) return; // day still in progress: continue next frame
+      this.dayCost += (this.spent - this.dayCost) * (this.dayCost ? 0.1 : 1); this.spent = 0;
       this.acc -= DAY_MS;
       if (s.over || !s.speed) return;
     }

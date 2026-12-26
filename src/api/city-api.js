@@ -9,7 +9,7 @@ import { memoryHost } from './host.js';
 import { REGISTRY } from './registry.js';
 import { hintFor } from './hints.js';
 import { sentence } from './words.js';
-import { jobYearly, siteYearly } from './running.js';
+import { blockedAt, jobYearly, siteYearly } from './running.js';
 import { greatOf } from '../core/great.js';
 import { TOOLS } from '../core/catalog.js';
 import { defOf } from '../core/sim/shared.js';
@@ -37,7 +37,9 @@ export class Room {
   halt(why) { if (this.running) this.running.stop = why; }
 
   propose(actor, name, input, { cost = 0, yearly = 0, text }, why) {
-    this.expire(); if (this.proposals.filter(p => p.status === 'waiting').length >= MAX_PROPOSALS) throw new ApiError('busy', 'Ci sono già venti proposte in attesa.', 'Aspetta che la persona ne decida qualcuna: guarda proposals.');
+    this.expire(); const says = JSON.stringify(input), twin = this.proposals.find(q => q.status === 'waiting' && q.actor === actor && q.command === name && q.city === this.game && JSON.stringify(q.input) === says);
+    if (twin) { Object.assign(twin, { cost, yearly, text }); this.changed('proposal'); return twin; } // asking again does not make a second question for the person
+    if (this.proposals.filter(p => p.status === 'waiting').length >= MAX_PROPOSALS) throw new ApiError('busy', 'Ci sono già venti proposte in attesa.', 'Aspetta che la persona ne decida qualcuna: guarda proposals.');
     const s = this.game?.state || { totalDays: 0 }, p = { id: ++this.seq, actor, command: name, input, text, cost, yearly, why, day: s.totalDays, city: this.game, status: 'waiting' }; this.proposals.push(p);
     while (this.proposals.length > KEEP) { const k = this.proposals.findIndex(q => q.status !== 'waiting' && q.status !== 'running'); if (k < 0) break; this.proposals.splice(k, 1); }
     this.changed('proposal'); return p;
@@ -123,7 +125,7 @@ class Ctx {
   }
   /** The one way to build, the same the interface uses. Throws the reason of a refusal. */
   exec(cmd) {
-    const g = this.game, p = g.preview(cmd); if (!p.ok) this.refuse(p.error, { cost: p.cost || undefined });
+    const g = this.game, p = g.preview(cmd); if (!p.ok) this.refuse(p.error + blockedAt(p), { cost: p.cost || undefined });
     const yearly = jobYearly(g, cmd, this.chain); this.afford(p.cost, yearly);
     const S = g.undoStack, oldest = S[0], r = this.journal.as(this.actor, () => g.exec(cmd)); if (!r.ok) this.refuse(r.error);
     // the undo list is short and shared: when it overflows, the oldest step of the helper goes, not the person's

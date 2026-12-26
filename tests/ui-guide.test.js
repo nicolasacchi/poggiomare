@@ -19,6 +19,7 @@ describe('la guida nelle città già abitate', () => {
   it('dopo la mareggiata si comincia dalle macerie', () => expect(planFor(towns.find(t => t.era === 'mareggiata').c0)[1].id).toBe('rubble'));
   it('la corrente non basta se metà delle zone è al buio, e lo dice', () => { const s = STEPS.find(q => q.id === 'power'), c = { ...bare, plants: 1, zoned: 40, powered: 20, dark: 0, short: false }; expect(s.done(c, bare)).toBe(false); expect(s.now(c, bare)).toMatch(/20 caselle su 40/); expect(s.done({ ...c, powered: 36 }, bare)).toBe(true); });
   it('guardarsi intorno conta la strada fatta, non i gesti', () => { const a = { x: 30, z: 30, d: 50, yaw: 0 }, b = { ...a, x: 33 }; expect(wayOf(a, a)).toBe(0); expect(wayOf(a, b) + wayOf(b, a)).toBeGreaterThan(1); expect(wayOf(a, { ...a, x: 36 })).toBeGreaterThan(1); });
+  it('spiega i segni degli edifici vuoti, se ce ne sono', () => { const s = STEPS.find(q => q.id === 'ask'), many = { ...bare, empty: 40, emptyAt: { x: 3, y: 4 } }; expect(s.text(many)).toMatch(/abbandonati/); expect(s.now(many)).toMatch(/40 edifici/); expect(s.spot(many)).toEqual({ x: 3, y: 4 }); expect(s.text(bare)).not.toMatch(/abbandonati/); expect(s.now(bare)).toBe(''); });
   it('indica la pompa spenta', () => { const s = STEPS.find(q => q.id === 'water'); expect(s.now({ ...bare, pumps: 1, pumpsOff: 1 })).toMatch(/senza corrente/); });
 });
 describe('che cosa blocca la città', () => {

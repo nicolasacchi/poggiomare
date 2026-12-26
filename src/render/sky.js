@@ -1,4 +1,5 @@
 // Sun, sky, day cycle, backdrop, clouds, rain and snow.
+import { live } from './panes.js';
 import { DirectionalLight, HemisphereLight, Color, Vector3, Mesh, BufferGeometry, BufferAttribute, ShaderMaterial, Fog, InstancedBufferGeometry, InstancedBufferAttribute, PlaneGeometry, DoubleSide } from 'three';
 
 const K = (h, sun, si, sky, gr, hi, top, hor, low, night) => ({ h, sun: new Color(sun), si, sky: new Color(sky), gr: new Color(gr), hi, top: new Color(top), hor: new Color(hor), low: new Color(low), night });
@@ -7,11 +8,12 @@ const KEYS = [
   K(7.4, 0xffd09a, 2.6, 0xb9d2ea, 0x9a8468, 1.35, 0x7fb4dc, 0xf6e2c4, 0xd8d3c6, .04), K(10, 0xfff0d2, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf0f1e2, 0xd5e4e0, 0), K(15, 0xffeccb, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf4efdb, 0xdae3d9, 0),
   K(17.8, 0xffc27c, 2.8, 0xc9c8dc, 0xa07c60, 1.30, 0x7da3cf, 0xfbd6a4, 0xdccbb4, .05), K(19.3, 0xffb07c, 2.7, 0xcfc4e0, 0xa08a86, 1.95, 0x4f5f9f, 0xf6a07c, 0xb49aa0, .48), K(20.6, 0x9db4ea, .58, 0x5a68a4, 0x28263e, .72, 0x172350, 0x4a4a7a, 0x222b4e, 1), K(24, 0x9db4ea, .55, 0x5064a6, 0x1e2238, .62, 0x0b1430, 0x22305a, 0x141d3a, 1),
 ];
+const STEP = 1.12;
 export class Sky {
   constructor(scene, U, size) {
     this.scene = scene; this.U = U; this.size = size; this.hour = 10; this.wx = { cloud: .2, rain: 0, snow: 0, fog: 0, wind: .3 }; this.flash = 0; this.nextBolt = 4; this.out = { sun: new Color(), sky: new Color(), gr: new Color(), top: new Color(), hor: new Color(), low: new Color() };
-    this.sun = new DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .035; this.sun.shadow.radius = 2.2; scene.add(this.sun, this.sun.target);
-    this.hemi = new HemisphereLight(0xffffff, 0x888888, 1.3); scene.add(this.hemi); scene.fog = new Fog(0xffffff, 1000, 2000); this.dir = new Vector3(.5, .8, .3); this.stormDark = 0;
+    this.sun = new DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .035; this.sun.shadow.radius = 2.2; this.sun.layers.enableAll(); this.sun.shadow.camera.layers.enableAll(); /* whatever part of the town a pass draws, all of it casts shadows */ scene.add(this.sun, this.sun.target);
+    this.hemi = new HemisphereLight(0xffffff, 0x888888, 1.3); this.hemi.layers.enableAll(); scene.add(this.hemi); scene.fog = new Fog(0xffffff, 1000, 2000); this.dir = new Vector3(.5, .8, .3); this.stormDark = 0;
     // backdrop: view-ray gradient with haze banks and stars
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.back = new Mesh(g, new ShaderMaterial({ depthWrite: false, uniforms: { ...U, uTop: { value: this.out.top }, uHor: { value: this.out.hor }, uLow: { value: this.out.low }, uIP: { value: null }, uCW: { value: null }, uUnd: U.uUnder },
@@ -37,7 +39,7 @@ export class Sky {
     this.cloudU = { uA: { value: 0 }, uLight: { value: new Color() }, uShade: { value: new Color() } };
     this.clouds = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { tNoise: this.U.tNoise, uTime: this.U.uTime, ...this.cloudU }, vertexShader: 'attribute vec4 iA; attribute vec2 iB; varying vec2 v; varying vec2 vB; varying float vK; void main(){ v=position.xy; vB=iB; vec4 mv=viewMatrix*vec4(iA.xyz,1.); vec4 c=projectionMatrix*mv; vec2 n=c.xy/c.w; vK=smoothstep(.25,.95,length(n*vec2(1.,.9))); mv.xy+=position.xy*vec2(1.25,.92)*iA.w; gl_Position=projectionMatrix*mv; }',
       fragmentShader: 'varying vec2 v; varying vec2 vB; varying float vK; uniform sampler2D tNoise; uniform float uA,uTime; uniform vec3 uLight,uShade; void main(){ float r=length(v); if(r>1.) discard; vec2 q=v*.13+vB.x*7.; float n=texture2D(tNoise,q+uTime*.0009).r*.6+texture2D(tNoise,q*2.3-uTime*.0012).g*.4; float a=smoothstep(1.,.12,r+(n-.5)*1.15); a*=a; float up=clamp(v.y*.42+.5+(n-.5)*.7+vB.y*.35,0.,1.); gl_FragColor=vec4(mix(uShade,uLight,up),a*uA*mix(.30,1.,vK));\n#include <colorspace_fragment>\n}' }));
-    this.clouds.frustumCulled = false; this.clouds.renderOrder = 9; this.clouds.name = 'sky_clouds'; this.scene.add(this.clouds);
+    this.clouds.frustumCulled = false; this.clouds.renderOrder = 9; this.clouds.name = 'sky_clouds'; this.scene.add(live(this.clouds));
     this.cl = Array.from({ length: N }, (_, i) => ({ x: (i * .7549 % 1) * 1.7 - .35, z: (i * .5698 % 1) * 1.6 - .3, s: 1.5 + (i * 7 % 5) * .45, y: 13 + (i * 3 % 4) * 1.6, r: i * 1.9 }));
   }
   buildRain() {
@@ -45,7 +47,7 @@ export class Sky {
     this.rainU = { uC: { value: new Vector3() }, uBox: { value: 30 }, uSnowy: { value: 0 }, uA: { value: 0 } };
     this.rain = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, uniforms: { uTime: this.U.uTime, uWind: this.U.uWind, uNight: this.U.uNight, ...this.rainU }, vertexShader: `attribute vec4 aS; uniform vec3 uC; uniform float uBox,uTime,uSnowy,uWind; varying float vA; varying vec2 vP;
       void main(){ float sp=mix(1.5+aS.w*.5,.10+aS.w*.06,uSnowy); vec3 p; float f=fract(aS.y-uTime*sp*.62); vec2 dr=vec2(uWind*.5+.05,uWind*.2)*(1.-f)*mix(.35,.8,uSnowy); vec2 sw=vec2(sin(uTime*1.3+aS.w*40.),cos(uTime*1.1+aS.x*40.))*.02*uSnowy; vec2 b=fract(aS.xz+dr+sw-uC.xz/uBox); p.xz=uC.xz+(b-.5)*uBox; p.y=uC.y+(f-.12)*uBox*.62; float w=uBox*mix(.00055,.00125,uSnowy)*(.7+.6*aS.w), l=uBox*mix(.026,.0025,uSnowy); vec4 mv=viewMatrix*vec4(p,1.); float zk=clamp(-mv.z/(uBox*.62),.12,1.6); w*=zk; l*=zk; vec3 up=mat3(viewMatrix)*normalize(vec3(-uWind*.35,1.,-uWind*.14)); vec3 rt=normalize(cross(up,vec3(0.,0.,1.))); if(uSnowy>.5){ up=vec3(0.,1.,0.); rt=vec3(1.,0.,0.); } mv.xyz+=rt*position.x*w+up*(position.y-.5)*l; vA=smoothstep(0.,.08,f)*(1.-smoothstep(.8,1.,f)); vP=vec2(position.x,position.y*2.-1.); gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: 'uniform float uSnowy,uA,uNight; varying float vA; varying vec2 vP; void main(){ float a=uSnowy>.5?.85*(1.-smoothstep(.25,1.,length(vP))):.62*(1.-abs(vP.y)); gl_FragColor=vec4(mix(vec3(.80,.88,.96),vec3(1.),uSnowy)*(1.-uNight*.45),a*vA*uA); }' })); this.rain.frustumCulled = false; this.rain.renderOrder = 12; this.rain.visible = false; this.scene.add(this.rain);
+      fragmentShader: 'uniform float uSnowy,uA,uNight; varying float vA; varying vec2 vP; void main(){ float a=uSnowy>.5?.85*(1.-smoothstep(.25,1.,length(vP))):.62*(1.-abs(vP.y)); gl_FragColor=vec4(mix(vec3(.80,.88,.96),vec3(1.),uSnowy)*(1.-uNight*.45),a*vA*uA); }' })); this.rain.frustumCulled = false; this.rain.renderOrder = 12; this.rain.visible = false; this.scene.add(live(this.rain));
   }
   setSize(size) { this.size = size; }
   update(dt, cam, rig, weather, calm) {
@@ -72,10 +74,11 @@ export class Sky {
     }
     const pr = Math.max(w.rain, w.snow); this.rain.visible = pr > .04 && U.uUnder.value < .5 && U.uOver.value < .5; if (this.rain.visible) { const R = this.rainU; R.uC.value.set(rig.tx, rig.ty, rig.tz); R.uBox.value = Math.min(110, D * 1.5 + 6); R.uSnowy.value = w.snow > w.rain ? 1 : 0; R.uA.value = pr; this.rain.geometry.instanceCount = this.rainMax * pr * (this.density ?? 1) | 0; }
   }
-  // keeps the shadow box tight around what is visible, snapped to texels to avoid shimmer
+  // keeps the shadow box tight around what is visible, snapped to texels to avoid shimmer. It moves and grows in steps, with a margin that covers them:
+  // a camera on its way then draws the shadows of the town now and then, not in every frame
   fitShadow(rig, res) {
-    const R = Math.min(this.size * .74, rig.dist * .72 + 5), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 240; c.updateProjectionMatrix(); }
-    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * 4; _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.size / 2, 1, this.size / 2); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
+    const R = Math.min(this.size * .74, Math.pow(STEP, Math.ceil(Math.log((rig.dist * .72 + 5) * 1.07) / Math.log(STEP)))), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 240; c.updateProjectionMatrix(); }
+    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.size / 2, 1, this.size / 2); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
   }
   dispose() { for (const m of [this.back, this.base, this.clouds, this.rain]) { m.geometry.dispose(); m.material.dispose(); m.removeFromParent(); } this.sun.shadow.map?.dispose(); this.sun.removeFromParent(); this.sun.target.removeFromParent(); this.hemi.removeFromParent(); }
 }

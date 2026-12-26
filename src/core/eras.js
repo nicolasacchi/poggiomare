@@ -1,7 +1,7 @@
 // The six beginnings: each era opens on a small lived-in place, laid with ordinary commands, that tells its premise. Words and years live in constants.js.
 import { ERAS, NET, WATER } from './constants.js';
 import { buildingDef } from './catalog.js';
-import { buildTown, placeNear, wireTo, nextToRoad } from './planner.js';
+import { buildTown, placeNear, wireTo, nextToRoad, mend } from './planner.js';
 import { hash2 } from './rng.js';
 
 export const eraOf = id => ERAS.find(e => e.id === id) || null;
@@ -10,7 +10,7 @@ export const eraAt = year => ERAS.reduce((a, e) => (e.year <= year ? e : a), ERA
 
 const START = {
   lampare:    { town: { blocks: 2, plant: 'pp_oil', services: [], level: 1.2, crowd: .8, share: .55 }, extra: ['t_ferry', 'p_garden'] },
-  mareggiata: { town: { blocks: 3, plant: 'pp_oil', services: ['s_clinic'], level: 1.4, crowd: .85, share: .7 }, wounds: 26, gift: 6000 },
+  mareggiata: { town: { blocks: 3, plant: 'pp_oil', plants: 2, services: ['s_clinic'], level: 1.4, crowd: .85, share: .7 }, wounds: 26, gift: 6000 },
   litoranea:  { town: { blocks: 3, plant: 'pp_oil', plants: 2, services: ['s_school', 's_clinic'], mixed: true, level: 1.8, crowd: .8, share: .6 }, extra: ['p_beach', 'pp_wind'], exit: true },
   riscoperta: { town: { blocks: 3, plant: 'pp_solar', plants: 2, services: ['s_museum', 's_clinic'], industry: 1, level: 2, crowd: .6, share: .62 }, extra: ['pp_wave'], idle: true, exit: true },
   ritorno:    { town: { blocks: 2, plant: 'pp_solar', plants: 2, services: ['s_clinic', 's_school'], level: 2.4, crowd: .7, share: .5 }, extra: ['pp_tidal'] },
@@ -28,6 +28,7 @@ export function settle(game, id) {
   if (S.tram) for (let x = 0; x < n; x++) if (w.net[cyRow(w, cx, cy) * n + x] & NET.ROAD) game.exec({ tool: 'tram', x0: x, y0: cyRow(w, cx, cy) });
   if (S.woods) for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; if (Math.hypot(x - cx, y - cy) < 20 && !w.bld[i] && !w.net[i] && !w.zone[i] && !w.water[i] && hash2(x, y, 63) < .3) game.exec({ tool: 'tree', x0: x, y0: y, radius: 0 }); }
   if (S.exit) leave(game, cx, cy);
+  mend(game, 200);                                               // razed lots and new streets may have cut a line: nobody starts in the dark
   s.sandbox = free; if (S.gift && !free) s.funds += S.gift;
 }
 /** The street row closest to the middle of town. */

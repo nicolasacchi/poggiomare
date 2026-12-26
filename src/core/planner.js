@@ -1,7 +1,7 @@
 // Town planner: finds sites and lays out inhabited towns with ordinary commands. Used by scenarios, demo city and headless mayors.
 import { NET, UNDER, WATER, ZONE, DIRS } from './constants.js';
 import { BUILDINGS, buildingDef, GROW } from './catalog.js';
-import { turned, SITE_WATER } from './commands.js';
+import { turned, facesSea, seaFront, SITE_WATER } from './commands.js';
 import { labelPower } from './networks.js';
 import { hash2 } from './rng.js';
 import { NEWCOMER_AGES } from './sim/state.js';
@@ -23,16 +23,20 @@ export function findSite(world, w, h, { margin = 2, near = null } = {}) {
   return best;
 }
 /** Tries to place a building as close as possible to a point, at least `gap` tiles from its twins; returns the anchor or null. */
-export function placeNear(game, type, cx, cy, maxR = 30, { access = true, gap = 0 } = {}) {
+export const placeNear = (...a) => finish(placeNearSteps(...a));
+export function* placeNearSteps(game, type, cx, cy, maxR = 30, { access = true, gap = 0 } = {}) {
   const both = [BUILDINGS[type], turned(BUILDINGS[type])], base = both[0], w = game.world, n = w.size, same = gap ? [...w.buildings.values()].filter(b => b.type === type) : [];
-  for (let r = 0; r <= maxR; r++) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+  // on the shore a place where the whole front looks at the sea is worth a walk; failing that, any stretch of coast
+  const long = Math.max(base.w, base.h), coast = base.terrain === 'coast' && base.w !== base.h;
+  for (const whole of coast ? [true, false] : [false]) for (let r = 0, seen = 0; r <= (whole ? Math.min(maxR, 30) : maxR); r++) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+    if ((++seen & 511) === 0) yield;
     if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || x < 0 || y < 0) continue;
     if (same.some(b => Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < gap)) continue;
-    for (const def of base.w === base.h ? [base] : both) {
+    for (const def of base.w === base.h ? [base] : facesSea(w, base, x, y) ? both.toReversed() : both) {
     if (x + def.w > n || y + def.h > n) continue;
     let ok = true;
     for (let yy = y; yy < y + def.h && ok; yy++) for (let xx = x; xx < x + def.w && ok; xx++) { const i = yy * n + xx; ok = !w.bld[i] && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE) && w.water[i] === (SITE_WATER[def.terrain] || 0); }
-    if (!ok || (def.terrain === 'coast' && !byTheSea(w, x, y, def.w, def.h)) || (access && !nextToRoad(w, x, y, def.w, def.h))) continue;
+    if (!ok || (def.terrain === 'coast' && !byTheSea(w, x, y, def.w, def.h)) || (whole && seaFront(w, x, y, def.w, def.h) < long - 1) || (access && !nextToRoad(w, x, y, def.w, def.h))) continue;
     if (game.exec({ tool: 'b_' + type, x0: x, y0: y, turn: def !== base }).ok) return { x, y, w: def.w, h: def.h };
     }
   }
@@ -88,7 +92,10 @@ function crossable(w, x, y, dx, dy) {
 }
 
 /** Puts finished houses, shops and works on zoned lots so that a town starts inhabited. */
-export function populate(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 = 0, x1 = 1e9, y1 = 1e9, big = true } = {}) {
+/** Runs a stepwise job to its end. */
+export function finish(it) { for (;;) { const r = it.next(); if (r.done) return r.value; } }
+export const populate = (game, o) => finish(populateSteps(game, o));
+export function* populateSteps(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 = 0, x1 = 1e9, y1 = 1e9, big = true } = {}) {
   const w = game.world, n = w.size, code = [null, 'RL', 'RH', 'CL', 'CH', 'IL', 'IH'];
   let made = 0;
   const free = (x, y, s, z) => { for (let yy = y; yy < y + s; yy++) for (let xx = x; xx < x + s; xx++) { if (!w.inb(xx, yy)) return false; const i = yy * n + xx; if (w.zone[i] !== z || w.bld[i] || w.net[i] || w.hazard[i]) return false; } return true; };
@@ -100,7 +107,7 @@ export function populate(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 =
     const lv = Math.max(1, Math.min(5, Math.round(level + (hash2(x, y, 3) - 0.5) * 2.4)));
     let b = null;
     while (size && !(b = game.addBuilding(`${k}_${size}`, x, y, { level: lv, variant: Math.floor(hash2(x, y, 7) * 8), people: Math.round((k[0] === 'R' ? crowd : 1) * GROW[k].people[lv - 1] * size * size * (0.8 + 0.2 * hash2(x, y, 11))) }))) size--;
-    if (b) made++;
+    if (b) made++; if ((made & 15) === 15) yield;
   }
   // the registry office counts them at once; from the first month on the simulation takes over
   let residents = 0; for (const b of w.buildings.values()) if (/^R[LH]_/.test(b.type) || buildingDef(b.type).housing) residents += b.people || 0;
@@ -110,7 +117,8 @@ export function populate(game, { share = 0.8, level = 2, crowd = 1, x0 = 0, y0 =
 }
 
 /** Pumps strung along the bank of the nearest fresh water, a few tiles apart, each with its line and its pipe. Returns how many were built. */
-export function waterside(game, cx, cy, count, { gap = 3, reach = 40 } = {}) {
+export const waterside = (...a) => finish(watersideSteps(...a));
+export function* watersideSteps(game, cx, cy, count, { gap = 3, reach = 40 } = {}) {
   const w = game.world, n = w.size, spots = [];
   for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
     const i = y * n + x; if (w.water[i] || w.bld[i] || w.net[i] || w.zone[i] || !w.isFlat(x, y)) continue;
@@ -122,7 +130,7 @@ export function waterside(game, cx, cy, count, { gap = 3, reach = 40 } = {}) {
   for (const [, x, y] of spots) {
     if (done.length >= count || tries > count * 3) break;
     if (done.some(p => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) < gap)) continue;
-    tries++; if (game.exec({ tool: 'b_w_pump', x0: x, y0: y }).ok && attach(game, { x, y })) done.push({ x, y });
+    tries++; yield; if (game.exec({ tool: 'b_w_pump', x0: x, y0: y }).ok && attach(game, { x, y })) done.push({ x, y });
   }
   return done.length;
 }
@@ -146,9 +154,10 @@ function hop(game, b, label, main) {
   return false;
 }
 /** Rejoins to the main grid whatever later works cut off. Returns how many groups stay dark. */
-export function mend(game, limit = 60) {
+export const mend = (game, limit) => finish(mendSteps(game, limit));
+export function* mendSteps(game, limit = 60) {
   const w = game.world, n = w.size, given = new Set(); let dark = 0;
-  for (let pass = 0; pass < 400; pass++) {
+  for (let pass = 0; pass < 400; pass++) { yield;
     const grid = labelPower(w); let main = 0; for (let k = 1; k <= grid.count; k++) if (grid.sizes[k] > (grid.sizes[main] || 0)) main = k;
     const groups = new Map(); for (const b of w.buildings.values()) { const k = grid.label[b.y * n + b.x]; if (k !== main && !given.has(b.id)) groups.has(k) ? groups.get(k).push(b) : groups.set(k, [b]); }
     if (!groups.size) break; const list = [...groups.values()].sort((a, b) => b.length - a.length)[0], step = Math.max(1, list.length >> 2); let ok = false;

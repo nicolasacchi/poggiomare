@@ -1,5 +1,5 @@
 // Population, education, industries, neighbours, graphs, advisors, newspaper, poll, achievements, statistics.
-import { h, fmt, fmt1, money as ƒ, pct, compact, btn, segmented } from '../dom.js';
+import { h, fmt, fmt1, money as ƒ, pct, compact, btn, segmented, isPhone } from '../dom.js';
 import { icon } from '../icons.js';
 import { lineChart, bars, meter, dataTable, SERIES } from '../charts.js';
 import { portrait } from '../portraits.js';
@@ -31,7 +31,7 @@ export function city(app) {
   W.define('education', {
     title: 'Istruzione e salute', icon: 'cap', width: 480, live: 'month',
     build(b) {
-      const st = S(), w = G().world, cnt = { school: 0, college: 0, culture: 0, health: 0 }, cap = { school: 0, college: 0, health: 0 }; for (const o of w.buildings.values()) { const d = api.def(o.type); if (d?.service in cnt) { cnt[d.service]++; if (d.service in cap) cap[d.service] += d.capacity || 0; } } const kids = st.ages.slice(1, 4).reduce((a, c) => a + c, 0), stud = st.ages.slice(3, 5).reduce((a, c) => a + c, 0) * 0.5, need = (n, c, t) => h('div', null, h('p', null, h('b', null, t), h('br'), h('small', null, `${fmt(n)} utenti per ${fmt(c)} posti`)), meter(n, c, { label: t }));
+      const st = S(), w = G().world, cnt = { school: 0, college: 0, culture: 0, health: 0 }, cap = { school: 0, college: 0, health: 0 }; for (const o of w.buildings.values()) { const d = api.def(o.type); if (d?.service in cnt) { cnt[d.service]++; if (d.service in cap) cap[d.service] += d.capacity || 0; } } const kids = st.ages.slice(1, 4).reduce((a, c) => a + c, 0), stud = st.ages.slice(3, 5).reduce((a, c) => a + c, 0) * 0.5, need = (n, c, t) => h('div', { class: 'need' }, h('p', null, h('b', null, t), h('br'), h('small', null, `${fmt(n)} utenti per ${fmt(c)} posti`)), meter(n, c, { label: t }));
       b.append(statBox([['Indice di istruzione', fmt(st.eq), st.eq < 60 && 'warn'], ['Vita media', fmt1(st.lifeExpectancy) + ' anni'], ['Copertura sanitaria', pct((st.averages?.health || 0) / 2.55)], ['Copertura scolastica', pct((st.averages?.education || 0) / 2.55)]]), h('p', { class: 'note' }, 'Cento è il livello di una città moderna ben istruita. Le industrie avanzate cercano lavoratori preparati.'), h('h3', { class: 'sec' }, 'Posti e utenti'), need(kids, cap.school, `Scuole (${cnt.school})`), need(stud, cap.college, `Università (${cnt.college})`), need(st.population, cap.health, `Ospedali e ambulatori (${cnt.health})`), h('p', null, `Biblioteche e musei: ${cnt.culture}. Tengono allenata la mente degli adulti.`), h('h3', { class: 'sec' }, 'Andamento dell’istruzione'), chart(['eq'], 240), h('div', { class: 'actions left' }, btn('Mappa scuole', () => { app.map('education'); }), btn('Mappa sanità', () => { app.map('health'); })));
     },
   });
@@ -53,7 +53,8 @@ export function city(app) {
     },
   });
   const feedback = r => { if (r?.ok) { app.audio.play('coin'); } else { app.audio.play('error'); app.toast({ text: r?.error || 'Accordo non riuscito.', tone: 'warn' }); } };
-  const chart = (keys, n, height) => { const st = S(), series = keys.map((k, i) => ({ name: SERIES_INFO[k][0], data: n ? hist(k).slice(-n) : hist(k), color: SERIES[i], slot: i })), len = Math.max(0, ...series.map(s => s.data.length)); return lineChart({ series, height, labelAt: i => monthLabel(st, len - 1 - i), format: SERIES_INFO[keys[0]]?.[1] || compact, title: 'Grafico: ' + series.map(s => s.name).join(', ') }); };
+  const chart = (keys, n, height) => { // drawn as wide as these narrow sheets, so that its figures stay readable
+    const st = S(), series = keys.map((k, i) => ({ name: SERIES_INFO[k][0], data: n ? hist(k).slice(-n) : hist(k), color: SERIES[i], slot: i })), len = Math.max(0, ...series.map(s => s.data.length)); return lineChart({ series, height, width: isPhone() ? 352 : 436, labelAt: i => monthLabel(st, len - 1 - i), format: SERIES_INFO[keys[0]]?.[1] || compact, title: 'Grafico: ' + series.map(s => s.name).join(', ') }); };
   const gs = { fam: 0, on: new Set(['population']), range: 120, table: false };
   W.define('graphs', {
     title: 'Grafici storici', icon: 'chart', width: 720, live: 'month',

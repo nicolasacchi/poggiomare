@@ -71,7 +71,7 @@ export class AudioEngine {
     const w = state.weather || {}, e = this.env; e.city = Math.min(1, Math.log10((state.population || 0) + 1) / 5.2) * (this.mood.night ? 0.45 : 1);
     e.rain = w.type === 'storm' ? 0.9 : w.type === 'rain' ? 0.55 : 0; e.wind = Math.min(1, w.wind || 0.2);
     if (!this.ctx) return; const t = this.ctx.currentTime; for (const [k, v] of [['sea', 0.16], ['city', e.city * 0.3], ['rain', e.rain * 0.05], ['wind', e.wind * 0.12]]) this.layers[k].gain.setTargetAtTime(v, t, 1.5);
-    if (Math.random() < 0.16 && !this.mood.tension) this.mood.night ? this.cricket() : this.bird();
+    if (Math.random() < 0.16 && !this.mood.tension) this.mood.night ? this.cricket() : hotNoon(w, this.hour) ? this.cicada() : this.bird();
     if (w.type === 'storm' && Math.random() < 0.08) this.play('thunder');
   }
   tick() {
@@ -93,6 +93,8 @@ export class AudioEngine {
   reed(midi, t, dur, vel) { const f = mtof(midi), g = this.ctx.createGain(), bp = this.ctx.createBiquadFilter(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.06); g.gain.setValueAtTime(vel, t + dur * 0.7); g.gain.linearRampToValueAtTime(0, t + dur + 0.08); bp.type = 'lowpass'; bp.frequency.value = f * 3.5; bp.connect(g); g.connect(this.bus.music); g.connect(this.verb); const o = this.osc('square', f, t, dur + 0.1, bp), v = this.ctx.createOscillator(), vg = this.ctx.createGain(); v.frequency.value = 5; vg.gain.value = 7; v.connect(vg).connect(o.detune); v.start(t); v.stop(t + dur + 0.2); }
   bird() { const t = this.ctx.currentTime + Math.random(), base = 2300 + Math.random() * 1500; for (let i = 0; i < 2 + Math.random() * 4; i++) { const g = this.env1(t + i * 0.13, 0.018, 0.1); g.connect(this.bus.amb); const o = this.osc('sine', base, t + i * 0.13, 0.1, g); o.frequency.exponentialRampToValueAtTime(base * (0.75 + Math.random() * 0.6), t + i * 0.13 + 0.09); } }
   cricket() { const t = this.ctx.currentTime + Math.random(); for (let i = 0; i < 6; i++) { const g = this.env1(t + i * 0.055, 0.008, 0.04); g.connect(this.bus.amb); this.osc('sine', 4300, t + i * 0.055, 0.04, g); } }
+  /** Summer noon: a dry rattle that swells and stops. */
+  cicada(vel = 0.012, bus = 'amb') { const t = this.ctx.currentTime + 0.02, n = 34; for (let i = 0; i < n; i++) { const at = t + i * 0.045, g = this.env1(at, vel * Math.sin((i + 1) / (n + 1) * Math.PI), 0.038); g.connect(this.bus[bus]); this.osc('triangle', 4700 + (i % 3) * 160, at, 0.036, g); } }
   burst(t, dur, freq, vel, type = 'lowpass', q = 0.8) { const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.env1(t, vel, dur); src.buffer = this.noise; f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q; src.connect(f).connect(g).connect(this.bus.sfx); src.start(t, Math.random() * 2, dur + 0.05); return f; }
   tone(f, t, dur, vel, type = 'sine', to) { const g = this.env1(t, vel, dur); g.connect(this.bus.sfx); const o = this.osc(type, f, t, dur, g); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur); }
   play(name) {
@@ -125,11 +127,23 @@ export class AudioEngine {
       case 'alarm': for (let i = 0; i < 3; i++) { T(440, t + i * 0.5, 0.26, 0.26, 'sawtooth', 660); T(660, t + i * 0.5 + 0.25, 0.25, 0.26, 'sawtooth', 440); } break;
       case 'boom': N(t, 1.6, 420, 1).frequency.exponentialRampToValueAtTime(50, t + 1.4); T(58, t, 1.2, 0.6, 'sine', 26); break;
       case 'thunder': N(t, 2.2, 260, 0.5).frequency.exponentialRampToValueAtTime(60, t + 2); break;
+      // the contemporary city
+      case 'spark': T(330, t, 0.5, 0.08, 'triangle', 990); T(1320, t + 0.42, 0.3, 0.07); T(1980, t + 0.5, 0.35, 0.04); break; // a plug goes in and the current climbs
+      case 'hum': for (const [f, v] of [[98, 0.12], [147.5, 0.07], [295, 0.03]]) T(f, t, 1.3, v, 'sawtooth', f * 1.015); N(t, 1.3, 1500, 0.1, 'bandpass', 2); break; // fans behind a thick door
+      case 'link': [784, 1175, 988, 1568].forEach((f, i) => T(f, t + i * 0.075, 0.13, 0.07, i % 2 ? 'sine' : 'triangle')); break; // two ends that find each other
+      case 'down': [988, 740, 494].forEach((f, i) => T(f, t + i * 0.16, 0.2, 0.09, 'triangle', f * 0.7)); N(t + 0.5, 0.5, 900, 0.16, 'bandpass', 3); break; // the line drops
+      case 'rotor': for (let i = 0; i < 9; i++) T(215 + i * 9, t + i * 0.07, 0.09, 0.07 - Math.abs(i - 4) * 0.011, 'sawtooth', 240 + i * 9); break; // four small rotors pass by
+      case 'cicada': this.cicada(0.05, 'sfx'); break;
       case 'shutter': N(t, 0.04, 5000, 0.25, 'highpass'); N(t + 0.09, 0.05, 3800, 0.2, 'highpass'); break;
     }
   }
 }
+/** Pure: hot enough, and light enough, for cicadas instead of birds. */
+export const hotNoon = (w, hour) => (w?.temp ?? 0) >= 29 && hour >= 9 && hour < 20 && !['rain', 'storm'].includes(w.type);
+/** What the building of today sounds like when it is placed, and what the events of today sound like. */
+const PLACED = { m_battery: 'spark', m_charge: 'spark', m_ebus: 'spark', m_shore: 'spark', pp_offshore: 'gust', m_exchange: 'link', m_mast: 'link', m_control: 'link', m_datacenter: 'hum', m_datasea: 'hum', m_droneport: 'rotor' };
+export const MODERN_CUE = { heatwave: 'cicada', attack: 'down', outage: 'down', gridPeak: 'down', computeShort: 'down', noFibre: 'down', ev: 'spark', remote: 'link', datacenter: 'hum', carbon: 'coin' };
 export function soundForTool(t) {
-  if (!t) return 'tap'; if (t.group === 'zone') return 'zone'; if (t.group === 'bulldoze') return 'demolish'; if (t.id === 'tree') return 'tree'; if (t.id === 'water' || t.id === 'pipe') return 'water';
+  if (!t) return 'tap'; if (PLACED[t.building]) return PLACED[t.building]; if (t.group === 'zone') return 'zone'; if (t.group === 'bulldoze') return 'demolish'; if (t.id === 'tree') return 'tree'; if (t.id === 'water' || t.id === 'pipe') return 'water';
   if (t.group === 'terrain') return 'terrain'; if (t.id === 'wire') return 'wire'; return t.mode === 'line' ? 'road' : 'build';
 }

@@ -5,6 +5,7 @@ import { patched } from './materials.js';
 import { ZONE_COLORS } from './overlay.js';
 import { blankGeometry } from './builder.js';
 import { lowered } from './basins.js';
+import { live } from './panes.js';
 
 export const CHUNK = 32;
 const BASE = -1.7, DROP = 0.09, UP = [0, 1, 0];
@@ -70,7 +71,7 @@ const TERRAIN_FRAG = /* glsl */`
   if(uUnder>.01){ vec2 q=abs(fract(vW.xz)-.5); vec2 aw=fwidth(vW.xz); float l=smoothstep(.5-aw.x*1.3-.01,.5,max(q.x,q.y)); float t=texture2D(tTile,tuv).a*255.; float b=step(1.5,mod(t,4.)); vec3 e=mix(lin(vec3(.27,.20,.17)),lin(vec3(.36,.27,.21)),n2.g)*(.8+.4*n3.g); float cont=smoothstep(.90,1.,fract(vW.y*2.381+.02)); e+=cont*.03; e=mix(e,lin(vec3(.55,.45,.36)),b*.35); e=mix(e,lin(vec3(.62,.52,.42)),l*.30); if(vSide>.5) e=col*.6; col=mix(col,e,uUnder); emi*=1.-uUnder; }
   #endif
   if(uNight>.01&&vSide<.5&&!deep) emi+=col*townLight(texture2D(tBake,tuv))*(1.-uUnder)*(1.-uOver); emi+=col*uFlash;
-  if(vSide<.5) normal=normalize(mix(normal,normalize((viewMatrix*vec4(fn,0.)).xyz),.28));
+  if(vSide<.5) N=normalize(mix(N,fn,.28));
   diffuseColor.rgb=col; totalEmissiveRadiance+=emi;
 `;
 // The tints on the ground are the same table that maps, legends and icons use, and follow it when safe colours are chosen.
@@ -110,24 +111,24 @@ const WATER_FRAG = /* glsl */`
   }
   if(uOver>.01){ col=mix(col,lin(vec3(.60,.74,.76)),uOver*.8); }
   if(uUnder>.01){ col=mix(col,lin(vec3(.18,.30,.38)),uUnder*.8); al=mix(al,.55,uUnder); }
-  emi+=col*uFlash; normal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); diffuseColor=vec4(col,al); totalEmissiveRadiance+=emi;
+  emi+=col*uFlash; diffuseColor=vec4(col,al); totalEmissiveRadiance+=emi;
 `;
 
 export class Terrain {
   constructor(world, U, scene, lazy = false) {
     this.world = world; this.U = U; this.group = new Group(); this.group.name = 'terrain'; scene.add(this.group);
     const vp = 'attribute vec4 aX; attribute float aTop; varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;';
-    const ground = calm => { const m = patched(U, {}, 'terrain' + calm, { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aTop;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', uniforms: { uZoneC: zoneTints } }); if (calm) m.defines = { CALM: 1 };
+    const ground = calm => { const m = patched(U, {}, 'terrain' + calm, { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aTop;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', normal: 'N', uniforms: { uZoneC: zoneTints } }); if (calm) m.defines = { CALM: 1 };
       // terrain colour needs `normal`, so it is injected after the normal is known
       const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', TERRAIN_FRAG); }; return m; };
     // the everyday ground leaves out data maps, the underground and burnt or flooded tiles: a shorter program for a graphics card that has to run it on half the screen
     this.mat = ground(''); this.calmMat = ground('Calm'); this.syncZones = syncZones; syncZones();
-    this.waterMat = patched(U, { transparent: true, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK,aS; attribute vec2 aF; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aD; vS=aS; vK=aK; vF=aF; if(aK<1.){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018*(1.-aK); transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '' });
+    this.waterMat = patched(U, { transparent: true, depthWrite: false }, 'water', { vPars: 'attribute float aD,aK,aS; attribute vec2 aF; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aD; vS=aS; vK=aK; vF=aF; if(aK<1.){ float q=sin(uTime*.8+position.x*.35+position.z*.22)*.018*(1.-aK); transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '', normal: 'vec3(0.,1.,0.)' });
     const wb = this.waterMat.onBeforeCompile; this.waterMat.onBeforeCompile = s => { wb(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', WATER_FRAG); };
     U.uSea.value = world.seaLevel * HS - DROP;
     this.nc = Math.ceil(world.size / CHUNK); this.chunks = []; this.hard = new Uint8Array(world.size * world.size).fill(255); this.softDirty = true;
     for (let cy = 0; cy < this.nc; cy++) for (let cx = 0; cx < this.nc; cx++) { const m = new Mesh(blankGeometry(), this.calmMat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.chunks.push(m); }
-    this.water = new Mesh(blankGeometry(), this.waterMat); this.water.receiveShadow = true; this.water.renderOrder = 3; this.water.matrixAutoUpdate = false; this.group.add(this.water);
+    this.water = new Mesh(blankGeometry(), this.waterMat); this.water.receiveShadow = true; this.water.renderOrder = 3; this.water.matrixAutoUpdate = false; this.group.add(live(this.water));
     this.dirty = new Set(this.chunks.keys()); this.waterDirty = true; this.wet = Uint8Array.from(world.water); if (!lazy) this.flush(Infinity);
   }
   /** Picks the program: the long one only while something needs it. */

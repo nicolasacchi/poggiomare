@@ -9,6 +9,11 @@ import { running } from './economy.js';
 const SPEEDS = [['pause', 'Pausa'], ['slow', 'Lenta'], ['play', 'Normale'], ['fast', 'Veloce']];
 /** Pure: demand -1..1 as whole arrows, -3..3. */
 export const pullOf = v => { const a = Math.abs(v || 0); return a < 0.06 ? 0 : Math.sign(v) * (a > 0.55 ? 3 : a > 0.25 ? 2 : 1); };
+/** Pure: the widest stretch between two edges that no sheet covers. sheets: [{left, right}]. */
+export function freeStrip(sheets, l, r) {
+  let best = { l, r: l }, at = l; for (const q of [...sheets].sort((a, b) => a.left - b.left)) { const end = Math.min(r, q.left); if (end - at > best.r - best.l) best = { l: at, r: end }; at = Math.max(at, q.right); }
+  return r - at > best.r - best.l ? { l: at, r } : best.r > best.l ? best : { l: r, r };
+}
 export class Hud {
   constructor(app) {
     this.app = app; const ui = app.ui, ib = (ic, label, fn, x = {}) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick: fn, ...x }, icon(ic));
@@ -31,16 +36,16 @@ export class Hud {
     this.bUndo = ib('undo', 'Annulla l’ultima costruzione', () => app.undo()); this.bUnder = ib('under', 'Vista sotterranea (U)', () => app.setUnderground(!app.underground), { 'aria-pressed': 'false' }); this.bPan = ib('hand', 'Un dito muove la mappa', () => app.setPanMode(!app.panMode), { 'aria-pressed': 'false' }); this.bMini = ib('compass', 'Mostra la minimappa', () => { this.mini.classList.toggle('small'); this.bMini.setAttribute('aria-pressed', !this.mini.classList.contains('small')); this.paint(); }, { 'aria-pressed': 'false' });
     this.side = h('div', { id: 'side', role: 'group', 'aria-label': 'Strumenti di vista' }, this.bPan, this.bUndo, this.bUnder, this.bMini);
     this.pinBox = h('div', { id: 'pins' });
-    this.legend = h('aside', { class: 'legend', hidden: true, 'aria-label': 'Legenda' }); this.toasts = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); this.live = h('div', { class: 'sr', 'aria-live': 'assertive' });
+    this.waiting = []; this.legend = h('aside', { class: 'legend', hidden: true, 'aria-label': 'Legenda' }); this.toasts = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); this.live = h('div', { class: 'sr', 'aria-live': 'assertive' });
     ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
-    app.on('window', ({ id, open }) => { if (open) { const slot = { honours: 'honour', works: 'work', offers: 'offer' }[id]; if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); } this.deskBtns[id]?.setAttribute('aria-expanded', open); });
+    app.on('window', ({ id, open }) => { if (open) { const slot = { honours: 'honour', works: 'work', offers: 'offer' }[id]; if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); } this.deskBtns[id]?.setAttribute('aria-expanded', open); this.dodge(); });
   }
-  layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); }
+  layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); this.dodge(); }
   /** Buttons that would do nothing are not shown on a phone, where every one of them hides some city. */
   tools() {
     const ph = this.ph, app = this.app, can = !!app.game?.canUndo?.(); this.bPan.hidden = !(matchMedia('(any-pointer: coarse)').matches || ph) || ph && (!app.tool || app.tool.id === 'query'); this.bUndo.hidden = ph && !can; this.bUndo.disabled = !can;
   }
-  fresh() { this.day = this.wxType = this.pinKey = null; this.pinBox.replaceChildren(); this.toasts.replaceChildren(); }
+  fresh() { this.day = this.wxType = this.pinKey = null; this.pinBox.replaceChildren(); this.toasts.replaceChildren(); this.waiting = []; }
   visible(v) { for (const e of [this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox]) e.hidden = !v; if (!v) this.legend.hidden = true; }
   update() {
     const game = this.app.game; if (!game) return; const st = game.state, T = (el, v) => { if (el.textContent !== v) el.textContent = v; }, A = (el, k, v) => { v = String(v); if (el.getAttribute(k) !== v) el.setAttribute(k, v); }, C = (el, k, v) => { if (el.classList.contains(k) !== v) el.classList.toggle(k, v); };
@@ -56,7 +61,7 @@ export class Hud {
       const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Case ${word(st.demand.R)}, botteghe e uffici ${word(st.demand.C)}, officine e fabbriche ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
     }
     const w = st.weather || {}, deg = Math.round(w.temp ?? 0) + '°'; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); this.skyT = h('b'); this.sky.replaceChildren(icon(weatherIcon(w.type), 15), this.skyT); } T(this.wx.b, deg); T(this.skyT, deg); const wl = `${w.label || ''}, ${w.seasonLabel || ''}`; A(this.wx, 'title', wl); A(this.wx, 'aria-label', `Meteo: ${wl}, ${deg.slice(0, -1)} gradi`); A(this.sky, 'title', wl);
-    const nOff = (st.offers?.length || 0), nAll = nOff + (st.honours?.proposals.length || 0) + this.pick(st); for (const [d, n] of [[this.deskBtns.offers.dot, nOff], [this.menuDot, nAll]]) { if (d.hidden !== !n) d.hidden = !n; T(d, String(n)); } this.pins();
+    const nOff = (st.offers?.length || 0), nAll = nOff + (st.honours?.proposals.length || 0) + this.pick(st); for (const [d, n] of [[this.deskBtns.offers.dot, nOff], [this.menuDot, nAll]]) { if (d.hidden !== !n) d.hidden = !n; T(d, String(n)); } this.pins(); this.next(); this.dodge();
   }
   /** Great works that wait for a decision. */
   pick(st) { let k = 0; if (st.population) for (const b of this.app.game.world.buildings.values()) if (b.site === 'scelta') k++; return k; }
@@ -67,6 +72,15 @@ export class Hud {
       goals && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('scenario') }, icon('flag', 20), `Obiettivi ${goals[0]}/${goals[1]}`)),
       ill && h('div', { class: 'pin pin-ill' }, h('button', { type: 'button', title: 'Che cosa blocca la città', onclick: () => this.app.windows.show('help', { tab: 'why' }) }, icon('lens', 20), ill)),
       praise > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('honours') }, icon('laurel', 20), praise > 1 ? `${praise} opere da scegliere` : 'Un’opera da scegliere')), pick > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('works') }, icon('terraces', 20), 'Il cantiere aspetta te')));
+  }
+  /** On a wide screen reminders and slips keep to the part of the map that no sheet covers. On a phone the style sheet does it. */
+  dodge() {
+    const W = this.app.windows, k = this.app.scale || 1, put = (el, o) => { const t = JSON.stringify(o); if (el.at === t) return; el.at = t; for (const p of ['left', 'right', 'top', 'bottom', 'width', 'transform', 'justify-items', 'max-width', 'flex-flow']) el.style.setProperty(p, o[p] ?? ''); };
+    const sheets = this.ph || !this.app.playing ? [] : [...W.open.values()].filter(w => !w.def.modal).map(w => w.el.getBoundingClientRect()).filter(r => r.width); if (!sheets.length) { put(this.toasts, {}); put(this.pinBox, {}); this.app.ui.style.removeProperty('--mid'); return; }
+    const place = freeStrip(sheets, 16, innerWidth - (this.app.palette.open ? 412 : 88) * k), top = document.body.classList.contains('tight') ? 146 : 84, room = place.r - place.l - 20, wide = room >= 236 * k, w = Math.min(420, (wide ? room : 290 * k) / k);
+    const n = this.pinBox.childElementCount, under = n > 0 && sheets.some(r => r.left < 270 * k && r.top < (84 + n * 50) * k), px = v => Math.round(v) + 'px'; this.app.ui.style.setProperty('--mid', px(wide ? (place.l + place.r) / 2 / k : innerWidth / 2 / k));
+    const left = px(wide ? (place.l + 10) / k : (innerWidth / k) - 98 - w); put(this.pinBox, under && wide ? { left, top: px(top), 'max-width': px(w), 'flex-flow': 'row wrap' } : {});
+    put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(top + (under ? this.pinBox.offsetHeight + 8 : 4)) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
   }
   paint() {
     const { game, view } = this.app; if (!game || this.mini.classList.contains('small') || this.mini.hidden) return; const key = this.app.overlay + this.app.settings.cvd, now = performance.now();
@@ -87,11 +101,20 @@ export class Hud {
   showLegend(id) {
     const m = MAP_META[id]; this.legend.hidden = !m || !this.app.playing; if (!m) return; clear(this.legend).append(h('header', null, icon('map', 20), h('span', null, OVERLAYS[id]), h('button', { type: 'button', class: 'ib', 'aria-label': 'Chiudi la mappa dei dati', onclick: () => this.app.setOverlay('none') }, icon('close', 18))), legendBody(id));
   }
+  /** «The calendar is stopped» is no longer true once it runs. */
+  running(speed) { if (speed) [...this.toasts.children].find(t => t.dataset.slot === 'clock')?.remove(); }
+  /** A note that can wait: it appears when the place is free, so that two explanations born together are both read. */
+  later(note) { if (this.waiting.length < 6 && !this.waiting.some(q => q.key === note.key)) this.waiting.push({ ...note, day: this.app.game?.state.totalDays ?? 0 }); this.next(); }
+  next() {
+    const today = this.app.game?.state.totalDays ?? 0; this.waiting = this.waiting.filter(q => today - q.day <= 45); // a heat wave explained at Christmas helps nobody: it will come back with the next one
+    if (!this.waiting.length || !this.app.playing || this.app.tutorial?.el || this.app.game.state.disasters?.length || [...this.toasts.children].some(t => t.dataset.slot === 'note') || this.toasts.childElementCount > 1 || this.ph && this.app.windows.covering) return;
+    const n = this.waiting.shift(); this.toast({ ...n, slot: 'note' }); n.onShow?.();
+  }
   toast({ text, tone, x, y, action, onAction, ms, slot }) {
     if (!text) return; const same = [...this.toasts.children].find(t => t.dataset.text === text); if (same) { clearTimeout(same.timer); same.timer = setTimeout(() => same.remove(), 4000); return; }
     if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); // news on the same matter takes the place of the old slip
     const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}`, dataset: slot ? { text, slot } : { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
-    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.covering || this.app.tutorial?.el ? 1 : 2) : 2)) this.toasts.firstChild.remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
+    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.covering || this.app.tutorial?.el ? 1 : 2) : 2)) ([...this.toasts.children].slice(0, -1).find(t => t.dataset.slot !== 'note') || this.toasts.firstChild).remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
   }
 }
 export const legendBody = (id, m = MAP_META[id]) => m.cat ? h('ul', { class: 'cats' }, m.cat.map(([n, c]) => h('li', null, h('i', { class: 'sw', style: { '--c': c } }), n))) : h('div', null, h('div', { class: 'ramp', style: { background: `linear-gradient(90deg,${legendStops(id, 8).join(',')})` } }), h('div', { class: 'ramp-l' }, h('span', null, m.lo), h('span', null, m.hi)));

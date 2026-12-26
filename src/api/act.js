@@ -2,7 +2,6 @@
 import { TOOLS, BUILDINGS, ORDINANCES, DISASTERS, OVERLAYS } from '../core/catalog.js';
 import { INDUSTRY_SECTORS, ERAS, SIZES, DIFFICULTY, MAX_TAX, DAYS_PER_MONTH, UNDER } from '../core/constants.js';
 import { conducts } from '../core/networks.js';
-import { planCommand, applyDraft } from '../core/commands.js';
 import { DEPTS, DEPT_NAMES } from '../core/sim/state.js';
 import { SCENARIOS, METRICS } from '../core/scenarios.js';
 import { PACES } from '../core/great.js';
@@ -12,7 +11,8 @@ import { TURNING, journalOf } from './journal.js';
 import { dateOf, changesSince, figures } from './look.js';
 import { layersOf } from './map.js';
 import { metaOf } from './host.js';
-import { jobYearly, mapYearly, policyYearly, sitePatch, siteYearly, instalment } from './running.js';
+import { burdenOf } from './today.js';
+import { rehearse, jobYearly, mapYearly, policyYearly, sitePatch, siteYearly, instalment } from './running.js';
 
 const buildable = () => Object.keys(TOOLS).filter(k => k !== 'query' && !k.startsWith('dispatch_'));
 const C = d => int(d, -512, 1023);
@@ -34,20 +34,10 @@ const alone = ({ w }, b) => {
   for (let y = b.y - 1; y <= b.y + b.h; y++) for (let x = b.x - 1; x <= b.x + b.w; x++) { if (!w.inb(x, y) || (x < b.x || x >= b.x + b.w) && (y < b.y || y >= b.y + b.h)) continue; const i = w.idx(x, y), inside = w.bld[i] === b.id; if (!inside && conducts(w, i)) wired = true; if (w.under[i] & UNDER.PIPE) piped = true; }
   const notes = [!wired && 'Non tocca la rete elettrica: tira un filo (wire) fino a una zona, un edificio o un filo già servito.', !piped && 'Non tocca nessuna tubatura: posa un tubo (pipe) dalla pompa alla rete.'].filter(Boolean); return notes.length ? { note: `${notes.join(' ')} problems propone il tratto.` } : {};
 };
+/** What the city lacks for this building to work: said in the preview and again with the receipt. */
+const needsOf = ({ game }, c, p) => { const l = p?.w && TOOLS[c.tool].building ? burdenOf(game, c.tool, { x0: c.x0, y0: c.y0, w: p.w, h: p.h }) : []; return l.length ? { needs: l } : {}; };
 const summary = tiles => { const bad = tiles.filter(t => !t.ok); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (const t of tiles) { x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y); x1 = Math.max(x1, t.x); y1 = Math.max(y1, t.y); } return { count: tiles.length, blocked: bad.length, ...(tiles.length ? { box: { x0, y0, x1, y1 } } : {}), ...(bad.length ? { blocked_first: bad.slice(0, 8).map(t => [t.x, t.y]) } : {}) }; };
 
-/** Plays a list of jobs on a copy of the map, each on top of the previous ones. Nothing of the real city moves. */
-export function rehearse(game, jobs, { stop = true } = {}) {
-  const w = game.world, world = Object.create(Object.getPrototypeOf(w)); for (const k of Object.keys(w)) world[k] = ArrayBuffer.isView(w[k]) ? w[k].slice() : w[k];
-  world.buildings = new Map([...w.buildings].map(([id, b]) => [id, { ...b }])); world.signs = w.signs.map(s => ({ ...s }));
-  const copy = { world, state: { ...game.state }, disasters: game.disasters, sim: game.sim, emit() {} }, results = []; let cost = 0;
-  for (const [index, j] of jobs.entries()) {
-    const p = planCommand(copy, j); if (!p.ok) { results.push({ index, ok: false, error: p.error }); if (stop) break; continue; }
-    if (p.action && 'sign' in p.action) { const { sign, x, y } = p.action, k = world.signs.findIndex(s => s.x === x && s.y === y); if (k >= 0) world.signs.splice(k, 1); if (sign) world.signs.push({ x, y, text: sign }); } else applyDraft(copy, p.draft, { now: {} });
-    copy.state.funds -= p.cost; cost += p.cost; results.push({ index, ok: true, cost: p.cost, ...(p.warning ? { warning: p.warning } : {}) });
-  }
-  return { cost, done: results.filter(r => r.ok).length, results, world };
-}
 const later = globalThis.setImmediate ? () => new Promise(r => setImmediate(r)) : (() => { const ch = new MessageChannel(), q = []; ch.port1.onmessage = () => q.shift()?.(); return () => new Promise(r => { q.push(r); ch.port2.postMessage(0); }); })();
 /** Lets the page draw a frame; in a hidden tab, where frames do not come, it only lets other work through. */
 const breathe = () => (globalThis.document && !document.hidden ? new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 60); }) : later());
@@ -86,11 +76,11 @@ const opened = (ctx, g) => { const q = g || ctx.room.game, s = q.state; return {
 async function begin(ctx, o) { if (o.scenario === undefined && o.era && o.empty === undefined) o.empty = false; const { empty, editor, ...rest } = o; const g = await host(ctx, 'newGame')({ ...rest, ...(rest.scenario ? {} : { settle: empty === false }), ...(editor ? { editor: true } : {}) }); if (editor && !g.state.editor) g.setEditor(true); return opened(ctx, g); }
 
 export const ACT = [
-  { name: 'preview', title: 'Anteprima', desc: 'Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali caselle sono bloccate.', kind: 'read', input: jobSchema, example: { tool: 'road', x0: 10, y0: 12, x1: 24, y1: 12 }, run: (ctx, c) => { const r = ctx.game.preview(placed(ctx, c)); return { possible: r.ok, cost: r.cost, ...(r.ok ? yearlyOf(jobYearly(ctx.game, c)) : { error: r.error, hint: hintFor(r.error) }), ...(r.warning ? { warning: r.warning } : {}), tiles: summary(r.tiles), ...(r.w ? { footprint: { w: r.w, h: r.h, turn: r.turn } } : {}) }; } },
-  A('build', 'Costruisci', 'Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, cartelli. È lo stesso comando dell\'interfaccia, con gli stessi costi.', jobSchema, (ctx, c) => { const r = ctx.exec(placed(ctx, c)), at = ctx.w.buildingAt(c.x0, c.y0); return done(ctx, { cost: r.cost, ...yearlyOf(r.yearly), changed: r.changed, ...(r.warning ? { warning: r.warning } : {}), ...(TOOLS[c.tool].building && at ? { building: at.id, ...alone(ctx, at) } : {}) }); }, { example: { tool: 'z_rl', x0: 10, y0: 13, x1: 20, y1: 15 }, price: (ctx, c) => { const p = ctx.game.preview(placed(ctx, c)); if (!p.ok) ctx.refuse(p.error); return { cost: p.cost, yearly: jobYearly(ctx.game, c) }; } }),
-  A('batch', 'Più lavori insieme', 'Esegue una lista di lavori nell\'ordine dato e rende il costo totale. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova tutto senza costruire.', () => obj({ jobs: list(jobSchema(), 'I lavori, come per build', 200, { minItems: 1 }), on_error: pick('Che fare con un rifiuto', ['stop', 'continue', 'none'], 'stop'), dry_run: flag('Solo prova: nessun cambiamento', false) }, ['jobs']), (ctx, { jobs, on_error, dry_run }) => {
+  { name: 'preview', title: 'Anteprima', desc: 'Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali caselle sono bloccate.', kind: 'read', input: jobSchema, example: { tool: 'road', x0: 10, y0: 12, x1: 24, y1: 12 }, run: (ctx, c) => { const r = ctx.game.preview(placed(ctx, c)); return { possible: r.ok, cost: r.cost, ...(r.ok ? yearlyOf(jobYearly(ctx.game, c)) : { error: r.error, hint: hintFor(r.error) }), ...(r.warning ? { warning: r.warning } : {}), ...needsOf(ctx, c, r), tiles: summary(r.tiles), ...(r.w ? { footprint: { w: r.w, h: r.h, turn: r.turn } } : {}) }; } },
+  A('build', 'Costruisci', 'Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, cartelli. È lo stesso comando dell\'interfaccia, con gli stessi costi.', jobSchema, (ctx, c) => { placed(ctx, c); const needs = needsOf(ctx, c, TOOLS[c.tool].building ? ctx.game.preview(c) : null), r = ctx.exec(c), at = ctx.w.buildingAt(c.x0, c.y0); return done(ctx, { cost: r.cost, ...yearlyOf(r.yearly), changed: r.changed, ...(r.warning ? { warning: r.warning } : {}), ...(TOOLS[c.tool].building && at ? { building: at.id, ...alone(ctx, at), ...needs } : {}) }); }, { example: { tool: 'z_rl', x0: 10, y0: 13, x1: 20, y1: 15 }, price: (ctx, c) => { const p = ctx.game.preview(placed(ctx, c)); if (!p.ok) ctx.refuse(p.error); return { cost: p.cost, yearly: jobYearly(ctx.game, c) }; } }),
+  A('batch', 'Più lavori insieme', 'Esegue una lista di lavori nell\'ordine dato e rende il costo totale. index parte da 0. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova tutto senza costruire.', () => obj({ jobs: list(jobSchema(), 'I lavori, come per build', 200, { minItems: 1 }), on_error: pick('Che fare con un rifiuto', ['stop', 'continue', 'none'], 'stop'), dry_run: flag('Solo prova: nessun cambiamento', false) }, ['jobs']), (ctx, { jobs, on_error, dry_run }) => {
     jobs.forEach(j => placed(ctx, j)); sane(ctx, jobs); const errors = l => l.filter(r => !r.ok).slice(0, 20).map(r => ({ index: r.index, tool: jobs[r.index].tool, error: r.error, hint: hintFor(r.error) }));
-    if (dry_run || on_error === 'none') { const t = rehearse(ctx.game, jobs, { stop: on_error !== 'continue' }), E = errors(t.results), yearly = yearlyMore(ctx.game, t.world, jobs); if (dry_run) return { dry_run: true, total_cost: t.cost, ...yearlyOf(yearly), would_do: t.done, of: jobs.length, errors: E }; if (E.length) ctx.fail('refused', `Non ho fatto nulla: il lavoro ${E[0].index} non è possibile. ${E[0].error}`, E[0].hint, { errors: E }); ctx.afford(t.cost, yearly); }
+    if (dry_run || on_error === 'none') { const t = rehearse(ctx.game, jobs, { stop: on_error !== 'continue' }), E = errors(t.results), yearly = yearlyMore(ctx.game, t.world, jobs); if (dry_run) return { dry_run: true, total_cost: t.cost, ...yearlyOf(yearly), would_do: t.done, of: jobs.length, errors: E }; if (E.length) ctx.fail('refused', `Non ho fatto nulla: il lavoro ${E[0].index + 1} di ${jobs.length}, ${TOOLS[E[0].tool].name}, non è possibile. ${E[0].error}`, E[0].hint, { errors: E }); ctx.afford(t.cost, yearly); }
     ctx.chain = {}; const results = []; let cost = 0, changed = 0, yearly = 0; for (const [index, j] of jobs.entries()) { try { const r = ctx.exec(j); cost += r.cost; changed += r.changed; yearly += r.yearly; results.push({ index, ok: true, warning: r.warning }); } catch (e) { if (!e.code) throw e; results.push({ index, ok: false, error: e.message }); if (on_error !== 'continue') break; } }
     const ok = results.filter(r => r.ok).length; return done(ctx, { total_cost: cost, ...yearlyOf(yearly), done: ok, of: jobs.length, changed, complete: ok === jobs.length, errors: errors(results), ...(ok < jobs.length && on_error === 'stop' ? { stopped_at: results.length - 1 } : {}), warnings: results.filter(r => r.warning).slice(0, 10).map(r => ({ index: r.index, warning: r.warning })) });
   }, { peek: i => i.dry_run, example: { jobs: [{ tool: 'road', x0: 10, y0: 12, x1: 24, y1: 12 }, { tool: 'z_rl', x0: 10, y0: 13, x1: 24, y1: 15 }], on_error: 'none' }, price: (ctx, { jobs, on_error, dry_run }) => { if (dry_run) return 0; jobs.forEach(j => placed(ctx, j)); sane(ctx, jobs); const t = rehearse(ctx.game, jobs, { stop: on_error !== 'continue' }); if (!t.done || on_error === 'none' && t.done < jobs.length) ctx.refuse(t.results.find(r => !r.ok).error); return { cost: t.cost, yearly: yearlyMore(ctx.game, t.world, jobs) }; } }),

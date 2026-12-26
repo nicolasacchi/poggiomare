@@ -30,7 +30,7 @@ I prezzi escono da `derive()` come per tutti gli altri; gli ingressi sono in `de
 | Reattore da cantiere | 220 MW sempre uguali | costa quanto una grande centrale, a parità di MW |
 | Casa del calore | scalda e rinfresca 9.000 persone entro 13 caselle | 14 MW, la metà se vicina a una sala dati |
 | Officina dell'idrogeno | compra la corrente che nessuno vuole | senza avanzi lavora poco |
-| Setaccio dell'aria | toglie 3.800 t l'anno | 34 MW per poche tonnellate |
+| Setaccio dell'aria | toglie 3.800 t l'anno | 34 MW per poche tonnellate: conviene dal 2050, a chi supera ancora il tetto |
 | Piazzale di ricarica | ricarica per 1.400 auto di chi non ha cortile | serve quando le auto elettriche ci sono |
 | Rimessa dei bus elettrici | trasporto pubblico senza fumo | costa più della rimessa a gasolio |
 | Posteggio condiviso | meno auto di proprietà entro 7 caselle | – |
@@ -64,6 +64,8 @@ La domanda e la produzione di sempre sono moltiplicate per questi fattori: nient
 
 Misura comune: 1 MWh l'anno reale vale 0,0036 MW di gioco, perché un abitante chiede circa 25 kW di gioco alla punta e consuma circa 5 MWh reali l'anno.
 
+La giornata senza vento né sole è salvata in `grid.badHours` e `grid.badPeak`: il grafico resta uguale dopo un caricamento. I salvataggi più vecchi la ricalcolano a fine mese.
+
 ## Rete e sale dati
 
 Copertura = quota dei residenti con valore di mappa almeno 60. Il lavoro da casa segue l'anno (24% nel 2023, 36% nel 2045) e si ferma dove la fibra non arriva: meno code, ma uffici e bar più vuoti. Il calcolo richiesto è 0,11 MW ogni mille abitanti nel 2025 e 0,7 nel 2050; ciò che manca si affitta lontano, ciò che avanza si vende alla regione. Guasti e intrusioni durano da 1 a 12 giorni, costano in proporzione agli addetti e tolgono consenso. La Guardia della rete ferma due intrusioni su tre; la Sala di regia accorcia le riparazioni.
@@ -77,7 +79,7 @@ Copertura = quota dei residenti con valore di mappa almeno 60. Il lavoro da casa
 
 ## Clima
 
-Il carbonio si conta in tonnellate: centrali (con la loro emissione per MWh), traffico, caldaie, officine, rifiuti, meno alberi e setaccio. Il tetto della regione è 3,4 t a testa nel 2020, 2 nel 2030, 0,5 nel 2050; dal 2025 al 2033 premi e quote entrano gradualmente. Un'ondata di caldo nasce da più giorni torridi di fila (nelle prove circa 1,6 ogni dieci anni nel 1950, 4,5 nel 2075) e pesa secondo l'ombra (alberi, parchi, viali, casa del calore) sulle case.
+Il carbonio si conta in tonnellate: centrali (con la loro emissione per MWh), traffico, caldaie, officine, rifiuti, meno alberi e setaccio. Il tetto della regione è 3,4 t a testa nel 2020, 2 nel 2030, 0,5 nel 2050; dal 2025 al 2033 premi e quote entrano gradualmente. Il premio resta fermo, la quota rincara (`quotaPrice`: 26 fiorini ogni mille tonnellate nel 2025, 56 nel 2050, 72 nel 2080), così pagare per sempre costa più che rimediare. Un'ondata di caldo nasce da più giorni torridi di fila (nelle prove circa 1,6 ogni dieci anni nel 1950, 4,5 nel 2075) e pesa secondo l'ombra (alberi, parchi, viali, casa del calore) sulle case.
 
 ## Ordinanze
 
@@ -88,7 +90,7 @@ Il carbonio si conta in tonnellate: centrali (con la loro emissione per MWh), tr
 | Ricarica a notte fonda | 2019 | picco più basso | consenso |
 | Ultimo tratto a piedi | 2016 | armadi usati a pieno | consenso |
 | Navette senza autista | 2038 | più trasporto pubblico | consenso, costo alto |
-| Un pannello per tetto | 2007 | corrente di giorno | turisti, niente la sera |
+| Un pannello per tetto | 2007 | corrente di giorno, bollette più leggere e quindi più arrivi | turisti, niente la sera |
 | Addio alle caldaie | 2015 | meno carbonio | più corrente d'inverno |
 | Conto del carbonio | 2026 | incasso ed emissioni giù | officine e consenso |
 | Calore da restituire | 2022 | molta meno acqua alle sale dati | affitto delle sale −8% |
@@ -96,11 +98,13 @@ Il carbonio si conta in tonnellate: centrali (con la loro emissione per MWh), tr
 | Chiavi ai residenti | 2014 | due alloggi turistici su tre tornano | turisti |
 | Case del comune | 1954 | affitti −7%, meno criminalità | la più cara |
 | Il lavoro resta a casa | 2013 | meno code | botteghe e uffici |
-| Guardia della rete | 2004 | intrusioni −66% | solo spesa |
+| Guardia della rete | 2004 | intrusioni −66%, guasti dimezzati, più commercio dove c'è la fibra | solo spesa |
 | Cura a distanza | 2017 | salute | vale poco senza fibra |
 | Viali all'ombra | 1994 | ondate di caldo più lievi | acqua |
 
 `node scripts/modern_policies.mjs` misura ciascuna contro la stessa città senza. Le adozioni (spina, tetti, caldaie, lavoro da casa) cambiano poco nel primo anno e si vedono in otto.
+
+`node scripts/modern_worth.mjs 2040 0` toglie un edificio per volta (e mette un'ordinanza per volta) nella stessa città e nello stesso istante: mostra che cosa si perde. Con i mesi al posto dello zero gioca davvero, ma lì le differenze piccole si confondono con il caso.
 
 ## Il dettaglio
 

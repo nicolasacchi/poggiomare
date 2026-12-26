@@ -27,7 +27,7 @@ export function societyMonth(M, calm = false) {
   const spark = S.startups ? clamp01(S.startups * 24000 / Math.max(24000, pop)) * clamp(s.eq / 100, .4, 1.3) * (.5 + .5 * st.fibreCover) : 0; st.firms = Math.round(S.startups * 24 * clamp(s.eq / 100, .3, 1.3) * (.5 + .5 * st.fibreCover));
   M.push('demandC', .022 * spark, 'Ditte nate nella fucina'); M.push('demandI', .03 * spark, 'Prototipi che diventano officine');
   // --- vegetables without a field
-  const fed = clamp01(S.farms * 4200 / pop); if (S.farms) { M.push('health', .012 * fed, 'Verdura fresca tutto l\'anno'); M.book('income', S.farms * 46 * clamp01(pop / (S.farms * 4200)), 'Vendite dell\'orto a piani'); }
+  const fed = clamp01(S.farms * 4200 / pop); if (S.farms) { M.push('health', .03 * fed, 'Verdura fresca tutto l\'anno'); M.book('income', S.farms * 46 * clamp01(pop / (S.farms * 4200)), 'Vendite dell\'orto a piani'); }
   // --- the old
   let old = 0, all = 0; for (let a = 0; a < s.ages.length; a++) { all += s.ages[a]; if (a >= 13) old += s.ages[a]; } st.elderly = all ? old / all : 0;
   const alone = clamp01((st.elderly - .16) / .16), reached = (law.nonni_vicini ? 1 : 0) * st.fibreCover; st.care = reached;

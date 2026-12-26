@@ -3,16 +3,17 @@ import { Mesh, BufferGeometry, BufferAttribute, ShaderMaterial, CanvasTexture, I
 import { BUILDINGS, TOOLS } from '../core/catalog.js';
 import { HEIGHT_SCALE as HS } from '../core/constants.js';
 import { buildModel, eraOf } from './models.js';
+import { live } from './panes.js';
 
 export class Cursor {
   constructor(view) {
     this.v = view; const U = view.U; this.key = ''; this.data = null;
     this.mat = new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, uniforms: { uTime: U.uTime }, vertexShader: 'attribute vec3 aT; attribute vec4 aE; varying vec2 v; varying vec3 vT; varying vec4 vE; void main(){ v=uv; vT=aT; vE=aE; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: 'uniform float uTime; varying vec2 v; varying vec3 vT; varying vec4 vE; void main(){ vec3 c=vT.x>.5?vec3(.35,.86,.62):vec3(.95,.27,.18); if(vT.y>.5) c=vec3(1.,.86,.42); vec2 a=fwidth(v)*1.5; float w=.055; float e=max(max(vE.x*(1.-smoothstep(w,w+a.y,v.y)),vE.z*(1.-smoothstep(w,w+a.y,1.-v.y))),max(vE.w*(1.-smoothstep(w,w+a.x,v.x)),vE.y*(1.-smoothstep(w,w+a.x,1.-v.x)))); float h=0.; if(vT.x<.5){ float s=abs(fract((v.x+v.y)*3.)-.5)*2.; h=smoothstep(.55,.7,s)*.28; } float p=.26+.06*sin(uTime*4.); float al=max(vT.y>.5?.10:p+h,e*.95); gl_FragColor=vec4(mix(c,vec3(1.),e*.45),al); }' });
-    this.mesh = new Mesh(new BufferGeometry(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 14; this.mesh.visible = false; view.scene.add(this.mesh);
+    this.mesh = new Mesh(new BufferGeometry(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 14; this.mesh.visible = false; view.scene.add(live(this.mesh));
     this.ghostMat = new ShaderMaterial({ transparent: true, depthWrite: true, uniforms: { uOk: { value: 1 }, uTime: U.uTime }, vertexShader: 'attribute vec4 aCol; varying vec3 vC; varying vec3 vN; void main(){ vC=aCol.rgb; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float uOk,uTime; varying vec3 vC; varying vec3 vN; void main(){ float l=.62+.38*max(dot(normalize(vN),normalize(vec3(.4,.9,.3))),0.); vec3 t=uOk>.5?vec3(.55,1.,.78):vec3(1.,.42,.34); gl_FragColor=vec4(mix(vC*l,t*l,uOk>.5?.30:.62),.74+.06*sin(uTime*4.)); }' });
-    this.ghost = new Mesh(new BufferGeometry(), this.ghostMat); this.ghost.visible = false; this.ghost.renderOrder = 13; view.scene.add(this.ghost); this.ghosts = new Map();
-    this.ringMat = new MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: .85, depthTest: false, side: DoubleSide }); this.ring = new Mesh(new BufferGeometry(), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 13; this.ring.frustumCulled = false; view.scene.add(this.ring);
+    this.ghost = new Mesh(new BufferGeometry(), this.ghostMat); this.ghost.visible = false; this.ghost.renderOrder = 13; view.scene.add(live(this.ghost)); this.ghosts = new Map();
+    this.ringMat = new MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: .85, depthTest: false, side: DoubleSide }); this.ring = new Mesh(new BufferGeometry(), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 13; this.ring.frustumCulled = false; view.scene.add(live(this.ring));
   }
   set(c) {
     this.data = c; const w = this.v.world; if (!c || !c.tiles?.length) { this.mesh.visible = this.ghost.visible = this.ring.visible = false; this.key = ''; return; }
@@ -28,7 +29,7 @@ export class Cursor {
 class Cards {
   constructor(scene, tex, max, order) {
     this.max = max; const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-.5, 0, 0, .5, 0, 0, .5, 1, 0, -.5, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.a = new InstancedBufferAttribute(new Float32Array(max * 4), 4); this.b = new InstancedBufferAttribute(new Float32Array(max * 4), 4); this.a.setUsage(DynamicDrawUsage); this.b.setUsage(DynamicDrawUsage); g.setAttribute('iA', this.a); g.setAttribute('iB', this.b); g.instanceCount = 0;
-    this.mat = new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { t: { value: tex }, uA: { value: 1 }, uAsp: { value: 1 } }, vertexShader: 'attribute vec4 iA,iB; uniform float uAsp; varying vec2 v; void main(){ v=iB.xy+vec2(position.x+.5,position.y)*iB.zw; vec4 mv=viewMatrix*vec4(iA.xyz,1.); mv.xy+=vec2(position.x*uAsp,position.y)*iA.w; gl_Position=projectionMatrix*mv; }', fragmentShader: 'uniform sampler2D t; uniform float uA; varying vec2 v; void main(){ vec4 c=texture2D(t,v); if(c.a<.02) discard; gl_FragColor=vec4(c.rgb,c.a*uA);\n#include <colorspace_fragment>\n}' }); this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; scene.add(this.mesh);
+    this.mat = new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { t: { value: tex }, uA: { value: 1 }, uAsp: { value: 1 } }, vertexShader: 'attribute vec4 iA,iB; uniform float uAsp; varying vec2 v; void main(){ v=iB.xy+vec2(position.x+.5,position.y)*iB.zw; vec4 mv=viewMatrix*vec4(iA.xyz,1.); mv.xy+=vec2(position.x*uAsp,position.y)*iA.w; gl_Position=projectionMatrix*mv; }', fragmentShader: 'uniform sampler2D t; uniform float uA; varying vec2 v; void main(){ vec4 c=texture2D(t,v); if(c.a<.02) discard; gl_FragColor=vec4(c.rgb,c.a*uA);\n#include <colorspace_fragment>\n}' }); this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; scene.add(live(this.mesh));
   }
   put(i, x, y, z, s, u, v, w, h) { const o = i * 4, A = this.a.array, B = this.b.array; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = s; B[o] = u; B[o + 1] = v; B[o + 2] = w; B[o + 3] = h; }
   done(n) { this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; this.a.needsUpdate = this.b.needsUpdate = true; }

@@ -24,6 +24,7 @@ export class Windows {
     this.root.append(el); this.open.set(id, w); this.drag(w);
     el.addEventListener('pointerdown', () => { this.front(w); w.press = true; const free = () => { removeEventListener('pointerup', free, true); removeEventListener('pointercancel', free, true); setTimeout(() => { w.press = false; if (w.late && this.open.get(id) === w) { w.late = false; if (def.refresh) def.refresh(w); else this.render(w, true); } }, 60); }; addEventListener('pointerup', free, true); addEventListener('pointercancel', free, true); });
     el.addEventListener('keydown', e => this.keys(e, w));
+    w.fade = () => { const b = w.body, on = b.scrollHeight - b.scrollTop - b.clientHeight > 12; if (on !== w.faded) { w.faded = on; el.classList.toggle('more', on); } }; body.addEventListener('scroll', w.fade, { passive: true }); w.watch = [new ResizeObserver(w.fade), new MutationObserver(w.fade)]; w.watch[0].observe(body); w.watch[1].observe(body, { childList: true, subtree: true });
     this.render(w); this.front(w); this.place(w);
     (el.querySelector('[data-autofocus]') || el).focus({ preventScroll: true });
     this.app.audio?.play('paper'); this.app.emit('window', { id, open: true }); return w;
@@ -46,8 +47,8 @@ export class Windows {
   place(w) {
     const { el, def, id } = w; if (isPhone() || def.modal) { el.style.left = el.style.top = ''; return; }
     const r = el.getBoundingClientRect(), k = this.app.settings.uiScale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
-    const n = [...this.open.keys()].indexOf(id), p = this.pos.get(id) || { x: 28 + n * 34, y: 104 + n * 26 };
-    el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 76, Math.max(76, H - bh - 24)) + 'px';
+    const n = [...this.open.keys()].indexOf(id), g = this.app.tutorial?.el?.getBoundingClientRect(), x0 = g && g.right / k + 12 + bw < W - 96 ? g.right / k + 12 : 28, p = this.pos.get(id) || { x: x0 + n * 34, y: 104 + n * 26 }; // the guide stays in sight
+    el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 82, Math.max(82, H - bh - 24)) + 'px';
   }
   drag(w) {
     const head = w.el.querySelector('.win-head'); let s0 = null;
@@ -58,14 +59,14 @@ export class Windows {
     head.addEventListener('pointermove', e => {
       if (!s0) return; const dx = (e.clientX - s0.x) / s0.k, dy = (e.clientY - s0.y) / s0.k;
       if (s0.sheet) { w.el.style.transform = `translateY(${Math.max(0, dy)}px)`; return; }
-      this.pos.set(w.id, { x: s0.l + dx, y: s0.t + dy }); this.place(w);
+      this.pos.set(w.id, { x: s0.l + dx, y: s0.t + dy }); this.place(w); this.app.hud?.dodge();
     });
     const end = e => { if (s0?.sheet) { w.el.style.transform = ''; if ((e.clientY - s0.y) > 90 && !w.def.locked && e.type === 'pointerup') this.close(w.id); } s0 = null; };
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
   }
   close(id, focus = true) {
     const w = this.open.get(id); if (!w) return false;
-    this.open.delete(id); w.el.remove(); w.scrim?.remove(); w.def.onClose?.(w); this.app.emit('window', { id, open: false });
+    this.open.delete(id); for (const o of w.watch) o.disconnect(); w.el.remove(); w.scrim?.remove(); w.def.onClose?.(w); this.app.emit('window', { id, open: false });
     if (focus && w.from?.isConnected) w.from.focus?.({ preventScroll: true });
     return true;
   }

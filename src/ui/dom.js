@@ -24,8 +24,11 @@ function apply(el, props) {
     else el.setAttribute(k, v === true ? '' : v);
   }
 }
+/** The rules write straight apostrophes; on paper they are curly, except in what is meant to be typed. */
+export const curly = t => String(t).replaceAll("'", '’');
 export function add(el, kids) {
-  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.appendChild(c.nodeType ? c : document.createTextNode(String(c)));
+  const raw = /^(code|pre|kbd)$/i.test(el.tagName);
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.appendChild(c.nodeType ? c : document.createTextNode(raw ? String(c) : curly(c)));
   return el;
 }
 /** Empties el and returns a filler that accepts nested arrays, null and false. */

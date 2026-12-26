@@ -102,6 +102,8 @@ Quattro cantieri, uno per ogni luogo del golfo: il colle, la barena, la salina, 
 | 2058 | Ritorno dal mare alto | un avamposto che va a specchi e maree, la fusione prima del tempo |
 | 2103 | Il golfo quieto | un villaggio nel bosco, con tram e casa del riuso, i pozzi profondi prima del tempo |
 
+In tutte le epoche le case abitate del primo giorno hanno la corrente: dopo le ferite si riparano le linee tagliate, e nel 1949 le centrali a olio sono due. Poi tocca al sindaco: chi parte dai pannelli può restare corto già al primo inverno.
+
 Gli anni sono quelli delle premesse e non sono a intervalli regolari. Ogni epoca porta con sé una tecnica in anticipo. Chi preferisce può partire da una terra vuota o da un anno a scelta.
 
 ## 6. La difficoltà
@@ -117,6 +119,8 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 - **Nove mestieri** del golfo: conserve, telai, fornaci, fonderie, saponi, cantieri, officine, strumenti, alghe. Ognuno ha una curva di domanda negli anni, un'istruzione richiesta, un fumo e a volte un bisogno (il porto, il mare vivo).
 - **Le ordinanze** sono provvedimenti di un comune mediterraneo: portinaie di via, libri in barca, tiranti ai muri, persiane e cappotti, fermo di pesca, notte stellata.
 - **I disastri** sono quelli di un golfo: fra gli altri la nave alla deriva, che si può rimorchiare; la fioritura di meduse, che chiude i lidi; il vento di scirocco. Nessun mostro e niente che cada dal cielo.
+- **La nube tossica** resta sui tetti circa un mese: si vede dove va e c'è il tempo di mandare i soccorsi, che la disperdono. In cambio ogni giorno sposta poca gente.
+- **Le discariche** avvertono due volte: all'80% con una notizia, dal consigliere quando restano meno di cinque anni al passo attuale, e ancora quando sono quasi piene. Una città lasciata sola ha così diversi anni per rimediare.
 
 ## 9. Le città salvate prima
 

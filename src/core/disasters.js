@@ -305,7 +305,7 @@ const START = {
   },
   toxic(d, x, y) {
     const b = x === undefined ? this.randomBuilding(q => /^I[LH]/.test(q.type)) : null, c = x !== undefined ? [x, y] : b ? [b.x, b.y] : this.centre(), a = this.rng.range(0, Math.PI * 2);
-    d.x = c[0]; d.y = c[1]; d.vx = Math.cos(a); d.vy = Math.sin(a); d.strength = this.rng.int(60, 110); d.radius = 3; d.until = 45;
+    d.x = c[0]; d.y = c[1]; d.vx = Math.cos(a); d.vy = Math.sin(a); d.strength = this.rng.int(60, 110); d.radius = 3; d.until = 60;
     cloud.call(this, d);
     d.news = ['Nube dall\'odore sospetto', 'Finestre chiuse e panni in casa: la protezione civile può disperderla prima che arrivi in centro.'];
   },
@@ -447,18 +447,19 @@ const STEP = {
     return false;
   },
   toxic(d) {
-    const w = this.w, speed = 0.6 + this.wind() * 1.8, a = Math.atan2(d.vy, d.vx) + this.rng.range(-0.3, 0.3);
+    const w = this.w, speed = 0.25 + this.wind() * 0.7, a = Math.atan2(d.vy, d.vx) + this.rng.range(-0.3, 0.3);
     d.vx = Math.cos(a); d.vy = Math.sin(a); d.x += d.vx * speed; d.y += d.vy * speed;
-    d.strength -= 3 + this.wind() * 3 + (this.s.weather?.rain || 0) * 9; d.strength *= 0.68 ** this.near('medic', d.x, d.y, 5);
+    // it stays over the roofs about a month: long enough to see where it goes and to send somebody
+    d.strength -= 1.2 + this.wind() * 1.2 + (this.s.weather?.rain || 0) * 4; d.strength *= 0.68 ** this.near('medic', d.x, d.y, 5);
     if (d.strength < 10 || d.days >= d.until || d.x < -3 || d.y < -3 || d.x > this.n + 2 || d.y > this.n + 2) return true;
     d.radius = d.strength > 60 ? 3 : 2;
     cloud.call(this, d);
     const seen = new Set();
     for (const [i] of this.disk(d.x, d.y, d.radius)) {
-      if (w.trees[i] && this.rng.chance(0.08)) { w.trees[i]--; this.touch(i); }
+      if (w.trees[i] && this.rng.chance(0.03)) { w.trees[i]--; this.touch(i); }
       const b = w.buildings.get(w.bld[i]);
       if (!b || seen.has(b.id) || !b.people) continue;
-      seen.add(b.id); this.game.changeBuilding(b, { people: Math.floor(b.people * 0.86) });
+      seen.add(b.id); this.game.changeBuilding(b, { people: Math.floor(b.people * 0.95) });
     }
     return false;
   },

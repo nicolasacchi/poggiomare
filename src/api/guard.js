@@ -1,6 +1,6 @@
 // What an outside player may do in a city that belongs to a person. The person sets it, in the page; nobody else can.
 import { florins } from '../core/sim/util.js';
-export const LEVELS = { look: 'Solo guardare', suggest: 'Proporre, decido io', act: 'Agire' };
+export const LEVELS = { look: 'Solo guardare', suggest: 'Chiedere prima a chi gioca', act: 'Agire da solo' };
 export class ApiError extends Error { constructor(code, message, hint, extra) { super(message); this.code = code; this.hint = hint; this.extra = extra; } }
 
 export class Guard {

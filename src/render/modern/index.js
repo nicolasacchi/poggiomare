@@ -42,7 +42,7 @@ export class Modern {
   pump(ms = 1.2) { const t = performance.now(), n = this.keys.length; let k = 0; do { if (this.check(this.next)) this.v.shadowDirty = this.v.shadowDirty || this.details.shadows > 0; this.next = (this.next + 1) % n; if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 40 : 4) && performance.now() - t < ms); }
   /** st: the state handed to Traffic (speed, year, night, rain, hide). */
   update(dt, rig, st) {
-    if (st.year !== this.S.year || (this.wait -= dt) <= 0) { this.wait = 1.5; this.look(); } if (this.v.tier !== this.tier) this.setTier(this.v.tier); this.pump();
+    if (st.year !== this.S.year || (this.wait -= dt) <= 0) { this.wait = 1.5; this.look(); } if (this.v.tier !== this.tier) this.setTier(this.v.tier); if (this.todo || this.v.hot > 0 || (this.turn = !this.turn)) this.pump(); /* every other frame when nobody is building */
     const o = this.details.own, k = st.speed ? dt * (1 + (st.speed - 1) * .35) : 0, T = this.tierOf; o.uMove.value = (o.uMove.value + k) % 7200; o.uSpin.value = (o.uSpin.value + dt) % 7200; o.uSignal.value = (this.v.traffic?.t ?? o.uSpin.value) * .22 % 2; o.uCrowd.value += (T.people * (st.night > .5 ? .35 : 1) * (st.rain > .5 ? .3 : 1) - o.uCrowd.value) * Math.min(1, dt * .8);
     this.details.eye(rig.cam); this.details.shadows = rig.dist < T.shadow ? T.shadow : 0; const D = this.details.mesh; D.visible = !st.hide; D.castShadow = this.details.shadows > 0; if (T.air) this.air.update(dt, k, this.S, st); else this.air.clear();
   }

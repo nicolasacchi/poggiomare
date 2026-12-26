@@ -18,13 +18,14 @@ Uso: node bin/poggiomare.mjs <verbo> [argomenti] [opzioni]
   serve                 avvia il server locale a cui si collega la pagina del gioco
   status                riassunto della città
   map [x0 y0 x1 y1]     mappa in testo; --layers base,power
-  do <comando> [campi]  esegue un comando: do build tool=road x0=3 y0=4 x1=9 y1=4
+  do <comando> [campi]  esegue un comando (do si può omettere): do build tool=road x0=3 y0=4 x1=9 y1=4
                         i campi si danno anche in JSON: do build '{"tool":"road",...}'
   batch <file|->        lista di lavori JSON; --on-error stop|continue|none, --dry-run
   advance [giorni]      fa passare il tempo; --until month|year|event
   watch                 il registro in diretta; --count N per fermarsi
   repl                  comandi uno dopo l'altro
-  mcp                   server MCP su standard input e output, per i modelli linguistici
+  mcp                   server MCP su standard input e output, per i modelli linguistici;
+                        --compact pochi strumenti, per modelli con poca memoria
   commands [nome]       elenco dei comandi, o la scheda di uno
   guide                 regole e strategia; openapi stampa la descrizione HTTP
 
@@ -45,7 +46,7 @@ Opzioni
 
 Codici d'uscita: 0 fatto, 1 rifiutato dal gioco, 2 comando scritto male, 3 nessun collegamento, 4 in attesa della persona, 5 errore interno
 `;
-const SPEC = { json: 'flag', help: 'flag', as: 'text', city: 'text', url: 'text', token: 'text', port: 'text', origin: 'many', lan: 'flag', layers: 'text', step: 'text', until: 'text', 'on-error': 'text', 'dry-run': 'flag', count: 'text' };
+const SPEC = { json: 'flag', help: 'flag', as: 'text', city: 'text', url: 'text', token: 'text', port: 'text', origin: 'many', lan: 'flag', layers: 'text', step: 'text', until: 'text', 'on-error': 'text', 'dry-run': 'flag', count: 'text', compact: 'flag' };
 const out = t => process.stdout.write(t + '\n'), err = t => process.stderr.write(t + '\n'); process.stdout.on('error', e => { if (e.code === 'EPIPE') process.exit(0); throw e; });
 const schemaOf = name => { const c = CityApi.describe([name])[0]; if (!c) { const near = new CityApi(null).call(name); return near.then(r => { throw new Usage(showError(r)); }); } return c.input; };
 const partial = (name, r) => name === 'batch' && r.data?.errors?.length > 0 && r.data.complete !== true;
@@ -56,6 +57,8 @@ function connect(o) {
   const url = o.url || process.env.POGGIOMARE_URL, token = o.token || process.env.POGGIOMARE_TOKEN; if (url) { if (!token) throw new Usage('Con --url serve anche --token (o POGGIOMARE_TOKEN).'); if (!/^https?:\/\//.test(url)) throw new Usage('--url deve cominciare con http://'); return remote({ url, token, actor }); }
   const note = readNote(); if (note || o.model) return remote({ url: note?.url, token: note?.token, actor, find: readNote }); throw new Offline('Nessun server avviato su questo computer. Avvia «serve», oppure usa --city FILE per una città senza interfaccia.');
 }
+/** Catalogue, guide and help need no city: they answer even when nothing is running. */
+const bookish = name => ['help', 'guide', 'catalog'].includes(name);
 const print = (o, name, r) => { if (o.json) out(JSON.stringify(r)); else if (r.ok) out(show(name, r)); else err(showError(r)); return codeFor(r, name); };
 const send = async (o, back, name, input) => print(o, name, await back.call(name, input));
 const number = (v, what) => { if (!/^-?\d+$/.test(v)) throw new Usage(`${what}: serve un numero intero, non «${v}»`); return +v; };
@@ -83,13 +86,15 @@ async function repl(o, back) {
 async function main(argv) {
   const { options: o, rest } = parse(argv, SPEC), [verb, ...args] = rest; if (o.help && !verb || !verb) { out(HELP); return o.help ? EXIT.ok : EXIT.usage; } if (verb === 'help' && !args.length) { out(HELP); return EXIT.ok; } if (o.help && verb !== 'do') { out(HELP); return EXIT.ok; }
   if (verb === 'guide') { out(GUIDE); return EXIT.ok; } if (verb === 'openapi') { out(JSON.stringify(openapi(), null, 2)); return EXIT.ok; } if (verb === 'saves') { const back = headless({}); return send(o, back, 'saves', {}); }
-  if (verb === 'commands' || verb === 'help' || o.help) { const name = args[0]; if (!name) return print(o, 'help', await new CityApi(null).call('help')); await schemaOf(name); const c = CityApi.describe([name])[0]; if (o.json) out(JSON.stringify(c)); else out(`${c.name} - ${c.title} (${c.kind === 'read' ? 'guarda' : 'agisce'}${c.danger ? ', chiede sempre conferma nella città di una persona' : ''})\n${c.description}\n${Object.entries(c.input.properties).map(([k, p]) => `  ${(k + (c.input.required?.includes(k) ? ' *' : '')).padEnd(14)}${p.description || ''}${p.enum ? (p.enum.length < 16 ? ` [${p.enum.join('|')}]` : ` [${p.enum.length} valori, vedi catalog]`) : ''}${p.default !== undefined ? ` (se manca: ${JSON.stringify(p.default)})` : ''}`).join('\n') || '  nessun campo'}${c.example ? `\nEsempio: do ${c.name} '${JSON.stringify(c.example)}'` : ''}`); return EXIT.ok; }
-  if (verb === 'serve') return serve(o); if (!['status', 'map', 'do', 'batch', 'advance', 'watch', 'repl', 'mcp'].includes(verb)) throw new Usage(`Verbo sconosciuto: ${verb}. ${Object.hasOwn(REGISTRY, verb) ? `Scrivi: do ${verb}` : 'Guarda --help'}`);
-  if (verb === 'mcp') o.model = true; const back = connect(o); if (verb === 'mcp') { await serveStdio(back); return EXIT.ok; } if (verb === 'watch') return watch(o, back); if (verb === 'repl') return repl(o, back); if (verb === 'status') return send(o, back, 'status', {});
+  if (verb === 'commands' || verb === 'help' || o.help) { const name = args[0]?.replace(/^command=/, ''); if (!name) return print(o, 'help', await new CityApi(null).call('help')); await schemaOf(name); const c = CityApi.describe([name])[0]; if (o.json) out(JSON.stringify(c)); else out(`${c.name} - ${c.title} (${c.kind === 'read' ? 'guarda' : 'agisce'}${c.danger ? ', chiede sempre conferma nella città di una persona' : ''})\n${c.description}\n${Object.entries(c.input.properties).map(([k, p]) => `  ${(k + (c.input.required?.includes(k) ? ' *' : '')).padEnd(14)}${p.description || ''}${p.enum ? (p.enum.length < 16 ? ` [${p.enum.join('|')}]` : ` [${p.enum.length} valori, vedi catalog]`) : ''}${p.default !== undefined ? ` (se manca: ${JSON.stringify(p.default)})` : ''}`).join('\n') || '  nessun campo'}${c.example ? `\nEsempio: do ${c.name} '${JSON.stringify(c.example)}'` : ''}`); return EXIT.ok; }
+  if (verb === 'serve') return serve(o); if (Object.hasOwn(REGISTRY, verb) && !['status', 'map', 'advance', 'batch'].includes(verb)) { args.unshift(verb); return perform(o, args); } if (!['status', 'map', 'do', 'batch', 'advance', 'watch', 'repl', 'mcp'].includes(verb)) throw new Usage(`Verbo sconosciuto: ${verb}. Guarda --help, oppure commands per i comandi della città.`);
+  if (verb === 'do') return perform(o, args); if (verb === 'mcp') o.model = true; const back = connect(o); if (verb === 'mcp') { await serveStdio(back, { compact: o.compact }); return EXIT.ok; } if (verb === 'watch') return watch(o, back); if (verb === 'repl') return repl(o, back); if (verb === 'status') return send(o, back, 'status', {});
   if (verb === 'map') { if (args.length && args.length !== 4) throw new Usage('map vuole quattro numeri: x0 y0 x1 y1, oppure niente.'); const [x0, y0, x1, y1] = args.map(v => number(v, 'map')), i = { ...(args.length ? { x0, y0, x1, y1 } : {}), ...(o.layers ? { layers: o.layers.split(',') } : {}), ...(o.step ? { step: number(o.step, '--step') } : {}) }; return send(o, back, 'map', i); }
   if (verb === 'advance') return send(o, back, 'advance', { ...(args[0] ? { days: number(args[0], 'giorni') } : {}), ...(o.until ? { until: o.until } : {}) });
   if (verb === 'batch') { if (!args[0]) throw new Usage('Indica un file con la lista dei lavori, o - per leggerla da standard input.'); let jobs; try { jobs = JSON.parse(readAll(args[0])); } catch (e) { if (e instanceof Usage) throw e; throw new Usage(`${args[0]}: JSON non valido: ${e.message}`); } const i = Array.isArray(jobs) ? { jobs } : jobs; if (o['on-error']) i.on_error = o['on-error']; if (o['dry-run']) i.dry_run = true; return send(o, back, 'batch', i); }
-  const [name, ...fields] = args; if (!name) throw new Usage('Quale comando? L\'elenco è in: commands'); return send(o, back, name, inputFrom(fields.length === 1 && fields[0] === '-' ? [readAll('-')] : fields, await schemaOf(name)));
+}
+async function perform(o, [name, ...fields]) {
+  if (!name) throw new Usage('Quale comando? L\'elenco è in: commands'); const input = inputFrom(fields.length === 1 && fields[0] === '-' ? [readAll('-')] : fields, await schemaOf(name)); let back; try { back = connect(o); } catch (e) { if (!(e instanceof Offline) || !bookish(name)) throw e; back = new CityApi(null); } return send(o, back, name, input);
 }
 const leave = c => { process.exitCode = c; if (process.stdout.writableLength) process.stdout.once('drain', () => process.exit(c)); else process.exit(c); };
 /** Every ending has words on standard error; with --json also an answer on standard output, in the shape of all the others. */

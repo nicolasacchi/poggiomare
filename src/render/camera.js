@@ -8,14 +8,21 @@ export class Rig {
   get busy() { const g = this.goal, c = this.cur; return !!(this.vx || this.vz || this.shake) || g.x !== c.x || g.z !== c.z || g.d !== c.d || g.yaw !== c.yaw || g.pitch !== c.pitch; }
   // the farthest look still has the map as its subject, on a tall screen as on a wide one
   get maxD() { const f = Math.tan(this.cam.fov * Math.PI / 360), a = this.cam.aspect; return this.size * Math.min(.80 / (f * a), Math.max(.46 / f, .50 / (f * a))); }
-  /** How far from the border, along x and z, the point looked at has to stay: a share of what the screen shows, so that land fills most of it. */
-  inset(d = this.goal.d) { const f = Math.tan(this.cam.fov * Math.PI / 360) * d, w = f * this.cam.aspect, h = f / Math.max(.5, Math.sin(this.goal.pitch)), c = Math.abs(Math.cos(this.goal.yaw)), s = Math.abs(Math.sin(this.goal.yaw)), m = v => Math.min(this.size / 2, Math.max(0, v * .60 - .3)); return [m(c * w + s * h), m(s * w + c * h)]; }
+  /** Half of what the screen shows of the ground, along the screen and into it, less a margin that may be sea or table. */
+  reach(d = this.goal.d) { const f = Math.tan(this.cam.fov * Math.PI / 360) * d, m = v => Math.min(this.size / 2, Math.max(0, v * .60 - .3)); const w = m(f * this.cam.aspect), h = m(f / Math.max(.5, Math.sin(this.goal.pitch))); return [Math.max(w, h * .6), Math.max(h, w * 1.2)]; }
+  /** How far a point may not go: [x, z] past the border, for the place on the outer side of the screen when the camera looks at x, z. The farther one is from the
+   * middle of the map, sideways or upwards on the screen, the more that side counts: so a tall screen reaches the left and right corners of a turned map, and still never fills with table. */
+  _over(x, z, R) {
+    const n = this.size, c = Math.cos(this.goal.yaw), s = Math.sin(this.goal.yaw), X = x - n / 2, Z = z - n / 2, u = X * c - Z * s, v = X * s + Z * c, a = cl(u * SIDE, -R[0], R[0]), b = cl(v * SIDE, -R[1], R[1]), p = x + a * c + b * s, q = z - a * s + b * c; _o[0] = p < 0 ? p : p > n ? p - n : 0; _o[1] = q < 0 ? q : q > n ? q - n : 0; return _o;
+  }
+  /** Brings the goal back over the map; what it was allowed before (ox, oz) it keeps. */
+  _keep(ox = 0, oz = 0) { const g = this.goal, R = this.reach(); for (let k = 0; k < 24; k++) { const o = this._over(g.x, g.z, R), x = Math.sign(o[0]) * Math.max(0, Math.abs(o[0]) - ox), z = Math.sign(o[1]) * Math.max(0, Math.abs(o[1]) - oz); if (Math.abs(x) + Math.abs(z) < 1e-4) break; g.x -= x / (1 + SIDE); g.z -= z / (1 + SIDE); } g.x = cl(g.x, 0, this.size); g.z = cl(g.z, 0, this.size); }
   get dist() { return this.cur.d; } get tx() { return this.cur.x; } get tz() { return this.cur.z; }
   resize(w, h) { this.w = w; this.h = h; this.cam.aspect = w / h; this.cam.fov = w < h ? 38 : 30; this.cam.updateProjectionMatrix(); if (this.goal.d > this.maxD) this._hold(); this.apply(); }
   perPx() { return 2 * this.cur.d * Math.tan(this.cam.fov * Math.PI / 360) / this.h; }
   // a jump to a border tile may stand closer to the edge than a drag may go: from there the map is not pulled away, one just cannot go further out
-  _move(dx, dz) { const g = this.goal, [a, b] = this.inset(), n = this.size; g.x = cl(g.x + dx, Math.min(a, g.x), Math.max(n - a, g.x)); g.z = cl(g.z + dz, Math.min(b, g.z), Math.max(n - b, g.z)); }
-  _hold() { const g = this.goal, [a, b] = this.inset(), n = this.size; g.d = cl(g.d, this.minD, this.maxD); g.x = cl(g.x, a, n - a); g.z = cl(g.z, b, n - b); }
+  _move(dx, dz) { const g = this.goal, o = this._over(g.x, g.z, this.reach()), a = Math.abs(o[0]), b = Math.abs(o[1]); g.x += dx; g.z += dz; this._keep(a, b); }
+  _hold() { const g = this.goal; g.d = cl(g.d, this.minD, this.maxD); this._keep(); }
   pan(dx, dy) { const k = this.perPx(), c = Math.cos(this.cur.yaw), s = Math.sin(this.cur.yaw), a = -dx * k, b = -dy * k / Math.max(.45, Math.sin(this.cur.pitch)); const X = a * c + b * s, Z = -a * s + b * c; this._move(X, Z); const t = this.now - this.lastPan; if (t > 120) this.vx = this.vz = 0; const q = Math.max(8, Math.min(40, t || 16)); this.vx = this.vx * .55 + X / q * .45; this.vz = this.vz * .55 + Z / q * .45; this.lastPan = this.now; this.anim = null; }
   // ground point under a pixel, on the horizontal plane at the target height
   plane(cx, cy, st = this.goal) { const f = Math.tan(this.cam.fov * Math.PI / 360), nx = (cx / this.w * 2 - 1) * f * this.cam.aspect, ny = (1 - cy / this.h * 2) * f, sp = Math.sin(st.pitch), cp = Math.cos(st.pitch); const dy = -sp + ny * cp, fz = cp + ny * sp; if (dy > -.05) return null; const t = st.d * sp / -dy, lx = nx * t, lz = fz * t - st.d * cp, c = Math.cos(st.yaw), s = Math.sin(st.yaw); return [st.x + lx * c - lz * s, st.z - lx * s - lz * c]; }
@@ -28,11 +35,11 @@ export class Rig {
   update(dt) {
     const ms = dt * 1000; this.now += ms; const g = this.goal, c = this.cur; if (!this.calm && this.now - this.lastPan > 24 && (this.vx || this.vz)) { const k = Math.exp(-dt * 6.5); this._move(this.vx * ms * k, this.vz * ms * k); this.vx *= k; this.vz *= k; if (Math.hypot(this.vx, this.vz) < 1e-5 * c.d) this.vx = this.vz = 0; }
     const e = 1 - Math.exp(-dt * 15), r = 1 - Math.exp(-dt * 10); let m = 0; for (const [k, s] of [['x', e], ['z', e], ['d', r], ['yaw', r], ['pitch', r]]) { const d = g[k] - c[k]; m = Math.max(m, Math.abs(d) / (k === 'd' ? c.d : 1)); c[k] += d * s; } if (m < 1e-5) Object.assign(c, g);
-    const ty = this.heightAt(c.x, c.z); this.ty += (ty - this.ty) * (1 - Math.exp(-dt * 5)); this.shake *= Math.exp(-dt * 1.1); if (this.shake < .002) this.shake = 0; this.apply(); return m;
+    const ty = this.heightAt(c.x, c.z); this.ty += (ty - this.ty) * (1 - Math.exp(-dt * 5)); if (Math.abs(ty - this.ty) < 1e-3) this.ty = ty; /* a picture that stands still must stand quite still */ this.shake *= Math.exp(-dt * 1.1); if (this.shake < .002) this.shake = 0; this.apply(); return m;
   }
   apply() {
     const c = this.cur, sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), k = this.cam; let x = c.x, y = this.ty, z = c.z; if (this.shake && !this.calm) { const t = this.now * .03, a = this.shake * c.d * .012; x += Math.sin(t * 1.7) * a; y += Math.sin(t * 2.3) * a * .6; z += Math.cos(t * 1.3) * a; }
     k.position.set(x + Math.sin(c.yaw) * cp * c.d, y + sp * c.d, z + Math.cos(c.yaw) * cp * c.d); k.lookAt(_t.set(x, y, z)); k.near = Math.max(.3, c.d * .12); k.far = c.d * 3 + this.size * 3; k.updateProjectionMatrix(); k.updateMatrixWorld(true);
   }
 }
-const _t = new Vector3();
+const _t = new Vector3(), _o = [0, 0], SIDE = 2;

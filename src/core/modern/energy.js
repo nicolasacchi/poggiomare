@@ -102,4 +102,6 @@ export function dayBalance(q) {
   return { typical: t, bad, peakHour: h, load: f, out: { sun: SHAPE.mirror[h], wind: SHAPE.wind[h], battery: trustIn(t), calm: trustIn(bad) }, capacity: bank.mwh, steady, firm };
 }
 /** The twenty-four rows of the contract. `other` is what every other plant gives, `sun` includes the roofs; battery is negative while charging. */
+/** The way back from saved rows: enough of a day to draw it again. */
+export const dayOfRows = (rows, peak) => { const col = f => rows.map(f), none = rows.map(() => 0); return { peak, L: col(q => q.demand), W: col(q => q.wind), S: col(q => q.sun), R: none, other: col(q => q.other), bat: col(q => Math.max(0, q.battery)), charge: col(q => Math.max(0, -q.battery)), imp: col(q => q.import) }; };
 export const hourRows = r => Array.from({ length: 24 }, (_, h) => { const n = v => Math.round(v * 10) / 10; return { demand: n(r.L[h]), wind: n(r.W[h]), sun: n(r.S[h] + r.R[h]), other: n(r.other[h]), battery: n(r.bat[h] - r.charge[h]), import: n(r.imp[h]) }; });

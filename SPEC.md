@@ -61,6 +61,9 @@ weather{type,temp,wind,season}, active disasters[], units{police,fire,medic: [{x
 
 ## Prestazioni
 Mappa 128² con città piena: ≤250 draw call, istanze per i modelli, qualità adattiva; tick di simulazione mai >8 ms per frame (lavoro spezzato).
+Oltre i 700 edifici la città si aggiorna a turno: corrente nei giorni dispari, acqua e strade nei pari; tutto insieme dopo un disastro, durante un blackout o dopo un ordine di costruzione. A fotogrammi regolari `update` distribuisce il lavoro di un giorno sulla sua durata (`dayCost`, mai salvato).
+La città pronta nasce a fette: `demoCitySteps(game, {fill, level, modern})` è un generatore che cede `{part, text}` e restituisce ciò che restituisce `buildDemoCity`. Mentre lavora non si avanza né si salva la partita. Dal 2025 contiene anche gli edifici contemporanei.
+Sulla costa un edificio non quadrato si gira da solo verso il mare, se chi gioca non ha scelto il verso (`turn`).
 
 ## Proprietà dei file e interfacce
 - **Mondo/comandi** (agente A): `src/core/{game,terrain,commands,networks,save,rng,emitter,disasters,scenarios}.js`. `game.js` importa `Sim` da `./sim/index.js`.

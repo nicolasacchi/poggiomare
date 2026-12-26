@@ -34,7 +34,9 @@ export const PLANS = {
 function seaside(m, type) { const at = placeNear(m.g, type, Math.round(m.home.a * 6), Math.round(m.home.b * 6), m.n >> 1, { access: false }); if (at) wireTo(m.g, at, 40); return at; }
 // A line from the border to a station by the town, on three sides.
 function rails(m) {
-  const { g, w, n } = m, s = m.s; if (s.population < 1500 || s.month % 3 || m.cash < 2500) return;
+  const { g, w, n } = m, s = m.s, stops = m.stops ??= {};
+  for (const k in stops) if (!w.buildingAt(stops[k].x, stops[k].y) && m.cash > 1500 && g.exec({ tool: 'b_t_rail', x0: stops[k].x, y0: stops[k].y }).ok) { wireTo(g, stops[k], 40); m.note.push(`stazione rifatta ${s.year}`); } // a fire may take one
+  if (s.population < 1500 || s.month % 3 || m.cash < 2500) return;
   const open = [0, 1, 2, 3].filter(k => !s.neighbors[k].links.rail && !(m.railed ??= {})[k]); if (open.length <= 1) return;
   let best = null; const X = m.town.map(c => c.X), Y = m.town.map(c => c.Y), x0 = Math.min(...X) - 3, x1 = Math.max(...X) + 9, y0 = Math.min(...Y) - 3, y1 = Math.max(...Y) + 9, cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
   for (const k of open) for (let q = -24; q <= 24; q += 2) for (const depth of [0, 3, 6, 10]) {
@@ -44,7 +46,7 @@ function rails(m) {
   if (!m.ex('rail', ...best.a)) return; m.railed[best.k] = true; let at = null; // the station stands beside the inner end of the track
   const dx = Math.sign(best.a[2] - best.a[0]), dy = Math.sign(best.a[3] - best.a[1]);
   for (let t = 0; t < 14 && !at; t++) for (const o of [1, -2]) { const x = best.a[2] - dx * t + (dx ? 0 : o) - (dx > 0 ? 1 : 0), y = best.a[3] - dy * t + (dy ? 0 : o) - (dy > 0 ? 1 : 0); if (g.exec({ tool: 'b_t_rail', x0: x, y0: y }).ok) { at = { x, y }; break; } }
-  if (at) { wireTo(g, at, 40); const b = w.buildingAt(at.x, at.y); m.reach(b.x, b.y, b.w, b.h); } else m.note.push('binario senza stazione ' + best.k);
+  if (at) { stops[best.k] = at; wireTo(g, at, 40); const b = w.buildingAt(at.x, at.y); m.reach(b.x, b.y, b.w, b.h); } else m.note.push('binario senza stazione ' + best.k);
 }
 export function playScenario(id, mode = 'good', { log = false, stop = true } = {}) {
   const g = Game.create({ scenario: id }), s = g.state, plan = PLANS[id] || {}, m = mode === 'idle' ? null : new Mayor(g, { ...(mode === 'plain' ? { air: false } : plan.opts), special: mode === 'plain' ? undefined : plan.special });

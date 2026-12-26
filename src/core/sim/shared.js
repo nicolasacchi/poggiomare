@@ -4,9 +4,11 @@ import { NET } from '../constants.js';
 import { clamp } from './util.js';
 
 const cache = new Map();
+// The same fields in the same order for every type: the daily loops read them hundreds of thousands of times.
+const SHAPE = { id: '', name: '', cat: '', w: 1, h: 1, cost: 0, upkeep: 0, power: 0, water: 0, jobs: undefined, housing: undefined, capacity: undefined, radius: undefined, service: undefined, pollution: 0, landValue: 0, life: undefined, storage: undefined, treat: undefined, care: undefined, fx: undefined, grow: undefined, terrain: undefined, year: 0, desc: undefined, leisure: undefined, tourism: undefined, waste: undefined, dept: undefined, g: null, sector: null, timed: false };
 export function defOf(type) {
   let d = cache.get(type);
-  if (!d) { d = buildingDef(type); if (!d) return null; d = { ...d }; d.g = d.cat === 'grow' ? GROW[d.grow] : null; d.sector = d.g ? d.g.sector : null; cache.set(type, d); }
+  if (!d) { d = buildingDef(type); if (!d) return null; const g = d.cat === 'grow' ? GROW[d.grow] : null; d = Object.assign({ ...SHAPE }, d, { g, sector: g ? g.sector : null, timed: type === 'm_hydrogen' || type === 'm_capture' || type === 'm_heat' }); cache.set(type, d); }
   return d;
 }
 // Residents (R) or jobs (C/I) a grown building can hold at its level.

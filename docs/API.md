@@ -21,14 +21,14 @@ Il codice serve alla pagina, il gettone ai programmi: sono due segreti diversi e
 ### Che cosa decide la persona
 
 - **Acceso o spento.** Parte spento e si spegne a ogni ricarica della pagina.
-- **Permesso.** *Solo guardare*: legge e basta. *Proporre, decido io*: ogni azione diventa una proposta con costo, da approvare o rifiutare. *Agire*: fa da solo.
-- **Limite di spesa** al mese. Vale per costruzioni, prestiti da estinguere, penali e proposte accettate, e per le **spese che si ripetono**: gestione degli edifici, fondi ai settori, ordinanze, rate dei prestiti, contratti d'acquisto, cantieri delle grandi opere. Di queste conta un dodicesimo al mese, per tutto il tempo che durano; annullare, demolire o estinguere libera il margine. Contano come spese anche le entrate a cui si rinuncia: tasse abbassate, case demolite, vendite disdette.
+- **Permesso.** *Solo guardare*: legge e basta. *Chiedere a me*: ogni azione diventa una proposta con costo, da approvare o rifiutare. *Agire da solo*: fa senza chiedere, entro il limite di spesa.
+- **Limite di spesa** al mese, per il livello *Agire da solo*: parte da 1.000 fiorini; «Nessun limite» va scelto apposta. Vale per costruzioni, prestiti da estinguere, penali e proposte accettate, e per le **spese che si ripetono**: gestione degli edifici, fondi ai settori, ordinanze, rate dei prestiti, contratti d'acquisto, cantieri delle grandi opere. Di queste conta un dodicesimo al mese, per tutto il tempo che durano; annullare, demolire o estinguere libera il margine. Contano come spese anche le entrate a cui si rinuncia: tasse abbassate, case demolite, vendite disdette.
   - La cifra (`yearly_cost`) è la differenza fra due proiezioni del bilancio del gioco, con e senza la scelta. È una stima del giorno: prezzi, stagioni e crescita la cambiano dopo.
   - Una proposta mostra il costo subito e ogni anno. Approvata a mano, passa anche oltre il limite: il prezzo conta nel mese, la spesa annua no, perché l'ha accettata la persona.
   - Il conto delle spese fisse vive con la pagina: ricaricandola riparte da zero, come il permesso, che va dato di nuovo.
 - **Passare del tempo.** Si può riservare alla persona.
 - **Pausa e scollegamento** in qualsiasi momento: fermano anche un `advance` in corso.
-- Disastri, partite nuove, scenari, caricamenti ed editor del terreno chiedono l'approvazione anche al livello *Agire*, e così accendere i disastri casuali o la sostituzione automatica delle centrali.
+- Disastri, partite nuove, scenari, caricamenti ed editor del terreno chiedono l'approvazione anche al livello *Agire da solo*, e così accendere i disastri casuali o la sostituzione automatica delle centrali.
 - **Le proposte** dicono a parole che cosa succederebbe, compresi gli edifici che una demolizione toglie. Se fra la richiesta e il sì il prezzo sale o l'oggetto cambia, la proposta torna in attesa con le cifre nuove.
 - I salvataggi fatti da fuori hanno un nome che comincia con `aiuto-` e non sostituiscono mai quelli della persona.
 
@@ -69,7 +69,7 @@ node bin/poggiomare.mjs <verbo> [argomenti] [opzioni]
 
 serve                 il server locale          watch        il registro in diretta
 status                riassunto                 repl         comandi uno dopo l'altro
-map [x0 y0 x1 y1]     mappa in testo            mcp          server MCP su standard input e output
+map [x0 y0 x1 y1]     mappa in testo            mcp          server MCP (--compact: pochi strumenti)
 do <comando> [campi]  qualsiasi comando         commands     elenco, o scheda di uno
 batch <file|->        lista di lavori JSON      guide        regole e strategia
 advance [giorni]      fa passare il tempo       openapi      descrizione HTTP
@@ -133,6 +133,38 @@ I due modi di trasporto sono stati provati con il cliente ufficiale in JavaScrip
 
 Uno strumento per ogni comando, con lo stesso nome e lo stesso schema. Risorse: `poggiomare://guida`, `poggiomare://stato`, `poggiomare://problemi`, `poggiomare://mappa`, `poggiomare://strumenti`; le ultime quattro si possono seguire con `subscriptions/listen`. Un comando rifiutato torna come risultato con `isError`, così il modello legge il rimedio. Revisione del protocollo 2026-07-28; sono accettati anche i clienti che cominciano con `initialize` (2025-11-25, 2025-06-18, 2025-03-26).
 
+### Pochi strumenti, per modelli con poca memoria
+
+L'elenco completo ha 56 strumenti e circa 43.000 caratteri di schemi: per alcuni modelli è troppo. Con `mcp --compact`, o all'indirizzo `/mcp?tools=compact`, gli strumenti sono dieci e i caratteri circa 6.200: `status`, `problems`, `sites`, `map`, `build`, `batch`, `advance`, `modern`, `help` e `command`, la porta per tutti gli altri:
+
+```json
+{"name": "command", "arguments": {"name": "set_tax", "input": {"key": "R", "percent": 11}}}
+```
+
+Non si perde nulla: permessi, controlli e risposte sono gli stessi.
+
+## Un giocatore automatico già pronto
+
+`scripts/api_autoplayer.mjs` è un piccolo sindaco completo, con il posto per il tuo modello. Così com'è non chiama nessun modello e non usa la rete: decide con regole semplici, seguendo `problems`.
+
+```
+node scripts/api_autoplayer.mjs                                una città nuova in memoria, 24 turni
+node scripts/api_autoplayer.mjs --city prova.json --turns 60   una città in un file
+node scripts/api_autoplayer.mjs --live                         la partita aperta nella pagina, con i suoi permessi
+node scripts/api_autoplayer.mjs --model ./mio-modello.mjs      decide il tuo modulo
+```
+
+Il modulo esporta una funzione. Riceve regole, stato della città, elenco compatto dei comandi ed esito delle ultime azioni; restituisce le azioni, oppure il testo di un modello che contiene quel JSON:
+
+```js
+export default async function decide({ system, prompt, tools, results, observation }) {
+  const testo = await ilMioModello(system, prompt); // scrivi qui la chiamata al modello che preferisci
+  return testo;                                     // {"say":"…","actions":[{"name":"build","input":{…}}]}
+}
+```
+
+A ogni turno il programma controlla la risposta, esegue al massimo otto azioni, rimanda indietro i rifiuti con il rimedio e fa passare un mese. Se il modello chiede soltanto di guardare, riceve le risposte prima che il tempo passi. Dopo tre risposte inutilizzabili di fila si ferma.
+
 ## Dalla pagina
 
 ```js
@@ -172,9 +204,11 @@ Se il gioco è pubblicato su un sito `https`, avvia `serve --origin https://quel
 
 I comandi stanno in `src/api/look.js` (guardano) e `src/api/act.js` (agiscono): nome, titolo, descrizione, schema, funzione. Riga di comando, HTTP, OpenAPI, MCP e questo elenco si aggiornano da soli. Edifici, zone, ordinanze, scenari e mappe dati si leggono dalle tabelle del gioco a ogni richiesta. Le prove chiedono un caso per ogni comando.
 
+Il collegamento della pagina usa `ws:`, ammesso in `connect-src` della politica di sicurezza di `index.html`: se la stringi, lascia `ws://127.0.0.1:* ws://localhost:*`.
+
 Tra Node e il browser i conti possono differire nell'ultima cifra binaria: `Math.exp` e `Math.pow` cambiano da un motore JavaScript all'altro.
 
-Prove: `npx vitest run tests/api-*.test.js`. Dal vero: `node scripts/api_e2e.mjs` (pagina, riga di comando e persona insieme), `node scripts/api_same.mjs` (stessi comandi, stessa città in Node e nel browser), `node scripts/api_built.mjs <cartella>` (la versione costruita, dal menu), `node scripts/api_player.mjs` (un sindaco che usa solo i comandi). Dopo aver cambiato un comando: `node scripts/api_docs.mjs`.
+Prove: `npx vitest run tests/api-*.test.js`. Dal vero: `node scripts/api_e2e.mjs` (pagina, riga di comando e persona insieme), `node scripts/api_same.mjs` (stessi comandi, stessa città in Node e nel browser), `node scripts/api_built.mjs <cartella>` (la versione costruita, dal menu), `node scripts/api_player.mjs` (un sindaco che usa solo i comandi), `node scripts/api_autoplayer.mjs` (quello pronto per un modello). Dopo aver cambiato un comando: `node scripts/api_docs.mjs`.
 
 ## Tutti i comandi
 
@@ -343,9 +377,29 @@ Nessun campo.
 
 #### `modern` La città contemporanea
 
-Auto elettriche, fibra, lavoro da casa, rete elettrica ora per ora, pacchi, affitti, carbonio, dati: ciò che la simulazione calcola oggi.
+Auto elettriche, fibra, lavoro da casa, corrente ora per ora, pacchi, affitti, carbonio, sale dati: valori, cause, rimedi disponibili oggi con i loro costi, e ciò che arriverà. Con section entra in un tema: corrente dà le 24 ore anche del giorno peggiore, rete lo stato di ogni sala dati.
 
-Nessun campo.
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `section` | Un tema solo, con ore, effetti e cifre | `corrente` `strade` `rete` `casa` `clima` |
+| `years` | Con section: quanti anni di storia aggiungere | intero da 1 a 200 |
+
+Esempio: `do modern '{"section":"corrente"}'`
+
+#### `who` Chi c'è qui
+
+Persone, imprese e traffico dietro ai numeri. Con building (o x e y) racconta chi abita o lavora in un edificio, o quanti mezzi passano in una strada; con citizen la giornata di una persona, e con hour dove si trova a quell'ora. Senza campi propone alcuni abitanti.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `building` | Numero dell'edificio | intero |
+| `x` | Colonna | intero da 0 a 511 |
+| `y` | Riga | intero da 0 a 511 |
+| `citizen` | Codice di un abitante, dato da who | testo |
+| `hour` | Ora del giorno, per seguire la persona | numero da 0 a 24 |
+| `limit` | Quante famiglie, imprese o persone | intero da 1 a 12, se manca 4 |
+
+Esempio: `do who '{"x":30,"y":30}'`
 
 #### `news` Giornale
 
@@ -471,7 +525,7 @@ Esempio: `do build '{"tool":"z_rl","x0":10,"y0":13,"x1":20,"y1":15}'`
 
 #### `batch` Più lavori insieme
 
-Esegue una lista di lavori nell'ordine dato e rende il costo totale. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova tutto senza costruire.
+Esegue una lista di lavori nell'ordine dato e rende il costo totale. index parte da 0. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova tutto senza costruire.
 
 | Campo | Che cosa | Valori |
 |---|---|---|

@@ -1,6 +1,7 @@
 // Two cheap sprite layers: halos around lit street lamps, and the patch under every vehicle and passer-by
 // (a soft shadow by day at every quality, the beam of the headlights after dark).
 import { MODERN_FOOT } from './modern/vehicles.js';
+import { live } from './panes.js';
 import { InstancedBufferGeometry, BufferAttribute, InstancedBufferAttribute, ShaderMaterial, Mesh, AdditiveBlending, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, DynamicDrawUsage } from 'three';
 const quad = () => { const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
 export class Halos {
@@ -8,7 +9,7 @@ export class Halos {
     this.mat = new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uNight: U.uNight, tBake: U.tBake, uSize: U.uSize, uPx: { value: .01 }, uFogK: { value: 0 } },
       vertexShader: 'attribute vec3 iP; varying vec2 v; varying float vK; uniform float uNight,uSize,uPx,uFogK; uniform sampler2D tBake; void main(){ v=position.xy; vec4 mv=viewMatrix*vec4(iP,1.); float d=-mv.z; float lit=smoothstep(.1,.5,texture2D(tBake,iP.xz/uSize).g); float s=max(.13+.10*uFogK,d*uPx*1.6); vK=uNight*lit*mix(.55,.95,uFogK)*min(1.,.13/(d*uPx*1.6)*1.6); if(vK<.01) s=0.; mv.xy+=position.xy*s; mv.z+=.05; gl_Position=projectionMatrix*mv; }',
       fragmentShader: 'varying vec2 v; varying float vK; void main(){ float r=length(v); if(r>1.) discard; float a=pow(1.-r,2.6)*.8+pow(max(1.-r*3.2,0.),2.)*1.2; gl_FragColor=vec4(vec3(1.,.66,.32)*a*vK,1.); }' });
-    this.mesh = new Mesh(quad(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.name = 'halos'; scene.add(this.mesh); this.U = U;
+    this.mesh = new Mesh(quad(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.name = 'halos'; scene.add(live(this.mesh)); this.U = U;
   }
   sync(net) { if (!net.glowDirty) return; net.glowDirty = false; let n = 0; for (const l of net.lamps) n += l.length; const a = new Float32Array(n); let o = 0; for (const l of net.lamps) { a.set(l, o); o += l.length; } const g = quad(); g.setAttribute('iP', new InstancedBufferAttribute(a, 3)); g.instanceCount = n / 3; this.mesh.geometry.dispose(); this.mesh.geometry = g; }
   update(hide, fog, px) { this.mesh.visible = !hide && this.U.uNight.value > .05 && this.mesh.geometry.instanceCount > 0; this.mat.uniforms.uFogK.value = fog; this.mat.uniforms.uPx.value = px; }
@@ -22,7 +23,7 @@ export class Blobs {
     this.mat = new ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, premultipliedAlpha: true, uniforms: { uNight: U.uNight, uSun: U.uSun },
       vertexShader: 'attribute vec4 iA,iD; varying vec2 v; varying vec3 vS; uniform float uNight; uniform vec3 uSun; void main(){ float beam=iD.w*uNight; float w=iD.y*1.7+beam*.10, b=iD.z*1.45, f=iD.z*1.45+beam*.62; vec2 q=vec2(position.x*w,mix(-b,f,position.y*.5+.5)); v=q; vS=vec3(iD.y,iD.z,beam); float c=cos(iA.w),s=sin(iA.w); vec3 p=iA.xyz+vec3(q.x*c+q.y*s,.004,-q.x*s+q.y*c); p.xz-=uSun.xz*.035*(1.-uNight); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }',
       fragmentShader: 'varying vec2 v; varying vec3 vS; uniform float uNight; void main(){ vec2 e=vec2(abs(v.x)-vS.x*.75,abs(v.y)-vS.y*.85); float d=length(max(e,0.)); float a=.50*(1.-smoothstep(0.,vS.x*.9,d)); float z=v.y-vS.y; float w=vS.x*.75+max(z,0.)*.22; float beam=vS.z*smoothstep(-.01,.04,z)*(1.-smoothstep(.05,.60,z))*(1.-smoothstep(w*.4,w,abs(v.x))); gl_FragColor=vec4(vec3(1.,.86,.58)*beam*.42,a); }' });
-    this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.name = 'blobs'; scene.add(this.mesh);
+    this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.name = 'blobs'; scene.add(live(this.mesh));
   }
   // reads the poses straight from the movers' matrix texture
   update(movers, hide) {

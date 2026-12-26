@@ -42,7 +42,7 @@ const hatch = (id, turn, color) => s('pattern', { id, width: 5, height: 5, patte
 /** rows: grid.hours. top: shared height of the scale, so that two days can be compared. */
 export function dayChart(rows, { title, top, mark, keep }) {
   const id = nextId('dc'), T = dayTotals(rows), low = -Math.max(0, ...rows.map(r => -r.battery)), used = SOURCES.filter(q => T.parts[q.k] > 0 || q.k === 'battery' && T.charged > 0), fill = q => (q.hatch ? `url(#${id}-${q.k})` : q.color);
-  const c = hours({ keep, top: top || T.top, low, height: isPhone() ? 220 : 250, title, unit: 'MW', mark,
+  const c = hours({ keep, top: top || T.top, low, height: isPhone() ? 220 : innerHeight < 960 ? 226 : 250, title, unit: 'MW', mark,
     paint: (h0, x, w, Y) => { const r = rows[h0], out = []; let v = 0; for (const q of used) { const a = Math.max(0, r[q.k]); if (a > 0) { const y = Y(v + a), g = Math.max(.4, Y(v) - y - (v ? 1 : 0)); out.push(s('rect', { x, y, width: w, height: g, fill: fill(q) })); v += a; } } const k = lackOf(r); if (k) out.push(s('rect', { x, y: Y(v + k), width: w, height: Math.max(1, Y(v) - Y(v + k)), class: 'td-lack' })); if (r.battery < 0) out.push(s('rect', { x, y: Y(0), width: w, height: Math.max(1, Y(r.battery) - Y(0)), fill: fill(SOURCES[4]), opacity: .55 })); return out; },
     read: h0 => { const r = rows[h0], k = lackOf(r); return [['Richiesta', fmt1(r.demand) + ' MW', 'var(--ink)'], ...used.filter(q => Math.abs(r[q.k]) >= .1).map(q => [q.k === 'battery' && r.battery < 0 ? 'In carica' : q.name, fmt1(Math.abs(r[q.k])) + ' MW', q.color]), ...(k ? [['Manca', fmt1(k) + ' MW', 'var(--bad)']] : [])]; } });
   c.svg.prepend(s('defs', null, used.filter(q => q.hatch).map(q => hatch(`${id}-${q.k}`, q.hatch, q.color))));

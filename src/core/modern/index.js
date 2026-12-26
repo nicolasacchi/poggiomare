@@ -8,7 +8,7 @@ import { waterNeed } from '../sim/water.js';
 import { BUILDINGS, ORDINANCES } from '../catalog.js';
 import { SimRng, hashSeed, blur, clamp, clamp01, curve, dec, elide, florins, fmt } from '../sim/util.js';
 import { TRAITS, MODERN_IDS, MODERN_ORDINANCES } from './definitions.js';
-import { dayBalance, hourRows, typicalOutput, windOut, SEASON, MW_PER_MWH } from './energy.js';
+import { dayBalance, hourRows, dayOfRows, typicalOutput, windOut, SEASON, MW_PER_MWH } from './energy.js';
 import { mobilityMonth, evAppeal, share } from './mobility.js';
 import { digitalMonth, digitalDay, startOutage } from './digital.js';
 import { societyMonth, homeIncome, rentFor, tightness, burdenWords } from './society.js';
@@ -26,10 +26,11 @@ const heatPumpWish = y => curve([[2006, 0], [2020, .06], [2035, .36], [2055, .76
 const LIMIT = { traffic: [-.35, .15], transit: [0, .2], health: [-.12, .1], education: [0, .03], demandR: [-.09, .05], demandC: [-.12, .06], demandI: [-.05, .07], crime: [-.05, .06], fire: [0, .12], approval: [-.05, .03], tourism: [-.1, .2], water: [-.12, 0] };
 
 const freshSurvey = () => ({ power: 0, bankMW: 0, water: 0, dataWater: 0, dock: 0, buses: 0, ebuses: 0, plazas: 0, lockers: 0, hubs: 0, droneports: 0, shores: 0, startups: 0, farms: 0, control: 0, controls: 0, capture: 0, hydrogen: 0, compute: 0, sharedCover: 0, lockerCover: 0, warm: 0, yards: 0, shade: 0, trees: 0, heat: 90, value: 90, dataAt: null, need: { R: 0, C: 0, I: 0, S: 0, flat: 0 }, roof: { R: 0, C: 0, I: 0 } });
+const emptyDay = () => Array.from({ length: 24 }, () => ({ demand: 0, wind: 0, sun: 0, other: 0, battery: 0, import: 0 }));
 export function createModernState(seed = 1) {
   return {
     version: 1, evShare: 0, ebusShare: 0, chargeCover: 0, fibreCover: 0, mobileCover: 0, remote: 0, autoShare: 0, parcels: { perDay: 0, vans: 0, lockers: 0, air: 0 }, roofSolar: 0, heatPumps: 0,
-    grid: { hours: Array.from({ length: 24 }, () => ({ demand: 0, wind: 0, sun: 0, other: 0, battery: 0, import: 0 })), stored: 0, capacity: 0, peakHour: 20, short: 0, shortHours: 0, badShort: 0, curtailed: 0, flexed: 0, co2: 0, clean: 0, hydrogen: 0, load: { R: 1, C: 1, I: 1, S: 1 }, out: { sun: 1, wind: 1, battery: 0, calm: 0 }, flex: 1 },
+    grid: { hours: emptyDay(), badHours: emptyDay(), badPeak: 0, stored: 0, capacity: 0, peakHour: 20, short: 0, shortHours: 0, badShort: 0, curtailed: 0, flexed: 0, co2: 0, clean: 0, hydrogen: 0, load: { R: 1, C: 1, I: 1, S: 1 }, out: { sun: 1, wind: 1, battery: 0, calm: 0 }, flex: 1 },
     carbon: { perHead: 0, total: 0, target: 6, met: true, parts: {} }, housing: { rent: 0, burden: 0, shortLets: 0, pressure: 0 }, digital: { load: 0, capacity: 0, outage: 0, used: 0, away: 0, attackRisk: 0, faultRisk: 0, cause: '', lost: 0 }, heatwave: 0,
     // additive extras
     heatMean: 0, warmed: 0, online: 0, firms: 0, elderly: 0, care: 0, network: 0, smart: 0, fumes: 1, noise: 1, cars: { total: 0, electric: 0, shared: 0, pumps: 0, points: 0 }, fx: {}, reasons: [], books: { income: [], expense: [] }, history: Object.fromEntries(HISTORY.map(k => [k, []])),
@@ -76,13 +77,16 @@ export class Modern {
 
   // --- what the rest of the simulation asks ------------------------------------------------------
   /** Demand factor of a building in the thinnest hour of the day (power.js, powerNeed). */
-  load(b, d) {
-    if (this.raw) return 1; const g = this.st.grid, e = this.mem.ease;
-    if (d.sector) { const k = 1 + (g.load[d.sector] - 1) * e; return d.sector === 'I' ? k : k * (1 + .1 * this.st.heatwave * this.mem.cooled * e); }
+  sectorLoad(k) {
+    if (this.raw) return 1; const g = this.st.grid, e = this.mem.ease, v = 1 + (g.load[k] - 1) * e;
+    return k === 'R' || k === 'C' ? v * (1 + .1 * this.st.heatwave * this.mem.cooled * e) : v;
+  }
+  /** The few works that choose their own hours (`timed` in shared.js). */
+  load(b) {
+    if (this.raw) return 1;
     if (b.type === 'm_hydrogen') return .1;                                      // it stops when everybody else is at the stove
     if (b.type === 'm_capture') return .3;                                       // fans slow down in the evening, the air will still be there at night
-    if (b.type === 'm_heat') return this.mem.reuse.includes(b.id) ? .5 : 1;
-    return 1 + (g.load.S - 1) * e;
+    return this.mem.reuse.includes(b.id) ? .5 : 1;                               // m_heat
   }
   /** Output factor of a source in that same hour (power.js, plantOutput). Plants that burn or boil are left as they are. */
   output(b, wind) {
@@ -200,8 +204,9 @@ export class Modern {
     const input = { need: S.need, extra: { ev: mw(this.evMWh || 0), heat: mw(pop * .55 * st.heatPumps * (1 - st.warmed)) * season.heat, roof: mw(roofs * st.roofSolar) * season.roof }, roofR: roofs ? S.roof.R / roofs : 1, roofC: roofs ? S.roof.C / roofs : 0, roofI: roofs ? S.roof.I / roofs : 0, smart: st.smart, wind: this.wind, sun: this.sun, plants: Object.entries(this.plants), imports, bank: { mw: S.bankMW, mwh: S.bankMW * TRAITS.m_battery.hours }, flex: S.hydrogen * TRAITS.m_hydrogen.flexMW, year: y };
     const r = dayBalance(input), t = r.typical, r1 = v => Math.round(v * 10) / 10; this.day = r; this.dayInput = input;
     const fossil = t.co2 / Math.max(1, t.total);
-    Object.assign(g, { hours: hourRows(t), stored: r1(t.stored), capacity: r1(input.bank.mwh), peakHour: r.peakHour, short: r1(Math.max(...t.short)), shortHours: t.short.filter(v => v > .05).length, badShort: r1(Math.max(...r.bad.short)), curtailed: r1(t.curtailed), flexed: r1(t.flexed), co2: Math.round(t.co2 * 10) / 10, clean: Math.round(clamp01(1 - fossil / .92) * 1000) / 1000 });
+    Object.assign(g, { hours: hourRows(t), badHours: hourRows(r.bad), badPeak: r.bad.peak, stored: r1(t.stored), capacity: r1(input.bank.mwh), peakHour: r.peakHour, short: r1(Math.max(...t.short)), shortHours: t.short.filter(v => v > .05).length, badShort: r1(Math.max(...r.bad.short)), curtailed: r1(t.curtailed), flexed: r1(t.flexed), co2: Math.round(t.co2 * 10) / 10, clean: Math.round(clamp01(1 - fossil / .92) * 1000) / 1000 });
     for (const k of ['R', 'C', 'I', 'S']) g.load[k] = Math.round(r.load[k] * 1e4) / 1e4; for (const k of ['sun', 'wind', 'battery', 'calm']) g.out[k] = Math.round(r.out[k] * 1e4) / 1e4;
+    if (st.roofSolar > .02) this.push('demandR', .03 * st.roofSolar, 'Bollette leggere sotto i pannelli');
     // hydrogen drinks what would be thrown away and a few hours of night power
     if (S.hydrogen) { const made = t.flexed + (g.short > 0 ? 0 : Math.min(S.hydrogen * 30 * 6, (r.steady + r.firm) * .1)); g.hydrogen = Math.round(made); this.book('income', made * .16, 'Idrogeno venduto'); }
     if (law.conto_carbonio && y >= 2026) this.push('demandI', -.01 * clamp01(st.carbon.perHead / 4), 'Conto del carbonio alle officine');
@@ -253,7 +258,10 @@ export class Modern {
   /** Everything that matters lives in state.modern, which is saved with the town: the maps are drawn again from it. */
   serialize() { return { v: 1 }; }
   /** Call it once the rest of the simulation is back on its feet. A town saved before all this gets its cars, panels and cables here. */
-  restore() { if (this.mem.months) this.drain(this.paint()); else this.settle(); return this; }
+  restore() {
+    if (this.mem.months) this.drain(this.paint()); else this.settle();
+    const g = this.st.grid; if (!this.day && g.badHours.some(q => q.demand)) this.day = { bad: dayOfRows(g.badHours, g.badPeak) }; return this;
+  }
 }
 /** Plants that give the same at midnight and in a dead calm, best first. */
 const STEADY = [{ building: 'pp_smr' }, { building: 'pp_geo' }, { building: 'pp_gas' }, { building: 'pp_coal' }];

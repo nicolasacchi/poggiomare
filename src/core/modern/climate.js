@@ -10,6 +10,8 @@ const kmCo2 = y => curve([[1920, .3], [1970, .24], [2000, .17], [2020, .13], [20
 const flame = y => curve([[1900, .5], [1950, .7], [1980, .95], [2010, .8], [2050, .6]], y);      // t a year to warm a resident with a boiler
 const lineCo2 = y => curve([[1900, 1.8], [1960, 3.2], [2000, 2.4], [2030, 1.6], [2080, .7]], y); // t a year for a factory worker of average dirt
 
+/** Florins for a tonne too many, a thousand at a time: cheap while everybody learns, then dear enough for the air sieve to pay on the last tonnes, never below the ceiling. */
+export const quotaPrice = y => curve([[2025, 26], [2035, 32], [2050, 56], [2080, 72]], y);
 export function carbonMonth(M) {
   const { state: s, st, S } = M, law = s.ordinances, y = s.year + s.month / 12, C = st.carbon, pop = Math.max(1, s.population), tax = law.conto_carbonio && y >= 2026 ? .84 : 1;
   const power = st.grid.co2 / 24 / MW_PER_MWH;                                                    // tonnes an average hour, back into real MWh and into a year
@@ -23,7 +25,7 @@ export function carbonMonth(M) {
   // the region pays who stays below and charges who stays above; small towns are left alone
   const stake = clamp01((y - 2025) / 8) * clamp01((pop - 1500) / 3500), gap = clamp((C.target - C.perHead) / Math.max(1, C.target), -1, 1);
   C.met = C.perHead <= C.target;
-  if (stake > 0 && gap > 0) M.book('income', gap * stake * pop / 1000 * 22, 'Premio per le emissioni basse'); else if (stake > 0) M.book('expense', -gap * stake * pop / 1000 * 26, 'Quote di carbonio da comprare');
+  if (stake > 0 && gap > 0) M.book('income', gap * stake * pop / 1000 * 22, 'Premio per le emissioni basse'); else if (stake > 0) M.book('expense', -gap * stake * pop / 1000 * quotaPrice(y), 'Quote di carbonio da comprare');
 }
 /** How hot streets get in a heat wave, 0..1, after shade, trees and cool pipes. */
 export function shelter(M) { const { state: s, S, st } = M; return clamp01((s.ordinances.viali_ombra ? .34 : 0) + S.shade * .5 + st.warmed * .25); }

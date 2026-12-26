@@ -1,5 +1,5 @@
 // Compact, versioned, validated saves. Layers are run-length encoded and stored as base64; everything else is plain JSON.
-import { World, LAYERS } from './world.js';
+import { World, LAYERS, building } from './world.js';
 import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER, INDUSTRY_SECTORS, NEUTRAL_TAX, MAX_TAX } from './constants.js';
 import { buildingDef, fitsLot, BUILDINGS } from './catalog.js';
 import { RNG } from './rng.js';
@@ -169,7 +169,7 @@ export function loadGame(obj, Game) {
       if (w.bld[i] || w.net[i] || (w.water[i] && w.water[i] !== SITE_WATER[def.terrain])) bad('edifici sovrapposti');
       w.bld[i] = id;
     }
-    w.buildings.set(id, b); top = id;
+    w.buildings.set(id, building(b)); top = id;
   }
   w.nextId = Number.isInteger(src.nextId) && src.nextId > top && src.nextId < 2e9 ? src.nextId : top + 1;
   const spots = new Set();

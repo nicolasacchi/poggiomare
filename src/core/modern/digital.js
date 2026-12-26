@@ -25,6 +25,7 @@ export function digitalMonth(M, calm = false) {
   if (S.water && S.dataWater) M.push('water', law.calore_reso ? -.55 * S.dataWater / S.water : 0, 'Sale dati con acqua di recupero');
   // --- what may go wrong next month
   const exposed = clamp01(st.fibreCover * .8 + (D.capacity ? .3 : 0)), tight = D.capacity > 0 && market > D.capacity * .98 ? .004 : 0;
+  if (law.scudo_rete) M.push('demandC', .014 * asked * exposed, 'Archivi al sicuro: le imprese si fidano');
   D.attackRisk = attacks(y) * exposed * (law.scudo_rete ? .34 : 1) * (1 - .3 * S.control); D.faultRisk = exposed * (.0035 + tight + .02 * st.heatwave * (D.capacity ? 1 : 0) + (s.power.shortage > .03 ? .06 : 0));
 }
 /** Once a day: outages run out, new ones may begin. */
@@ -37,7 +38,7 @@ export function digitalDay(M) {
 }
 export function startOutage(M, cause) {
   const { state: s, st, sim } = M, D = st.digital, law = s.ordinances, days = Math.max(1, Math.round((3 + M.roll() * 9) * (law.scudo_rete ? .5 : 1) * (1 - .25 * (M.S.control || 0))));
-  D.outage = days; D.cause = cause; const loss = Math.round((s.jobs.C * .0011 + s.jobs.I * .0005) * days * clamp(.3 + st.fibreCover, .3, 1.2)); D.lost = loss;
+  D.outage = days; D.cause = cause; const loss = Math.round((s.jobs.C * .0011 + s.jobs.I * .0005) * days * clamp(.3 + st.fibreCover, .3, 1.2) * (cause === 'attack' ? 6 : 1)); D.lost = loss;
   if (loss > 0) sim.charge('modern', loss); sim.goodwill = (sim.goodwill || 0) - Math.min(4, .5 + days * .3);
   const at = M.S.dataAt || {};
   M.tell(cause === 'attack' ? 'attack' : 'outage', cause === 'attack'

@@ -33,4 +33,10 @@ export class World {
     return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v) * HEIGHT_SCALE;
   }
 }
+/** Every building carries the same fields in the same order, unknown ones undefined: engines read such records several times faster. Saves drop what is undefined. */
+export const building = v => Object.assign({
+  id: 0, type: '', x: 0, y: 0, w: 1, h: 1, level: 1, variant: 0, built: 0, builtDay: 0, abandoned: false, powered: false, watered: false, people: 0,
+  sector: undefined, stress: undefined, why: undefined, score: undefined, commute: undefined, fill: undefined, freight: undefined, empty: undefined,
+  output: undefined, stored: undefined, wear: undefined, warned: undefined, burn: undefined, clogged: undefined, legacy: undefined, homes: undefined, dir: undefined,
+}, v);
 export { MAX_HEIGHT, HEIGHT_SCALE };

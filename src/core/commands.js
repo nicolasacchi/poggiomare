@@ -5,6 +5,7 @@ import { TOOLS, BUILDINGS, BRIDGE_MULT, buildingDef, earthwork, kindOf } from '.
 import { Draft, reshape, RESHAPE_ERRORS, tileCorners, touchesSea, neighbours, spanOf } from './terrain.js';
 import { FAMILIES, STREET, familyOf } from './networks.js';
 import { hash2 } from './rng.js';
+import { building } from './world.js';
 import { florins } from './sim/util.js';
 
 const LINE_BITS = { road: NET.ROAD, highway: NET.HIGHWAY, rail: NET.RAIL, tram: NET.TRAM, bike: NET.BIKE, wire: NET.WIRE };
@@ -675,12 +676,20 @@ function tileError(d, i, wet = 0) {
   return null;
 }
 
-/** Places the footprint as asked; when the mayor has not chosen a side, the long side turns by itself if only that way fits. */
+/** Sea tiles along the better of the two long sides of a footprint: how much of its front looks at the water. */
+export function seaFront(w, x, y, dw, dh) {
+  const sea = (a, b) => (w.inb(a, b) && w.water[b * w.size + a] === WATER.SEA ? 1 : 0); let one = 0, two = 0;
+  if (dw >= dh) for (let k = x; k < x + dw; k++) { one += sea(k, y - 1); two += sea(k, y + dh); } else for (let k = y; k < y + dh; k++) { one += sea(x - 1, k); two += sea(x + dw, k); }
+  return Math.max(one, two);
+}
+/** On the shore the long side looks at the sea; elsewhere the footprint stands as it was drawn. */
+export const facesSea = (w, def, x, y) => def.terrain === 'coast' && def.w !== def.h && seaFront(w, x, y, def.h, def.w) > seaFront(w, x, y, def.w, def.h);
+/** Places the footprint as asked; when the mayor has not chosen a side, it turns by itself to face the sea, or when only that way fits. */
 function planPlace(p, c) {
-  const def = BUILDINGS[c.tool.building], a = c.turn ? turned(def) : def;
+  const def = BUILDINGS[c.tool.building], swap = c.turn ?? facesSea(p.game.world, def, c.x0, c.y0), a = swap ? turned(def) : def;
   p.size = { w: a.w, h: a.h, turn: a !== def }; placeOn(p, c, a);
   if (p.ok || c.turn !== null || def.w === def.h) return p;
-  const q = new Plan(p.game, c); q.size = { w: def.h, h: def.w, turn: true }; placeOn(q, c, turned(def));
+  const b = a === def ? turned(def) : def, q = new Plan(p.game, c); q.size = { w: b.w, h: b.h, turn: b !== def }; placeOn(q, c, b);
   return q.ok ? q : p;
 }
 function placeOn(p, c, def) {
@@ -741,7 +750,7 @@ function shoreSite(d, x, y, w, h) {
 
 export function stageBuilding(d, type, x, y, w, h, props) {
   const id = d.world.nextId + d.added.length, n = d.size, def = buildingDef(type);
-  d.added.push({ id, type, x, y, w, h, level: 1, variant: Math.floor(hash2(x, y, id) * 8), built: 0, builtDay: 0, abandoned: false, powered: false, watered: false, people: 0, ...props });
+  d.added.push(building({ id, type, x, y, w, h, variant: Math.floor(hash2(x, y, id) * 8), ...props }));
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
     const i = yy * n + xx;
     d.set('bld', i, id);

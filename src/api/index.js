@@ -6,4 +6,4 @@ export { validate, closest } from './schema.js';
 export { memoryHost, slug, metaOf } from './host.js';
 export { mapText } from './map.js';
 export { GUIDE } from './guide.js';
-export { openapi, toolsOf, statusFor } from './describe.js';
+export { openapi, toolsOf, DOOR, statusFor } from './describe.js';

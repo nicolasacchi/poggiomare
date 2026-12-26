@@ -2,7 +2,7 @@
 import { buildingDef } from '../core/catalog.js';
 import { SCENARIOS, METRICS, goalLabel, monthsLeft } from '../core/scenarios.js';
 import { ACHIEVEMENTS } from '../core/sim/milestones.js';
-import { lockReason } from './catalogue.js';
+import { lockReason, careOf } from './catalogue.js';
 import { whyHere, whyCity } from './why.js';
 const ALIAS = { 'Gestione annua': 'Mantenimento', 'Produzione': 'Potenza', 'Impieghi': 'Addetti', 'Lavoratori': 'Posti di lavoro', 'Portata': 'Acqua prodotta' }, cap = t => t.charAt(0).toUpperCase() + t.slice(1), florin = t => t.replace(/^([\d.]+) ƒ/, (_, n) => 'ƒ\u00a0' + n);
 const COVER = { Polizia: 'shield', Pompieri: 'flame', Sanità: 'cross', Istruzione: 'cap' }, PLACE = ['Valore del terreno', 'Inquinamento', 'Criminalità', 'Traffico', 'Rischio incendi'];
@@ -23,7 +23,8 @@ export function inspect(g, x, y) {
   for (const r of d.rows) if (!PLACE.includes(r.label)) add(r);
   for (const n of d.notes || []) { const t = n.text ?? n; (/^(Problema|Per crescere|Serve|Edificio abb)/.test(t) ? problems : notes).push(t.replace(/^Problema: (.)/, (_, c) => c.toUpperCase())); }
   for (const n of q.notes || []) { const t = n.text ?? n; if (/^Senza corrente/.test(t)) problems.push(t); else notes.push(t); }
-  const order = ['Emergenza', 'Stato', 'Residenti', 'Posti di lavoro', 'Livello', 'Qualità del posto', 'Viaggio al lavoro', 'Potenza', 'Acqua prodotta', 'Corrente', 'Acqua', 'Riserva', 'Riempimento'], at = l => { const k = order.indexOf(l); return k < 0 ? 99 : k; };
+  const care = careOf(q.building && buildingDef(q.building.type)); if (care) add({ label: 'Cure', value: care, tone: 'neutral' });
+  const order = ['Emergenza', 'Stato', 'Residenti', 'Posti di lavoro', 'Livello', 'Cure', 'Qualità del posto', 'Viaggio al lavoro', 'Potenza', 'Acqua prodotta', 'Corrente', 'Acqua', 'Riserva', 'Riempimento'], at = l => { const k = order.indexOf(l); return k < 0 ? 99 : k; };
   const flat = t => t.toLowerCase().replace(/[^a-zà-ù]/g, ''), uniq = l => l.filter((t, i) => l.findIndex(q => flat(q) === flat(t)) === i), told = uniq(problems), rest = uniq(notes).filter(t => !told.some(q => flat(t).endsWith(flat(q))));
   facts.sort((a, b) => at(a.label) - at(b.label)); place.sort((a, b) => PLACE.indexOf(a.label) - PLACE.indexOf(b.label)); return { x, y, title: q.title, building: q.building, problems: told, facts, place, cover, notes: rest };
 }

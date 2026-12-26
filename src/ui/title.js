@@ -5,22 +5,23 @@ import { World } from '../core/world.js';
 import { generateTerrain } from '../core/terrain.js';
 import { paintMap } from './mapdraw.js';
 import { listSaves, getSave } from './store.js';
+import { defineDemos } from './demos.js';
 const NAMES_A = ['Poggio', 'Cala', 'Monte', 'Borgo', 'Punta', 'Colle', 'Riva', 'Pietra'], NAMES_B = ['maggiore', 'chiara', 'serena', 'dorata', 'alta', 'nuova', 'fiorita', 'solare'];
 export const randomSeed = () => Math.floor(Math.random() * 1e9);
-export const suggestName = seed => { const a = NAMES_A[seed % 8], b = NAMES_B[(seed >> 5) % 8], m = ['Poggio', 'Monte', 'Borgo', 'Colle'].includes(a); return `${a}${m ? b.replace(/(chiar|dorat|alt|nuov|fiorit)a$/, '$1o').replace(/^seren.$/, 'sereno') : b}`; };
+export const suggestName = seed => { const a = NAMES_A[seed % 8], b = NAMES_B[(seed >> 5) % 8], m = ['Poggio', 'Monte', 'Borgo', 'Colle'].includes(a); return `${a}${m ? b.replace(/(chiar|dorat|alt|nuov|fiorit)a$/, '$1o').replace(/^seren.$/, 'sereno') : b}`.replace('aa', 'a'); };
 export function seedFrom(text) { const t = String(text).trim(); if (/^\d{1,9}$/.test(t)) return +t; let v = 2166136261; for (const c of t) v = Math.imul(v ^ c.codePointAt(0), 16777619); return (v >>> 0) % 1e9; }
 export class Title {
   constructor(app) {
     this.app = app; const seed = randomSeed(); this.o = { seed, size: 'medium', era: ERAS[1].id, settle: true, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
     this.sea = h('canvas', { class: 'sea', width: 1024, height: 1024, 'aria-hidden': 'true' }); const nav = this.nav = h('nav', { 'aria-label': 'Menu principale' });
     this.el = h('main', { id: 'title' }, this.sea, h('div', { class: 'grat' }), rose(), h('section', { class: 'cartouche' }, h('h1', null, 'Poggiomare'), h('p', { class: 'sub' }, 'Una città fra le colline e il golfo, da amministrare come si deve.'), nav)); app.ui.append(this.el); this.show();
-    app.windows.define('new', { title: 'Nuova città', icon: 'compass', modal: true, sticky: true, width: 860, build: b => this.build(b) });
+    defineDemos(app); app.windows.define('new', { title: 'Nuova città', icon: 'compass', modal: true, sticky: true, width: 860, build: b => this.build(b) });
   }
   async show() { this.el.hidden = false; this.chart(); this.menu(null); try { const l = await listSaves(); this.menu(l[0]); } catch { /* list unavailable: the menu works without «Continua» */ } }
   hide() { this.el.hidden = true; }
   menu(last) {
     const W = this.app.windows, b = (t, f, c = '') => h('button', { type: 'button', class: 'btn ' + c, onclick: f }, t);
-    clear(this.nav).append(...[last && b(`Continua: ${last.meta.name}, ${last.meta.year}`, async () => { try { await this.app.load((await getSave(last.id)).data); } catch (e) { console.warn(e); this.app.toast({ text: 'Questo salvataggio non si apre. Prova da «Città salvate».', tone: 'bad' }); } }, 'btn-main'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main'), b('Scenari', () => W.show('scenarios')), b('Città salvate e importazione', () => W.show('saves')), h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings')), b('Crediti', () => W.show('credits')))].filter(Boolean));
+    clear(this.nav).append(...[last && b(`Continua: ${last.meta.name}, ${last.meta.year}`, async () => { try { await this.app.load((await getSave(last.id)).data); } catch (e) { console.warn(e); this.app.toast({ text: 'Questo salvataggio non si apre. Prova da «Città salvate».', tone: 'bad' }); } }, 'btn-main'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main'), h('div', { class: 'duo' }, b('Scenari', () => W.show('scenarios')), b('Città pronte', () => W.show('demos'))), b('Città salvate e importazione', () => W.show('saves')), h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings')), b('Crediti', () => W.show('credits')))].filter(Boolean));
   }
   chart() { const w = new World(SIZES.large); generateTerrain(w, { hills: 0.7, water: 0.75, trees: 0.45, coast: 'W', river: 2 }, this.bgSeed ||= 7 + (Date.now() % 900)); paintMap(this.sea, w, { contours: true }); }
   build(b) {

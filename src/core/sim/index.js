@@ -27,6 +27,7 @@ import { weatherDay } from './weather.js';
 import { Modern } from '../modern/index.js';
 
 export { createInitialState };
+const CITY_SIZE = 700;            // buildings
 export const HISTORY_MAX = 1200; // months kept at full detail (a century)
 
 export class Sim {
@@ -92,13 +93,14 @@ export class Sim {
     for (const b of this.world.buildings.values()) if (defOf(b.type)?.g) { this.prime(); break; }
   }
   /** A town that did not grow under our eyes (scenarios, demo city): two quiet months, so that maps, traffic, demand and budget are those of a lived-in place. */
-  prime() {
+  prime() { this.drain(this.primeSteps()); }
+  *primeSteps() {
     const s = this.state; this.recomputeUtilities(); this.monthlyFactors(true);
     for (let k = 0; k < 3; k++) {
-      this.drain(this.traffic.begin()); for (let d = 0; d < 26; d++) this.drain(this.traffic.daily()); this.drain(this.traffic.freight()); this.drain(this.traffic.commit());
-      for (const task of [densityTask, wasteTask, coverageTask, pollutionTask, valueTask, crimeTask, pollutionTask, valueTask, demandTask, demandTask]) this.drain(task(this));
+      yield* this.traffic.begin(); for (let d = 0; d < 26; d++) yield* this.traffic.daily(); yield* this.traffic.freight(); yield* this.traffic.commit();
+      for (const task of [densityTask, wasteTask, coverageTask, pollutionTask, valueTask, crimeTask, pollutionTask, valueTask, demandTask, demandTask]) yield* task(this);
     }
-    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); this.modern.settle(); this.monthlyFactors(true); this.refreshBudget(); eco.rateCredit(this); this.drain(this.census()); s.migration = 0;
+    populationMonth(this); for (let k = 0; k < 6; k++) pollMonth(this); this.flags.popMark = s.population; this.growth.refill(); yield* this.modern.month(true); this.monthlyFactors(true); this.refreshBudget(); eco.rateCredit(this); this.drain(this.census()); s.migration = 0;
     this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   drain(gen) { while (!gen.next().done); }
@@ -152,11 +154,12 @@ export class Sim {
     const s = this.state; this.inDay = true; s.day++;
     let newMonth = false, newYear = false;
     if (s.day > DAYS_PER_MONTH) { s.day = 1; s.month++; newMonth = true; if (s.month >= MONTHS_PER_YEAR) { s.month = 0; s.year++; newYear = true; } }
-    const T = this.tasks, d = s.day, run = f => T.push(f);
-    run(() => { weatherDay(this); this.modern.daily(); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); } });
+    // a city takes turns: power one day, water and streets the next; a disaster, or a build order (game.js), refreshes them all at once
+    const T = this.tasks, d = s.day, run = f => T.push(f), even = s.totalDays % this.waterEvery === 0, turns = this.world.buildings.size > CITY_SIZE; let struck = false;
+    run(() => { weatherDay(this); this.modern.daily(); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); struck = true; } });
     if (newMonth) this.planMonth(newYear);
-    run(() => powerTask(this)); if (s.totalDays % this.waterEvery === 0) run(() => waterTask(this));
-    run(() => this.traffic.graph()); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
+    run(() => struck || !turns || !even || s.totalDays <= (s.blackoutUntil || 0) ? powerTask(this) : null); if (even) run(() => waterTask(this));
+    run(() => struck || !turns || even ? this.traffic.graph() : null); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
     run(() => this.growth.tick(s.totalDays));
     const fields = { 4: coverageTask, 7: pollutionTask, 10: densityTask, 13: valueTask, 16: crimeTask, 19: wasteTask, 22: pollutionTask, 25: valueTask }[d];
     if (fields) { run(() => fields(this)); run(() => { this.game.emit('fields', { day: d }); }); }

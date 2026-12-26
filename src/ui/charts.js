@@ -7,6 +7,11 @@ export function niceTicks(lo, hi, n = 4) {
   const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= raw) || raw;
   const out = []; for (let v = Math.floor(lo / st) * st; v < hi + st * 0.999; v += st) out.push(+v.toFixed(8)); return out;
 }
+/** Pure: ticks whose written labels all differ. A series that hardly moves gets a wider scale, not the same number five times; whole figures get whole steps, because 63, 65, 68, 70 look uneven. */
+export function axis(lo, hi, format) {
+  const whole = format(0.5) === format(0) || format(0.5) === format(1), twin = l => new Set(l.map(format)).size < l.length || (whole && l.some(v => !Number.isInteger(v))); let t = niceTicks(lo, hi); for (let n = 3; n > 1 && twin(t); n--) t = niceTicks(lo, hi, n);
+  for (let k = 0; k < 8 && twin(t); k++) { const grow = (hi - lo || 1) / 2; lo = lo >= 0 ? Math.max(0, lo - grow) : lo - grow; hi += grow; t = niceTicks(lo, hi, 2); } return t;
+}
 /** Halve a series by bucket averages so that long histories stay light. */
 export function thin(arr, max = 240) {
   if (arr.length <= max) return arr.map((v, i) => [i, v]);
@@ -21,7 +26,7 @@ export function lineChart({ series, labelAt, width = isPhone() ? 352 : 640, heig
   const m = { l: 58, r: 14, t: 12, b: 26 }, W = width - m.l - m.r, H = height - m.t - m.b;
   let lo = Infinity, hi = -Infinity; for (const q of series) for (const v of q.data) { if (v < lo) lo = v; if (v > hi) hi = v; }
   if (lo > 0 && lo < hi * 0.6) lo = 0; if (lo === hi) { hi += 1; lo -= lo ? 1 : 0; }
-  const ty = niceTicks(lo, hi); lo = ty[0]; hi = ty.at(-1);
+  const ty = axis(lo, hi, format); lo = ty[0]; hi = ty.at(-1);
   const X = i => m.l + (i / (len - 1)) * W, Y = v => m.t + H - ((v - lo) / (hi - lo)) * H;
   const svg = s('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart', role: 'img', tabindex: 0, 'aria-label': title });
   for (const v of ty) svg.append(s('line', { x1: m.l, x2: width - m.r, y1: Y(v), y2: Y(v), class: v === 0 ? 'ax0' : 'grid' }), s('text', { x: m.l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, format(v)));

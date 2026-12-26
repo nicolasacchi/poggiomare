@@ -20,26 +20,32 @@ export function plantOutput(sim, b, d = defOf(b.type)) {
   return d.power * (b.legacy || 1) * Math.max(0, k) * (sim.modern?.output(b, w.wind) ?? 1);
 }
 
-export function powerNeed(sim, b, d) {
-  if (d.power >= 0 || b.abandoned) return 0;
+/** What the season, the year and the ordinances do to every meter in town. */
+export function powerClimate(sim, k = {}) {
   const { state } = sim, s = state.weather.season;
   // heating by night lights in the early years, air conditioning later on
   const climate = s === 'winter' ? 1.08 : s === 'summer' ? (state.year >= 1965 ? 1.12 : 0.96) : 1;
   const era = state.year < 1950 ? 0.6 + 0.4 * (state.year - 1900) / 50 : 1;
-  const load = d.g ? (0.35 + 0.65 * occupancy(b, d)) * (0.6 + 0.2 * (b.level || 1)) * 0.2 * era : 1;
-  return -d.power * load * climate * Math.max(0.3, 1 + sim.fx.power) * (sim.modern?.load(b, d) ?? 1);
+  const m = sim.modern; k.climate = climate; k.era = era; k.law = Math.max(0.3, 1 + sim.fx.power);
+  k.R = m?.sectorLoad('R') ?? 1; k.C = m?.sectorLoad('C') ?? 1; k.I = m?.sectorLoad('I') ?? 1; k.S = m?.sectorLoad('S') ?? 1; return k;
+}
+const now = {};
+export function powerNeed(sim, b, d, k = powerClimate(sim, now)) {
+  if (d.power >= 0 || b.abandoned) return 0;
+  const load = d.g ? (0.35 + 0.65 * occupancy(b, d)) * (0.6 + 0.2 * (b.level || 1)) * 0.2 * k.era : 1;
+  return -d.power * load * k.climate * k.law * (d.sector === 'R' ? k.R : d.sector === 'C' ? k.C : d.sector === 'I' ? k.I : d.timed ? sim.modern?.load(b) ?? 1 : k.S);
 }
 
 // Heavy loops live in plain functions: engines compile those while they run, generators only between calls.
 function sameWires(cond, bld, zone, net) { let same = true; for (let i = 0; i < cond.length; i++) { const c = bld[i] || zone[i] || net[i] & NET.WIRE ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
-function* sumNeeds(sim, comp, cDemand) { const n = sim.n; yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d); }); }
+function* sumNeeds(sim, comp, cDemand) { const n = sim.n, k = powerClimate(sim); yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d, k); }); }
 function* switchLights(sim) {
   const { world, game, n } = sim, { powered } = world;
   yield* inTurns(world.buildings.values(), 400, b => { const p = powered[b.y * n + b.x] === 1; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } });
 }
 // A short network: essential services first, then whoever is closer to the plant.
 function ration(sim, on, q, from, end, left) {
-  const { world, n } = sim, { bld } = world; let served = 0, unserved = 0;
+  const { world, n } = sim, { bld } = world, climate = powerClimate(sim); let served = 0, unserved = 0;
   for (let pass = 0; pass < 2; pass++) for (let k = from; k < end; k++) {
     const i = q[k], id = bld[i];
     if (!id) { if (pass && left > 0.01) on[i] = 1; continue; }
@@ -47,7 +53,7 @@ function ration(sim, on, q, from, end, left) {
     if (!b || b.y * n + b.x !== i) continue;
     const d = defOf(b.type), vital = d.cat === 'service' || d.cat === 'water';
     if ((pass === 0) !== vital) continue;
-    const need = powerNeed(sim, b, d);
+    const need = powerNeed(sim, b, d, climate);
     if (left >= need) { left -= need; served += need; for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) on[yy * n + xx] = 1; } else unserved += need;
   }
   return [served, unserved];

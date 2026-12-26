@@ -7,6 +7,7 @@ import { Builder, M, W, blankGeometry, groundAt } from './builder.js';
 import { P } from './palette.js';
 import { CHUNK } from './terrain.js';
 import { neighborMask, spanAt, isTunnelMouth } from '../core/networks.js';
+import { live } from './panes.js';
 import { lampSpots, inTown } from './lamps.js';
 
 const ROADISH = NET.ROAD | NET.RAMP;
@@ -36,7 +37,7 @@ const ROAD_FRAG = /* glsl */`
       if(n>=3&&tm==0){ vec2 c=abs(p-.5); float k=max(c.x,c.y), o=min(c.x,c.y); bool on=armOn(p,rm); if(on&&o<hw-.02){ float zb=bandAA2(k,.375,.455,a)*mix(step(.42,fract(o*2.*5.5+.25)),.58,smoothstep(.018,.040,a)); col=mix(col,wh,zb*fade); } } }
     if(ramp){ float ch=step(.5,fract((p.x+p.y)*5.)); col=mix(col,vec3(.85,.72,.25),ch*(1.-smoothstep(.02,.02+a,abs(d-hw+.03)))*(1.-far)); }
   }
-  if(bm>0){ vec3 q=arms(p,bm); float d=q.x; vec3 bk=lin(vec3(.74,.33,.24))*grain; if(rm>0){ float m=bandAA2(d,.215,.285,a); col=mix(col,bk,m*.9); } else { float m=1.-smoothstep(.17-a,.17+a,d); col=mix(col,lin(vec3(.80,.74,.60)),m); al=max(al,m); m=1.-smoothstep(.13-a,.13+a,d); col=mix(col,bk,m); col=mix(col,vec3(.85),(1.-smoothstep(.007,.007+a,d))*step(.5,fract(q.y*6.))*(1.-far)); } }
+  if(bm>0){ vec3 q=arms(p,bm); float d=q.x; vec3 bk=lin(vec3(.70,.50,.36))*grain; /* rolled ochre earth: red with white dashes looked like a barrier across the park */ if(rm>0){ float m=bandAA2(d,.215,.285,a); col=mix(col,bk,m*.9); } else { float m=1.-smoothstep(.17-a,.17+a,d); col=mix(col,lin(vec3(.66,.66,.46)),m); al=max(al,m); m=1.-smoothstep(.13-a,.13+a,d); col=mix(col,bk,m); col=mix(col,lin(vec3(.86,.78,.64)),(1.-smoothstep(.005,.005+a,d))*step(.7,fract(q.y*3.))*.7*(1.-far)); } }
   if(tm>0){ vec3 q=arms(p,tm); float d=q.x; if(rm==0){ float m=1.-smoothstep(.26-a,.26+a,d); vec3 gr=mix(lin(vec3(.50,.62,.28)),lin(vec3(.62,.66,.34)),n1.g)*(.8+.3*n1.b); col=mix(col,gr,m); al=max(al,m); }
     float bed=1.-smoothstep(.15-a,.15+a,d); if(rm>0) col=mix(col,lin(vec3(.60,.55,.48))*grain,bed*.65); float rl=1.-smoothstep(.013,.013+a,abs(d-.085)); col=mix(col,lin(vec3(.80,.80,.82)),rl*mix(1.,.45,far)); }
   if(lm>0){ vec3 q=arms(p,lm); float d=q.x; bool x=rm>0||hm>0; if(!x){ float m=1.-smoothstep(.27+n1.b*.05-a,.27+n1.b*.05+a,d); vec3 bl=lin(vec3(.58,.51,.44))*(.62+.7*n1.b); col=mix(col,bl,m); al=max(al,m);
@@ -81,7 +82,7 @@ export class Networks {
       const r = new Mesh(blankGeometry(), this.roadMat), p = new Mesh(blankGeometry(), this.propMat); r.renderOrder = 1; p.renderOrder = -1; r.receiveShadow = true; p.castShadow = p.receiveShadow = true; r.matrixAutoUpdate = p.matrixAutoUpdate = false; r.visible = p.visible = false;
       const f = new Mesh(blankGeometry(), this.propMat); f.castShadow = f.receiveShadow = true; f.renderOrder = -1; f.matrixAutoUpdate = f.visible = false; this.group.add(r, p, f); this.roads.push(r); this.props.push(p); this.fine.push(f); this.lamps.push([]);
     }
-    this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(this.under); this.underDirty = true;
+    this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(live(this.under)); this.underDirty = true;
     const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
     this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); if (!lazy) this.flush(Infinity);
   }

@@ -6,7 +6,7 @@ import { buildTown } from './planner.js';
 import { fmt, florins } from './sim/util.js';
 
 export { findSite, placeNear, wireTo, populate } from './planner.js';
-export { buildDemoCity } from './demo.js';
+export { buildDemoCity, demoCitySteps } from './demo.js';
 
 // ------------------------------------------------------------------ measures used by goals
 const countBuildings = (g, test) => { let c = 0; for (const b of g.world.buildings.values()) if (!b.abandoned && test(b)) c++; return c; };

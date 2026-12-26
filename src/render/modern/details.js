@@ -4,6 +4,7 @@
 import { BatchedMesh, Matrix4, Sphere } from 'three';
 import { cityMaterial } from '../materials.js';
 import { Builder } from '../builder.js';
+import { LIVE } from '../panes.js';
 import { PROPS, MOVE_BY, propFar } from './props.js';
 import { MODERN_MOVE } from './vehicles.js';
 import { MOVE } from '../models_move.js';
@@ -53,7 +54,7 @@ const shape = (k, lod) => { const b = new Builder(lod); if (k.startsWith('v:')) 
 export class Details {
   constructor(U, scene, size) {
     this.own = { uMove: { value: 0 }, uSpin: { value: 0 }, uCrowd: { value: 1 }, uSignal: { value: 0 }, uReach: { value: 1 } }; this.mat = detailMaterial(U, this.own);
-    const M = this.mesh = new BatchedMesh(room(1), 24000, 40000, this.mat); M.sortObjects = false; M.perObjectFrustumCulled = false; M.frustumCulled = false; M.castShadow = false; M.receiveShadow = true; M.name = 'details'; M.renderOrder = -1; M._initColorsTexture(); M._multiDrawCount = 0; M._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera); scene.add(M);
+    const M = this.mesh = new BatchedMesh(room(1), 24000, 40000, this.mat); M.sortObjects = false; M.perObjectFrustumCulled = false; M.frustumCulled = false; M.castShadow = false; M.receiveShadow = true; M.name = 'details'; M.renderOrder = -1; M._initColorsTexture(); M._multiDrawCount = 0; M._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera); M.layers.enable(LIVE); this.part = 0; /* 1: only what stands still, 2: only what moves, 0: both */ scene.add(M);
     this.kinds = new Map(); this.nc = Math.ceil(size / PATCH); this.chunks = Array.from({ length: this.nc * this.nc }, (_, i) => ({ cx: (i % this.nc + .5) * PATCH, cz: ((i / this.nc | 0) + .5) * PATCH, y: 0, r: PATCH * .72, n: 0, pages: [], kind: new Int16Array(0), d: 0 }));
     this.pages = []; this.used = 0; this.list = []; this.ex = this.ey = this.ez = 0; this.near = 20; this.shadows = 0; this.shown = this.triangles = 0; this.kindList = []; this.buf = []; this.prime(); this.fresh();
   }
@@ -61,7 +62,7 @@ export class Details {
   prime() { this.kind('bench'); }
   kind(name) {
     let k = this.kinds.get(name); if (k) return k; const M = this.mesh, P = PROPS[name], g = [0, 1].map(l => { const s = shape(name, l), nv = s.attributes.position.count, ni = s.index.count; if (M._geometryInitialized && (nv > M.unusedVertexCount || ni > M.unusedIndexCount)) M.setGeometrySize(Math.ceil(M.geometry.attributes.position.count * 1.6 + nv), Math.ceil(M.geometry.index.count * 1.6 + ni)); const id = M.addGeometry(s); s.dispose(); return id; });
-    const by = P?.by ?? 0; M.getBoundingSphereAt(g[0], _s); const size = _s.center.length() + _s.radius; k = { id: this.kindList.length, name, g, far: propFar(name), by, params: !!by && !P.tint && by !== MOVE_BY.SIGNAL, shadow: !!P?.shadow || name.startsWith('v:'), size: size * 1.5 + (ROAM[by] || 0), code: by * 1000 + propFar(name) }; this.kindList.push(k); this.kinds.set(name, k); return k;
+    const by = P?.by ?? 0; M.getBoundingSphereAt(g[0], _s); const size = _s.center.length() + _s.radius; k = { id: this.kindList.length, name, g, far: propFar(name), by, moves: by > 0, params: !!by && !P.tint && by !== MOVE_BY.SIGNAL, shadow: !!P?.shadow || name.startsWith('v:'), size: size * 1.5 + (ROAM[by] || 0), code: by * 1000 + propFar(name) }; this.kindList.push(k); this.kinds.set(name, k); return k;
   }
   page() { if (this.pages.length) return this.pages.pop(); const M = this.mesh, p = this.used++; if ((p + 1) * PAGE > M.maxInstanceCount) { M.setInstanceCount(room(p * PAGE + PAGE)); M._multiDrawCount = 0; this.fresh(); } return p; }
   /** New textures must reach the card whole: with marked pieces three would send only those. */
@@ -85,18 +86,18 @@ export class Details {
   /** Where the eye is: the distance at which things fade is measured from it, in the shadow pass too. */
   eye(cam) { const e = cam.matrixWorld.elements; this.ex = e[12]; this.ey = e[13]; this.ez = e[14]; }
   draw(cam, geometry, shadow) {
-    const M = this.mesh; if (!geometry.index) { M._multiDrawCount = 0; return; } planes(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements); const P = _pl, V = this.list, reach = this.own.uReach.value, cut = shadow ? this.shadows : 1e9; V.length = 0;
+    const M = this.mesh; if (!geometry.index) { M._multiDrawCount = 0; return; } planes(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements); const P = _pl, V = this.list, reach = this.own.uReach.value, cut = shadow ? this.shadows : 1e9; V.length = 0; const part = shadow ? 0 : this.part;
     for (const C of this.chunks) { if (!C.n) continue; const dx = C.cx - this.ex, dy = C.y - this.ey, dz = C.cz - this.ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - C.r; if (d > cut || d > this.kindList[C.kind[0]].far * reach) continue; let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * C.cx + P[k + 1] * C.y + P[k + 2] * C.cz + P[k + 3] < -C.r - .5) { out = true; break; } if (out) continue; C.d = d; let i = V.length; V.push(C); while (i > 0 && V[i - 1].d > d) { V[i] = V[i - 1]; i--; } V[i] = C; }
     const info = M._geometryInfo, bytes = geometry.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, N = M._multiDrawCounts, I = M._indirectTexture.image.data, kl = this.kindList; let n = 0, tris = 0;
     const D = M._matricesTexture.image.data, ex = this.ex, ey = this.ey, ez = this.ez, near = this.near * this.near;
     for (let c = 0; c < V.length; c++) {
       const C = V[c], K = C.kind; for (let i = 0; i < C.n; i++) {
-        const k = kl[K[i]], far = k.far * reach; if (far < C.d) break; if (shadow && !k.shadow) continue; const id = C.pages[i / PAGE | 0] * PAGE + i % PAGE, o = id * 16 + 12, x = D[o], y = D[o + 1], z = D[o + 2], dx = x - ex, dy = y - ey, dz = z - ez, d = dx * dx + dy * dy + dz * dz; if (d > far * far || d > cut * cut) continue;
+        const k = kl[K[i]], far = k.far * reach; if (far < C.d) break; if (shadow && !k.shadow || part && (part === 2) !== k.moves) continue; const id = C.pages[i / PAGE | 0] * PAGE + i % PAGE, o = id * 16 + 12, x = D[o], y = D[o + 1], z = D[o + 2], dx = x - ex, dy = y - ey, dz = z - ez, d = dx * dx + dy * dy + dz * dz; if (d > far * far || d > cut * cut) continue;
         let out = false; for (let q = 0; q < 24; q += 4) if (P[q] * x + P[q + 1] * y + P[q + 2] * z + P[q + 3] < -k.size) { out = true; break; } if (out) continue;
         const g = info[k.g[d < near && !shadow ? 0 : 1]]; S[n] = g.start * bytes; N[n] = g.count; tris += g.count; I[n] = id; n++;
       }
     }
-    M._indirectTexture.needsUpdate = true; M._multiDrawCount = n; M._visibilityChanged = false; if (!shadow) { this.shown = n; this.triangles = tris / 3; }
+    M._indirectTexture.needsUpdate = true; M._multiDrawCount = n; M._visibilityChanged = false; if (!shadow) { this.shown = part === 2 ? this.shown + n : n; this.triangles = tris / 3 + (part === 2 ? this.triangles : 0); }
   }
   /** Things standing in the town, all squares together. */
   get total() { let t = 0; for (const c of this.chunks) t += c.n; return t; }

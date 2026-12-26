@@ -6,7 +6,7 @@ import { defOf, capacityOf } from '../sim/shared.js';
 import { SECTOR_NAMES } from '../sim/state.js';
 import { clamp, clamp01, curve, dec, florins, fmt, hashSeed } from '../sim/util.js';
 import { TRAITS } from './definitions.js';
-import { WOMEN, MEN, FAMILIES, JOBS, SHOPS, OFFICES, WORKS } from './names.js';
+import { WOMEN, MEN, FAMILIES, JOBS, POSTS, SHOPS, OFFICES, WORKS } from './names.js';
 import { homeIncome, burdenWords } from './society.js';
 
 const CAP_ROAD = 950, CAP_HWY = 4200;                                            // the same street capacities as traffic.js
@@ -50,20 +50,22 @@ export class Detail {
     a.job = { infanzia: 'in fasce', asilo: 'all\'asilo', scuola: p.woman ? 'studentessa' : 'studente', università: p.woman ? 'universitaria' : 'universitario', pensione: p.woman ? 'pensionata' : 'pensionato', casa: 'manda avanti la casa', 'cerca lavoro': 'cerca lavoro' }[a.role];
     if (a.role === 'lavora') {
       const J = s.jobs, tot = J.C + J.I + (J.S || 0), r = this.h(id, p.q, 23) * tot; a.sector = !tot || r < J.C ? 'C' : r < J.C + J.I ? 'I' : 'S';
-      const fit = JOBS[a.sector].filter(j => j[3] <= y && (j[4] ?? 9999) > y && j[1] <= learned + 8).sort((u, v) => v[1] - u[1]).slice(0, 6), j = list(fit.length ? fit : JOBS[a.sector].slice(0, 1), this.h(id, p.q, 24)); a.job = p.woman || !j[5] ? j[0] : j[5]; a.desk = !!j[2];
+      const posts = this.index().posts, open = JOBS[a.sector].filter(j => j[3] <= y && (j[4] ?? 9999) > y && (!POSTS[j[0]] || posts[POSTS[j[0]]]?.length)), fit = open.filter(j => j[1] <= learned + 8).sort((u, v) => v[1] - u[1]).slice(0, 6), j = list(fit.length ? fit : open.length ? open.slice(0, 1) : JOBS[a.sector].slice(-1), this.h(id, p.q, 24)); a.post = POSTS[j[0]] || null; a.job = p.woman || !j[5] ? j[0] : j[5]; a.desk = !!j[2];
     }
     return a;
   }
+  /** Where that job is done: a nurse in a ward, a welder in a yard; any employer of the same kind when the trade has no place of its own. */
+  workplace(b, p, a) { return (a.post && this.place(b, p, a.post)) || this.place(b, p, a.sector); }
   /** A real place for this person: among sixteen buildings drawn by lot, the nearest of the right kind. */
   place(b, p, kind) {
-    const w = this.g.world, index = this.index(); let pool = index[kind]; if (!pool?.length) return null; let best = null, bd = 1e9;
+    const w = this.g.world, index = this.index(); let pool = index[kind] || index.posts[kind]; if (!pool?.length) return null; let best = null, bd = 1e9;
     for (let k = 0; k < 16; k++) { const c = pool[(this.h(b.id, p.q, 40 + k) * pool.length) | 0], q = w.buildings.get(c); if (!q || q.abandoned) continue; const d = Math.hypot(q.x - b.x, q.y - b.y) * (.6 + this.h(c, p.q, 60)); if (d < bd) { bd = d; best = q; } }
     return best;
   }
   /** Buildings by use, listed once a day and only when somebody asks. */
   index() {
-    const day = this.g.state.totalDays, size = this.g.world.buildings.size; if (this.lists && this.stamp === day + ':' + size) return this.lists; const L = { C: [], I: [], S: [], scuola: [], università: [], svago: [], cura: [], R: [] };
-    for (const b of this.g.world.buildings.values()) { const d = defOf(b.type); if (!d || b.abandoned) continue; if (d.sector) L[d.sector].push(b.id); else { if (d.jobs) L.S.push(b.id); if (d.service === 'school') L.scuola.push(b.id); if (d.service === 'college') L['università'].push(b.id); if (d.leisure) L.svago.push(b.id); if (d.service === 'health') L.cura.push(b.id); } }
+    const day = this.g.state.totalDays, size = this.g.world.buildings.size; if (this.lists && this.stamp === day + ':' + size) return this.lists; const L = { C: [], I: [], S: [], scuola: [], università: [], svago: [], cura: [], R: [], posts: {} }, post = (k, b) => (L.posts[k] ||= []).push(b.id);
+    for (const b of this.g.world.buildings.values()) { const d = defOf(b.type); if (!d || b.abandoned) continue; if (d.sector) { L[d.sector].push(b.id); if (d.sector === 'C') post(d.grow === 'CH' ? 'office' : 'shop', b); else if (d.sector === 'I') { if (/^(fonderie|cantieri|officine|strumenti)$/.test(b.sector)) post('metal', b); if (/^(saponi|alghe|conserve)$/.test(b.sector)) post('lab', b); } } else { if (d.jobs) { L.S.push(b.id); post({ health: 'ward', school: 'class', college: 'class', fire: 'fire', culture: 'books', police: 'desk' }[d.service] || (d.cat === 'transport' || b.type === 'm_ebus' ? 'wheel' : /^m_(exchange|mast|datacenter|datasea|control|startup)$/.test(b.type) ? 'net' : /^(p_(garden|big|zoo)|hw_(orto|vivaio))$/.test(b.type) ? 'green' : /^(power|water|waste|port)$/.test(d.cat) ? 'plant' : 'desk'), b); } if (d.service === 'school') L.scuola.push(b.id); if (d.service === 'college') L['università'].push(b.id); if (d.leisure) L.svago.push(b.id); if (d.service === 'health') L.cura.push(b.id); } }
     this.stamp = day + ':' + size; return (this.lists = L);
   }
   /** Mode for a trip of so many tiles, drawn from the shares measured by the traffic of this month and from what is really near the door. */
@@ -123,13 +125,17 @@ export class Detail {
     const kwh = ppl * each * (.8 + .06 * grade), heat = d.sector === 'R' && pump ? ppl * 550 * warm : 0, sun = panels ? 1600 * (d.grow[1] === 'H' ? .43 : .26) * .35 * .2 * 1300 * d.w * d.h : 0;
     return { class: CLASSES[Math.round(grade)], kwh: Math.round((kwh + heat) / 10) * 10, solar: Math.round(sun / 10) * 10, panels, heating: pump ? 'pompa di calore' : st.warmed > .1 && this.h(b.id, 4, 73) < st.warmed ? 'tubi della casa del calore' : s.year < 1950 ? 'stufa' : 'caldaia' };
   }
+  /** What one household pays: the rent of an average home in that building, for the rooms it really has. One sum for the house, the family and each of its people. */
+  lease(b, f) { const size = Math.round((38 + 17 * f.people.length) * (.8 + .5 * this.h(b.id, f.k, 82))); return { size, due: Math.round(this.M.homeRent(b) * size / 90 * 100) / 100 }; }
+  /** A home let by the night: whoever sleeps there is not a resident to follow. */
+  tourists(b, f) { return this.h(b.id, f.k * 997 + f.e, 80) < this.M.st.housing.shortLets; }
   homes(b, base, energy, limit) {
     const { state: s } = this.g, M = this.M, st = M.st, d = defOf(b.type), income = homeIncome(M), rent = M.homeRent(b), rows = [], ages = [0, 0, 0, 0], ways = {}, roles = {}; let total = 0, count = 0, cars = 0, evs = 0;
     for (const f of this.families(b)) {
-      const shown = count < limit, tourist = this.h(b.id, f.k * 997 + f.e, 80) < st.housing.shortLets, people = []; count++;
+      const shown = count < limit, tourist = this.tourists(b, f), people = []; count++;
       for (const p of f.people) { total++; const a = this.person(b, p); ages[p.age < 19 ? 0 : p.age < 40 ? 1 : p.age < 67 ? 2 : 3]++; roles[a.role] = (roles[a.role] || 0) + 1;
-        if (a.role === 'lavora' && (shown || total <= 60)) { const j = this.place(b, p, a.sector), dist = j ? Math.hypot(j.x - b.x, j.y - b.y) : 30; a.mode = this.mode(b, p, dist, a); a.travel = MODE_WORDS[a.mode]; a.work = j ? { id: j.id, name: defOf(j.type).name, x: j.x, y: j.y } : null; ways[a.mode] = (ways[a.mode] || 0) + 1; if (/^(car|ev|auto)$/.test(a.mode)) { cars++; if (a.mode !== 'car') evs++; } } else if (a.role === 'lavora') a.travel = null; if (shown) people.push(a); }
-      if (shown) { const workers = people.filter(p => p.role === 'lavora').length, old = people.filter(p => p.role === 'pensione').length, pay = Math.round((workers * 2.5 * (.75 + .5 * this.h(b.id, f.k, 81)) * (.55 + .45 * clamp(s.eq / Math.max(30, M.sim.eraEq || 60), .75, 1.35)) + old * 1.5) * 100) / 100, size = Math.round((38 + 17 * f.people.length) * (.8 + .5 * this.h(b.id, f.k, 82))), due = Math.round(rent * size / 90 * 100) / 100;
+        if (a.role === 'lavora' && (shown || total <= 60)) { const j = this.workplace(b, p, a), dist = j ? Math.hypot(j.x - b.x, j.y - b.y) : 30; a.mode = this.mode(b, p, dist, a); a.travel = MODE_WORDS[a.mode]; a.work = j ? { id: j.id, name: defOf(j.type).name, x: j.x, y: j.y } : null; ways[a.mode] = (ways[a.mode] || 0) + 1; if (/^(car|ev|auto)$/.test(a.mode)) { cars++; if (a.mode !== 'car') evs++; } } else if (a.role === 'lavora') a.travel = null; if (shown) people.push(a); }
+      if (shown) { const workers = people.filter(p => p.role === 'lavora').length, old = people.filter(p => p.role === 'pensione').length, pay = Math.round((workers * 2.5 * (.75 + .5 * this.h(b.id, f.k, 81)) * (.55 + .45 * clamp(s.eq / Math.max(30, M.sim.eraEq || 60), .75, 1.35)) + old * 1.5) * 100) / 100, { size, due } = this.lease(b, f);
         rows.push(tourist ? { name: 'Alloggio per turisti', tourists: f.people.length, since: f.came, people: [], rent: Math.round(due * 1.8 * 100) / 100, note: 'Valigie che cambiano ogni tre giorni.' } : { name: `Famiglia ${f.name}`, since: f.came, people, area: size, rent: due, income: pay, burden: pay ? Math.round(due / pay * 100) / 100 : null, kwh: Math.round(energy.kwh / Math.max(1, b.people) * f.people.length) }); }
     }
     const burden = rent / Math.max(.6, income), parts = Object.entries(ways).sort((p, q) => q[1] - p[1]);
@@ -172,8 +178,8 @@ export class Detail {
   citizen(id) {
     const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(String(id)); if (!m) return null; const [bid, k, e, who] = m.slice(1).map(Number), b = this.g.world.buildings.get(bid);
     const away = { id: String(id), gone: true, text: 'Non abita più qui: ha traslocato, o il tempo ha fatto il suo corso.' }; if (!b || defOf(b.type)?.sector !== 'R' || b.abandoned) return away; let p = null, fam = null; for (const f of this.families(b)) if (f.k === k) { fam = f; p = f.e === e && f.people.find(q => q.m === who); break; } else if (f.k > k) break;
-    if (!p) return away; const a = this.person(b, p), day = this.day(b, p, a), i = b.y * this.g.world.size + b.x, energy = this.energy(b, defOf(b.type));
-    return { ...a, home: { id: b.id, x: b.x, y: b.y, name: defOf(b.type).name, since: fam.came }, family: fam.people.filter(q => q !== p).map(q => ({ id: q.id, name: `${q.first} ${q.last}`, age: q.age })), day: day.stops, commute: day.commute, rent: Math.round(this.M.homeRent(b) * 100) / 100, kwh: Math.round(energy.kwh / Math.max(1, b.people)), online: this.M.fields.fibre[i] >= 60, opinions: this.opinions(b, p.q, a).slice(0, 3), text: this.portrait(a, fam, day) };
+    if (!p) return away; if (this.tourists(b, fam)) return { ...away, text: 'Non abita più qui: l\'alloggio ospita turisti, una valigia alla volta.' }; const a = this.person(b, p), day = this.day(b, p, a), i = b.y * this.g.world.size + b.x, energy = this.energy(b, defOf(b.type));
+    return { ...a, home: { id: b.id, x: b.x, y: b.y, name: defOf(b.type).name, since: fam.came }, family: fam.people.filter(q => q !== p).map(q => ({ id: q.id, name: `${q.first} ${q.last}`, age: q.age })), day: day.stops, commute: day.commute, rent: this.lease(b, fam).due, kwh: Math.round(energy.kwh / Math.max(1, b.people)), online: this.M.fields.fibre[i] >= 60, opinions: this.opinions(b, p.q, a).slice(0, 3), text: this.portrait(a, fam, day) };
   }
   portrait(a, fam, day) { const c = day.commute; return `${a.name}, ${a.age} anni, ${a.job}. Vive qui dal ${fam.came}.${c ? c.mode === 'home' ? ' Oggi lavora al tavolo di cucina.' : ` Va ${{ scuola: 'a scuola', università: 'all\'università' }[a.role] || 'al lavoro'} ${MODE_WORDS[c.mode]}: ${c.minutes} minuti.` : ''}`; }
   /** Stops in order of time: {from,to (minutes after midnight), time, label, x, y, mode}. */
@@ -183,7 +189,7 @@ export class Detail {
     const travel = (from, q, label, a2) => { const dist = Math.hypot(q.x - here.x, q.y - here.y), mode = a2 || this.mode(b, p, dist, { ...a, desk: false }), min = this.minutes(mode, dist, this.M.sim.traffic?.access?.[here.y * n + here.x] ?? -1); go(from, `In viaggio ${MODE_WORDS[mode]}`, here, mode); go(from + min, label, q); return { mode, minutes: min, distance: Math.round(dist * 40) }; };
     const wake = (a.role === 'pensione' ? 360 : a.role === 'lavora' && a.sector === 'I' ? 345 : 405) + r(1) * 70; go(0, 'Dorme'); go(wake, a.age < 3 ? 'Si sveglia e sveglia tutti' : 'Colazione');
     if (a.role === 'lavora' && !free) {
-      const j = this.place(b, p, a.sector), dist = j ? Math.hypot(j.x - b.x, j.y - b.y) : 0, mode = j && this.mode(b, p, dist, a), start = (a.sector === 'I' ? 480 : 525) + r(2) * 40;
+      const j = this.workplace(b, p, a), dist = j ? Math.hypot(j.x - b.x, j.y - b.y) : 0, mode = j && this.mode(b, p, dist, a), start = (a.sector === 'I' ? 480 : 525) + r(2) * 40;
       if (!j) go(wake + 50, 'Lavora fuori città'); else if (mode === 'home') { commute = { mode, minutes: 0, distance: 0 }; go(wake + 45, 'Lavora in cucina, in rete con l\'ufficio'); go(780, 'Pranzo'); go(830, 'Ancora al lavoro'); go(1060, 'Chiude il computer'); }
       else { const min = this.minutes(mode, dist, -1); commute = travel(Math.max(wake + 20, start - min), j, `Al lavoro: ${a.job}`, mode); go(780, 'Pausa pranzo', j); go(825, `Al lavoro: ${a.job}`, j); const end = (a.sector === 'C' ? 1090 : 1020) + r(3) * 35; const back = this.minutes(mode, dist, -1); go(end, `In viaggio ${MODE_WORDS[mode]}`, j, mode); go(end + back, 'A casa', b); if (mode === 'ev') stops.at(-1).label = this.M.st.smart > .5 ? 'A casa: l\'auto si caricherà di notte' : 'A casa: mette l\'auto in carica'; }
     } else if ((a.role === 'scuola' || a.role === 'università') && !free) { const q = this.place(b, p, a.role); if (q) { commute = travel(Math.max(wake + 25, 460), q, a.role === 'scuola' ? 'A lezione' : 'Lezioni e biblioteca'); travel(a.role === 'scuola' ? 810 : 960, b, 'A casa: compiti, o quasi'); } else go(490, 'La scuola è troppo lontana: resta a casa'); }
@@ -198,7 +204,7 @@ export class Detail {
     const u = clamp01((m - q.from) / Math.max(1, q.to - q.from)); return { ...q, x: q.x + (next.x - q.x) * u, y: q.y + (next.y - q.y) * u, towards: next.place };
   }
   /** Some residents to start from, spread over the town: same day, same people. */
-  sample(count = 6) { const L = this.index().R, out = []; for (let k = 0; out.length < count && k < count * 6 && L.length; k++) { const b = this.g.world.buildings.get(L[(this.h(this.g.state.totalDays, k, 99) * L.length) | 0]); if (!b?.people) continue; const f = this.family(b, 0), p = f.people[0]; if (!out.some(q => q.id === p.id)) out.push({ ...this.person(b, p), x: b.x, y: b.y }); } return out; }
+  sample(count = 6) { const L = this.index().R, out = []; for (let k = 0; out.length < count && k < count * 6 && L.length; k++) { const b = this.g.world.buildings.get(L[(this.h(this.g.state.totalDays, k, 99) * L.length) | 0]); if (!b?.people) continue; const f = this.families(b).next().value, p = f.people[0]; if (!this.tourists(b, f) && !out.some(q => q.id === p.id)) out.push({ ...this.person(b, p), x: b.x, y: b.y }); } return out; }
 
   // --- streets -----------------------------------------------------------------------------------
   /** Vehicles of a street tile: how many an hour, of what kind, how fast, how loud. null where nothing drives. */

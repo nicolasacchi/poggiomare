@@ -44,9 +44,16 @@ float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec3 townLight(vec4 b){return uNight*(vec3(1.,.60,.27)*b.g*1.25+vec3(1.,.74,.44)*b.b*.55);}
 `;
-// Direct sunlight dimmed by drifting cloud shadows: patched right after lights are accumulated.
-// They are many tiles wide, so they are read once per vertex instead of once per pixel.
-export const CLOUDS = `reflectedLight.directDiffuse*=vCl;`;
+// One sun and one sky light the town: written out here, instead of the general loops of three.js, they cost a pixel much less. What faces away from the
+// sun never asks the shadow map. Cloud shadows drift over the direct light: they are many tiles wide, so they are read once per vertex instead of once per pixel.
+export const light = n => /* glsl */`{ vec3 nW=${n}; float sd=dot(nW,(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz);
+  if(sd>0.){
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      if(receiveShadow){ DirectionalLightShadow q=directionalLightShadows[0]; sd*=getShadow(directionalShadowMap[0],q.shadowMapSize,q.shadowIntensity,q.shadowBias,q.shadowRadius,vDirectionalShadowCoord[0]); }
+    #endif
+    reflectedLight.directDiffuse+=diffuseColor.rgb*directionalLights[0].color*(sd*RECIPROCAL_PI*vCl); }
+  reflectedLight.indirectDiffuse+=diffuseColor.rgb*mix(hemisphereLights[0].groundColor,hemisphereLights[0].skyColor,nW.y*.5+.5)*RECIPROCAL_PI; }`;
+const LIGHTS = /#include <lights_lambert_fragment>[\s\S]*?#include <lights_fragment_end>/;
 const CLOUD_PARS = 'uniform sampler2D tNoise; uniform vec2 uCloud; uniform float uCloudAmt; varying float vCl;\n', CLOUD_VERT = 'vCl=1.-uCloudAmt*smoothstep(.5,.68,textureLod(tNoise,vW.xz*.011+uCloud,0.).r);';
 // The stock soft shadow turns its samples by a random angle in every pixel: grain on a sharp screen, a crawling weave on a coarse one.
 // A fixed square of filtered samples is smooth at any pixel ratio and costs less: four of them, two on the lightest quality.
@@ -72,8 +79,8 @@ const FRAG_COLOR = /* glsl */`
   int mid=int(vMS.x+.5), sty=int(vMS.y+.5); vec3 col=vC, acc=vA, emi=vec3(0.), N=normalize(vWN); float powered=vSt.x, abandoned=vSt.y, live=powered*(1.-abandoned), seed=vInst.r;
   #ifdef CITY_BLD
     float cut=vInst.g;
-    if(cut<900.&&uOver<.5){ if(vLY>cut+.42) discard;
-      if(vLY>cut){ vec2 s=abs(fract(vec2(vW.x+vW.z,vLY)*7.)-.5); if(max(s.x,s.y)<.4) discard; col=vec3(.71,.39,.12); mid=0; }
+    if(cut<900.&&uOver<.5){ // a building site: scaffolding above the walls, never a hole, because a shader that may drop pixels makes the card draw hidden ones too
+      if(vLY>cut){ vec2 s=abs(fract(vec2(vW.x+vW.z,vLY)*7.)-.5); col=max(s.x,s.y)<.4?mix(vec3(.10,.085,.065),col*.45,.5):vec3(.71,.39,.12); mid=0; }
       else if(vLY>cut-.22) { col=mix(col,vec3(.51,.45,.35),.75); if(mid==1) mid=0; } }
   #endif
   vec4 gn=texture2D(tNoise,(vW.xz+vW.yy*vec2(.7,1.3))*.75); float grain=gn.b, lay=vMS.z, rn=0., rk=0.;
@@ -160,7 +167,11 @@ export function cityMaterial(U, mode, extra = {}) {
         #ifdef CITY_LAND
           vLY=aG; // drawn in map coordinates: the height that counts is the one above the ground
         #else
-          vLY=position.y; transformed.y*=1.-uOver*uSquash*.62;
+          vLY=position.y;
+          #ifdef CITY_BLD
+            if(vInst.g<900.&&uOver<.5) vLY=transformed.y=min(vLY,vInst.g+.42);
+          #endif
+          transformed.y*=1.-uOver*uSquash*.62;
         #endif
         mat4 wm=modelMatrix;
         #ifdef USE_BATCHING
@@ -176,18 +187,18 @@ export function cityMaterial(U, mode, extra = {}) {
         } }
         vW=(wm*vec4(transformed,1.)).xyz; { mat3 q=mat3(wm); vWN=normalize(q*(objectNormal/vec3(dot(q[0],q[0]),dot(q[1],q[1]),dot(q[2],q[2])))); } if(id==16) vUv2=vW.xz*.875; ${CLOUD_VERT}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS).replace('#include <shadowmap_pars_fragment>', SHADOWS)
-      .replace('#include <color_fragment>', FRAG_COLOR).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + CLOUDS);
+      .replace('#include <color_fragment>', FRAG_COLOR).replace(LIGHTS, light('N'));
   };
   m.customProgramCacheKey = () => 'city' + mode;
   return m;
 }
 // Generic helper for the terrain / road / water patches.
-export function patched(U, params, key, { vPars = '', vMain, fPars = '', fMain, fEnd = '', uniforms = {} }) {
+export function patched(U, params, key, { vPars = '', vMain, fPars = '', fMain, fEnd = '', uniforms = {}, normal = '(vec4(normal,0.)*viewMatrix).xyz' }) {
   const m = new MeshLambertMaterial(params);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + CLOUD_PARS + vPars).replace('#include <begin_vertex>', 'vec3 transformed=position;\n' + vMain + '\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' + CLOUD_VERT);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + HEAD + fPars).replace('#include <shadowmap_pars_fragment>', SHADOWS).replace('#include <color_fragment>', fMain).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + CLOUDS).replace('#include <opaque_fragment>', fEnd + '\n#include <opaque_fragment>');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + HEAD + fPars).replace('#include <shadowmap_pars_fragment>', SHADOWS).replace('#include <color_fragment>', fMain).replace(LIGHTS, light(normal)).replace('#include <opaque_fragment>', fEnd + '\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => key;
   return m;

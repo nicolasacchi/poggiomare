@@ -5,6 +5,9 @@ const LANDFILL_MONTHS = 210; // 16 tiles x 1600 m² x 9 m of heap hold seventeen
 
 export const wasteOf = (sim, b, d) => d.g && !b.abandoned ? d.g.waste * d.w * d.h * 0.34 * (0.5 + 0.2 * (b.level || 1)) * occupancy(b, d) * sim.wasteEra * Math.max(0.2, 1 + sim.fx.waste) : (d.jobs ? d.jobs * 0.01 : 0);
 
+/** Months before the landfills of the town are full at the pace of this month; null when nothing goes there. */
+export const landfillMonths = W => (W.dumped > 0 && W.storage > 0 ? Math.max(0, W.storage - W.stored) / W.dumped : null);
+
 export function* wasteTask(sim) {
   const { world, state } = sim, W = state.waste;
   let produced = 0, recycle = 0, burn = 0, fillRate = 0, k = 0;
@@ -36,7 +39,8 @@ export function* wasteTask(sim) {
     if (kind === 2) {
       const d = defOf(b.type), before = b.fill || 0;
       b.fill = clamp01(before * 0.9995 + (fillRate > 0 ? byFill * c / fillRate : 0) / (d.waste * LANDFILL_MONTHS));
-      if (b.fill > 0.9 && before <= 0.9) sim.report('landfillFull', { x: b.x, y: b.y }, 'bad');
+      if (b.fill > 0.97 && before <= 0.97) sim.report('landfillFull', { x: b.x, y: b.y }, 'bad');
+      else if (b.fill > 0.8 && before <= 0.8) sim.report('landfillSoon', { x: b.x, y: b.y }, 'bad');
       stored += b.fill * d.waste * LANDFILL_MONTHS; storage += d.waste * LANDFILL_MONTHS;
     }
   }

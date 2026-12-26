@@ -12,7 +12,7 @@ async function boot() {
   if (q.get('autostart') === '1' || q.get('demo') === '1') {
     await Promise.all([app.engine(), app.windows.load()]);
     const { seedFrom } = await import('./ui/title.js'), size = ['small', 'medium', 'large'].includes(q.get('size')) ? q.get('size') : 'medium', demo = q.get('demo') === '1';
-    await app.start({ seed: seedFrom(q.get('seed') ?? '42'), size, year: +q.get('year') || (demo ? 2008 : 1949), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', sandbox: demo, terrain: {} }, { tutorial: false, prepare: demo ? (async g => { const { buildDemoCity } = await import('./core/scenarios.js'); buildDemoCity(g); g.runDays(60); }) : null });
+    await app.start({ seed: seedFrom(q.get('seed') ?? '42'), size, year: +q.get('year') || (demo ? 2008 : 1949), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', sandbox: demo, terrain: {} }, { tutorial: false, prepare: demo ? (async g => { const { raise } = await import('./ui/demos.js'); await raise(app.loader, g); }) : null });
   }
   document.documentElement.dataset.ready = '1';
 }

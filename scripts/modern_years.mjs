@@ -5,7 +5,6 @@ import { Game } from '../src/core/game.js';
 import { buildDemoCity, placeNear, wireTo } from '../src/core/scenarios.js';
 import { BUILDINGS } from '../src/core/catalog.js';
 registerModern();
-const [, , from = 1949, to = 2100, step = 10, size = 'small', plan = 'none'] = process.argv, p = v => String(Math.round(v * 100)).padStart(3);
 /** A demo town set in a year, with what a careful council would have built by then. */
 export function town(year, good, size = 'small', seed = 42) {
   const g = Game.create({ seed, size, year, terrain: {}, sandbox: true }); g.state.settings.disasters = false; buildDemoCity(g); const n = g.world.size, m = attach(g);
@@ -17,6 +16,7 @@ export function town(year, good, size = 'small', seed = 42) {
   m.settle(); return g;
 }
 if (process.argv[1]?.endsWith('modern_years.mjs')) {
+  const [, , from = 1949, to = 2100, step = 10, size = 'small', plan = 'none'] = process.argv, p = v => String(Math.round(v * 100)).padStart(3);
   console.log('anno  resid | ev  bus aut car | sm tetti pompe | fibra mob rem | punta manca cattivo MWh sprec pulita | fumi | co2/ob | affitto peso brevi | dati MW | entr usc | gradim P domanda/capacita');
   for (let y = +from; y <= +to; y += +step) {
     const g = town(y, plan === 'good', size); g.runDays(60); const s = g.state, M = s.modern, G = M.grid, B = M.books, sum = a => Math.round(a.reduce((t, q) => t + q[0], 0));

@@ -30,6 +30,7 @@ export class Baked {
     }
     const D = this.tex.image.data, W = n * RES; for (let j = 0; j < S; j++) { const y = Y0 * RES + j; if (y >= W) break; for (let i = 0; i < S; i++) { const x = X0 * RES + i; if (x >= W) break; const k = (j * S + i) * 3, o = (y * W + x) * 4; D[o] = F[k] * 255; D[o + 1] = F[k + 1] * 255; D[o + 2] = F[k + 2] * 255; D[o + 3] = 255; } }
   }
-  flush(max = 5) { if (!this.dirty.size) return false; let k = 0; for (const b of this.dirty) { if (k++ >= max) break; this.bake(b); this.dirty.delete(b); } this.tex.needsUpdate = true; return true; }
+  /** rest: least time between two uploads in ms; the whole map goes to the card each time, with its smaller copies. */
+  flush(max = 5, rest = 0) { if (!this.dirty.size && !this.late) return false; let k = 0; for (const b of this.dirty) { if (k++ >= max) break; this.bake(b); this.dirty.delete(b); } const t = performance.now(); this.late = !!rest && t - (this.sent || 0) < rest; if (!this.late) { this.sent = t; this.tex.needsUpdate = true; } return true; }
   dispose() { this.tex.dispose(); }
 }
