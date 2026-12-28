@@ -32,7 +32,7 @@ export function diagnose(game, x, y, rows, notes) {
   if (!sector) { if (z >= ZONE.PORT && !b) special(game, i, z, notes); return; }
   if (b?.why && ADVICE[b.why]) { const k = notes.findIndex(t => t.startsWith('Problema:')); if (k < 0) notes.push(ADVICE[b.why]); else notes[k] += ' ' + ADVICE[b.why]; }
   let ax = i; // traffic is felt at the nearest street
-  const a = sim.traffic?.access?.[i]; if (a >= 0) ax = a;
+  const a = sim.traffic?.door?.(i); if (a >= 0) ax = a;
   const weak = LIMITS.filter(([s, layer, bad]) => s.includes(sector) && bad(w[layer][layer === 'traffic' ? ax : i])).map(q => q[3]);
   if (b && !b.abandoned) {
     if (b.people > 0 && b.fill !== undefined && b.fill < 0.5 && sector !== 'R' && b.why !== 'workers') weak.push('personale scarso');

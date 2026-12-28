@@ -12,7 +12,7 @@ import { Clock, cleanAlone, PRESENT, GRACE } from '../server/clock.mjs';
 import { authorize, sizeOf, offered } from '../server/gate.mjs';
 import { Council } from '../src/core/council/council.js';
 import { DEPT_IDS } from '../src/core/council/departments.js';
-import { City } from '../server/city.mjs';
+import { City, happened } from '../server/city.mjs';
 import { Pool, oneJob } from '../server/pool.mjs';
 import { Cities } from '../server/cities.mjs';
 import { Vault } from '../server/vault.mjs';
@@ -81,6 +81,14 @@ describe('a city', () => {
   it('alone for a set term, stopped by a disaster, with a summary for who comes back', async () => {
     start({}, { alone: cleanAlone({ mode: 'termine', days: 50 }) }); await step(4000); expect(day()).toBeGreaterThan(5); expect(city.record().runs).toBe(true); const at = day(); city.game.triggerDisaster('fire', 30, 30); await step(3000); expect(day() - at).toBeLessThanOrEqual(1); expect(city.record()).toMatchObject({ runs: false, clock: { stopped: 'disastro' } });
     look(); await step(500); const back = got('people').find(m => m.back)?.back; expect(back).toMatchObject({ stopped: 'disastro' }); expect(back.days).toBeGreaterThan(5); expect(back.events.length).toBeGreaterThan(0); expect(got('people').filter(m => m.back).length).toBe(1);
+  });
+  describe('a program goes on after the brake', () => {
+    beforeEach(async () => { city.game.triggerDisaster('fire', 30, 30); expect(city.time.stopped).toBe('disastro'); await order('advance', { days: 40 }); await order('advance', { days: 40 }); look(); await step(500); });
+    it('who comes back is not told of a stop that is over', () => { const back = got('people').find(m => m.back).back; expect(back.days).toBeGreaterThan(5); expect(back.stopped).toBe(null); });
+  });
+  describe('what happened while nobody was there', () => {
+    const events = []; beforeAll(() => { for (const [date, text, phase] of [['1/1', 'Incendio: in corso', 'start'], ['3/1', 'Incendio: cessato allarme', 'end'], ['4/1', 'La regata'], ['5/2', 'Incendio: in corso', 'start'], ['7/2', 'Incendio: cessato allarme', 'end'], ['9/2', 'Incendio: in corso', 'start']]) happened(events, { date, text, phase }); });
+    it('says each thing once, how many times, and what is still going on', () => { expect(events.map(e => [e.date, e.text, e.n])).toEqual([['4/1', 'La regata', undefined], ['7/2', 'Incendio: cessato allarme', 2], ['9/2', 'Incendio: in corso', undefined]]); });
   });
   it('the term is all: not one day more', async () => { start({}, { alone: cleanAlone({ mode: 'termine', days: 7 }) }); await step(8000); expect(day()).toBe(7); });
   it('when the land may grow, a wider frame comes between two days and nothing is lost', async () => { city.dispose(); city = new City({ id: 'c1', game: Game.load(JSON.parse(JSON.stringify(base))), meta: { owner: 'anna', ownerName: 'Anna' }, out: m => out.push(m), clock: () => now, grow: true }); look(); const before = city.game, { funds } = city.game.state; city.widening = 384; await step(500); expect(city.game).not.toBe(before); expect(city.game.world.size).toBe(384); expect(city.game.state.funds).toBeCloseTo(funds, -3); city.hear({ t: 'cmd', line: 1, n: 1, name: 'set_tax', input: { key: 'R', percent: 12 } }); await step(300); expect(got('done')[0].ok).toBe(true); });

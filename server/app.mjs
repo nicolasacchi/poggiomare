@@ -8,6 +8,8 @@ import { Disk } from './disk.mjs';
 import { Auth } from './auth.mjs';
 import { Gulfs, checkGulf, gulfHttp } from './gulf.mjs';
 import { Buckets } from './limits.mjs';
+import { WIDEST } from '../src/core/frame.js';
+import { heapFor } from './memory.mjs';
 import { Vault } from './vault.mjs';
 import { Pool } from './pool.mjs';
 import { Cities } from './cities.mjs';
@@ -19,13 +21,13 @@ const BODY = 4096, NO_STORE = { 'cache-control': 'no-store', 'x-content-type-opt
 const STATUS = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests', 503: 'Service Unavailable' };
 
 /** Returns { port, url, auth, gulfs, disk, cities, agents, close() } once it is listening. agentPort: the door for programs, closed when it is missing. ceiling: top speed of a city nobody is in. */
-export async function startRegionServer({ mode = 'local', secret, origins = [], host = '127.0.0.1', port = 8080, dir, dist, watch = mode === 'local', log = () => {}, now = Date.now, limits = {}, workers = 2, ceiling = 1, agentPort, agentHost } = {}) {
+export async function startRegionServer({ mode = 'local', secret, origins = [], host = '127.0.0.1', port = 8080, dir, dist, watch = mode === 'local', log = () => {}, now = Date.now, limits = {}, workers = 2, ceiling = 1, land = WIDEST, agentPort, agentHost } = {}) {
   const disk = new Disk({ dir, log, ...limits.disk }); let auth, gulfs, data, cities, pool, agents = null;
   try {
     const { server: kept, gulfs: read } = disk.open(checkGulf), vault = new Vault({ dir, log, now, ...limits.vault }), there = vault.open(); if (!kept && there.size) throw new Error('manca server.json, o non si legge: senza la sua chiave i sindaci perderebbero le città. Rimettilo da una copia.'); data = kept || {};
     let tail = Promise.resolve(); const save = () => { const p = tail.then(() => disk.saveServer(data)); tail = p.catch(e => log(`server.json non scritto: ${e.code || e.message}`)); return p; };
     auth = new Auth({ mode, secret, origins, data, save, log, now }); await save();
-    pool = new Pool({ size: workers, log, ...limits.pool }); cities = new Cities({ vault, pool, unpack: unsqueeze, log, now, ceiling, limits: limits.cities, times: limits.times, importer: limits.importer });
+    pool = new Pool({ size: workers, log, heap: heapFor(land), settings: { land }, ...limits.pool }); cities = new Cities({ vault, pool, unpack: unsqueeze, log, now, ceiling, limits: limits.cities, times: limits.times, importer: limits.importer, land });
     gulfs = new Gulfs({ disk, gulfs: read, log, now, limits }); await gulfs.join(cities); await disk.backup();
   } catch (e) { await gulfs?.close(); await pool?.end(); disk.unlock(); throw e; }
   const files = statics(dist, { watch, log }), asks = new Buckets(limits.http?.rate ?? 20, limits.http?.burst ?? 80);

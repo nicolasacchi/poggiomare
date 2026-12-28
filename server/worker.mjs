@@ -5,18 +5,20 @@ import { promisify } from 'node:util';
 import { Game } from '../src/core/game.js';
 import { squeeze, squeezeLater } from '../bin/lib/ws.mjs';
 import { WIDEST } from '../src/core/frame.js';
+import { TOO_WIDE, needs, free, OPENED } from './memory.mjs';
 import { Scheduler, BREATH, SLICE } from './scheduler.mjs';
 import { City } from './city.mjs';
 
-const { sign } = workerData, cities = new Map(), shrink = promisify(gzip), stretch = promisify(gunzip), opening = new Map(), breath = () => new Promise(ok => setImmediate(ok)), post = m => parentPort.postMessage(m), SMALL = 400;
+const { sign, land = WIDEST } = workerData, cities = new Map(), shrink = promisify(gzip), stretch = promisify(gunzip), opening = new Map(), breath = () => new Promise(ok => setImmediate(ok)), post = m => parentPort.postMessage(m), SMALL = 400;
 const pack = text => (text.length < SMALL ? { text } : { z: squeeze(text) }), run = c => { Atomics.store(sign, 1, c?.slot ?? 0); }, alive = () => { Atomics.add(sign, 0, 1); };
 console.error = (...a) => post({ t: 'log', text: a.map(q => q?.stack || String(q)).join(' ').slice(0, 1000) }); console.warn = console.error;
 const turns = new Scheduler({ mark: run }), heard = { worst: 0, last: performance.now() };
 
 async function load(m) {
-  const bytes = await stretch(m.gz, { maxOutputLength: 256 << 20 }), mine = f => { run(m); try { return f(); } finally { run(null); } }, o = mine(() => JSON.parse(bytes)), was = o.version, it = Game.loadSteps(o, { max: WIDEST, own: true }); let game;
+  const bytes = await stretch(m.gz, { maxOutputLength: OPENED }), mine = f => { run(m); try { return f(); } finally { run(null); } }, o = mine(() => JSON.parse(bytes)), was = o.version; { const l = o.world?.land, k = l?.worked, w = l?.w | 0, h = l?.h | 0; if (w * h > WIDEST ** 2 && w <= 8192 && h <= 8192 && needs({ land: w * h, area: Array.isArray(k) ? (k[2] - k[0]) * (k[3] - k[1]) : 0, buildings: o.world.buildings?.length | 0 }) > free()) throw Object.assign(new Error(TOO_WIDE), { name: 'SaveError' }); }
+  const it = Game.loadSteps(o, { max: land, own: true }); let game;
   while (!game) { mine(() => { const t = performance.now(); do { const r = it.next(); if (r.done) game = r.value; } while (!game && performance.now() - t < SLICE); }); await breath(); }
-  return mine(() => { const c = new City({ id: m.city, game, meta: m.meta, out: q => post({ ...q, city: m.city }), pack, packLater: async text => (text.length < SMALL ? { text } : { z: await squeezeLater(text) }) }); c.slot = m.slot; cities.set(m.city, c); turns.add(c); const { card, runs } = c.record(); return { card, runs, converted: was < 2 }; });
+  return mine(() => { const c = new City({ id: m.city, game, land, meta: m.meta, out: q => post({ ...q, city: m.city }), pack, packLater: async text => (text.length < SMALL ? { text } : { z: await squeezeLater(text) }) }); c.slot = m.slot; cities.set(m.city, c); turns.add(c); const { card, runs } = c.record(); return { card, runs, converted: was < 2 }; });
 }
 const HOW = {
   /** In turns, like everything else: the cities already in play go on meanwhile. Whatever is said to this one before it is open waits (see hear). */

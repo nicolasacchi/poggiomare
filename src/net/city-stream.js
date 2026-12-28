@@ -8,10 +8,12 @@
 //            s.follow(game)      the same city in another object (Game.widen)          s.digest()          s.dispose()
 //   page     m = new Mirror(city, { emit, max })   m.world  m.state  m.fields  m.apply(message)  m.map(message)  m.adopt(city)  m.digest()
 import { World, building } from '../core/world.js';
+import { unpackSteps, moveSteps, whole as run } from '../core/pack.js';
+import { Told, rowsOf } from './told.js';
 import { frameFor, WIDEST } from '../core/frame.js';
 import { SIZES, SEA_LEVEL } from '../core/constants.js';
 import { createInitialState } from '../core/sim/state.js';
-import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS } from './city-protocol.js';
+import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS, WIDE } from './city-protocol.js';
 
 export class StreamError extends Error { constructor(m) { super('Quadro della città non valido: ' + m); this.name = 'StreamError'; } }
 const bad = m => { throw new StreamError(m); };
@@ -113,16 +115,6 @@ function crop(a, w, corners) {
   const e = corners ? 1 : 0, n = w.size + e, W = w.x1 - w.x0 + e, H = w.y1 - w.y0 + e; if (!w.x0 && !w.y0 && W === n) return a.length === W * H ? a : a.subarray(0, W * H);
   const o = new a.constructor(W * H); for (let y = 0; y < H; y++) { const at = (w.y0 + y) * n + w.x0; o.set(a.subarray(at, at + W), y * W); } return o;
 }
-/** Whether the land part of `a` is still what `old` says; four tiles at a time where the memory allows it. */
-function unchanged(old, a, w, corners) {
-  const e = corners ? 1 : 0, n = w.size + e, W = w.x1 - w.x0 + e, H = w.y1 - w.y0 + e, B = a.BYTES_PER_ELEMENT;
-  if (B < 4 && !((n * B | w.x0 * B | W * B | a.byteOffset | old.byteOffset) & 3)) {
-    const N = n * B >> 2, C = W * B >> 2, p = new Uint32Array(a.buffer, a.byteOffset, N * n), q = new Uint32Array(old.buffer, old.byteOffset, C * H);
-    for (let y = 0, k = 0; y < H; y++) for (let i = (w.y0 + y) * N + (w.x0 * B >> 2), to = i + C; i < to; i++, k++) if (p[i] !== q[k]) return false; return true;
-  }
-  for (let y = 0, k = 0; y < H; y++) for (let i = (w.y0 + y) * n + w.x0, to = i + W; i < to; i++, k++) if (a[i] !== old[k]) return false; return true;
-}
-
 // ------------------------------------------------------------------------------------------------ digest
 const hex = v => (v >>> 0).toString(16).padStart(8, '0');
 function hashText(t, a = 2166136261, b = 5381) { for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return [a, b]; }
@@ -151,26 +143,48 @@ export function readBuilding(b, ox, oy, o) {
   o[0] = b.id; o[1] = b.type; o[2] = b.x - ox; o[3] = b.y - oy; o[4] = b.w; o[5] = b.h; o[6] = b.level; o[7] = b.variant; o[8] = b.built; o[9] = b.builtDay; o[10] = b.abandoned; o[11] = b.powered; o[12] = b.watered; o[13] = b.people;
   o[14] = b.sector; o[15] = b.homes; o[16] = b.site; o[17] = b.fill; o[18] = b.progress; o[19] = b.output; o[20] = b.dir; o[21] = b.pick; o[22] = b.pace; o[23] = b.legacy; return o;
 }
-const sheet = new Array(BUILDING_FIELDS.length), EVENTS = { members: new Set(MEMBER_EVENTS), visitors: new Set(VISITOR_EVENTS) }, MAX_EVENTS = 200;
+const sheet = new Array(BUILDING_FIELDS.length), BAND = 1 << 20 /* tiles looked at in turn on a wide land, besides what the game says it has touched */, EVENTS = { members: new Set(MEMBER_EVENTS), visitors: new Set(VISITOR_EVENTS) }, MAX_EVENTS = 200;
 
 export class CityStream {
   constructor(game, { epoch = newEpoch(), audience = 'members' } = {}) {
-    if (!EVENTS[audience]) throw new Error('unknown audience'); this.audience = audience; this.epoch = epoch; this.past = []; this.rev = 0; this.watched = new Set(); this.events = []; this.dirty = new Set();
+    if (!EVENTS[audience]) throw new Error('unknown audience'); this.audience = audience; this.epoch = epoch; this.past = []; this.rev = 0; this.watched = new Set(); this.events = []; this.dirty = new Set(); this.touched = []; this.turn = { town: 0, land: 0 };
     const open = new Set(audience === 'visitors' ? PUBLIC_BUILDING : BUILDING_FIELDS); this.shown = BUILDING_FIELDS.map(k => open.has(k)); this.follow(game); this.start();
   }
   get visitors() { return this.audience === 'visitors'; }
   /** From now on the city is this object. The places may differ, the names do not. */
   follow(game) {
     this.off?.(); this.game = game; this.relief = this.sweep = true; const pass = EVENTS[this.audience];
-    const off = [game.on('building', e => { if (e?.b) this.dirty.add(e.b.id); }), game.on('terrain', () => { this.relief = true; }), game.on('*', (k, p) => { if (pass.has(k)) { this.events.push([k, this.payload(k, p)]); if (this.events.length > MAX_EVENTS) this.events.shift(); } })];
+    const off = [game.on('building', e => { if (e?.b) this.dirty.add(e.b.id); }), game.on('terrain', r => { this.relief = true; this.touch(r); }), game.on('tiles', r => this.touch(r)), game.on('*', (k, p) => { if (pass.has(k)) { this.events.push([k, this.payload(k, p)]); if (this.events.length > MAX_EVENTS) this.events.shift(); } })];
     this.off = () => { off.forEach(f => f()); this.off = null; };
   }
   dispose() { this.off?.(); }
+  get wide() { return this.land.w * this.land.h > WIDE; }
+  /** What the game has just changed, from places to names. */
+  touch(r) {
+    const w = this.game.world, c = (v, a, b) => Math.max(a, Math.min(b, v)), q = r?.x0 === undefined ? { x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 } : { x0: c(r.x0, w.x0, w.x1), y0: c(r.y0, w.y0, w.y1), x1: c(r.x1 + 1, w.x0, w.x1), y1: c(r.y1 + 1, w.y0, w.y1) };
+    this.touched.push({ x0: q.x0 - w.ox, y0: q.y0 - w.oy, x1: q.x1 - w.ox, y1: q.y1 - w.oy }); if (this.touched.length > 100) this.touched = [this.touched.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }))];
+  }
+  /** The part of the land to look at this time: all of it as long as it is small. On a wide one what has been touched, what has just joined (was: the land before), and a band of the town and one of the country in turn. */
+  part(was) {
+    const l = this.land, all = { x0: l.x0, y0: l.y0, x1: l.x0 + l.w, y1: l.y0 + l.h }, R = this.touched; this.touched = []; if (!this.wide) return [all];
+    if (was) R.push({ ...all, y1: was.y0 }, { ...all, y0: was.y0 + was.h }, { ...all, x1: was.x0 }, { ...all, x0: was.x0 + was.w });
+    const band = (k, b, size) => { const h = b.y1 - b.y0, n = Math.max(8, Math.ceil(size / (b.x1 - b.x0))), y = this.turn[k] >= h ? 0 : this.turn[k]; this.turn[k] = y + n; R.push({ ...b, y0: b.y0 + y, y1: Math.min(b.y1, b.y0 + y + n) }); }; band('town', this.town(), BAND); band('land', all, BAND >> 2); return R;
+  }
+  /** Where the simulation works, in names: nothing else changes by itself. */
+  town() { const { ox, oy } = this.game.world, w = this.game.world, a = this.game.sim?.area || w; return { x0: a.x0 - ox, y0: a.y0 - oy, x1: a.x1 - ox, y1: a.y1 - oy }; }
+  /** Brings what has been said about a layer up to date over `rows`; the changes, or null. */
+  look(k, rows, quiet = false) {
+    const a = this.source(k); if (!a) return null; const w = this.game.world, e = k === 'height' ? 1 : 0, l = this.land, n = w.size + e;
+    return (this.old[k] ??= new Told(a.constructor, blankOf(k))).look(a, w.oy * n + w.ox, n, rows, e ? { x0: l.x0, y0: l.y0, w: l.w + 1 } : l, quiet);
+  }
+  rows(rects, k) { return rowsOf(k === 'height' ? rects.map(r => ({ ...r, x1: r.x1 + 1, y1: r.y1 + 1 })) : rects); }
+  /** The layers of a wide land are read for the first time in slices, when the first picture is written. */
+  *first() { const l = this.land; while (this.unread.length) { const k = this.unread.pop(), H = l.h + (k === 'height' ? 1 : 0), n = Math.max(8, Math.ceil(BAND / l.w)); for (let y = 0; y < H; y += n) { this.look(k, rowsOf([{ x0: l.x0, y0: l.y0 + y, x1: l.x0 + l.w + (k === 'height' ? 1 : 0), y1: l.y0 + Math.min(H, y + n) }]), true); yield; } } }
 
   start() {
-    const w = this.game.world; this.land = landOf(w); this.sea = w.seaLevel; this.old = {}; for (const k of DRAWN) { const a = this.source(k); if (a) this.old[k] = crop(a, w, k === 'height').slice(); }
+    const w = this.game.world; this.land = landOf(w); this.sea = w.seaLevel; this.old = {}; this.unread = [...DRAWN].filter(k => this.source(k)); if (!this.wide) run(this.first());
     this.told = new Map(); for (const b of w.buildings.values()) this.told.set(b.id, this.record(b)); this.said = new Map(); for (const [k, raw] of this.texts()) this.said.set(k, { raw, v: this.named(k, raw) }); this.signs = JSON.stringify(this.signsNow());
-    this.relief = this.sweep = false; this.dirty.clear(); this.events = [];
+    this.relief = this.sweep = false; this.dirty.clear(); this.events = []; this.touched = [];
   }
   source(k) { const g = this.game; return MODERN.has(k) ? g.sim?.modern?.fields?.[k] || null : g.world[k] || null; }
   record(b) { const { ox, oy } = this.game.world; return readBuilding(b, ox, oy, new Array(BUILDING_FIELDS.length)).map((v, i) => (this.shown[i] ? tidy(v) : null)); }
@@ -188,8 +202,9 @@ export class CityStream {
 
   /** What has changed since the last time, or null. live: also what is looked at only every couple of seconds. */
   frame({ live = false } = {}) {
-    const g = this.game, w = g.world, f = {}, land = landOf(w), grew = !sameLand(land, this.land); let some = grew; live ||= this.sweep; if (grew) this.widen(land);
-    const L = {}, look = k => { const a = this.source(k); if (!a) return; const old = (this.old[k] ??= new a.constructor(land.w * land.h)); if (unchanged(old, a, w, k === 'height')) return; L[k] = diffLayer(old, crop(a, w, k === 'height')); some = true; };
+    const g = this.game, w = g.world, f = {}, land = landOf(w), was = this.land, grew = !sameLand(land, was); let some = grew; live ||= this.sweep; if (this.unread.length) run(this.first());
+    if (grew) { if (land.x0 > was.x0 || land.y0 > was.y0 || land.x0 + land.w < was.x0 + was.w || land.y0 + land.h < was.y0 + was.h) throw new Error('the land of a running city can only grow'); this.land = land; this.past.push(this.epoch); if (this.past.length > 40) this.past.shift(); this.epoch = nextEpoch(this.epoch, land); }
+    const L = {}, rects = this.part(grew ? was : null), tiles = this.rows(rects), look = k => { const d = this.look(k, k === 'height' ? this.rows(rects, k) : tiles); if (d) { L[k] = d; some = true; } };
     for (const k of MAP_LAYERS) if (k !== 'height' || live || grew || this.relief) look(k); if (live || grew) for (const k of LIVE_LAYERS) look(k); this.relief = this.sweep = false; for (const k in L) { f.L = L; break; }
 
     const gone = [], come = [], other = [], { shown } = this, check = b => { // compared field by field: a town has thousands of buildings and few change
@@ -207,38 +222,33 @@ export class CityStream {
     const signs = this.signsNow(), t = JSON.stringify(signs); if (t !== this.signs) { this.signs = t; f.signs = signs; some = true; } if (this.events.length) { f.e = this.events; this.events = []; some = true; }
     if (!some) return null; this.rev++; const head = { t: grew ? 'land' : 'f', rev: this.rev, day: g.state.totalDays }; if (grew) Object.assign(head, { epoch: this.epoch, land, grows: !!g.horizon }); return Object.assign(head, f);
   }
-  /** What has been said so far, laid out on the wider land. */
-  widen(land) {
-    const o = this.land, dx = o.x0 - land.x0, dy = o.y0 - land.y0; if (dx < 0 || dy < 0 || dx + o.w > land.w || dy + o.h > land.h) throw new Error('the land of a running city can only grow');
-    for (const k in this.old) { const e = k === 'height' ? 1 : 0, a = this.old[k], b = new a.constructor((land.w + e) * (land.h + e)).fill(blankOf(k)), W = o.w + e; for (let y = 0; y < o.h + e; y++) b.set(a.subarray(y * W, y * W + W), (y + dy) * (land.w + e) + dx); this.old[k] = b; }
-    this.land = land; this.past.push(this.epoch); if (this.past.length > 40) this.past.shift(); this.epoch = nextEpoch(this.epoch, land);
-  }
   /** Whether a page that stopped in this epoch can go on from there: now, or before the land grew. The frames it has missed tell it so. */
   knows(epoch) { return epoch === this.epoch || this.past.includes(epoch); }
   /** Everything said so far, for somebody who arrives now: the frames that follow go on from here. Data maps are asked for with `watch`. */
   whole() {
-    const layers = {}; for (const k of DRAWN) if (this.old[k]) layers[k] = runs(this.old[k]); const state = {}; for (const [k, o] of this.said) state[k] = o.v;
-    return { t: 'city', rev: this.rev, epoch: this.epoch, land: this.land, grows: !!this.game.horizon, sea: this.sea, layers, buildings: this.records(), state, signs: JSON.parse(this.signs) };
+    run(this.first()); const layers = {}; for (const k of DRAWN) if (this.old[k]) { const e = k === 'height' ? 1 : 0; layers[k] = this.wide ? run(this.old[k].pack(this.land, e)) : this.old[k].list(this.land, e); } const state = {}; for (const [k, o] of this.said) state[k] = o.v;
+    return { ...this.head(), layers, buildings: this.records(), state, signs: JSON.parse(this.signs) };
   }
   /** The text of whole(), in slices: a wide land takes a while to write. What is said meanwhile would not fit it: no frame() until it is over. */
   *wholeSteps() {
-    const head = { t: 'city', rev: this.rev, epoch: this.epoch, land: this.land, grows: !!this.game.horizon, sea: this.sea }, { signs } = this, L = [], S = [], B = [];
-    for (const k of DRAWN) if (this.old[k]) { L.push(`"${k}":[${runs(this.old[k]).join(',')}]`); yield; } for (const [k, o] of this.said) { S.push(`${JSON.stringify(k)}:${JSON.stringify(o.v)}`); yield; }
+    yield* this.first(); const head = this.head(), { signs } = this, L = [], S = [], B = [];
+    for (const k of DRAWN) if (this.old[k]) { const e = k === 'height' ? 1 : 0; L.push(this.wide ? `"${k}":"${yield* this.old[k].pack(this.land, e)}"` : `"${k}":[${this.old[k].list(this.land, e).join(',')}]`); yield; } for (const [k, o] of this.said) { S.push(`${JSON.stringify(k)}:${JSON.stringify(o.v)}`); yield; }
     const R = this.records(); yield; for (let k = 0; k < R.length; k += 500) { B.push(JSON.stringify(R.slice(k, k + 500)).slice(1, -1)); yield; }
     return `${JSON.stringify(head).slice(0, -1)},"layers":{${L.join(',')}},"buildings":[${B.join(',')}],"state":{${S.join(',')}},"signs":${signs}}`;
   }
+  head() { const h = this.game.horizon; return { t: 'city', rev: this.rev, epoch: this.epoch, land: this.land, grows: !!h, ...(h ? { most: h.max } : {}), sea: this.sea }; }
   records() { return [...this.told.values()].sort((a, b) => a[0] - b[0]); } // of this stream: to be written out, not kept
 
   watch(layers) {
     const want = new Set(layers.filter(k => DATA_LAYERS.includes(k))); for (const k of this.watched) if (!want.has(k)) { this.watched.delete(k); delete this.old[k]; }
     for (const k of want) if (!this.watched.has(k)) this.open(k);
   }
-  open(k) { const a = this.source(k); this.watched.add(k); this.old[k] = new (a?.constructor || Uint8Array)(this.land.w * this.land.h).fill(blankOf(k)); if (a && sameLand(this.land, landOf(this.game.world))) this.old[k].set(crop(a, this.game.world)); }
-  map(k) { if (!DATA_LAYERS.includes(k)) return null; if (!this.watched.has(k)) this.open(k); return { t: 'm', layer: k, whole: true, d: runs(this.old[k]) }; }
+  open(k) { const a = this.source(k), l = this.land; this.watched.add(k); this.old[k] = new Told(a?.constructor || Uint8Array, blankOf(k)); if (a && sameLand(l, landOf(this.game.world))) this.look(k, rowsOf([{ x0: l.x0, y0: l.y0, x1: l.x0 + l.w, y1: l.y0 + l.h }]), true); }
+  map(k) { if (!DATA_LAYERS.includes(k)) return null; if (!this.watched.has(k)) this.open(k); return { t: 'm', layer: k, whole: true, d: this.wide ? run(this.old[k].pack(this.land)) : this.old[k].list(this.land) }; }
   /** Call it after frame(): the maps count by the land of the last frame. */
-  maps() { const w = this.game.world, out = []; if (!sameLand(this.land, landOf(w))) return out; for (const k of this.watched) { const a = this.source(k); if (a && !unchanged(this.old[k], a, w)) out.push({ t: 'm', layer: k, d: diffLayer(this.old[k], crop(a, w)) }); } return out; }
+  maps() { const w = this.game.world, out = []; if (!sameLand(this.land, landOf(w))) return out; const l = this.land, rows = rowsOf([this.wide ? this.town() : { x0: l.x0, y0: l.y0, x1: l.x0 + l.w, y1: l.y0 + l.h }]); for (const k of this.watched) { const d = this.look(k, rows); if (d) out.push({ t: 'm', layer: k, d }); } return out; }
   /** Of what has been said up to rev. */
-  digest() { const state = {}; for (const [k, o] of this.said) state[k] = o.v; return digestOf({ land: this.land, sea: this.sea, layer: k => this.old[k], records: this.records(), state, signs: JSON.parse(this.signs) }); }
+  digest() { run(this.first()); const state = {}; for (const [k, o] of this.said) state[k] = o.v; return digestOf({ land: this.land, sea: this.sea, layer: k => this.old[k]?.flat(this.land, k === 'height' ? 1 : 0), records: this.records(), state, signs: JSON.parse(this.signs) }); }
 }
 /** The digest of a running game as it is now, for comparing a mirror with the truth and not with what has been said about it. */
 export function digestOfGame(game, audience = 'members') { const s = new CityStream(game, { epoch: 'confronto', audience }); s.dispose(); return s.digest(); }
@@ -254,12 +264,18 @@ export class Mirror {
   /** Starts over from a whole picture, with a new world. */
   replace(m) {
     this.broken = false;
-    const l = m.land; this.land = { ...l }; this.grows = !!m.grows; this.rev = m.rev; this.epoch = m.epoch;
+    const l = m.land; if (m.most) this.max = m.most; this.land = { ...l }; this.grows = !!m.grows; this.rev = m.rev; this.epoch = m.epoch;
     this.world = this.frame(l, this.grows); const w = this.world; w.seaLevel = m.sea; this.fields = Object.fromEntries(MODERN_LAYERS.map(k => [k, new Uint8Array(w.size ** 2)]));
     for (const k of MAP_LAYERS) if (k !== 'own' && !m.layers[k]) bad(`manca ${k}`);
-    for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = this.layer(k); this.lay(a, unrun(m.layers[k], new a.constructor((l.w + e) * (l.h + e))), e); }
+    for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = this.layer(k); this.unpack(m.layers[k], a, e); }
     this.raw = m.state; this.state = {}; this.blank = this.visitor ? quiet(m.state) : null; for (const k of new Set([...Object.keys(m.state), ...Object.keys(this.blank || {})])) this.derive(k);
     for (const r of m.buildings) this.add(r); this.order(); this.setSigns(m.signs); this.about();
+  }
+  /** A whole layer, as numbers or as text, into its place. */
+  unpack(d, a, e) {
+    const w = this.world, W = w.x1 - w.x0 + e, H = w.y1 - w.y0 + e, n = w.size + e; if (typeof d !== 'string') return this.lay(a, unrun(d, new a.constructor(W * H)), e);
+    this.painted ??= new WeakSet(); if (e || a === w.growth || this.painted.has(a)) for (let y = w.y0; y < w.y0 + H; y++) a.fill(0, y * n + w.x0, y * n + w.x0 + W); this.painted.add(a); // the text writes no zeros
+    run(unpackSteps(d, a, n, w.x0, w.y0, W, H, 65535, () => bad('strato fuori misura')));
   }
   /** An empty world with this land in it. */
   frame(l, grows) { const square = l.w === l.h && !l.x0 && !l.y0; return !grows && square ? new World(l.w) : World.framed(frameFor(l.w, l.h, grows ? this.max : 0), l.w, l.h, l.x0, l.y0); }
@@ -336,25 +352,26 @@ export class Mirror {
       const d = Math.min(STRIP, k); if (side === 0) { w.y0 = at -= d; say('land', { side, x0: w.x0, y0: at, x1: w.x1 - 1, y1: at + d - 1 }); } else if (side === 3) { w.x0 = at -= d; say('land', { side, x0: at, y0: w.y0, x1: at + d - 1, y1: w.y1 - 1 }); }
       else if (side === 2) { say('land', { side, x0: w.x0, y0: at, x1: w.x1 - 1, y1: at + d - 1 }); w.y1 = at += d; } else { say('land', { side, x0: at, y0: w.y0, x1: at + d - 1, y1: w.y1 - 1 }); w.x1 = at += d; }
     }
-    return o;
+    w.blank(o); return o;
   }
   /** The same city in a wider frame: a new world, places that change, one event `replaced`. */
   reframe(l, say) {
     const a = this.world, F = this.fields, w = this.world = this.frame(l, true), dx = w.ox - a.ox, dy = w.oy - a.oy, W = a.x1 - a.x0, H = a.y1 - a.y0; w.seaLevel = a.seaLevel; w.nextId = a.nextId; this.fields = {};
     const move = (from, to, e) => { for (let y = 0; y < H + e; y++) { const at = (a.y0 + y) * (a.size + e) + a.x0; to.set(from.subarray(at, at + W + e), (a.y0 + y + dy) * (w.size + e) + a.x0 + dx); } };
-    for (const k of [...DRAWN, 'bld', ...DATA_LAYERS]) if (!MODERN.has(k) && a[k]) move(a[k], this.layer(k), k === 'height' ? 1 : 0); for (const k of MODERN_LAYERS) move(F[k], this.fields[k] = new Uint8Array(w.size ** 2), 0);
-    for (const b of a.buildings.values()) { const q = { ...b, x: b.x + dx, y: b.y + dy }; w.buildings.set(q.id, q); } w.signs = a.signs.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })); for (const k of PLACED) if (k in this.raw) this.derive(k);
+    const some = (from, to) => run(moveSteps(from, a.size, a.x0, a.y0, to, w.size, a.x0 + dx, a.y0 + dy, W, H));
+    for (const k of [...DRAWN, ...DATA_LAYERS]) if (!MODERN.has(k) && a[k]) { if (k === 'height' || k === 'growth') move(a[k], this.layer(k), k === 'height' ? 1 : 0); else some(a[k], this.layer(k)); } for (const k of MODERN_LAYERS) some(F[k], this.fields[k] = new Uint8Array(w.size ** 2));
+    for (const b of a.buildings.values()) { const q = { ...b, x: b.x + dx, y: b.y + dy }; w.buildings.set(q.id, q); this.foot(q, q.id); } w.signs = a.signs.map(q => ({ ...q, x: q.x + dx, y: q.y + dy })); for (const k of PLACED) if (k in this.raw) this.derive(k);
     say('replaced', { why: 'frame', size: w.size }); return { x0: a.x0 + dx, y0: a.y0 + dy, x1: a.x1 + dx, y1: a.y1 + dy };
   }
   /** A data map, whole or changed. */
   map(m) {
-    const a = this.layer(m.layer), w = this.world, W = this.land.w, H = this.land.h; if (!a) bad('mappa sconosciuta'); if (m.whole) this.lay(a, unrun(m.d, new a.constructor(W * H)), 0); else eachChange(m.d, W * H, (i, v) => { a[(w.y0 + ((i / W) | 0)) * w.size + w.x0 + i % W] = v; });
+    const a = this.layer(m.layer), w = this.world, W = this.land.w, H = this.land.h; if (!a) bad('mappa sconosciuta'); if (m.whole) this.unpack(m.d, a, 0); else eachChange(m.d, W * H, (i, v) => { a[(w.y0 + ((i / W) | 0)) * w.size + w.x0 + i % W] = v; });
     this.emit('fields', { layer: m.layer });
   }
   /** Another whole picture of the same city, after an absence: only what differs is touched, so that the drawing and the camera stay. When that is not possible the world is new, and `replaced` says so. */
   adopt(m) {
     const w = this.world, l = m.land, o = this.land, fits = l.x0 <= o.x0 && l.y0 <= o.y0 && l.x0 + l.w >= o.x0 + o.w && l.y0 + l.h >= o.y0 + o.h, inside = l.x0 + w.ox >= 0 && l.y0 + w.oy >= 0 && l.x0 + w.ox + l.w <= w.size && l.y0 + w.oy + l.h <= w.size;
-    if (this.broken || !fits || !inside || m.sea !== w.seaLevel || m.state.size !== this.raw.size || (w.own && !m.layers.own)) { this.replace(m); this.emit('replaced', { why: 'picture', size: this.world.size }); return this; }
+    if (this.broken || !fits || !inside || typeof m.layers.height === 'string' || m.sea !== w.seaLevel || m.state.size !== this.raw.size || (w.own && !m.layers.own)) { this.replace(m); this.emit('replaced', { why: 'picture', size: this.world.size }); return this; }
     for (const k of MAP_LAYERS) if (k !== 'own' && !m.layers[k]) bad(`manca ${k}`);
     const f = { t: sameLand(l, o) ? 'f' : 'land', rev: m.rev, epoch: m.epoch, land: l, grows: m.grows, L: {}, r: [], a: [], c: [], S: {}, signs: m.signs }, box = { size: w.size, x0: l.x0 + w.ox, y0: l.y0 + w.oy, x1: l.x0 + w.ox + l.w, y1: l.y0 + w.oy + l.h };
     for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = k === 'own' && !w.own ? null : this.layer(k), C = a?.constructor || Uint8Array, old = a ? crop(a, box, !!e).slice() : new C(l.w * l.h), q = diffLayer(old, unrun(m.layers[k], new C((l.w + e) * (l.h + e)))); if (q.length) f.L[k] = q; }

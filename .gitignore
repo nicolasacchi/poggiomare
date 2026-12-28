@@ -1,3 +1,6 @@
 node_modules
 dist
 shots
+.env
+deploy/compose.yml
+*.tgz

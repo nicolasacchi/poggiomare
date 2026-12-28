@@ -11,7 +11,7 @@ const clock = () => (typeof performance !== 'undefined' ? performance.now() : Da
 
 export class Horizon {
   /** max: the widest the land may become, in tiles. */
-  constructor(game, { max = WIDEST } = {}) { this.game = game; this.max = max; this.want = 0; this.job = null; this.ready = null; this.unsure = false; this.asked = 0; this.country = new Country(game.world, game.state); this.look(); }
+  constructor(game, { max = WIDEST } = {}) { this.game = game; this.max = max; this.halted = false; /* the host has no memory for more */ this.want = 0; this.job = null; this.ready = null; this.unsure = false; this.asked = 0; this.country = new Country(game.world, game.state); this.look(); }
   get world() { return this.game.world; }
   /** After a command, a building or an undo: marks the sides that want more land. What only removes asks for nothing. */
   built({ cells }) {
@@ -32,7 +32,7 @@ export class Horizon {
   /** Writes down when the land will come, or that none is awaited any more. */
   date() { const s = this.game.state; if (!this.wanted) delete s.land; else s.land ??= { due: s.totalDays + NOTICE }; }
   /** May the land still become wider on that side? */
-  may(side) { const w = this.world; return (side % 2 ? w.w : w.h) + STEP <= this.max; }
+  may(side) { const w = this.world; return !this.halted && (side % 2 ? w.w : w.h) + STEP <= this.max; }
   /** Is there room for it in this frame? */
   room(side) { const w = this.world; return [w.y0, w.size - w.x1, w.size - w.y1, w.x0][side] >= STEP; }
   /** The wanted sides that can be had. */

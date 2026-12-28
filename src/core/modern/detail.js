@@ -80,7 +80,7 @@ export class Detail {
   // --- what people say: always about something the simulation really measured ---------------------
   /** [{cause, value, tone, text}], strongest first. `value` is the figure behind the words. */
   opinions(b, seed = 0, who = null) {
-    const { state: s, world: w } = this.g, M = this.M, st = M.st, i = b.y * w.size + b.x, d = defOf(b.type), home = d.sector === 'R', out = [], a = M.sim.traffic?.access?.[i] ?? -1, jam = a >= 0 ? w.traffic[a] : 0;
+    const { state: s, world: w } = this.g, M = this.M, st = M.st, i = b.y * w.size + b.x, d = defOf(b.type), home = d.sector === 'R', out = [], a = M.sim.traffic?.door?.(i) ?? -1, jam = a >= 0 ? w.traffic[a] : 0;
     const say = (cause, value, weight, tone, ...texts) => { if (weight > .12) out.push({ cause, value: Math.round(value * 100) / 100, weight, tone, text: texts[(this.h(b.id, seed + s.year, cause.length * 17 + texts.length) * texts.length) | 0] }); };
     if (d.power < 0 && !b.powered) say('power', 0, 3, 'bad', 'Siamo al buio: si cucina a lume di candela.', 'Manca la corrente e nessuno sa dire fino a quando.');
     if (!b.watered && d.water < 0) say('water', 0, 1.1, 'bad', 'Dal rubinetto esce solo aria.', 'L\'acqua la portiamo su con le taniche.');

@@ -14,7 +14,7 @@ export function squeeze(text, level = 3) { const z = deflateRawSync(text, { leve
 /** The same beside the thread, for long texts. */
 export const squeezeLater = (text, level = 3) => new Promise((ok, no) => deflateRaw(text, { level, finishFlush: Z.Z_SYNC_FLUSH }, (e, z) => (e ? no(e) : ok(z.subarray(0, z.length - 4)))));
 /** Back to text, for a line that did not offer compression. Throws when it would be longer than max bytes, without opening more than that. */
-export function unsqueeze(z, max = 64 << 20) { return inflateRawSync(Buffer.concat([z, TAIL]), { finishFlush: Z.Z_SYNC_FLUSH, maxOutputLength: max }).toString('utf8'); }
+export function unsqueeze(z, max = 500 << 20) { return inflateRawSync(Buffer.concat([z, TAIL]), { finishFlush: Z.Z_SYNC_FLUSH, maxOutputLength: max }).toString('utf8'); }
 /** The answer to the compressions the other side offers, or null. An offer with a word we do not know, or that wants a smaller window than ours, is passed over as the standard asks. */
 export function deflateAnswer(header) {
   for (const offer of String(header || '').slice(0, 2000).split(',')) {

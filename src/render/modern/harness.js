@@ -1,5 +1,5 @@
 // Developer bench of the contemporary town: /render_modern.html?mode=show|city&year=2035&ev=.6&quality=high (drag pan, right drag orbit, wheel zoom)
-// show = every new building and vehicle on a lawn; city = the demo town with the new buildings in it. Serve it with scripts/render_modern_server.mjs.
+// show = every new building and vehicle on a lawn; city = the demo town with the new buildings in it. Serve it with npm run dev.
 import { View } from '../index.js';
 import { Game } from '../../core/game.js';
 import { buildDemoCity } from '../../core/demo.js';

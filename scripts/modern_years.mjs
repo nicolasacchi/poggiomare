@@ -1,13 +1,11 @@
 // Follows the contemporary city through the years on the demo town: adoption, a day of the grid, rents, carbon, books.
 // usage: node scripts/modern_years.mjs [from=1949] [to=2100] [step=10] [size=small] [plan=none|good]     plan good: builds and decrees what the report suggests
-import { registerModern, attach, isWired } from '../src/core/modern/attach.js';
 import { Game } from '../src/core/game.js';
 import { buildDemoCity, placeNear, wireTo } from '../src/core/scenarios.js';
 import { BUILDINGS } from '../src/core/catalog.js';
-registerModern();
 /** A demo town set in a year, with what a careful council would have built by then. */
 export function town(year, good, size = 'small', seed = 42) {
-  const g = Game.create({ seed, size, year, terrain: {}, sandbox: true }); g.state.settings.disasters = false; buildDemoCity(g); const n = g.world.size, m = attach(g);
+  const g = Game.create({ seed, size, year, terrain: {}, sandbox: true }); g.state.settings.disasters = false; buildDemoCity(g); const n = g.world.size, m = g.sim.modern;
   if (good) {
     const many = size === 'small' ? 1 : 2, list = [['m_exchange', 5], ['m_mast', 8], ['m_charge', 3], ['m_locker', 5], ['m_mobility', 3], ['m_ebus', 2], ['m_battery', 2], ['m_heat', 2], ['m_datacenter', 1], ['m_control', 1], ['m_startup', 1], ['m_vertical', 1], ['m_logistics', 1], ['pp_offshore', 2], ['m_hydrogen', 1], ['m_capture', 1]];
     let k = 0; for (const [t, c] of list) if (BUILDINGS[t].year <= year) for (let q = 0; q < c * many; q++) { const a = k++ * 2.4, r = n * .06 + n * .22 * Math.sqrt((q + .5) / (c * many)), at = placeNear(g, t, Math.round(n / 2 + Math.cos(a) * r), Math.round(n / 2 + Math.sin(a) * r), n, { access: false }); if (at) wireTo(g, at, 40); }

@@ -1,5 +1,6 @@
-# Example: the game behind Traefik and Authelia. Change the host name, and put the secret in a file named .env beside this one:
+# Example: the game behind Traefik and Authelia. docs/SERVER.md has every step. Copy it to compose.yml, change the host name in both places, and put the secret in a file named .env beside it:
 #   REGION_PROXY_SECRET=...   made with: openssl rand -hex 32
+name: poggiomare
 services:
   poggiomare:
     image: poggiomare:latest
@@ -16,7 +17,9 @@ services:
       REGION_AUTH: proxy
       REGION_ORIGIN: https://gioco.example.org
       REGION_PROXY_SECRET: ${REGION_PROXY_SECRET:?manca il segreto}
+      # CITY_LAND: "2048"   how wide the land of a city may become, 1024 if missing; docs/SERVER.md says what it costs
       # AGENT_PORT opens the door for programs. It is entered with a key, not with the login: leave it out here, and never route it through the proxy
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
     volumes: [poggiomare:/data]
     networks: [proxy] # no published port: only the proxy reaches it
     labels:

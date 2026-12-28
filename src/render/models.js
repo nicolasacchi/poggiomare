@@ -23,4 +23,3 @@ export function buildModel(type, level = 1, variant = 0, era = 2, lod = 0, still
   if (still) stillParts(b, type);
   const q = b.geometry(); if (r) q.userData.dice = r(); return q; // the next roll tells whether two levels of detail made the same choices
 }
-export const hasModel = t => !!SPECIAL[t] || !!growMatch(t);

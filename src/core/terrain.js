@@ -55,7 +55,6 @@ export function classify(nw, ne, se, sw) {
   else if (nw === sw && ne === se) { o.kind = 'slope'; o.axis = 0; o.rise = ne > nw ? 1 : -1; }
   return o;
 }
-export function tileShape(world, x, y) { return classify(...world.corners(x, y)); }
 
 /** True when the land tile touches the open sea (4-neighbourhood of a w×h footprint). */
 export function touchesSea(get, n, x, y, w = 1, h = 1) {
@@ -250,9 +249,9 @@ export function enforceSlopes(height, n) {
     height[c] = v;
   }
 }
-export function slopesValid(world) {
+export function slopesValid(world, y0 = world.y0, y1 = world.y1) {
   const n = world.size, s = n + 1, h = world.height;
-  for (let y = world.y0; y <= world.y1; y++) for (let x = world.x0; x <= world.x1; x++) {
+  for (let y = y0; y <= y1; y++) for (let x = world.x0; x <= world.x1; x++) {
     const c = y * s + x;
     if (h[c] > MAX_HEIGHT || (x < world.x1 && Math.abs(h[c] - h[c + 1]) > 1) || (y < world.y1 && Math.abs(h[c] - h[c + s]) > 1)) return false;
   }

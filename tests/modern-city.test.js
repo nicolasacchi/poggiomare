@@ -1,11 +1,10 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { town, holes, wired } from './modern-town.js';
+import { town, holes } from './modern-town.js';
 import { MODERN_IDS } from '../src/core/modern/definitions.js';
 import { createModernState, FIELDS } from '../src/core/modern/index.js';
 import { startOutage } from '../src/core/modern/digital.js';
 import { homeIncome, rentFor } from '../src/core/modern/society.js';
 import { Game } from '../src/core/game.js';
-import { attach } from '../src/core/modern/attach.js';
 
 const YEARS = [1949, 1975, 2000, 2015, 2030, 2050, 2075, 2100], NET = ['m_exchange', 'm_exchange', 'm_exchange', 'm_mast', 'm_mast'];
 describe('dal 1949 al 2100', () => {
@@ -42,11 +41,11 @@ describe('guasti e intrusioni', () => {
 });
 describe('salvataggi', () => {
   let g, twin, old, broken, before; beforeAll(() => {
-    g = town(2032, { build: NET }); g.runDays(47); const data = JSON.parse(JSON.stringify(g.save())); before = JSON.stringify(g.state.modern); twin = Game.load(JSON.parse(JSON.stringify(data))); attach(twin); g.runDays(0);
-    const o = JSON.parse(JSON.stringify(data)); delete o.state.modern; old = Game.load(o); attach(old); const b = JSON.parse(JSON.stringify(data)); b.state.modern = { version: 9, evShare: 'x', grid: { hours: 'no', load: { R: 1e9 } }, housing: null, mem: { ease: -4, rng: {} }, reasons: [1, null], history: { ev: ['a'] }, digital: { outage: 1e7 } }; broken = Game.load(b); attach(broken); broken.runDays(40);
+    g = town(2032, { build: NET }); g.runDays(47); const data = JSON.parse(JSON.stringify(g.save())); before = JSON.stringify(g.state.modern); twin = Game.load(JSON.parse(JSON.stringify(data))); g.runDays(0);
+    const o = JSON.parse(JSON.stringify(data)); delete o.state.modern; old = Game.load(o); const b = JSON.parse(JSON.stringify(data)); b.state.modern = { version: 9, evShare: 'x', grid: { hours: 'no', load: { R: 1e9 } }, housing: null, mem: { ease: -4, rng: {} }, reasons: [1, null], history: { ev: ['a'] }, digital: { outage: 1e7 } }; broken = Game.load(b); broken.runDays(40);
   }, 120000);
   it('riporta lo stato identico', () => { expect(JSON.stringify(twin.state.modern)).toBe(before); });
-  it('continua come l\'originale dopo il caricamento', () => { g.runDays(60); twin.runDays(60); expect(JSON.stringify(twin.state.modern)).toBe(JSON.stringify(g.state.modern)); if (wired) expect(twin.state.funds).toBe(g.state.funds); });
+  it('continua come l\'originale dopo il caricamento', () => { g.runDays(60); twin.runDays(60); expect(JSON.stringify(twin.state.modern)).toBe(JSON.stringify(g.state.modern)); expect(twin.state.funds).toBe(g.state.funds); });
   it('dà a una città vecchia un inizio graduale', () => { const m = old.state.modern; expect(m.version).toBe(1); expect(m.mem.ease).toBeLessThan(.05); expect(m.evShare).toBeGreaterThan(0); expect(holes(m)).toEqual([]); });
   it('ripara un salvataggio rovinato', () => { const m = broken.state.modern; expect(holes(m)).toEqual([]); expect(m.evShare).toBeLessThanOrEqual(1); expect(m.grid.hours).toHaveLength(24); expect(m.grid.load.R).toBeLessThanOrEqual(6); expect(m.digital.outage).toBeLessThanOrEqual(60); });
   it('ha la forma del contratto', () => { const s = createModernState(3); expect(Object.keys(s)).toEqual(expect.arrayContaining(['version', 'evShare', 'ebusShare', 'chargeCover', 'fibreCover', 'mobileCover', 'remote', 'autoShare', 'parcels', 'roofSolar', 'heatPumps', 'grid', 'carbon', 'housing', 'digital', 'heatwave'])); for (const k of FIELDS) expect(g.sim.modern.fields[k]).toBeInstanceOf(Uint8Array); });

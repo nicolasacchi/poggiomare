@@ -1,4 +1,5 @@
 // Commands that only observe. Figures are rounded, lists are paged, texts are Italian; nothing here changes the city.
+import { eachSet } from '../core/scan.js';
 import { TOOLS, BUILDINGS, ORDINANCES, DISASTERS, OVERLAYS, buildingDef, GROW } from '../core/catalog.js';
 import { INDUSTRY_SECTORS, ERAS, DIFFICULTY, SIZES, NEUTRAL_TAX, MAX_TAX, ZONE, ZONE_SECTOR, NET } from '../core/constants.js';
 import { ADVISORS, councilReport } from '../core/advisors.js';
@@ -37,7 +38,7 @@ export function changesSince(game, cursor, limit = 40) {
 const line = ({ seq, kind, date, text, actor, x, y, cost, id, tone }) => { const o = { seq, kind, date, text }; if (actor) o.actor = actor; if (x !== undefined) { o.x = x; o.y = y; } if (cost) o.cost = cost; if (id !== undefined) o.id = id; if (tone && tone !== 'neutral') o.tone = tone; return o; };
 
 function statusOf({ game, s, w, guard, room }) {
-  const f = figures(game), P = s.power, J = journalOf(game), free = { R: 0, C: 0, I: 0 }; for (let i = 0; i < w.zone.length; i++) { const z = w.zone[i]; if (z && z < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE)) free[ZONE_SECTOR[z]]++; }
+  const f = figures(game), P = s.power, J = journalOf(game), free = { R: 0, C: 0, I: 0 }; eachSet(w, w.zone, (i, z) => { if (z < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE)) free[ZONE_SECTOR[z]]++; });
   const p = room.problems?.() || problemsOf(game, { limit: 5, fixes: false }), T = s.transport || {};
   return {
     city: s.name, mayor: s.mayor, date: dateOf(s), size: w.first, land: spanOf(w), growing: !!game.horizon && !game.boundedWhy(), speed: s.speed, difficulty: DIFFICULTY[s.difficulty]?.label || s.difficulty, ...(s.sandbox ? { sandbox: true } : {}), ...(s.editor ? { editor: true } : {}), ...(s.over ? { over: true } : {}), ...(s.commissioner ? { commissioner: true } : {}),

@@ -52,7 +52,14 @@ I contratti già firmati con il vicino inventato durano fino alla scadenza anche
 
 ## Il libro mastro
 Ogni città ha un libro: righe numerate `n` con il totale progressivo `sum`. Ci finiscono doni, penali, quote delle opere, rimborsi e squadre di soccorso. Il salvataggio di una città ricorda, per ogni libro, `n` e `sum` a cui è arrivato; una riga vale il suo `sum` meno quello già conosciuto. Per questo una riga ripetuta, in ritardo o ritrovata da un salvataggio più vecchio conta una volta sola, e le righe vecchie si possono riassumere nel loro totale.
-Vale sempre: somma dei libri + quote versate nelle opere = 0. Il server lo controlla all'avvio.
+Vale sempre: somma dei libri + quote versate nelle opere + denaro uscito dal golfo (`closed`) = 0. Il server lo controlla all'avvio.
+
+**Una città dona solo quello che ha guadagnato nel golfo.** Senza questa regola il denaro si potrebbe raddoppiare: si dona la cassa, si esce, si rientra con una copia della stessa città (o con una appena fondata) e si dona di nuovo. Vale per tutte le città, non solo per le copie: così non serve riconoscerle.
+- Per i primi **sei mesi del suo calendario** una città non dona e non versa nelle opere comuni (`too_new`). Può ricevere, commerciare e mandare squadre.
+- Poi può dare al massimo la somma dei saldi mensili chiusi da quando è entrata, più quello che ha ricevuto dagli altri, meno quello che ha già dato (`not_earned`).
+- Il conto riparte da zero a ogni ingresso. Lo tiene la città (`state.region.stay`) e arriva con la fotografia; il golfo lo confronta con il libro (`entry`: il totale al momento dell'ingresso).
+- Una penale si paga tutta, ma chi la riceve ne prende solo la parte che l'altra città avrebbe potuto donare; il resto esce dal golfo e va in `closed`.
+- `NEWCOMER` in `protocol.js` ha i due numeri. `viewFor` dice a ogni sindaco soltanto i conti delle sue città, in `give: {max, wait}`.
 
 - **Il processo muore**: il golfo sul disco è più avanti della città, mai il contrario. Alla riapertura la città legge le righe che le mancano.
 - **Si riapre una versione vecchia**: una città che vive nel golfo resta com'è, e la versione diventa una copia a parte, fuori dal golfo. Se la città ha già lasciato il golfo, la versione vecchia torna al suo posto e salda subito le righe che non conosceva.
@@ -61,7 +68,7 @@ Vale sempre: somma dei libri + quote versate nelle opere = 0. Il server lo contr
 Casi che restano scoperti:
 - il golfo ricorda i libri delle ultime 48 città uscite, e il file di un golfo chiuso si toglie quando tutte hanno letto: dopo, una versione più vecchia dell'uscita non può più saldare;
 - una penale può mandare in rosso una cassa che nel frattempo si è svuotata;
-- chi lascia il golfo con la città e vi entra con una sua copia porta con sé il denaro di quella copia: per questo le copie hanno il segno «portata da fuori»;
+- le rate dei contratti non hanno il limite dei doni: si pagano merci vere, a un prezzo con un tetto, ma due città dello stesso sindaco possono comunque spostare così un po' di denaro;
 - se il golfo non risponde entro 20 secondi il comando lo dice (`waiting`): l'effetto può ancora arrivare, e si vede con `region`.
 
 ## Sicurezza

@@ -5,6 +5,8 @@ export class Grid {
   constructor(world, side) { this.world = world; this.side = side; this.nc = Math.ceil(world.size / side); }
   /** Pieces that touch a rectangle (x1, y1 excluded), or all those with known land. */
   known(b = this.world) { const w = this.world, L = [], f = v => v / this.side | 0, x0 = Math.max(b.x0, w.x0), y0 = Math.max(b.y0, w.y0), x1 = Math.min(b.x1, w.x1), y1 = Math.min(b.y1, w.y1); if (x0 < x1 && y0 < y1) for (let y = f(y0); y <= f(y1 - 1); y++) for (let x = f(x0); x <= f(x1 - 1); x++) L.push(y * this.nc + x); return L; }
+  /** Pieces that touch a rectangle, wherever the borders are now. */
+  under(b) { const L = [], f = v => v / this.side | 0; for (let y = f(b.y0); y <= f(b.y1 - 1); y++) for (let x = f(b.x0); x <= f(b.x1 - 1); x++) L.push(y * this.nc + x); return L; }
   /** The known land of one piece. */
   rect(c) { const w = this.world, s = this.side, x = c % this.nc * s, y = (c / this.nc | 0) * s; return { x0: Math.max(w.x0, x), y0: Math.max(w.y0, y), x1: Math.min(w.x1, x + s), y1: Math.min(w.y1, y + s) }; }
 }
@@ -21,6 +23,8 @@ export class Queue {
   park(c) { this.far.add(c); this.dirty.delete(c); this.held.delete(c); this.wait.get(c)?.drop?.(); this.wait.delete(c); if (this.at !== c) this.drop?.(c); }
   /** The eye has moved: what has come near is drawn, what is well out of the window goes. */
   look(eye) { this.eye = { x: eye.x, z: eye.z }; for (const c of [...this.far]) if (!this.hides(c)) this.add(c); for (const c of this.grid.known()) if (c !== this.at && !this.far.has(c) && this.hides(c, this.grid.side)) this.park(c); }
+  /** The window of a very wide land has moved (window.js) from these borders: pieces that are out of it go. */
+  trim(was) { const now = new Set(this.grid.known()); if (this.at >= 0 && !now.has(this.at)) this.finish(); for (const c of this.grid.under(was)) if (!now.has(c)) { this.park(c); this.far.delete(c); } }
   get busy() { return this.dirty.size > 0 || !!this.work; }
   /** What a hand has done comes first, then what is nearest to the eye. */
   pick(eye) {

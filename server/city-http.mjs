@@ -2,7 +2,7 @@
 import { fileSlug } from './names.mjs';
 import { Refused, NOBODY } from './cities.mjs';
 
-const JSON_BODY = 16384, IMPORT_BODY = 20 << 20;
+const JSON_BODY = 16384, IMPORT_BODY = 20 << 20, WIDE_BODY = 96 << 20; // the second where the land may be wider than 2048
 /** The body, or a refusal; nothing is kept beyond the ceiling. */
 function body(req, most, within = 60000) {
   return new Promise((ok, bad) => {
@@ -22,7 +22,7 @@ export async function cityHttp(cities, req, res, path, who, { reply, same, heade
       res.writeHead(200, { ...headers, 'content-type': 'application/json; charset=utf-8', 'content-encoding': 'gzip', 'content-length': gz.length, 'content-disposition': `attachment; filename="${fileSlug(card.name)}-${Number(card.year) || 0}.json"` }); res.end(req.method === 'HEAD' ? undefined : gz); return true;
     }
     if (req.method !== 'POST') throw new Refused('method', 'Usa POST', 405); if (!same) throw new Refused('origin', 'Pagina non ammessa', 403); const type = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
-    if (id === 'import' && action === undefined) { if (type !== 'application/gzip') throw new Refused('type', 'Serve content-type: application/gzip', 415); const gz = await body(req, IMPORT_BODY); reply(200, await cities.bring(who, gz)); return true; }
+    if (id === 'import' && action === undefined) { if (type !== 'application/gzip') throw new Refused('type', 'Serve content-type: application/gzip', 415); const gz = await body(req, cities.land > 2048 ? WIDE_BODY : IMPORT_BODY); reply(200, await cities.bring(who, gz)); return true; }
     if (type !== 'application/json') throw new Refused('type', 'Serve content-type: application/json', 415); let m; try { m = JSON.parse((await body(req, JSON_BODY, 15000)).toString('utf8') || '{}'); } catch (e) { throw e instanceof Refused ? e : new Refused('form', 'Richiesta non valida', 400); } if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Refused('form', 'Richiesta non valida', 400);
     if (id === undefined) reply(200, await cities.found(who, m)); else if (action === undefined) throw NOBODY(); else reply(200, await cities.act(id, action, who, m)); return true;
   } catch (e) { if (!(e instanceof Refused)) throw e; no(e); return true; }

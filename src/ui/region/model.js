@@ -1,5 +1,5 @@
 // What the window of the gulf says, worked out from the view of the region: no DOM and no network, so that every sentence can be tried on its own.
-import { SIDES, GOODS, TRADE, LIMITS, cityOf, neighboursOf, sideOf, lotAt, linkState, spareOf, needOf, monthsLeft, cancelFee, delivery, workPhase, WORKS, BREACH, BREACH_MONTHS } from '../../net/protocol.js';
+import { SIDES, GOODS, TRADE, LIMITS, cityOf, neighboursOf, sideOf, lotAt, NEWCOMER, linkState, spareOf, needOf, monthsLeft, cancelFee, delivery, workPhase, WORKS, BREACH, BREACH_MONTHS } from '../../net/protocol.js';
 const nf = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }), n = v => nf.format(Math.round(v || 0)), ƒ = v => `ƒ\u00a0${n(v)}`;
 export const SIDE_IN = { N: 'a nord', E: 'a est', S: 'a sud', W: 'a ovest' }, WAY_NAME = { road: 'Strada', rail: 'Ferrovia', wire: 'Linea elettrica', pipe: 'Acquedotto' };
 export const GOOD = { power: { name: 'Energia', of: 'di energia', unit: 'MW' }, water: { name: 'Acqua', of: 'd’acqua', unit: 'unità' }, waste: { name: 'Rifiuti', of: 'di rifiuti', unit: 't al mese' } };
@@ -73,6 +73,12 @@ export function quote(view, me, other, kind, dir) {
   const amount = Math.max(T.min, Math.min(max, Math.round(max * 0.6))); return { ok: true, min: T.min, max, amount, unit: Math.round(T.top * 0.7 * 100) / 100, top: T.top, months: 120 };
 }
 
+/** Why a city cannot give more than this, in the gulf: { max, text }. give: what the server says of a city of ours, missing for who only holds a seat in it; purse: what is in the till. */
+export function giving(give, purse) {
+  if (!give) return { max: purse, text: '' }; if (give.wait) return { max: 0, text: `Una città può mandare denaro dopo ${NEWCOMER.months} mesi nel golfo: a questa ${give.wait === 1 ? 'manca un mese' : `mancano ${give.wait} mesi`} del suo calendario.` };
+  if (purse < 1) return { max: 0, text: 'In cassa non c’è niente da dare.' }; if (give.max < 1) return { max: 0, text: 'Una città può dare solo quello che ha guadagnato da quando è nel golfo, e finora i suoi conti non hanno lasciato niente. Riprova dopo qualche mese in attivo.' };
+  return { max: Math.min(purse, Math.floor(give.max)), text: give.max < purse ? `Puoi dare fino a ${ƒ(give.max)}: quello che la città ha guadagnato da quando è nel golfo.` : '' };
+}
 /** Sums a slider stops at: round ones, plus the one it starts from and the most that can be given, so that what is read is what is sent. */
 export function stops(max, start) { const step = max > 2000 ? 100 : max > 200 ? 10 : 1, s = new Set([Math.max(1, Math.min(start, max)), max]); for (let v = step; v < max; v += step) s.add(v); return [...s].sort((a, b) => a - b); }
 
@@ -106,7 +112,7 @@ export function eventNote(view, e, me) {
     case 'offer_declined': return my(e.from) && !my(e.to) ? { slot: 'gulf-offer', tone: 'warn', text: `${name(e.to)} ha detto di no alla tua proposta: ${good}.` } : null;
     case 'contract_started': { const k = view.contracts.find(q => q.id === e.contract), other = my(e.seller) ? e.buyer : e.seller; return k && my(k.by) && !my(other) ? { slot: 'gulf-offer', tone: 'good', text: `${name(other)} ha accettato: contratto in vigore (${good}).`, go: { tab: 'deals' } } : null; }
     case 'contract_failing': return my(e.city) ? { slot: 'gulf-deal', tone: 'warn', text: `${name(e.city)} non rispetta il contratto con ${name(e.city === e.seller ? e.buyer : e.seller)}: ${good}.`, go: { tab: 'deals' } } : null;
-    case 'contract_ended': { if (!my(e.seller) && !my(e.buyer)) return null; const other = my(e.seller) ? e.buyer : e.seller; return my(e.by) && e.reason === 'cancel' ? null : { slot: 'gulf-deal', tone: e.reason === 'term' ? 'info' : 'warn', text: { term: `Il contratto con ${name(other)} è arrivato alla fine (${good}).`, cancel: `${name(e.by)} ha disdetto il contratto (${good}) e paga ${ƒ(e.fee)}.`, breach: `Il contratto con ${name(other)} è caduto (${good}): ${my(e.by) ? 'non lo abbiamo rispettato' : 'non lo hanno rispettato'}.`, left: `${name(e.by)} ha lasciato il golfo: il contratto finisce qui.`, closed: 'Il golfo si chiude: il contratto finisce qui.' }[e.reason] || 'Un contratto è finito.', go: { tab: 'deals' } }; }
+    case 'contract_ended': { if (!my(e.seller) && !my(e.buyer)) return null; const other = my(e.seller) ? e.buyer : e.seller; return my(e.by) && e.reason === 'cancel' ? null : { slot: 'gulf-deal', tone: e.reason === 'term' ? 'info' : 'warn', text: { term: `Il contratto con ${name(other)} è arrivato alla fine (${good}).`, cancel: `${name(e.by)} ha disdetto il contratto (${good}) ${e.got ? `e paga ${ƒ(e.got)}` : 'e non può ancora pagare la penale: è appena arrivata'}.`, breach: `Il contratto con ${name(other)} è caduto (${good}): ${my(e.by) ? 'non lo abbiamo rispettato' : 'non lo hanno rispettato'}.`, left: `${name(e.by)} ha lasciato il golfo: il contratto finisce qui.`, closed: 'Il golfo si chiude: il contratto finisce qui.' }[e.reason] || 'Un contratto è finito.', go: { tab: 'deals' } }; }
     case 'gift': return my(e.to) && e.to !== me && !my(e.from) ? { slot: 'gulf-gift', tone: 'good', text: `${name(e.from)} manda ${ƒ(e.amount)} a ${name(e.to)}.` } : null;
     case 'emergency': return my(e.city) ? null : { slot: 'gulf-aid', tone: 'warn', text: `Emergenza a ${name(e.city)}. Puoi mandare una squadra.`, go: { lot: e.city }, action: 'Aiuta', bell: true };
     case 'work_started': return my(e.city) ? null : { slot: 'gulf-work', tone: 'info', text: `${name(e.city)} propone un’opera comune: ${WORKS[e.work_kind]?.name}.`, go: { tab: 'works' } };

@@ -11,7 +11,8 @@ import { QUALITY, LEVELS } from './honours.js';
 import { createInitialState } from './sim/index.js';
 import { METRICS } from './scenarios.js';
 import { cleanRegionState, cleanDeal } from './region.js';
-import { frameFor } from './frame.js';
+import { frameFor, WIDEST, UTMOST } from './frame.js';
+import { packSteps, unpackSteps, moveSteps } from './pack.js';
 
 export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 3; // 3: land that has grown. A town on its first land is still written as 2, byte for byte.
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
@@ -115,9 +116,13 @@ function tidy(s, fresh) {
   return s;
 }
 
-/** The rectangle w x h at (x0, y0) of an array with rows of `row`. */
-const crop = (a, row, x0, y0, w, h) => { if (!x0 && !y0 && w === row && a.length === w * h) return a; const o = new a.constructor(w * h); for (let y = 0; y < h; y++) o.set(a.subarray((y0 + y) * row + x0, (y0 + y) * row + x0 + w), y * w); return o; };
-const paste = (o, a, row, x0, y0, w, h) => { for (let y = 0; y < h; y++) a.set(o.subarray(y * w, y * w + w), (y0 + y) * row + x0); };
+/** What the 8x8 districts remember is mostly the same number: beyond the usual width it is written as runs, [count, value, ...] inside { runs, n }. */
+const DISTRICTS = [['cj', 0], ['cl', 0], ['work', 1], ['trip', .65], ['ship', .5]], holder = (t, k) => (k === 'cj' || k === 'cl' ? t : t.mem);
+const rolled = l => { if (!Array.isArray(l)) return l; const runs = []; for (let i = 0; i < l.length;) { let j = i + 1; while (j < l.length && l[j] === l[i]) j++; runs.push(j - i, l[i]); i = j; } return { n: l.length, runs }; };
+function unrolled(q, most) {
+  if (q === null || q === undefined || Array.isArray(q)) return q; const { n, runs } = q; if (!Number.isInteger(n) || n < 0 || n > most || !Array.isArray(runs) || runs.length % 2) bad('dati della simulazione');
+  const l = new Array(n); let i = 0; for (let k = 0; k < runs.length; k += 2) { const c = runs[k], v = runs[k + 1]; if (!Number.isInteger(c) || c < 1 || i + c > n || !Number.isFinite(v)) bad('dati della simulazione'); l.fill(v, i, i += c); } if (i !== n) bad('dati della simulazione'); return l;
+}
 /**
  * The only place that knows everything in a save which names a tile. d: shift of the coordinates; index(i): new number of a tile.
  * parts: [columns, first column, first row] of the traffic districts before and after.
@@ -131,31 +136,33 @@ function* rename(o, dx, dy, index, parts) {
   const t = o.sim?.traffic; if (!t) return o; yield;
   for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) if (Array.isArray(t[k])) { for (let i = 0; i < t[k].length; i += 2) t[k][i] = index(t[k][i]); yield; }
   const [a, ax, ay, b, bx, by, w, h] = parts, part = (l, v) => { if (!Array.isArray(l)) return l; const r = new Array(b * b).fill(v); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = l[(ay + y) * a + ax + x]; if (q !== undefined) r[(by + y) * b + bx + x] = q; } return r; };
-  t.cj = part(t.cj, 0); t.cl = part(t.cl, 0); if (t.mem) { t.mem.work = part(t.mem.work, 1); t.mem.trip = part(t.mem.trip, .65); t.mem.ship = part(t.mem.ship, .5); }
+  for (const [k, v] of DISTRICTS) { const at = holder(t, k); yield; if (at) at[k] = part(at[k], v); }
   return o;
 }
 export function saveGame(game) { const it = saveSteps(game); for (;;) { const r = it.next(); if (r.done) return r.value; } }
 /** The same save made in slices of a few milliseconds, for a server that has other towns to look after. The town must not change between the first slice and the last. */
-export function* saveSteps(game) {
+export function* saveSteps(game, { live = false } = {}) { // live: for a change of frame. The layers are the arrays themselves (world.from), to be read before the town goes on: nothing is written out and read again
   const { world: w, state: s } = game, layers = {};
   // must come first: the simulation completes the running day before describing itself
   const raw = game.sim.serializeSteps ? yield* game.sim.serializeSteps() : game.sim.serialize?.() ?? null; yield; const sim = yield* plainSteps(raw, 0, dataOf(w.tiles)); yield;
   const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
-  for (const k of STORED) { layers[k] = encodeArray(crop(w[k], n, x0, y0, W, H)); yield; } if (w.grown && w.own) layers.own = encodeArray(crop(w.own, n, x0, y0, W, H));
+  if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
   const buildings = []; for (const b of w.buildings.values()) { buildings.push(plain(b)); if (buildings.length % 1000 === 0) yield; }
   const out = {
     format: SAVE_FORMAT, version: w.grown ? 3 : 2,
     meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.first, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty, ...(w.grown ? { land: [W, H] } : {}) },
-    world: { size: w.first, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null, hills: w.hills } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(crop(w.height, n + 1, x0, y0, W + 1, H + 1)), layers, buildings, signs: w.signs.map(q => ({ ...q })) },
+    world: { size: w.first, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null, hills: w.hills } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height, layers, buildings, signs: w.signs.map(q => ({ ...q })) },
     state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
   };
-  if (n === W && n === H && !w.ox && !w.oy) return out; yield;
+  if (live) out.world.from = w; if (n === W && n === H && !w.ox && !w.oy) return out; yield;
   const m = Math.ceil(n / 8), side = Math.max(W, H);
-  return yield* rename(out, -w.ox, -w.oy, i => ((i / n | 0) - y0) * W + i % n - x0, [m, x0 >> 3, y0 >> 3, Math.ceil(side / 8), 0, 0, Math.ceil(W / 8), Math.ceil(H / 8)]);
+  yield* rename(out, -w.ox, -w.oy, i => ((i / n | 0) - y0) * W + i % n - x0, [m, x0 >> 3, y0 >> 3, Math.ceil(side / 8), 0, 0, Math.ceil(W / 8), Math.ceil(H / 8)]);
+  if (side > WIDEST && !live && out.sim?.traffic) for (const [k] of DISTRICTS) { const t = holder(out.sim.traffic, k); if (t) t[k] = rolled(t[k]); yield; } return out;
 }
 
 /** JSON.stringify(save) in slices, for a town of millions; the value returned is the very same text. */
 export function* textSteps(v, depth = 3) {
+  if (typeof v === 'string' && v.length > 1 << 22) { const out = []; let k = 0; while (k < v.length) { let e = Math.min(v.length, k + (1 << 21)); if (e < v.length && (v.charCodeAt(e - 1) & 0xfc00) === 0xd800) e++; out.push(JSON.stringify(v.slice(k, e)).slice(1, -1)); k = e; yield; } return `"${out.join('')}"`; }
   if (Array.isArray(v) && v.length > 2000) { const out = []; for (let k = 0; k < v.length; k += 1000) { out.push(JSON.stringify(v.slice(k, k + 1000)).slice(1, -1)); yield; } return `[${out.join(',')}]`; }
   if (!depth || !v || typeof v !== 'object' || Array.isArray(v)) return JSON.stringify(v); const out = [];
   for (const k in v) { const t = yield* textSteps(v[k], depth - 1); if (t !== undefined) out.push(`${JSON.stringify(k)}:${t}`); if (t?.length > 20000) yield; } return `{${out.join(',')}}`;
@@ -175,30 +182,33 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
   if (!Number.isInteger(src.seaLevel) || src.seaLevel < 0 || src.seaLevel > 12) bad('livello del mare');
   const grown = obj.version >= 3; if (grown && (!src.land || typeof src.land !== 'object')) bad('dimensione della mappa');
   const land = grown ? src.land : { x: 0, y: 0, w: src.size, h: src.size }, W = land.w, H = land.h, big = Math.max(W, H);
-  if (![land.x, land.y, W, H].every(Number.isInteger) || W < src.size || H < src.size || big > 1024 || land.x > 0 || land.y > 0 || land.x + W < src.size || land.y + H < src.size || (land.x | land.y | W | H) & 7) bad('dimensione della mappa');
+  if (![land.x, land.y, W, H].every(Number.isInteger) || W < src.size || H < src.size || big > UTMOST || land.x > 0 || land.y > 0 || land.x + W < src.size || land.y + H < src.size || (land.x | land.y | W | H) & 7) bad('dimensione della mappa');
   if (max && !frame && !obj.state?.editor) frame = frameFor(W, H, max);
   if (grown && !(typeof land.hills === 'number' && land.hills >= 0 && land.hills <= 1)) bad('colline');
+  if (big > WIDEST && obj.sim?.traffic) { const q = obj.sim, t = q.traffic = { ...q.traffic, mem: { ...q.traffic.mem } }, most = Math.ceil(big / 8) ** 2; for (const [k] of DISTRICTS) { holder(t, k)[k] = unrolled(holder(t, k)[k], most); yield; } }
   if (grown) frame = Math.max(frame, big); if (frame && frame < big) frame = big;
   const w = frame > big || grown ? World.framed(frame, W, H, land.x, land.y, want) : new World(src.size), n = w.size, dx = w.ox, dy = w.oy; w.seaLevel = src.seaLevel; w.grown = grown; w.first = src.size; if (grown) w.hills = land.hills;
   if (dx || dy || n !== W || n !== H) { // from the names of the save to the places of this frame
     const m = Math.ceil(n / 8), index = i => (Number.isInteger(i) && i >= 0 && i < W * H ? (w.y0 + (i / W | 0)) * n + w.x0 + i % W : -1);
-    if (!own) obj = { ...obj, world: structuredClone({ ...src, height: null, layers: null }), state: structuredClone(obj.state), sim: structuredClone(obj.sim) };
+    if (!own) obj = { ...obj, world: structuredClone({ ...src, height: null, layers: null, from: null }), state: structuredClone(obj.state), sim: structuredClone(obj.sim) };
     if (obj.state && typeof obj.state === 'object') yield* rename(obj, dx, dy, index, [Math.ceil(big / 8), 0, 0, m, w.x0 >> 3, w.y0 >> 3, Math.ceil(W / 8), Math.ceil(H / 8)]);
   } yield;
   if (grown && (land.worked ?? null) !== null) {
     const k = land.worked; if (!Array.isArray(k) || k.length !== 4 || !k.every(v => Number.isInteger(v) && !(v & 7)) || k[0] < land.x || k[1] < land.y || k[2] > land.x + W || k[3] > land.y + H || k[0] > 0 || k[1] > 0 || k[2] < src.size || k[3] < src.size) bad('area di lavoro');
     w.worked = { x0: k[0] + dx, y0: k[1] + dy, x1: k[2] + dx, y1: k[3] + dy };
   }
-  const named = obj.world, whole = n === W && n === H;
-  const read = (text, to, row, cols, lines, max, what) => { if (whole) return decodeArray(text, to, max, what); const t = decodeArray(text, new to.constructor(cols * lines), max, what); paste(t, to, row, w.x0, w.y0, cols, lines); return to; };
-  read(src.height, w.height, n + 1, W + 1, H + 1, MAX_HEIGHT, 'quote');
-  yield; if (!slopesValid(w)) bad('terreno impossibile'); yield;
+  const named = obj.world, from = own && src.from instanceof World ? src.from : null; // only a change of frame hands over the arrays themselves
+  const read = (text, a, to, e, max, what) => (from ? moveSteps(a, from.size + e, from.x0, from.y0, to, n + e, w.x0, w.y0, W + e, H + e) : unpackSteps(text, to, n + e, w.x0, w.y0, W + e, H + e, max, why => bad(`dati ${what} ${why}`)));
+  for (let y = w.y0; y <= w.y1; y++) w.height.fill(0, y * (n + 1) + w.x0, y * (n + 1) + w.x1 + 1); // what is zero is not written, and new ground is not at zero
+  yield* read(src.height, from?.height, w.height, 1, MAX_HEIGHT, 'quote');
+  yield; if (!from) for (let y = w.y0; y < w.y1; y += 64) { if (!slopesValid(w, y, Math.min(w.y1, y + 64))) bad('terreno impossibile'); yield; }
   const caps = { water: 2, trees: MAX_TREES, zone: 8, net: 511, under: 3, hazard: 7, powered: 1, watered: 1 };
   for (const k of STORED) {
-    if (src.layers?.[k] === undefined && !(k in caps)) continue; // a data field added later: the simulation refills it
-    read(src.layers?.[k], w[k], n, W, H, caps[k] ?? 255, k); yield;
+    if (!from && src.layers?.[k] === undefined && !(k in caps)) continue; // a data field added later: the simulation refills it
+    if (k === 'growth') for (let y = w.y0; y < w.y1; y++) w.growth.fill(0, y * n + w.x0, y * n + w.x1);
+    yield* read(src.layers?.[k], from?.[k], w[k], 0, caps[k] ?? 255, k); yield;
   }
-  if (grown) { const own = read(src.layers?.own, w.own = new Uint8Array(n * n), n, W, H, 15, 'own'); for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (own[i]) { if (!w.net[i]) w.disown(i, 1); if (!(w.under[i] & UNDER.PIPE)) w.disown(i, 2); if (!(own[i] & 3)) own[i] = 0; } }
+  if (grown) { const own = w.own = new Uint8Array(n * n); if (!from || from.own) yield* read(src.layers?.own, from?.own, own, 0, 15, 'own'); for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (own[i]) { if (!w.net[i]) w.disown(i, 1); if (!(w.under[i] & UNDER.PIPE)) w.disown(i, 2); if (!(own[i] & 3)) own[i] = 0; } if ((y & 63) === 63) yield; } }
   yield; for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) {
     if (!w.water[i]) continue;
     if (w.net[i] && !(w.net[i] & NET.BRIDGE)) bad('strade sull\'acqua');
@@ -257,13 +267,17 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
 
   let rng;
   try { rng = new RNG(1).setState(obj.rng); } catch { bad('stato casuale'); }
-  yield; if (w.grown) w.settled(); yield;
+  yield; if (from?.hull) { const h = from.hull; w.hull = { x0: h.x0 - from.ox + w.ox, y0: h.y0 - from.oy + w.oy, x1: h.x1 - from.ox + w.ox, y1: h.y1 - from.oy + w.oy }; } if (w.grown) yield* w.settledSteps(); yield;
   const game = new Game(w, s, rng);
   game.acc = Number.isFinite(obj.acc) ? Math.max(0, Math.min(1e4, obj.acc)) : 0;
   try {
     game.sim.monthlyFactors?.(true); // fills the ordinance effects, so that the template below is complete
-    yield; const fresh = game.sim.serialize?.(); yield; const sim = obj.sim && typeof obj.sim === 'object' && fresh ? yield* plainSteps(obj.sim, 0, dataOf(W * H)) : null; yield;
-    if (sim) { compact(sim); yield; conform(sim, fresh); yield; } yield* game.sim.restoreSteps?.(sim) ?? [];
+    yield; const fresh = yield* game.sim.serializeSteps(); yield; const sim = obj.sim && typeof obj.sim === 'object' ? yield* plainSteps(obj.sim, 0, dataOf(W * H)) : null; yield;
+    if (sim) {
+      const wide = big > WIDEST && sim.traffic?.mem && typeof sim.traffic.mem === 'object', kept = {}; // unrolled() has judged these already, and they are millions of numbers
+      if (wide) for (const [k] of DISTRICTS) { const a = holder(sim.traffic, k), b = holder(fresh.traffic, k); if (!Array.isArray(a[k]) || Array.isArray(b[k]) && a[k].length !== b[k].length) continue; kept[k] = a[k]; a[k] = b[k] = null; }
+      compact(sim); yield; conform(sim, fresh); yield; for (const k in kept) holder(sim.traffic, k)[k] = kept[k];
+    } yield* game.sim.restoreSteps(sim, true);
   } catch { bad('dati della simulazione'); }
   // Undelivered utility changes are recomputed only when they were pending, so that a round trip is exact.
   game.utilDirty = obj.utilDirty !== false; game.knowLinks();

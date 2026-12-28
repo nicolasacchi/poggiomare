@@ -243,10 +243,10 @@ I problemi della città dal più grave, ognuno con la causa e i comandi pronti c
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `limit` | Quanti problemi | intero da 1 a 30, se manca 8 |
-| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
-| `y0` | Riga più a nord | intero da -1024 a 1535 |
-| `x1` | Colonna più a est | intero da -1024 a 1535 |
-| `y1` | Riga più a sud | intero da -1024 a 1535 |
+| `x0` | Colonna più a ovest | intero da -8192 a 8447 |
+| `y0` | Riga più a nord | intero da -8192 a 8447 |
+| `x1` | Colonna più a est | intero da -8192 a 8447 |
+| `y1` | Riga più a sud | intero da -8192 a 8447 |
 
 Esempio: `do problems '{"limit":5}'`
 
@@ -256,10 +256,10 @@ Una regione come testo, un segno per casella, con righelli e legenda. Senza regi
 
 | Campo | Che cosa | Valori |
 |---|---|---|
-| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
-| `y0` | Riga più a nord | intero da -1024 a 1535 |
-| `x1` | Colonna più a est | intero da -1024 a 1535 |
-| `y1` | Riga più a sud | intero da -1024 a 1535 |
+| `x0` | Colonna più a ovest | intero da -8192 a 8447 |
+| `y0` | Riga più a nord | intero da -8192 a 8447 |
+| `x1` | Colonna più a est | intero da -8192 a 8447 |
+| `y1` | Riga più a sud | intero da -8192 a 8447 |
 | `step` | Lato del blocco di caselle riassunto da un segno; se manca lo sceglie il gioco | intero da 1 a 16 |
 | `layers` | Livelli da disegnare | lista, se manca ["base"] |
 
@@ -274,10 +274,10 @@ Trova i posti migliori per un edificio (tool) oppure rettangoli liberi per un nu
 | `tool` | Strumento di un edificio, per esempio b_s_school | nome |
 | `area` | Larghezza e altezza del rettangolo cercato | lista |
 | `near` |  | oggetto |
-| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
-| `y0` | Riga più a nord | intero da -1024 a 1535 |
-| `x1` | Colonna più a est | intero da -1024 a 1535 |
-| `y1` | Riga più a sud | intero da -1024 a 1535 |
+| `x0` | Colonna più a ovest | intero da -8192 a 8447 |
+| `y0` | Riga più a nord | intero da -8192 a 8447 |
+| `x1` | Colonna più a est | intero da -8192 a 8447 |
+| `y1` | Riga più a sud | intero da -8192 a 8447 |
 | `max_cost` | Costo massimo in fiorini | intero da 0 a 1000000 |
 | `limit` | Quanti posti | intero da 1 a 12, se manca 5 |
 
@@ -289,8 +289,8 @@ Che cosa c'è in una casella, con dati, problemi e consigli.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
-| `x` (serve) | Colonna | intero da -1024 a 1535 |
-| `y` (serve) | Riga | intero da -1024 a 1535 |
+| `x` (serve) | Colonna | intero da -8192 a 8447 |
+| `y` (serve) | Riga | intero da -8192 a 8447 |
 
 Esempio: `do tile '{"x":30,"y":30}'`
 
@@ -313,10 +313,10 @@ Edifici filtrati per tipo, categoria, stato o regione, a pagine. Con count=true 
 | `type` | Tipo esatto (s_school) o inizio del tipo (RL) | testo |
 | `group` | Categoria | nome |
 | `state` | Stato | `abandoned` `no_power` `no_water` |
-| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
-| `y0` | Riga più a nord | intero da -1024 a 1535 |
-| `x1` | Colonna più a est | intero da -1024 a 1535 |
-| `y1` | Riga più a sud | intero da -1024 a 1535 |
+| `x0` | Colonna più a ovest | intero da -8192 a 8447 |
+| `y0` | Riga più a nord | intero da -8192 a 8447 |
+| `x1` | Colonna più a est | intero da -8192 a 8447 |
+| `y1` | Riga più a sud | intero da -8192 a 8447 |
 | `count` | Solo i conteggi | sì o no, se manca false |
 | `offset` | Quanti elementi saltare | intero da 0 a 100000, se manca 0 |
 | `limit` | Quanti elementi restituire | intero da 1 a 100, se manca 30 |
@@ -395,8 +395,8 @@ Persone, imprese e traffico dietro ai numeri. Con building (o x e y) racconta ch
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `building` | Numero dell'edificio | intero |
-| `x` | Colonna | intero da -1024 a 1535 |
-| `y` | Riga | intero da -1024 a 1535 |
+| `x` | Colonna | intero da -8192 a 8447 |
+| `y` | Riga | intero da -8192 a 8447 |
 | `citizen` | Codice di un abitante, dato da who | testo |
 | `hour` | Ora del giorno, per seguire la persona | numero da 0 a 24 |
 | `limit` | Quante famiglie, imprese o persone | intero da 1 a 12, se manca 4 |
@@ -476,10 +476,10 @@ Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali case
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `tool` (serve) | Strumento: b_<edificio> per gli edifici, z_<zona> per le zone, road, wire, pipe, bulldoze… (catalog li elenca tutti) | nome |
-| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -1024 a 1535 |
-| `y0` | Riga di partenza | intero da -1024 a 1535 |
-| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -1024 a 1535 |
-| `y1` | Riga d'arrivo | intero da -1024 a 1535 |
+| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -8192 a 8447 |
+| `y0` | Riga di partenza | intero da -8192 a 8447 |
+| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -8192 a 8447 |
+| `y1` | Riga d'arrivo | intero da -8192 a 8447 |
 | `points` | Percorso a mano libera: coppie [x,y] | lista |
 | `text` | Testo del cartello (strumento sign); vuoto lo toglie | testo |
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
@@ -516,10 +516,10 @@ Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, car
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `tool` (serve) | Strumento: b_<edificio> per gli edifici, z_<zona> per le zone, road, wire, pipe, bulldoze… (catalog li elenca tutti) | nome |
-| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -1024 a 1535 |
-| `y0` | Riga di partenza | intero da -1024 a 1535 |
-| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -1024 a 1535 |
-| `y1` | Riga d'arrivo | intero da -1024 a 1535 |
+| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -8192 a 8447 |
+| `y0` | Riga di partenza | intero da -8192 a 8447 |
+| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -8192 a 8447 |
+| `y1` | Riga d'arrivo | intero da -8192 a 8447 |
 | `points` | Percorso a mano libera: coppie [x,y] | lista |
 | `text` | Testo del cartello (strumento sign); vuoto lo toglie | testo |
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
@@ -557,8 +557,8 @@ Durante un disastro manda polizia, pompieri o protezione civile in una casella.
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `unit` (serve) | Squadra | `police` `fire` `medic` |
-| `x` (serve) | Colonna | intero da -1024 a 1535 |
-| `y` (serve) | Riga | intero da -1024 a 1535 |
+| `x` (serve) | Colonna | intero da -8192 a 8447 |
+| `y` (serve) | Riga | intero da -8192 a 8447 |
 
 Esempio: `do dispatch '{"unit":"fire","x":20,"y":20}'`
 
@@ -701,8 +701,8 @@ Fa accadere un disastro, in un punto o dove capita. Serve sempre il sì di una p
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `type` (serve) | Disastro | nome |
-| `x` | Colonna | intero da -1024 a 1535 |
-| `y` | Riga | intero da -1024 a 1535 |
+| `x` | Colonna | intero da -8192 a 8447 |
+| `y` | Riga | intero da -8192 a 8447 |
 
 Esempio: `do trigger_disaster '{"type":"storm"}'`
 
@@ -724,8 +724,8 @@ Scrive una riga nel registro, che leggono le persone e gli altri programmi: util
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `text` (serve) | Messaggio | testo |
-| `x` | Colonna | intero da -1024 a 1535 |
-| `y` | Riga | intero da -1024 a 1535 |
+| `x` | Colonna | intero da -8192 a 8447 |
+| `y` | Riga | intero da -8192 a 8447 |
 
 Esempio: `do note '{"text":"Preparo un quartiere a est, poi la scuola."}'`
 
@@ -757,7 +757,7 @@ Esempio: `do region_answer '{"contract":"c12","action":"accept"}'`
 
 #### `region_give` Dona fiorini o paga un'opera comune
 
-Con city manda un dono a un'altra città (note è il biglietto); con work versa per un'opera comune avviata. I fiorini escono dalla cassa e contano nel limite di spesa.
+Con city manda un dono a un'altra città (note è il biglietto); con work versa per un'opera comune avviata. I fiorini escono dalla cassa e contano nel limite di spesa. Una città può dare solo dopo 6 mesi nel golfo, e mai più di quanto ha guadagnato lì: region dice quanto (can_give).
 
 | Campo | Che cosa | Valori |
 |---|---|---|

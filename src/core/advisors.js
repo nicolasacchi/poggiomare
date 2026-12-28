@@ -77,7 +77,7 @@ export function councilReport(game) {
   const want = Object.entries(D).sort((a, b) => b[1] - a[1])[0];
   if (want[1] > 0.35) say(terra, pop < 200 ? 9 : 5, 'good', `C'è forte richiesta di ${name[want[0]]}. ${sim.freeLots[want[0]] < 6 ? 'I lotti liberi sono quasi finiti: apri nuove zone.' : `Restano ${sim.freeLots[want[0]]} caselle libere: controlla strada e corrente.`}`, { overlay: 'zones' });
   for (const k of ['I', 'C']) if (D[k] > 0.3 && sim.freeLots[k] >= 30) {                                   // room and orders, but nobody lives nearby
-    const { zone, bld } = game.world; let free = 0, idle = 0; for (let i = 0; i < zone.length; i++) if (!bld[i] && ZONE_SECTOR[zone[i]] === k) { free++; if (sim.traffic.labour(i) < 0.35) idle++; }
+    const { zone, bld, size: n } = game.world, A = sim.area; let free = 0, idle = 0; for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (!bld[i] && ZONE_SECTOR[zone[i]] === k) { free++; if (sim.traffic.labour(i) < 0.35) idle++; }
     if (idle > free * 0.4) { say(terra, 7, 'neutral', `${fmt(idle)} ${k === 'I' ? 'lotti per officine restano vuoti' : 'lotti per botteghe restano vuoti'}: nei dintorni manca chi ci lavori. Avvicina le case o migliora i mezzi.`, { overlay: 'zones' }); break; }
   }
   if (s.honours.proposals.length) say(terra, 8, 'good', 'La città ha meritato una lode: c\'è un\'opera da scegliere fra tre.', { panel: 'honours' });

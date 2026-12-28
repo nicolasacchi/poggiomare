@@ -23,7 +23,7 @@ describe('in slices as in one block', () => {
     g = Game.open(demo('medium', 7, { year: 1998 })); for (let k = 0; k < 6; k++) g.horizon.grow(k % 4); g.runDays(40); saved = text(g);
     load = run(Game.loadSteps(JSON.parse(saved), { max: WIDEST, own: true })); one = Game.load(JSON.parse(saved)); said = run(textSteps(g.save()));
     const stream = new CityStream(g); stream.frame({ live: true }); whole = [run(stream.wholeSteps()), JSON.stringify(stream.whole())];
-    wide = run(Game.widenSteps(Game.load(JSON.parse(saved)), 1024)); refused = null; const bad = JSON.parse(saved); bad.world.land.w = 2048; try { run(Game.loadSteps(bad, { max: WIDEST })); } catch (e) { refused = e; }
+    wide = run(Game.widenSteps(Game.load(JSON.parse(saved)), 1024)); refused = null; const bad = JSON.parse(saved); bad.world.land.w = 8224; try { run(Game.loadSteps(bad, { max: WIDEST })); } catch (e) { refused = e; }
   });
   it('a save opens the same, in the frame it will play in', () => { expect(load.steps).toBeGreaterThan(20); expect(load.value.world.size).toBe(Game.open(one).world.size); expect(text(load.value)).toBe(saved); });
   it('a wider frame changes nothing in the save', () => { expect(wide.steps).toBeGreaterThan(40); expect(wide.value.world.size).toBe(1024); expect(text(wide.value)).toBe(saved); });

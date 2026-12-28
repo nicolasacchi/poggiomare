@@ -10,5 +10,3 @@ export function stillParts(b, type) {
 // tinted shapes keep their colour in the instance; a portrait has none, so the paint goes on the shape
 function tinted(b, col, make) { const from = b.c.length; make(b); for (let i = from; i < b.c.length; i += 4) if (b.c[i + 3] === 13) { b.c[i] = b.c[i] * (col >> 16 & 255) / 255; b.c[i + 1] = b.c[i + 1] * (col >> 8 & 255) / 255; b.c[i + 2] = b.c[i + 2] * (col & 255) / 255; b.c[i + 3] = 0; } }
 function paint(b, x, y, z, yaw, s, col, make) { b.at(x, y, z, yaw, k => tinted(k, col, make), s); }
-/** The same service for the pictures of vehicles. */
-export const paintOver = tinted;

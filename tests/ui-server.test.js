@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { Server, readHash } from '../src/ui/server.js';
 import { toApi } from '../src/ui/command.js';
-import { spell, split, daysOf, aloneText, pauseNote, backLines } from '../src/ui/clock.js';
+import { spell, split, daysOf, aloneText, pauseNote, backLines, about } from '../src/ui/clock.js';
 import { tileToMap, mapToTile } from '../src/ui/mapdraw.js';
 import { RemoteSim } from '../src/ui/remote-sim.js';
 import { inOrder, cardLine } from '../src/ui/title.js';
@@ -45,6 +45,7 @@ describe('calendario', () => {
     expect(pauseNote({ ...quiet, running: 1, pauses: [] }, ada, app)).toBeNull(); expect(pauseNote({ ...quiet, speed: 1, pauses: [ada] }, ada, app)).toBeNull(); expect(pauseNote({ ...quiet, speed: 1, pauses: [bea] }, ada, app)).toEqual({ text: 'In pausa: Bea', act: null });
     expect(pauseNote({ ...quiet, speed: 1, pauses: [bea, { id: 'c', name: 'Cino' }] }, { ...ada, mayor: true }, app)).toMatchObject({ text: 'In pausa: Bea e altri 1', act: ['Riprendi', expect.any(Function)] }); expect(pauseNote(quiet, ada, app).text).toMatch(/sindaco/); expect(pauseNote(quiet, { ...ada, mayor: true }, app)).toBeNull();
   });
+  it('dice in cifre tonde un tempo lungo', () => { expect([12215, 400, 45, 12, 360].map(about)).toEqual(['33 anni e 11 mesi', '1 anno e 1 mese', '1 mese', '12 giorni', '1 anno']); });
   it('riassume il ritorno', () => { expect(backLines({ days: 720, population: -1200, funds: 0 })).toEqual([['Tempo passato', '2 anni'], ['Abitanti', '−1.200', 'bad']]); expect(backLines({ days: 0 })).toEqual([['Tempo passato', 'nessun giorno']]); });
 });
 

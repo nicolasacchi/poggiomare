@@ -1,5 +1,4 @@
 // When the calendar of a city goes on. Only whole rules here, no timers: the worker asks at every turn.
-import { DAY_MS, SPEEDS } from '../src/core/constants.js';
 
 export const PRESENT = 3000, GRACE = 10000, MODES = ['pausa', 'termine', 'sempre'], MAX_DAYS = 360 * 200;
 /** What the mayor has chosen for when nobody is there: { mode, days, speed, brake }. Anything unclear becomes the default, which is to stand still. */
@@ -7,7 +6,6 @@ export function cleanAlone(a) {
   const mode = MODES.includes(a?.mode) ? a.mode : 'pausa', days = Number.isInteger(a?.days) && a.days > 0 && a.days <= MAX_DAYS ? a.days : 0;
   return { mode: mode === 'termine' && !days ? 'pausa' : mode, days, speed: [1, 2, 3].includes(a?.speed) ? a.speed : 1, brake: a?.brake !== false };
 }
-export const dayMs = speed => DAY_MS / SPEEDS[speed];
 
 export class Clock {
   /** left: days still to run of an absence that began before (after a restart). */

@@ -1,8 +1,5 @@
-// The contemporary city in the interface: words, choices, sums of the day and wiring. The drawing itself is played by scripts/ui_city.mjs.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { cpSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+// The contemporary city in the interface: words, choices and sums of the day. The drawing itself is played by scripts/ui_city.mjs.
+import { describe, it, expect, beforeAll } from 'vitest';
 import { town } from './modern-town.js';
 import { BUILDINGS, ORDINANCES, OVERLAYS, TOOLS } from '../src/core/catalog.js';
 import { MODERN_IDS, MODERN_ORDINANCES, MODERN_OVERLAYS } from '../src/core/modern/definitions.js';
@@ -10,7 +7,6 @@ import { GLYPHS, BUILDING_ICON, LAW_ICON, MAP_ICON, MODERN_MAPS, lawIcon } from 
 import { TABS, CURES, MAP_OF, FIRST, RIBBON, EFFECT, MODERN_TOPICS, MODERN_TOPIC_OF, coming, deed, deeds, effectsOf, inForce, nice } from '../src/ui/modern/words.js';
 import { SOURCES, dayTotals, lackOf } from '../src/ui/modern/daychart.js';
 import { mixRows } from '../src/ui/modern/people.js';
-import { EDITS, API_EDITS, wire } from '../scripts/ui-modern-wire.mjs';
 
 const tabs = TABS.map(t => t.id), REPORT = ['ev', 'parcels', 'buses', 'grid', 'bank', 'curtailed', 'roofs', 'fibre', 'mobile', 'data', 'rent', 'old', 'carbon', 'heat'];
 const row = o => ({ demand: 0, wind: 0, sun: 0, other: 0, battery: 0, import: 0, ...o });
@@ -65,12 +61,3 @@ describe('a town before its time', () => {
   });
 });
 
-describe('wiring', () => {
-  let lab; const all = [...EDITS, ...API_EDITS], files = [...new Set(all.map(e => e[0]))], read = () => files.map(f => readFileSync(join(lab, f), 'utf8'));
-  beforeAll(() => { lab = mkdtempSync(join(tmpdir(), 'oggi-')); for (const f of files) { mkdirSync(dirname(join(lab, f)), { recursive: true }); cpSync(f, join(lab, f)); } });
-  afterAll(() => rmSync(lab, { recursive: true, force: true }));
-  it('finds every place, applies once and then changes nothing', () => {
-    const before = read(), look = wire(lab, false, all); expect(look.missing).toEqual([]); expect(read()).toEqual(before);
-    expect(wire(lab, true, all).missing).toEqual([]); const once = read(), twice = wire(lab, true, all); expect(twice.applied).toEqual([]); expect(twice.present).toHaveLength(all.length); expect(read()).toEqual(once);
-  });
-});

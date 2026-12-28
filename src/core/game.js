@@ -419,8 +419,8 @@ export class Game {
   static widen(game, frame) { const it = Game.widenSteps(game, frame); for (;;) { const r = it.next(); if (r.done) return r.value; } }
   /** The same in slices, for a host with other cities to look after: until the last one the old game may be looked at, not changed. */
   static *widenSteps(game, frame) {
-    const h = game.horizon, saved = yield* saveSteps(game); yield; const g = yield* loadSteps(saved, Game, { frame, want: h?.wanted ?? 0, own: true }); yield; moveIn(game, g);
-    if (h || !g.state.editor && !g.visit) g.horizon = new Horizon(g, { max: h?.max }); return g;
+    const h = game.horizon, saved = yield* saveSteps(game, { live: true }); yield; const g = yield* loadSteps(saved, Game, { frame, want: h?.wanted ?? 0, own: true }); yield; moveIn(game, g);
+    if (h || !g.state.editor && !g.visit) { g.horizon = new Horizon(g, { max: h?.max }); g.horizon.halted = !!h?.halted; } return g;
   }
   /** Why the land will not grow any more, or null. */
   boundedWhy() { if (this.state.editor) return 'editor'; if (this.visit) return 'visit'; if (!this.horizon) return 'closed'; return [0, 1, 2, 3].some(s => this.horizon.may(s)) ? null : 'limit'; }

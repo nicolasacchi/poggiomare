@@ -15,8 +15,6 @@ import { dressStreet, offshore } from '../src/render/modern/place.js';
 import { NET, WATER } from '../src/core/constants.js';
 import { Game } from '../src/core/game.js';
 import { Modern } from '../src/render/modern/index.js';
-import { WIRING, wire } from '../scripts/render_modern_wiring.mjs';
-import fs from 'node:fs';
 
 const CONTRACT = { m_exchange: [1, 1], m_mast: [1, 1], m_datacenter: [4, 3], m_datasea: [3, 1], m_charge: [2, 1], m_ebus: [3, 2], m_mobility: [1, 1], m_battery: [2, 2], pp_offshore: [3, 1], pp_smr: [3, 3], m_heat: [2, 2], m_hydrogen: [3, 2], m_shore: [2, 1], m_logistics: [4, 3], m_locker: [1, 1], m_startup: [2, 2], m_vertical: [2, 2], m_control: [2, 2], m_capture: [3, 3], m_droneport: [2, 2] };
 const shape = (make, lod) => { const b = new Builder(lod); make(b, rng(5), 0); return { b, g: b.geometry() }; };
@@ -84,10 +82,9 @@ describe('the whole, on a small town', () => {
   it('leaves nothing in the scene', () => { m.dispose(); expect(v.scene.children).toHaveLength(0); });
 });
 
-describe('state, maps and wiring', () => {
+describe('state and maps', () => {
   let world, game;
   beforeAll(() => { world = {}; game = { sim: { modern: { fields: { fibre: new Uint8Array([7]) } } } }; bindFields(world, game); });
   it('survives a town without the contemporary state', () => { const S = readState({ state: { year: 1960 }, sim: {} }, createState()); expect(S.evShare).toBe(0); expect(Number.isFinite(stateKey(S))).toBe(true); });
   it('reads the five maps', () => { expect(Object.keys(MODERN_LEGENDS).sort()).toEqual(['charge', 'fibre', 'heat', 'mobile', 'rent']); for (const l of Object.values(MODERN_LEGENDS)) for (const v of [0, .5, 1]) for (const c of l.ramp(v)) expect(c >= 0 && c <= 255).toBe(true); expect(modernField(world, 'fibre')[0]).toBe(7); expect(modernField({}, 'fibre')).toBeNull(); });
-  it('finds every place to connect, and connecting twice changes nothing', () => { for (const file of new Set(WIRING.map(e => e.file))) { const a = wire(file, fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8')); expect(a.missing).toEqual([]); const b = wire(file, a.code); expect(b.done).toEqual([]); expect(b.code).toBe(a.code); } });
 });

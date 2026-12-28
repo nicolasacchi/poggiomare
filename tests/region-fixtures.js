@@ -3,7 +3,7 @@ import { applyOp, applySnap, cleanSnapshot, SIDES } from '../src/net/protocol.js
 
 export const ANNA = { id: 'u-anna', name: 'Anna' }, BRUNO = { id: 'u-bruno', name: 'Bruno' }, CARLA = { id: 'u-carla', name: 'Carla' }, T0 = 1.7e12;
 export const all = v => Object.fromEntries(SIDES.map(k => [k, { road: v, rail: v, wire: v, pipe: v }]));
-export const snapOf = (o = {}) => ({ year: 2000, month: 0, population: 8000, jobs: 4000, workforce: 4000, unemployment: 5, power: { supply: 500, demand: 200 }, water: { supply: 400, demand: 200 }, waste: { capacity: 300, produced: 100 }, links: all(true), crews: { fire: 2, police: 2, medic: 1 }, ...o });
+export const snapOf = (o = {}) => ({ year: 2000, month: 0, population: 8000, jobs: 4000, workforce: 4000, unemployment: 5, power: { supply: 500, demand: 200 }, water: { supply: 400, demand: 200 }, waste: { capacity: 300, produced: 100 }, links: all(true), crews: { fire: 2, police: 2, medic: 1 }, stay: { months: 12, earned: 1e6 }, ...o });
 /** Keeps the last region and refuses surprises: do() must succeed, no() must fail with that code. */
 export class Table {
   constructor() { this.now = T0; this.region = null; this.events = []; }

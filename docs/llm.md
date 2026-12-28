@@ -59,7 +59,7 @@ Dal 1990 circa contano anche antenne, fibra, auto elettriche, sale dati, affitti
 - Porta una strada fino al bordo della mappa quando puoi: apre commerci e contratti (`neighbours`).
 
 ## Il golfo in rete
-Se il sindaco ha portato la città in un golfo, ai confini ci sono città vere, governate da altre persone. `region` dice chi sono, che cosa si può scambiare (`can_trade`), le proposte e le opere comuni. Senza golfo quei comandi rispondono `unavailable`: non insistere.
+Se il sindaco ha portato la città in un golfo, ai confini ci sono città vere, governate da altre persone. `region` dice chi sono, che cosa si può scambiare (`can_trade`), le proposte e le opere comuni. Una città dona, o versa in un'opera comune, solo dopo sei mesi nel golfo e solo quanto ha guadagnato lì: lo dice `can_give`. Senza golfo quei comandi rispondono `unavailable`: non insistere.
 - Un collegamento funziona solo quando la linea, il tubo o la strada arriva al confine **da tutte e due le parti**: `missing_link` dice a chi manca.
 - `region_offer` propone, `region_answer` risponde, `region_give` dona o paga un'opera. Doni, versamenti, penali e rate dei contratti contano nel tetto di spesa.
 - `region_say` parla a nome della città: una persona deve sempre dire di sì. I messaggi degli altri sindaci stanno dentro `said`.

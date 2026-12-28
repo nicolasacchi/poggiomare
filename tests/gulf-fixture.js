@@ -2,11 +2,15 @@
 import { gzipSync } from 'node:zlib';
 import { flatGame } from './world-fixtures.js';
 import { NET, UNDER } from '../src/core/constants.js';
+import { NEWCOMER } from '../src/net/protocol.js';
 import { CITY_PROTOCOL, SUBPROTOCOL } from '../src/net/city-protocol.js';
 
 export const SECRET = 'segreto-di-prova-lungo-abbastanza', ORIGIN = 'https://gioco.example.org';
 export const as = user => ({ 'x-region-proxy': SECRET, 'remote-user': user, origin: ORIGIN }), wait = ms => new Promise(r => setTimeout(r, ms));
 export const until = async (f, ms = 20000) => { const t = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t > ms) throw new Error(`mai: ${f}`); await wait(15); } };
+
+/** These towns have just arrived and earn nothing: here they may give all the same. The rule itself is tried in tests/gulf-newcomer.test.js. */
+export const RULE = { ...NEWCOMER }, trusting = (on = true) => Object.assign(NEWCOMER, on ? { months: 0, free: 1e9 } : RULE); trusting();
 
 /** A small living town whose streets, wires and pipes reach all four borders; current and water to spare. */
 export function town({ name = 'Paese', seed = 3, plants = 1, funds = 50000 } = {}) {

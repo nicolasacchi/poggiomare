@@ -7,7 +7,6 @@ import { Draft, reshape, tileCorners, neighbours, spanOf } from './terrain.js';
 import { applyDraft } from './commands.js';
 import { florins } from './sim/util.js';
 
-export const UNIT_NAMES = { police: 'Pattuglia', fire: 'Squadra dei pompieri', medic: 'Protezione civile' };
 const NO_UNITS = { police: 'Nessuna pattuglia: serve un posto di polizia attivo', fire: 'Nessuna squadra: serve una caserma dei pompieri attiva', medic: 'Nessuna squadra di protezione civile disponibile' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SOLID = NET.BRIDGE | NET.TUNNEL;
@@ -173,7 +172,7 @@ export class Disasters {
     if (s.population < 400 || s.disasters.length) return;
     if (rng.next() > (k * (0.35 + Math.min(1, s.population / 25000))) / 1300) return;
     const season = s.weather?.season, has = t => { for (const b of w.buildings.values()) if (b.type === t) return true; return false; };
-    const sea = w.water.includes(WATER.SEA), fresh = w.water.includes(WATER.FRESH);
+    const sea = this.wet(WATER.SEA), fresh = this.wet(WATER.FRESH);
     const bag = {
       fire: 2 * this.dry(), flood: fresh || sea ? (0.6 + 2.5 * (s.weather?.wetness ?? 0.3)) : 0, tornado: season === 'summer' || season === 'autumn' ? 1.1 : 0.3, quake: 0.8,
       storm: sea ? (season === 'winter' || season === 'autumn' ? 1.6 : 0.4) : 0, riot: s.approval < 45 ? (45 - s.approval) / 8 : 0.05 + (s.unemployment > 15 ? 0.6 : 0),
@@ -181,6 +180,12 @@ export class Disasters {
       sirocco: season === 'summer' ? 1.3 : season === 'spring' ? 0.4 : 0, bloom: sea ? (season === 'summer' ? 1.2 : 0.25) : 0, adrift: sea ? (season === 'winter' || season === 'autumn' ? 0.7 : 0.35) : 0,
     };
     this.trigger(rng.weighted(Object.keys(bag), t => bag[t]));
+  }
+
+  /** Is there any water of this kind? The tile found the last time is asked first: a wide land is not walked every day. */
+  wet(kind) {
+    const w = this.w, { water, size: n } = w, last = (this.seen ??= {})[kind]; if (last !== undefined && water[last] === kind) return true;
+    for (let y = w.y0; y < w.y1; y++) { const at = water.subarray(y * n + w.x0, y * n + w.x1).indexOf(kind); if (at >= 0) { this.seen[kind] = y * n + w.x0 + at; return true; } } return false;
   }
 
   /** Map-wide evolution of hazards, one day at a time. */

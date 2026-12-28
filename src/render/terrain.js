@@ -142,7 +142,7 @@ export class Terrain {
     this.waterMat = patched(U, { transparent: true, depthWrite: false }, 'water', { vPars: 'attribute vec4 aF; attribute vec2 aK; varying float vD,vK,vS; varying vec2 vF;', vMain: 'vD=aF.z; vS=aF.w; vK=aK.x; vF=aF.xy; if(aK.x<1.){ float q=sin(uTime*.8+(position.x-uOrg.x)*.35+(position.z-uOrg.y)*.22)*.018*(1.-aK.x); transformed.y+=q; vD+=q; }', fPars: 'varying float vD,vK,vS; varying vec2 vF;', fMain: '', normal: 'vec3(0.,1.,0.)' });
     const wb = this.waterMat.onBeforeCompile; this.waterMat.onBeforeCompile = s => { wb(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', WATER_FRAG); };
     U.uSea.value = world.seaLevel * HS - DROP;
-    const N = world.size * world.size; this.grid = new Grid(world, CHUNK); this.nc = this.grid.nc; this.hard = new Uint8Array(N).fill(255); this.wet = Uint8Array.from(world.water); this.soft = new Float32Array(N); this.softOk = new Uint8Array(this.nc * this.nc); this.beds = new Map(); this.eye = null;
+    const N = world.size * world.size; this.grid = new Grid(world, CHUNK); this.nc = this.grid.nc; this.hard = new Uint8Array(N); /* 0: not worked out yet, else the answer + 1 */ this.wet = new Uint8Array(N); /* the water of the last drawing */ this.soft = new Float32Array(N); this.softOk = new Uint8Array(this.nc * this.nc); this.beds = new Map(); this.eye = null;
     this.chunks = []; this.waters = []; this.calm = true; // one mesh per chunk of known land, made when it is first drawn
     this.land = new Queue(this.grid, c => this.chunkSteps(c), (c, g) => this.showGround(c, g)); this.sea = new Queue(this.grid, c => this.poolSteps(c), (c, g) => this.showWater(c, g));
     const let_go = L => c => { const m = L[c]; if (!m) return; delete L[c]; m.geometry.dispose(); this.group.remove(m); }; this.land.drop = let_go(this.chunks); this.sea.drop = let_go(this.waters);
@@ -165,8 +165,8 @@ export class Terrain {
   isWater(x, y) { const w = this.world, n = w.size; x = x < w.x0 ? w.x0 : x >= w.x1 ? w.x1 - 1 : x; y = y < w.y0 ? w.y0 : y >= w.y1 ? w.y1 - 1 : y; return w.water[y * n + x] > 0; }
   // tiles whose ground must stay put: built-up land and ground away from any shore
   hardAt(x, y) {
-    const w = this.world, n = w.size; x = x < w.x0 ? w.x0 : x >= w.x1 ? w.x1 - 1 : x; y = y < w.y0 ? w.y0 : y >= w.y1 ? w.y1 - 1 : y; const i = y * n + x; let h = this.hard[i]; if (h !== 255) return h;
-    if (w.water[i]) h = 0; else if (w.net[i] & ~NET.WIRE || w.bld[i]) h = 1; /* a cable passes over a bank without shaping it */ else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea || fresh ? 0 : 1; } return this.hard[i] = h;
+    const w = this.world, n = w.size; x = x < w.x0 ? w.x0 : x >= w.x1 ? w.x1 - 1 : x; y = y < w.y0 ? w.y0 : y >= w.y1 ? w.y1 - 1 : y; const i = y * n + x; let h = this.hard[i]; if (h) return h - 1;
+    if (w.water[i]) h = 0; else if (w.net[i] & ~NET.WIRE || w.bld[i]) h = 1; /* a cable passes over a bank without shaping it */ else { let sea = 0, fresh = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * n + x + a]; if (t === WATER.SEA) sea = 1; else if (t) fresh = 1; } h = sea || fresh ? 0 : 1; } this.hard[i] = h + 1; return h;
   }
   shoreKind(x, y) { const w = this.world; let f = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (w.inb(x + a, y + b)) { const t = w.water[(y + b) * w.size + x + a]; if (t === WATER.SEA) return t; if (t) f = t; } return f; }
   /** Share of water around a tile, from about 0 to 1: the mask of the map smoothed twice and sharpened once, so that a slanting river has the banks
@@ -310,7 +310,7 @@ export class Terrain {
   nearWater(x0, y0, x1, y1) { const w = this.world, n = w.size, m = 4; for (let y = Math.max(w.y0, y0 - m); y <= Math.min(w.y1 - 1, y1 + m); y++) for (let x = Math.max(w.x0, x0 - m); x <= Math.min(w.x1 - 1, x1 + m); x++) { const i = y * n + x; if (w.water[i] || this.wet[i] || w.hazard[i] === HAZ.FLOOD) return true; } return false; }
   /** Something changed here. why: see chunks.js. */
   mark(x0, y0, x1, y1, why = NOW) {
-    const w = this.world, n = w.size, m = 3, B = m => ({ x0: x0 - m, y0: y0 - m, x1: x1 + m + 1, y1: y1 + m + 1 }); for (let y = Math.max(w.y0, y0 - m); y <= Math.min(w.y1 - 1, y1 + m); y++) this.hard.fill(255, y * n + Math.max(w.x0, x0 - m), y * n + Math.min(w.x1, x1 + m + 1));
+    const w = this.world, n = w.size, m = 3, B = m => ({ x0: x0 - m, y0: y0 - m, x1: x1 + m + 1, y1: y1 + m + 1 }); for (let y = Math.max(w.y0, y0 - m); y <= Math.min(w.y1 - 1, y1 + m); y++) this.hard.fill(0, y * n + Math.max(w.x0, x0 - m), y * n + Math.min(w.x1, x1 + m + 1));
     this.beds.clear(); for (const c of this.known(B(2))) this.softOk[c] = 0;
     for (const c of this.known(B(3))) this.land.add(c, why); if (this.nearWater(x0, y0, x1, y1)) for (const c of this.known(B(12))) this.sea.add(c, why);
   }

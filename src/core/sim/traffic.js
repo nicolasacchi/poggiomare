@@ -5,7 +5,7 @@ import { outletOf } from '../region.js';
 import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
-import { clamp, clamp01, curve, wipe, copy } from './util.js';
+import { clamp, clamp01, curve, wipe, copy, sameOver } from './util.js';
 
 const WALK = 0, ROAD = 1, HWY = 2, BUS = 3, TRAM = 4, RAIL = 5, METRO = 6, BIKE = 7, FERRY = 8, MODES = 9;
 export const MODE_NAMES = ['walk', 'car', 'car', 'bus', 'tram', 'rail', 'metro', 'bike', 'ferry'];
@@ -28,7 +28,7 @@ export class Traffic {
     this.mask = new Uint16Array(N);          // which layers exist on each tile
     this.board = new Uint16Array(N);         // which layers can be boarded / left on foot here
     this.link = new Uint8Array(N);           // metro<->rail interchange tiles
-    this.access = new Int32Array(N).fill(-1);// nearest door tile within reach
+    this.access = new Int32Array(N);         // nearest door tile within reach, -1 none; good only inside `reached`: what is outside has never been written
     this.jobs = new Float32Array(N); this.left = new Float32Array(N);
     this.sink = new Uint8Array(N);
     this.axis = new Uint8Array(N);           // bridges and tunnels only join along their axis: 1 = east-west, 2 = north-south
@@ -42,7 +42,7 @@ export class Traffic {
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
     this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; // every field from the start: the engine compiles search() once
-    this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; this.resize();
+    this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; this.resize();
   }
   /**
    * What the searches need for every tile of every layer covers only the worked area, tile by tile and row by row: it is by far the largest memory of the town.
@@ -50,9 +50,12 @@ export class Traffic {
    */
   resize() {
     const A = this.sim.area, w = this.aw = A.x1 - A.x0, h = A.y1 - A.y0, L = this.L = w * h; this.x0 = A.x0; this.y0 = A.y0; this.era = -1; this.g = 0;
+    const o = this.reached, n = this.n; for (let y = A.y0; y < A.y1; y++) if (!o || y < o.y0 || y >= o.y1) this.access.fill(-1, y * n + A.x0, y * n + A.x1); else { this.access.fill(-1, y * n + A.x0, y * n + o.x0); this.access.fill(-1, y * n + o.x1, y * n + A.x1); } this.reached = { ...A };
     this.key = new Int32Array(L * MODES); this.par = new Int32Array(L * MODES); this.lane = new Uint8Array(L * MODES); const at = this.at = new Int32Array(L);
     for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++) at[k++] = (A.y0 + y) * this.n + A.x0 + x;
   }
+  /** The nearest door of any tile, or -1. */
+  door(i) { const r = this.reached, x = i % this.n, y = (i / this.n) | 0; return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1 ? this.access[i] : -1; }
   /** The place of a tile in those arrays. */
   loc(i) { return (((i / this.n) | 0) - this.y0) * this.aw + i % this.n - this.x0; }
   resetStats() { this.stat = { trips: 0, cost: 0, isolated: 0, jobless: 0, external: 0, modes: new Float64Array(MODES) }; }
@@ -63,7 +66,7 @@ export class Traffic {
     const A = this.sim.area, { sim, n, N, mask, board, access, q, sign, stops } = this, { world, state } = sim, { net, under, water } = world;
     const T = sim.eff.transport, era = (T > 0 ? 1 : 0) + (state.year >= 1970 ? 2 : 0);
     let same = this.era === era, k = 0; this.era = era;
-    if (!sameWays(sign, net, under, water, world.hazard, n, A)) same = false;
+    if (!(yield* sameOver(A, B => sameWays(sign, net, under, water, world.hazard, n, B)))) same = false;
     for (const b of world.buildings.values()) if (defOf(b.type)?.cat === 'transport' && b.powered && !b.abandoned) { if (stops[k] !== b.id) { stops[k] = b.id; same = false; } k++; }
     if (stops.length !== k) { stops.length = k; same = false; }
     if (same) return;
@@ -136,7 +139,8 @@ export class Traffic {
     for (let t = from, q = this.loc(from); t < to; t++, q++) {
       const k = mask[t], x = q % aw, on = board[t], here = axis[t];
       for (let m = 0; m < MODES; m++) {
-        const node = m * L + q, bit = 1 << m; if (!k && !link[t]) { lane[node] = 0; continue; }
+        const node = m * L + q, bit = 1 << m; if (!k && !link[t]) { if (lane[node]) lane[node] = 0; continue; } // what is zero is not written: most of a wide land never costs these nine bytes
+       
         const free = m >= METRO && m !== BIKE; let v = 0;                          // tunnels of the metro and ferries know no axis
         if (free || here !== 2) { if (x > 0 && mask[t - 1] & bit && (free || axis[t - 1] !== 2)) v |= WEST; if (x < aw - 1 && mask[t + 1] & bit && (free || axis[t + 1] !== 2)) v |= EAST; }
         if (free || here !== 1) { if (q >= aw && mask[t - n] & bit && (free || axis[t - n] !== 1)) v |= NORTH; if (q < last && mask[t + n] & bit && (free || axis[t + n] !== 1)) v |= SOUTH; }
@@ -190,9 +194,9 @@ export class Traffic {
   }
   accessOf(b) {
     const n = this.n;
-    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const a = this.access[y * n + x]; if (a >= 0) return a; }
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const a = this.door(y * n + x); if (a >= 0) return a; }
     // a quarter that floats is moored: a gangway reaches the nearest street within three tiles, the same distance the builder was asked for
-    if (!this.sim.world.water[b.y * n + b.x]) return -1; const q = findRoadAccess(this.sim.world, b.x, b.y, b.w, b.h, REACH, NET.ROAD | NET.TRAM | NET.BIKE); return q ? this.access[q.y * n + q.x] : -1;
+    if (!this.sim.world.water[b.y * n + b.x]) return -1; const q = findRoadAccess(this.sim.world, b.x, b.y, b.w, b.h, REACH, NET.ROAD | NET.TRAM | NET.BIKE); return q ? this.door(q.y * n + q.x) : -1;
   }
   // Minutes per tile for every level of traffic: worked out once a month instead of at every step of every trip.
   steps(k) { const T = { road: new Uint16Array(256), hwy: new Uint16Array(256), bus: new Uint16Array(256) }; for (let v = 0; v < 256; v++) { const j = v / 255; T.road[v] = this.carCost * k * (1 + 2.6 * j * j) | 0; T.hwy[v] = 4 + (8 * j * j | 0); T.bus[v] = 11 * (1 + 1.2 * j * j) | 0; } return T; }
@@ -206,7 +210,7 @@ export class Traffic {
   // The workers' search: people take the first position that suits them (intervening-opportunity draw).
   // This is the hottest loop of the game: nodes enter the queue in place, and only for the rare changes of mode through push().
   search(origin, hasCar, want) {
-    if (++this.g > 2e6) { this.g = 1; this.key.fill(0); }
+    if (++this.g > 2e6) { this.g = 1; this.key = new Int32Array(this.key.length); }
     const { L: N, aw: n, at, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane } = this, { net, traffic } = sim.world;
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
@@ -268,7 +272,7 @@ export class Traffic {
   // The lorries' map, drawn backwards: from every gateway for goods, how far each street is and which way to turn. One
   // flood serves every works in town, where a search from each of them would cross the same streets dozens of times.
   *gateways() {
-    if (++this.g > 2e6) { this.g = 1; this.key.fill(0); }
+    if (++this.g > 2e6) { this.g = 1; this.key = new Int32Array(this.key.length); }
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const { n, L, mask, sink, head } = this, A = this.sim.area; this.top = 0; head.fill(-1);
     for (let y = A.y0; y < A.y1; y++) for (let t = y * n + A.x0, to = y * n + A.x1; t < to; t++) if (sink[t]) for (const m of [WALK, ROAD, HWY, RAIL]) if (mask[t] & (1 << m)) this.push(m * L + this.loc(t), 0, -1);

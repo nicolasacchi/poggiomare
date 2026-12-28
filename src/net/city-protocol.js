@@ -17,7 +17,8 @@
 //   look   { x, y }                          where the eye is, never saved
 //
 // FROM THE SERVER
-//   city   { rev, epoch, land, grows, sea, layers, buildings, state, signs, you, people }   the whole picture. layers: { name: [count, value, count, value, ...] }; height has (w+1)*(h+1) corners.
+//   city   { rev, epoch, land, grows, most, sea, layers, buildings, state, signs, you, people }   the whole picture. layers: { name: [count, value, count, value, ...] }; height has (w+1)*(h+1) corners.
+//                                            On a land of more than WIDE tiles a layer is a text instead, the one of the saves (src/core/pack.js). most: how wide this server lets the land become.
 //   same   { rev, epoch, you }               the answer to a hello that can be continued: the frames after `since` follow, `rev` is where the city is now
 //   f      { rev, day, L?, a?, c?, r?, S?, signs?, e? }   what has changed since rev - 1
 //            L { layer: changes }            [gap, count, value * count, ...]; a negative count means that one value follows and fills that many tiles
@@ -69,6 +70,8 @@
 // A line follows one of two streams, each with its own rev: members, or visitors, who receive only what PUBLIC_STATE, PUBLIC_BUILDING and VISITOR_EVENTS name.
 // The page drops a line that skips a rev and asks for the whole picture.
 
+/** Tiles beyond which layers travel as text and the server looks at the land a part at a time. */
+export const WIDE = 1024 * 1024;
 export const CITY_PROTOCOL = 1, SUBPROTOCOL = 'poggiomare.city.v1';
 
 export const LIMITS = Object.freeze({
@@ -80,7 +83,7 @@ export const LIMITS = Object.freeze({
   commandsPerSecond: 20, commandsBurst: 60,
   linesPerPerson: 4, lines: 300,
   stroke: 60000, terrainStroke: 20000, rectangle: 16384, level: 2304, batch: 200, batchTurn: 4,
-  why: 240, name: 40, coordMin: -1024, coordMax: 1535, landSide: 1024,
+  why: 240, name: 40, coordMin: -8192, coordMax: 8447, landSide: 8192, // the widest land any server may choose, see src/core/frame.js
 });
 
 export const CLOSE = Object.freeze({ RESTART: 1001, MISUSE: 1008, SLOW: 1013, RENEW: 4001, LINES: 4002, RELOAD: 4003, GONE: 4004 });
@@ -199,10 +202,10 @@ const numbers = v => Array.isArray(v), maybe = (v, ok) => v === undefined || ok(
 const isFrame = m => count(m.rev) !== null && count(m.day) !== null && maybe(m.L, l => many(l, numbers)) && maybe(m.a, Array.isArray) && maybe(m.c, Array.isArray) && maybe(m.r, Array.isArray) && maybe(m.S, s => !!obj(s)) && maybe(m.signs, Array.isArray) && maybe(m.e, l => Array.isArray(l) && l.every(q => Array.isArray(q) && typeof q[0] === 'string'));
 const isAnswer = m => int(m.n, 1, 1e9) !== null && typeof m.ok === 'boolean' && (m.ok || typeof obj(m.error)?.message === 'string'), isYou = v => !!obj(v) && maybe(v.seats, Array.isArray);
 const FROM_SERVER = {
-  city: m => count(m.rev) !== null && !!cleanEpoch(m.epoch) && !!cleanLand(m.land) && int(m.sea, 0, 12) !== null && many(m.layers, numbers) && Array.isArray(m.buildings) && !!obj(m.state) && Array.isArray(m.signs) && maybe(m.you, isYou) && maybe(m.people, p => !!obj(p)),
+  city: m => count(m.rev) !== null && !!cleanEpoch(m.epoch) && !!cleanLand(m.land) && int(m.sea, 0, 12) !== null && many(m.layers, v => numbers(v) || typeof v === 'string') && maybe(m.most, v => int(v, 256, LIMITS.landSide) !== null) && Array.isArray(m.buildings) && !!obj(m.state) && Array.isArray(m.signs) && maybe(m.you, isYou) && maybe(m.people, p => !!obj(p)),
   same: m => count(m.rev) !== null && !!cleanEpoch(m.epoch) && maybe(m.you, isYou),
   f: isFrame, land: m => isFrame(m) && !!cleanEpoch(m.epoch) && !!cleanLand(m.land),
-  m: m => DATA_LAYERS.includes(m.layer) && Array.isArray(m.d),
+  m: m => DATA_LAYERS.includes(m.layer) && (Array.isArray(m.d) || m.whole === true && typeof m.d === 'string'),
   done: isAnswer, answer: isAnswer, people: () => true, props: m => Array.isArray(m.list) && maybe(m.gone, Array.isArray) && maybe(m.over, Array.isArray), log: m => Array.isArray(m.list), load: m => Number.isFinite(m.pace),
 };
 /** A message of the server: { ok: true, m }, or { ok: false, why, unknown? }. unknown: a newer server says something this page does not know; it can be ignored. The inside of layers and records is checked by who applies them. */

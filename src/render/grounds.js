@@ -132,6 +132,8 @@ export class Grounds {
       if (this.job.next().done) { this.job = null; done = true; }
     } while (performance.now() - t < ms); return done;
   }
+  /** What has gone out of the window (window.js) is let go, and drawn again when it comes back. */
+  trim() { const known = new Set(this.grid.known()); this.job = null; for (const c of this.dirty) if (!known.has(c)) this.dirty.delete(c); for (const L of this.sets) for (const k in L) if (!known.has(+k)) { const m = L[k]; m.geometry.dispose(); this.group.remove(m); delete L[k]; this.keys[k] = NaN; } }
   /** The patch to look at next: the nearest to the eye. */
   next() { let b = -1, bd = Infinity; for (const c of this.dirty) { if (!this.eye) return c; const x = (c % this.nc + .5) * PATCH - this.eye.x, y = ((c / this.nc | 0) + .5) * PATCH - this.eye.z, d = x * x + y * y; if (d < bd) { bd = d; b = c; } } return b; }
   get busy() { return !!this.job || this.dirty.size > 0; }

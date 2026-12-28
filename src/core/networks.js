@@ -67,12 +67,6 @@ export function neighborMask(world, x, y, bit) {
   for (let d = 0; d < 4; d++) if (connects(world, x, y, d, bit)) m |= 1 << d;
   return m;
 }
-export function underMask(world, x, y, bit) {
-  let m = 0;
-  if (!(world.under[y * world.size + x] & bit)) return 0;
-  for (let d = 0; d < 4; d++) { const X = x + DIRS[d][0], Y = y + DIRS[d][1]; if (world.inb(X, Y) && world.under[Y * world.size + X] & bit) m |= 1 << d; }
-  return m;
-}
 
 /** Surface tiles that give street access to lots: roads, tram and cycle lanes, not the ones buried in tunnels or on bridges. */
 export function accessTiles(world, bits = NET.ROAD | NET.TRAM | NET.BIKE | NET.RAMP) {
@@ -108,7 +102,6 @@ export function findRoadAccess(world, x, y, w = 1, h = 1, max = 3, bits = NET.RO
   }
   return null;
 }
-export const hasRoadAccess = (world, x, y, w, h, max) => !!findRoadAccess(world, x, y, w, h, max);
 
 /** Generic 4-connected labelling. pass(i) says whether tile i belongs to a component. -> {label:Int32Array (0 = none), sizes[], count} */
 export function labelComponents(world, pass, joins = null) {
@@ -127,8 +120,6 @@ export function labelComponents(world, pass, joins = null) {
 }
 export const conducts = (world, i) => !!(world.bld[i] || world.zone[i] || world.net[i] & NET.WIRE);
 export const labelPower = world => labelComponents(world, i => conducts(world, i));
-export const labelPipes = world => labelComponents(world, i => (world.under[i] & UNDER.PIPE) !== 0);
-export const labelMetro = world => labelComponents(world, i => (world.under[i] & UNDER.METRO) !== 0);
 export function labelNetwork(world, bit) {
   const n = world.size, dirOf = (i, j) => (j === i - n ? 0 : j === i + 1 ? 1 : j === i + n ? 2 : 3);
   const all = partners(bit);
@@ -171,9 +162,3 @@ export function edgeConnections(world) {
   });
 }
 
-/** Tiles of land touching the sea, handy for ferries, ports and storms. */
-export function coastTiles(world) {
-  const out = [];
-  for (let i = 0; i < world.water.length; i++) if (!world.water[i] && neighbours(i, world.size).some(j => world.water[j] === WATER.SEA)) out.push(i);
-  return out;
-}

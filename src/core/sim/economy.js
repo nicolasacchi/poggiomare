@@ -6,7 +6,7 @@ import { DEPTS } from './state.js';
 import { defOf } from './shared.js';
 import { MODERN_LINES } from '../modern/definitions.js';
 import { clamp, clamp01, curve, florins, dec } from './util.js';
-import { realSide, wayOf } from '../region.js';
+import { realSide, wayOf, monthHere } from '../region.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
@@ -89,7 +89,7 @@ export function closeMonth(sim) {
     if (l.remaining < 1) { state.loans.splice(i, 1); sim.report('loanPaid', { amount: florins(l.amount) }, 'good'); }
   }
   sim.lastIncome = sum(proj.income); sim.lastExpense = sum(proj.expense);
-  if (!state.sandbox) { state.funds += net; }
+  if (!state.sandbox) { state.funds += net; } monthHere(state, net);
   state.funds = Math.round(state.funds * 100) / 100;
   sim.game.emit('funds', state.funds);
   rateCredit(sim); solvency(sim);
@@ -177,7 +177,6 @@ export function solvency(sim) {
 
 // --- Neighbour contracts -------------------------------------------------------------------------
 const DEAL = { power: { unit: 'MW', link: 'wire', buy: 5.2, sell: 3.1, min: 10 }, water: { unit: 'unità d\'acqua', link: 'pipe', buy: 3.6, sell: 2, min: 20 }, waste: { unit: 't al mese', link: 'road', buy: 4.4, sell: 2.9, min: 20 } };
-export const dealInfo = kind => DEAL[kind];
 export function dealQuote(sim, side, kind, dir) {
   const { state } = sim, nb = state.neighbors[side], D = DEAL[kind];
   if (!nb || !D || (dir !== 'buy' && dir !== 'sell')) return { ok: false, error: 'Accordo sconosciuto.' };

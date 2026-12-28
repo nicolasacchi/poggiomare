@@ -4,6 +4,8 @@ import { CITY_PROTOCOL, LIMITS, CLOSE, fromPage, say } from '../src/net/city-pro
 import { cleanAlone, MAX_DAYS } from './clock.mjs';
 import { newId, NAMED } from './vault.mjs';
 import { oneJob, Lost } from './pool.mjs';
+import { WIDEST } from '../src/core/frame.js';
+import { TOO_WIDE, openedFor } from './memory.mjs';
 import { cleanName } from './auth.mjs';
 import { Buckets, Bucket } from './limits.mjs';
 import { mark, same, secret, newKey, kept, holderIn, isFlorins } from './keys.mjs';
@@ -37,15 +39,16 @@ class Line {
   }
   /** What a worker has made ready: z is the same text already compressed. `whole` puts back in step a line that was left behind. */
   give(m) {
-    if (this.behind) { if (m.whole) { this.behind = 0; this.asked = false; } else if (m.t === 'cast') return; } if (this.ws.waiting > 8 << 20) return this.ws.close(CLOSE.SLOW, 'linea troppo lenta');
-    if (m.z !== undefined && this.ws.deflate) this.ws.sendCompressed(m.z); else this.ws.send(m.text ?? this.home.unpack(m.z)); if (this.ws.waiting > LIMITS.waiting && !this.behind) this.behind = Date.now();
+    if (this.behind) { if (m.whole) { this.behind = 0; this.asked = false; } else if (m.t === 'cast') return; } if (this.ws.waiting < LIMITS.waiting) this.large = 0; if (this.ws.waiting > (8 << 20) + (this.large || 0)) return this.ws.close(CLOSE.SLOW, 'linea troppo lenta');
+    if (m.whole) this.large = (this.large || 0) + (m.z?.length ?? m.text.length); // the picture of a wide city is many megabytes, and takes its time
+    if (m.z !== undefined && this.ws.deflate) this.ws.sendCompressed(m.z); else this.ws.send(m.text ?? this.home.unpack(m.z)); if (this.ws.waiting > LIMITS.waiting + (this.large || 0) && !this.behind) this.behind = Date.now();
   }
   drained() { if (this.behind && !this.asked) { this.asked = true; this.home.pool.send(this.city, { t: 'whole', line: this.id }); } }
 }
 
 export class Cities {
-  constructor({ vault, pool, unpack, log = () => {}, now = Date.now, limits = {}, times = {}, ceiling = 1, importer }) {
-    Object.assign(this, { vault, pool, unpack, log, now, ceiling, importer, gulfs: null, stopped: new Set(), live: new Map(), lines: new Map(), lineSeq: 0, closing: false, helloWithin: limits.helloWithin ?? LIMITS.helloWithin, holding: false }); this.times = { ...TIMES, ...times }; this.most = { ...MOST, ...limits };
+  constructor({ vault, pool, unpack, log = () => {}, now = Date.now, limits = {}, times = {}, ceiling = 1, importer, land = WIDEST }) {
+    Object.assign(this, { vault, pool, unpack, log, now, ceiling, importer, land, gulfs: null, stopped: new Set(), live: new Map(), lines: new Map(), lineSeq: 0, closing: false, helloWithin: limits.helloWithin ?? LIMITS.helloWithin, holding: false }); this.times = { ...TIMES, ...times }; this.most = { ...MOST, ...limits };
     this.orders = new Buckets(limits.commandsPerSecond ?? LIMITS.commandsPerSecond, limits.commandsBurst ?? LIMITS.commandsBurst); this.imports = new Buckets(3 / 60, 3); this.births = new Buckets(6 / 60, 6); this.tail = Promise.resolve(); this.jobs = Promise.resolve(); this.queued = 0;
     pool.onmessage = (id, m) => this.told(id, m); pool.onfall = e => this.fell(e); this.beat = setInterval(() => this.tick(), limits.tick ?? 1000); this.beat.unref();
     this.pings = setInterval(() => { const t = Date.now(); for (const l of [...this.lines.values()]) if (t - l.born > this.times.line) l.ws.close(CLOSE.RENEW, 'identità da rinnovare'); else if (t - l.heard > 70000) l.ws.drop(); else l.ws.ping(); }, 25000); this.pings.unref();
@@ -84,7 +87,7 @@ export class Cities {
     for (const v of tries) try {
       const gz = await this.vault.read(c.id, v.n), r = await this.pool.open(c.id, { gz, meta: { ...this.forWorker(m), gulf: this.gulfs?.brief(c.id) } }, this.gulfs?.of(c.id)); Object.assign(c, { card: r.card, days: r.card.days, savedDays: r.card.days, savedAt: this.now(), touched: 0, runs: r.runs }); if (v !== tries[0]) { this.log(`città ${c.id}: aperta la copia ${v.n}`); c.touched = this.now(); }
       if (r.converted) this.vault.change(c.id, q => { const old = q.versions.find(k => k.n === v.n); if (old && !old.name) old.name = 'Prima dell’aggiornamento'; }).catch(() => {}); return;
-    } catch (e) { if (e.lost) throw new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); last = e; this.log(`città ${c.id}: la copia ${v.n} non si apre (${e.message.slice(0, 120)})`); }
+    } catch (e) { if (e.lost) throw new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); if (e.message === TOO_WIDE) { this.log(`città ${c.id}: non aperta, memoria libera insufficiente per la sua terra`); throw new Refused('memory', TOO_WIDE, 503, 60000); } last = e; this.log(`città ${c.id}: la copia ${v.n} non si apre (${e.message.slice(0, 120)})`); }
     throw new Refused('damaged', 'La città non si riesce ad aprire. Si può esportare o riportare a una versione precedente.', 409, last && undefined);
   }
   forWorker(m) { return { id: m.id, owner: m.owner, ownerName: m.ownerName, alone: cleanAlone(m.alone), clock: m.clock, absence: m.absence, pendingEra: m.pendingEra, ceiling: this.ceiling, ...this.around(m), books: m.books }; }
@@ -114,7 +117,7 @@ export class Cities {
       const due = (c.touched && t - c.touched >= this.times.soon && t >= (c.touchedAgain ?? 0)) || (ran && t - c.savedAt >= this.times.often), idle = !c.asked && t - c.heard >= this.times.idle; if (!due && !idle) continue;
       c.saving = true; (idle ? this.sleep(c.id) : this.save(c.id)).catch(e => { if (!e.lost) this.log(`città ${c.id}: non salvata (${e.code || e.message})`); if (this.vault.stuck) this.pool.send(c.id, { t: 'warn', text: 'Il server non riesce a scrivere sul disco: gli ultimi lavori non sono ancora al sicuro.' }); }).finally(() => { c.saving = false; });
     }
-    for (const l of this.lines.values()) if (l.behind && Date.now() - l.behind > LIMITS.stuckFor) l.ws.close(CLOSE.SLOW, 'linea troppo lenta');
+    for (const l of this.lines.values()) if (l.behind && Date.now() - l.behind > LIMITS.stuckFor + (l.large || 0) / 200 /* ms: 200 KB a second at least */) l.ws.close(CLOSE.SLOW, 'linea troppo lenta');
     if (++this.ticks % 600 === 0) for (const b of [this.orders, this.imports, this.births]) b.tidy();
   }
   ticks = 0;
@@ -171,9 +174,9 @@ export class Cities {
   // ---- founding, bringing, taking away
   room(who) { let n = 0; for (const m of this.vault.metas.values()) if (m.owner === who.id) n++; if (n >= this.most.each) no('full', `Hai già ${n} città: per farne un'altra cancellane una.`); }
   /** One at a time, and only a short queue. */
-  job(o) { if (this.queued >= 4) no('busy', 'Altre città si stanno aprendo: riprova fra poco.', 503, 5000); this.queued++; const run = this.jobs.then(() => oneJob(o, { url: this.importer, within: this.times.import, log: this.log })).finally(() => { this.queued--; }); this.jobs = run.catch(() => {}); return run.catch(e => no('refused', e.message, 422)); }
+  job(o) { if (this.queued >= 4) no('busy', 'Altre città si stanno aprendo: riprova fra poco.', 503, 5000); this.queued++; const run = this.jobs.then(() => oneJob({ ...o, opened: openedFor(this.land) }, { url: this.importer, within: this.times.import ?? 20000 + (o.gz?.length ?? 0) / 250, heap: this.land > 2048 ? 3000 : 512, log: this.log })).finally(() => { this.queued--; }); this.jobs = run.catch(() => {}); return run.catch(e => no('refused', e.message, 422)); }
   async add(who, r, more = {}) { this.room(who); const id = newId(); await this.vault.create({ id, owner: who.id, ownerName: who.name, born: this.now(), visibility: 'privata', members: {}, invites: [], keys: [], alone: cleanAlone(null), next: 0, ...more }, Buffer.from(r.gz), r.card).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); this.log(`nuova città ${id}`); return this.card(id, who); }
-  async found(who, options) { this.room(who); if (!this.births.take(who.id)) no('rate', 'Troppe città nuove: aspetta un minuto.', 429, 20000); const r = await this.job({ kind: 'found', options }); return this.add(who, r, r.pendingEra ? { pendingEra: r.pendingEra } : {}); }
+  async found(who, options) { this.room(who); if (!this.births.take(who.id)) no('rate', 'Troppe città nuove: aspetta un minuto.', 429, 20000); const r = await this.job({ kind: 'found', options: { ...options, mayor: options?.mayor || who.name.slice(0, 32) } }); return this.add(who, r, r.pendingEra ? { pendingEra: r.pendingEra } : {}); }
   async bring(who, gz) {
     this.room(who); if (!this.imports.take(who.id)) no('rate', 'Al massimo tre città al minuto: aspetta.', 429, 20000); const r = await this.job({ kind: 'import', gz });
     for (const [id, m] of this.vault.metas) if (m.owner === who.id && m.origin === r.origin) return { ...this.card(id, who), known: true, digest: r.digest }; return { ...await this.add(who, r, { origin: r.origin, brought: true }), digest: r.digest };

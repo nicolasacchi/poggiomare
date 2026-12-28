@@ -10,7 +10,6 @@ const ODDS = {
   summer: { clear: 60, cloudy: 11, rain: 4, storm: 5, wind: 7, heat: 13 },
   autumn: { clear: 32, cloudy: 26, rain: 24, storm: 8, fog: 5, wind: 7 },
 };
-export const seasonOf = m => SEASON[m];
 export function weatherDay(sim) {
   const { state, rng, game } = sim, w = state.weather, before = w.type;
   w.season = SEASON[state.month]; w.seasonLabel = SEASON_LABEL[w.season];

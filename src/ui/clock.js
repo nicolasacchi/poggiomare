@@ -4,6 +4,8 @@ export const LINES = { expired: 'Il tuo accesso è scaduto.', outdated: 'Il gioc
 export const UNITS = { giorni: 1, mesi: 30, anni: 360 }, MOST = 72000, SPEEDS = ['ferma', 'lenta', 'normale', 'veloce'];
 /** Days as people would say them: 720 → '2 anni', 90 → '3 mesi', 45 → '45 giorni'. */
 export function spell(days) { const [n, one, many] = days >= 360 && days % 360 === 0 ? [days / 360, 'anno', 'anni'] : days >= 30 && days % 30 === 0 ? [days / 30, 'mese', 'mesi'] : [days, 'giorno', 'giorni']; return `${fmt(n)} ${n === 1 ? one : many}`; }
+/** The same in round figures, for a long time that has gone by: 12215 → '33 anni e 11 mesi'. */
+export function about(days) { const y = Math.floor(days / 360), m = Math.floor(days % 360 / 30); return y ? spell(y * 360) + (m ? ` e ${spell(m * 30)}` : '') : m ? spell(m * 30) : spell(days); }
 /** Days as a number and a unit, for the two fields of the choice. */
 export const split = days => (days >= 360 && days % 360 === 0 ? [days / 360, 'anni'] : days >= 30 && days % 30 === 0 ? [days / 30, 'mesi'] : [Math.max(1, days || 1), 'giorni']);
 /** Days from the two fields, or null when they make no sense. */
@@ -22,5 +24,5 @@ export function pauseNote(clock, you, app) {
 }
 /** The city while nobody was there: rows for the summary. b: people.back. */
 export function backLines(b) {
-  const out = [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : ''); out.push(['Tempo passato', b.days ? spell(b.days) : 'nessun giorno']); if (b.population) out.push(['Abitanti', `${sign(b.population)}${fmt(Math.abs(b.population))}`, b.population > 0 ? 'good' : 'bad']); if (b.funds) out.push(['Cassa', `${sign(b.funds)}ƒ\u00a0${fmt(Math.abs(b.funds))}`, b.funds > 0 ? 'good' : 'bad']); return out;
+  const out = [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : ''); out.push(['Tempo passato', b.days ? about(b.days) : 'nessun giorno']); if (b.population) out.push(['Abitanti', `${sign(b.population)}${fmt(Math.abs(b.population))}`, b.population > 0 ? 'good' : 'bad']); if (b.funds) out.push(['Cassa', `${sign(b.funds)}ƒ\u00a0${fmt(Math.abs(b.funds))}`, b.funds > 0 ? 'good' : 'bad']); return out;
 }

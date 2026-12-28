@@ -46,7 +46,7 @@ export function validate(schema, input) {
 }
 
 /** Range of the name of a tile: the land can grow to every side, so names may be negative. */
-export const TILE = [-1024, 1535];
+export const TILE = [-8192, 8447];
 // Shorthands that keep the registry readable.
 export const obj = (properties = {}, required = [], alias) => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false, ...(alias ? { 'x-alias': alias } : {}) });
 export const int = (description, minimum, maximum, def) => ({ type: 'integer', description, ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }), ...(def === undefined ? {} : { default: def }) });

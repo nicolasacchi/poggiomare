@@ -1,7 +1,7 @@
 // Drinking water: pumps, desalination, towers with real storage, pipes with a three-tile reach, seasons.
 import { UNDER, WATER } from '../constants.js';
 import { defOf, occupancy } from './shared.js';
-import { clamp, clamp01, inTurns, wipe, copy } from './util.js';
+import { clamp, clamp01, inTurns, wipe, copy, sameOver } from './util.js';
 import { floodAll } from './power.js';
 
 const REACH = 3;
@@ -64,7 +64,7 @@ function* waterGrid(sim, seeds) {
     const b = seeds[s + 2]; if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) own[y * n + x] = 1;
   }
   from.length = seeds.length / 3;
-  if (samePipes(cond, under, own, n, sim.area) && same) return;
+  if ((yield* sameOver(sim.area, B => samePipes(cond, under, own, n, B))) && same) return;
   G.ready = false; wipe(comp, n, A); yield;
   let [nc, tail] = yield* floodAll(n, from, G);
   yield;

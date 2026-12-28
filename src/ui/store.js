@@ -1,7 +1,7 @@
 // What stays in the browser: preferences, the point of view of each city, and the cities of before, which are only read (bring.js takes them to the server).
 import { cleanText, num } from './dom.js';
 const DB = 'poggiomare', ST = 'cities';
-export const MAX_IMPORT = 40 * 1024 * 1024;
+export const MAX_IMPORT = 480 * 1024 * 1024; // the server has its own limits; this one is what a page can read as one text
 export const DEFAULTS = {
   quality: 'auto', master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.6, muted: false, uiScale: 1, reducedMotion: false, cvd: false,
   edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false,

@@ -17,7 +17,7 @@ const STATE = 1 << 20, BUILDING = 600;
 const heavy = g => JSON.stringify(g.state).length > STATE || JSON.stringify([...g.world.buildings.values()]).length > STATE + BUILDING * g.world.buildings.size;
 
 function bring(gz) {
-  let text; try { text = gunzipSync(gz, { maxOutputLength: OPENED }).toString('utf8'); } catch (e) { no(e.code === 'ERR_BUFFER_TOO_LARGE' ? 'Il file è troppo grande per essere una città.' : 'Il file non è leggibile.'); }
+  let text; try { text = gunzipSync(gz, { maxOutputLength: workerData.opened ?? OPENED }).toString('utf8'); } catch (e) { no(e.code === 'ERR_BUFFER_TOO_LARGE' ? 'Il file è troppo grande per essere una città.' : 'Il file non è leggibile.'); }
   let o; try { o = JSON.parse(text, (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v)); } catch { no('Il file non contiene dati validi.'); }
   const city = o?.format === 'poggiomare-city' ? o.city : o; if (!city || typeof city !== 'object' || !city.state || typeof city.state !== 'object') no('Il file non è una città di Poggiomare.');
   const origin = createHash('sha256').update(JSON.stringify(city)).digest('base64url'); // the envelope carries the date of the export: the same city exported twice is the same city

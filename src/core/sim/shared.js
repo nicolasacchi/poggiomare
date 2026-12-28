@@ -19,7 +19,6 @@ export function capacityOf(b, d = defOf(b.type)) {
 }
 export const occupancy = (b, d) => { const c = capacityOf(b, d); return c ? clamp((b.people || 0) / c, 0, 1) : 0; };
 
-export const ROADS = NET.ROAD | NET.HIGHWAY | NET.RAMP;
 // Anything a person can step on from the front door: streets, tram stops, cycle paths. (Highways only through ramps.)
 export const DOORS = NET.ROAD | NET.TRAM | NET.BIKE;
 

@@ -48,9 +48,9 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
     game.boundedWhy()                 null | 'editor' | 'visit' | 'closed' | 'limit'
     game.visit = true                 set by whoever opens somebody else's city: `open` and `widen` then leave it bounded
 - Era settling and demo towns are built on the bare world, BEFORE `Game.open`.
-- Whoever creates or loads a city to play calls `Game.open`: the app, the API hosts, the headless CLI.
-- Frames: 256, 384, 512, 768, 1024. `WIDEST` in `src/core/frame.js` is the one switch for the widest land (1024). `open` picks the smallest that leaves at least 64 tiles on each side, up to `max`. When even `max` leaves less, it uses `max`.
-- `max`: `WIDEST` everywhere. The land belongs to the city, not to the page that looks at it: a phone does not narrow it, it draws less of it (section 10).
+- Whoever creates or loads a city to play calls `Game.open`: the server's workers, the API hosts, the scripts.
+- Frames: 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192. The widest land is chosen by whoever starts the server (`--land`, `CITY_LAND`); in `src/core/frame.js`, `WIDEST` (1024) is only the default and `UTMOST` (8192) the end of the choice. `open` picks the smallest that leaves at least 64 tiles on each side, up to `max`. When even `max` leaves less, it uses `max`.
+- `max`: the setting, from `server/index.mjs` through the pool to every worker; the page is told in `city.most`. The land belongs to the city, not to the page that looks at it: a phone does not narrow it, it draws less of it (section 10).
 - A land already wider than `max` opens and plays; it only stops growing.
 - **Changing frame**: when a side is wanted, the frame has no room there and the land may still grow, the game emits `frame { size }` once.
   The host answers with `Game.widen` between two days and replaces its game as when a save is opened. Undo survives, moved to the new indexes.
@@ -110,7 +110,8 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
       meta.size    side of the first land;  meta.land [w, h]
 - Tile indexes in a save count by rows of the land. `rename()` is the only place that lists what names a tile: buildings, signs, news, offers, pledges, units, disasters (flows, path, trail, tx/ty, sx/sy), scenario spot, survey, newspaper pool and edition, traffic, districts, **camera**.
 - A new field that names a tile MUST be added to `rename()`.
-- Input is untrusted: land made of multiples of 8, at least the first land, at most 1024 a side; `hills` a finite number between 0 and 1; `due` a whole number.
+- Input is untrusted: land made of multiples of 8, at least the first land, at most `UTMOST` a side, whatever the setting; `hills` a finite number between 0 and 1; `due` a whole number.
+- On a land wider than 1024 the lists by district of the traffic are written as runs `{ n, runs }`.
 - `game.saveSteps()` is a generator that returns the same object as `save()`; between its steps the town must not change.
 - Versions 1 and 2 load as today and may then be opened to growth. An older game refuses version 3 with its present message.
 
@@ -128,6 +129,8 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
   Targets with the reference town: JS heap at most 180 MB with land 256, 280 MB with land 448.
 - **Opening a wide city**: only what lies within 272 tiles of the eye is drawn before the town is shown; the rest follows, 4 ms a frame.
 - **Phones** (any device with a coarse pointer) on a frame above 512: ground, water and woods exist only within 176 tiles of the eye, plus every 32x32 piece with a street or a building; the rest is let go and made again when the eye goes there. The light map has two texels per tile instead of four. The simulation data of the whole land are there, so the small map, the data maps and the questions work everywhere.
+- **Frames above 1024** (`src/render/window.js`): the view works on a window of the land, 960 tiles a side (448 on a phone): the same world with nearer borders. The tables of the tiles go round, so the window slides by strips as the eye moves. A jump outside it is a new picture behind a short screen. This replaces the rule for phones above.
+- `tooWide` in `src/ui/remote-game.js`: a page that would need more than a fifth of the memory of the device does not open the city, and says so.
 - Camera: `rig.setBounds(world)`. The farthest distance is capped, not proportional to the land.
 - `pick`, `getViewQuad` and overlays use places and stay inside the land.
 
@@ -141,11 +144,12 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 ## 12. API, CLI and language models (`src/api/`, `bin/`)
 - **Everything that goes in or comes out is a name.** Coordinates may be negative. They never change under a client.
 - One conversion at the edge: `src/api/names.js` with `placeIn(world, command, input)` and `nameOut(world, command, data)`; which commands name tiles depends on the command, and the gulf's coordinates are not tiles. Texts containing coordinates are built from names.
-- Schemas accept -1024..1535, which holds every name of a land of 1024 (-960..1023). Outside the land: "Fuori dalla mappa", with the current bounds as the hint.
+- Schemas accept -8192..8447, which holds every name of a land of 8192. Outside the land: "Fuori dalla mappa", with the current bounds as the hint.
 - `status` keeps `size` (side of the first land) and adds `land: { x0, y0, x1, y1 }`, bounds included, and `growing: true|false`.
 - `map` without a rectangle: the whole land while it is ungrown, as today; afterwards the town with its surroundings, at most 128x128, and it says what was left out.
 - Each strip writes a journal line: side and new bounds.
 - After a frame change the journal of the room goes on; cursors stay valid. The host calls `carryBook(old, new)` right after `Game.widen`.
+- Problems and sites look at no more than 1024 x 1024 tiles, around the town or the place asked for: in a town spread wider than that, what is farther away is not reported.
 - `sites` without a rectangle looks around the town or `near` once the land has grown, and further out only when that gives nothing.
 
 ## 13. Region and visits
@@ -164,7 +168,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
     limit  { side }                   once per side: the land will not grow there
 
 ## 16. The limit
-Free cities grow up to 1024x1024. 4096x4096 was asked for and is not reasonable with arrays as wide as the frame: about 2.4 GB a city. On reaching it the building goes on normally up to the border and the newspaper says once:
+Free cities grow up to the side chosen at start: 1024 unless told otherwise, at most 8192 (section 19). Before a wider frame `City.fits` compares what it would need (`server/memory.mjs`) with what is free, limit of a container included; when it does not fit the land ends there until the city is opened again (`horizon.halted`). The same happens when a save passes 320 million letters. On reaching the end the building goes on normally up to the border and the newspaper says once:
 "Il catasto si ferma qui: oltre questo confine comincia la terra di {vicino}." No error, no lock.
 
 ## 17. Acceptance tests
@@ -201,3 +205,23 @@ Measured on a 12-thread i7-9750H (2.6 GHz) with `scripts/land_wide.mjs`, `land_p
 Page at 1440x900, high quality, land 512 against 1024 (here both frames had room to grow: 768 and 1024): reference town 169 and 309 MB of heap after a tour of the land, 6.7 and 7.1 s to open, median frame 16.7 ms near and 33.3 ms far on both. A town over the whole of 1024 (10 million people) opens in 50 s, takes 387 MB and is not pleasant to play: median frame 50 ms near, 233 ms far. There the town is the limit, not the land.
 Server: 12 mixed cities, 2 of them on 1024, at speed 2: pace 99-100%, 971 MB in all (718 MB with those two on 512). Longest silence of a worker while it opens and serves a built over city: 116 ms.
 
+## 19. What a land up to 8192 costs
+Arrays are still as wide as the frame, but zeroed memory that nobody has written is not resident (checked on Node 22 and Chromium 159). So nothing fills a whole frame with a value other than zero: use value + 1, or fill the land only. What the page has been told is kept in blocks by name (`src/net/told.js`).
+
+Same machine as section 18. Compact: the demo town (60,000 people) on land opened to the border. Spread: 25 villages from corner to corner (about 500,000 people), so that the simulation works on the whole land. Real process sizes; blocks in turns of 4 ms.
+
+| | 1024 compact | 1024 spread | 2048 compact | 2048 spread | 4096 compact | 4096 spread | 8192 compact | 8192 spread |
+|---|---|---|---|---|---|---|---|---|
+| Server, peak MB | 340 | 530 | 420 | 1,110 | 740 | 2,780 | 1,590 | 6,930; 12,600 in a change of frame (core alone) |
+| Page, MB | 220 | 240 | 260 | 280 | 450 | 460 | 840 | 880 |
+| A month, s | 0.17 | 1.6 | 0.21 | 5.7 | 0.35 | 23 | 0.94 | 91 |
+| Load, s | 0.3 | 0.9 | 0.7 | 2.5 | 1.7 | 7 | 4.8 | 24 |
+| Change of frame, s / longest block, ms | 0.2 / 15 | 0.9 / 34 | 0.4 / 40 | 1.9 / 65 | 1.1 / 49 | 5.8 / 152 | 2.9 / 101 | 19 / 471 |
+| Save in turns, s / MB of text | 0.15 / 2 | 0.24 / 7 | 0.5 / 5 | 0.7 / 16 | 1.5 / 19 | 2.1 / 49 | 5.4 / 74 | 7.7 / 183 |
+| First picture on the wire, MB | 0.4 | 0.6 | 1.7 | 1.9 | 6.8 | 7.0 | 27 | not measured |
+| Opening in the browser, s | 8 | 11 | 9 | 12 | 13 | 18 | 25 | 39 |
+
+A month lasts 12 s at the slow pace, 4 at the normal one, 1.3 at the fast one. Frames of the page do not depend on the side: median 17 ms near and 33 ms far.
+- **Pleasant**: 1024 and 2048; 4096 and 8192 as long as the town is compact.
+- **Merely works**: 2048 spread (slow pace only), 4096 spread (half of the slow pace).
+- **Opens and moves, not a game**: 8192 spread. The cost is that of the rectangle around everything built, about 180 bytes a tile and searches over all of it.

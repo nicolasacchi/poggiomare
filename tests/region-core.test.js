@@ -26,7 +26,7 @@ class Pair extends Table {
   }
   get viewA() { return json(viewFor(this.region, ANNA.id)); }
   get viewB() { return json(viewFor(this.region, BRUNO.id)); }
-  tell(who, city, g) { this.now += 6000; const r = applySnap(this.region, city, json(snapshotOf(g)), this.now); if (!r.ok) throw new Error(r.error); this.put(r); }
+  tell(who, city, g) { this.now += 6000; const r = applySnap(this.region, city, { ...json(snapshotOf(g)), stay: { months: 12, earned: 1e6 } }, this.now); if (!r.ok) throw new Error(r.error); this.put(r); }
   see() { applyRegionView(this.a, this.viewA); applyRegionView(this.b, this.viewB); this.a.refreshUtilities(); this.b.refreshUtilities(); }
   sync() { this.tell(ANNA, 'city-a1', this.a); this.tell(BRUNO, 'city-b1', this.b); this.see(); }
   sign(op) { this.do(ANNA, { t: 'offer', from: 'city-a1', to: 'city-b1', kind: 'power', dir: 'sell', amount: 40, price: 160, months: 12, ...op }); const id = this.region.contracts.at(-1).id; this.do(BRUNO, { t: 'accept', contract: id }); this.see(); return id; }
@@ -124,7 +124,7 @@ describe('aiuti e opere', () => {
 
 describe('fotografie e salvataggi', () => {
   let p; beforeEach(() => { p = new Pair(); });
-  it('la fotografia è già pulita e non dice i fondi', () => { const s = json(snapshotOf(p.a)), { funds, ...rest } = s; expect(funds).toBe(null); expect(cleanSnapshot(s)).toEqual(rest); expect(s.links.E).toEqual({ road: true, rail: false, wire: true, pipe: true }); expect(s.crews.fire).toBeGreaterThan(0); });
+  it('la fotografia è già pulita e non dice i fondi', () => { const s = json(snapshotOf(p.a)), { funds, stay, ...rest } = s; expect(funds).toBe(null); expect(cleanSnapshot(s)).toEqual(rest); expect(s.links.E).toEqual({ road: true, rail: false, wire: true, pipe: true }); expect(s.crews.fire).toBeGreaterThan(0); });
   it('vale anche per una città mai entrata', () => { expect(cleanSnapshot(json(snapshotOf(town())))).not.toBe(null); });
   it('ripulisce una memoria della rete rovinata e resta giocabile', () => {
     p.sign(); const base = save(p.a), junk = [null, 7, 'x', [], {}, NaN, { __proto__: null }, -5, 1e300, '<b>']; let kept = 0;

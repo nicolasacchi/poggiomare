@@ -14,6 +14,10 @@ import { LOCAL_ERRORS } from '../net/city-protocol.js';
 import { shifted, ON_TILES } from '../api/names.js';
 import { RemoteSim } from './remote-sim.js';
 
+/** Memory of the page for a land: measured, docs/TERRA.md. Tables are as large as the frame, but only what is written in them weighs. */
+const pageNeeds = ({ w, h }) => 250e6 + w * h * 14, TIGHT = 'La terra di questa città è troppo larga per la memoria di questo dispositivo. Aprila da un computer con più memoria.';
+/** Is this land too wide for a page here? memory: what the browser says of the device, in GB (never more than 8; a phone that does not say is taken for 4). A fifth of it is what a page may hope for. */
+export const tooWide = (land, memory = globalThis.navigator?.deviceMemory ?? (globalThis.matchMedia?.('(pointer: coarse)').matches ? 4 : 8)) => land.w * land.h > WIDEST ** 2 && memory < 8 && pageNeeds(land) > memory * 1e9 / 5;
 const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
 
 export class RemoteGame {
@@ -42,9 +46,9 @@ export class RemoteGame {
   // ---- what the server says
   hear(m) {
     switch (m.t) {
-      case 'city': { const first = !this.mirror; if (first) this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.moved(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
+      case 'city': { const first = !this.mirror; if (tooWide(m.land)) return this.surrender(); if (first) { try { this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); } catch (e) { if (e instanceof RangeError) return this.surrender(); throw e; } } else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.moved(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
       case 'same': return this.greet(m);
-      case 'f': case 'land': { const w = this.world; this.mirror.apply(m); if (this.world !== w) this.moved(); else this.arrived(); return; }
+      case 'f': case 'land': { const w = this.world; if (m.t === 'land' && tooWide(m.land)) return this.surrender(); try { this.mirror.apply(m); } catch (e) { if (e instanceof RangeError && /alloc|length/i.test(e.message)) return this.surrender(); throw e; } if (this.world !== w) this.moved(); else this.arrived(); return; }
       case 'm': return void this.mirror.map(m);
       case 'done': { const a = this.arriving.find(q => q.n === m.n); if (a) { if (m.ok && m.rev !== undefined) a.rev = m.rev; else a.rev = 0; this.arrived(); } if (m.undo !== undefined) this.undoable(m.undo); return; }
       case 'people': { const { t: _, ...p } = m; this.people = { seats: p.seats || {}, here: p.here || [], clock: p.clock || {}, ...Object.fromEntries(['back', 'members', 'books', 'agents'].filter(k => p[k]).map(k => [k, p[k]])) }; return this.emit('people', this.people); }
@@ -53,6 +57,8 @@ export class RemoteGame {
       case 'load': this.pace = m.pace; return this.emit('load', m.pace);
     }
   }
+  /** There is no memory for this city here: the page says so and lets the line go, instead of falling. */
+  surrender() { this.tight = TIGHT; this.emit('toast', { text: TIGHT, tone: 'warn' }); this.close(); }
   greet(m) { if (m.you?.undo !== undefined) this.undoable(m.you.undo); if (m.people) this.hear({ ...m.people, t: 'people' }); }
   undoable(n) { if (n === this.undos) return; this.undos = n; this.emit('undo', n); }
 
@@ -94,7 +100,7 @@ export class RemoteGame {
 
   // ---- works confirmed and not yet on the map
   touched(name, input) {
-    const out = new Map(); for (const c of name === 'batch' ? (input.jobs || []).slice(0, JOBS) : [input]) { let p; try { p = planCommand(this, c); } catch { continue; } if (p.ok) for (const t of p.tiles) { if (out.size >= SHOWN) break; out.set(t.y * 4096 + t.x, { x: t.x, y: t.y }); } } return [...out.values()];
+    const out = new Map(); for (const c of name === 'batch' ? (input.jobs || []).slice(0, JOBS) : [input]) { let p; try { p = planCommand(this, c); } catch { continue; } if (p.ok) for (const t of p.tiles) { if (out.size >= SHOWN) break; out.set(t.y * 65536 + t.x, { x: t.x, y: t.y }); } } return [...out.values()];
   }
   arrived() { const l = this.arriving, left = l.filter(q => q.rev === null || q.rev > this.mirror.rev); if (left.length !== l.length) { this.arriving = left; this.emit('arriving', left); } }
   forget(n) { const left = this.arriving.filter(q => q.n !== n); if (left.length !== this.arriving.length) { this.arriving = left; this.emit('arriving', left); } }

@@ -17,7 +17,7 @@ const fail = (status, code, text) => ({ status, error: { code, text } });
 export class Auth {
   /** data: the part of server.json that is kept here; save(): writes it. */
   constructor({ mode, secret, origins = [], data, save, log = () => {}, now = Date.now }) {
-    if (mode !== 'proxy' && mode !== 'local') throw new Error('REGION_AUTH deve essere proxy o local'); if (mode === 'proxy' && String(secret || '').length < 24) throw new Error('REGION_PROXY_SECRET manca o è più corto di 24 caratteri: con REGION_AUTH=proxy il server non parte');
+    if (mode !== 'proxy' && mode !== 'local') throw new Error('REGION_AUTH deve essere proxy o local'); if (mode === 'proxy' && String(secret || '').length < 24) throw new Error('REGION_PROXY_SECRET manca o è più corto di 24 caratteri, e con REGION_AUTH=proxy serve');
     Object.assign(this, { mode, secret, data, save, log, now }); this.origins = new Set(origins.map(o => new URL(o).origin)); this.hosts = new Set([...this.origins].map(o => new URL(o).host.toLowerCase()));
     data.key ??= randomBytes(32).toString('base64url'); data.users ??= {}; if (mode === 'local') data.invite ??= newCode();
     this.passes = new Map(Object.entries(data.users).flatMap(([id, u]) => [u.pass, ...(u.also || [])].filter(Boolean).map(p => [p, id]))); this.tries = new Buckets(1 / 30, 10); this.allTries = new Buckets(1, 60, 1);

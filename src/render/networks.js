@@ -80,7 +80,7 @@ export class Networks {
       vPars: 'attribute vec4 aN0; attribute vec4 aN1; varying vec2 vUvT; varying vec4 vN0; varying vec3 vN1;', vMain: 'vUvT=uv; vN0=aN0; vN1=aN1.xyz;', fPars: ROAD_PARS, fMain: ROAD_FRAG });
     this.propMat = cityMaterial(U, 'LAND');
     this.grid = new Grid(world, CHUNK); this.nc = this.grid.nc; this.roads = []; this.props = []; this.fine = []; this.lamps = []; this.fineAt = 80; this.eye = null; // meshes are made where something stands
-    this.q = new Queue(this.grid, c => this.chunkSteps(c), (c, o) => this.place(c, o));
+    this.q = new Queue(this.grid, c => this.chunkSteps(c), (c, o) => this.place(c, o)); this.q.drop = c => this.drop(c);
     this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(live(this.under)); this.underDirty = true;
     const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
     this.netCopy.set(world.net); for (let y = world.y0; y < world.y1; y++) for (let x = world.x0, i = y * n + x; x < world.x1; x++, i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, x, y) ? 1 : 0; for (const c of this.known()) this.q.add(c); this.computeDecks(); if (!lazy) this.flush(Infinity);
@@ -145,6 +145,7 @@ export class Networks {
     if (!this.roads[c]) { if (!o) return; const make = (mat, order, cast) => { const m = new Mesh(blankGeometry(), mat); m.renderOrder = order; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = m.visible = false; this.group.add(m); return m; }; this.roads[c] = make(this.roadMat, 1, false); this.props[c] = make(this.propMat, -1, true); this.fine[c] = make(this.propMat, -1, true); }
     for (const [L, k] of [[this.roads, 'road'], [this.props, 'props'], [this.fine, 'fine']]) { L[c].geometry.dispose(); L[c].geometry = o ? o[k] : blankGeometry(); L[c].userData.full = !!o && o[k].index.count > 0; } this.lamps[c] = o ? o.glow : []; this.glowDirty = true; this.show(c);
   }
+  drop(c) { if (!this.roads[c]) return; for (const L of [this.roads, this.props, this.fine]) { L[c].geometry.dispose(); this.group.remove(L[c]); delete L[c]; } delete this.lamps[c]; this.glowDirty = true; }
   /** The card has lost everything: see terrain.js. */
   renew() { for (const L of [this.roads, this.props, this.fine]) L.forEach(m => { m.geometry = blankGeometry(); m.visible = false; m.userData.full = false; }); this.rebuildAll(); this.underDirty = true; }
   tileProps(b, S, x, y, i, v, m, era, glow) {

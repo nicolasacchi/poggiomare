@@ -67,7 +67,7 @@ export function city(app) {
     },
   });
   W.define('advisors', {
-    title: 'Il consiglio', icon: 'bubble', width: 560, live: 'month',
+    title: 'I consiglieri', icon: 'bubble', width: 560, live: 'month',
     build(b) {
       const all = api.advice(G()); if (!all) return void b.append(waiting('Il consiglio si riunisce…')); for (const a of all) { const t = a.mood > 0 ? ['good', 'Soddisfatto'] : a.mood < 0 ? ['bad', 'Allarmato'] : ['warn', 'Attento'], woman = /[^o]a$/.test(a.name.split(' ')[a.name.startsWith('Dott') ? 1 : 0]);
         b.append(h('article', { class: 'advisor' }, portrait(a.portrait, a.mood, 84, a.name), h('div', null, h('h3', null, a.name), h('small', null, a.role + ' '), h('span', { class: 'tone-pill ' + t[0] }, woman ? t[1].replace(/o$/, 'a') : t[1]), h('p', { class: 'lead' }, a.headline), a.tips.filter(l => l.text !== a.headline).map(l => h('p', null, l.text)), h('div', { class: 'actions left' }, links(a.tips)))));

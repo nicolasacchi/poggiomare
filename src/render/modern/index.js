@@ -24,6 +24,8 @@ export class Modern {
   setTier(t) { if (t === this.tier) return; this.tier = t; const T = this.tierOf = TIERS_MODERN[t] || TIERS_MODERN.high; this.E.q = T.density; this.details.own.uReach.value = T.reach; this.details.near = T.near; this.keys.fill(NaN); this.all(); }
   /** Every known square has to be looked at, the nearest to the eye first. */
   all() { const s = this.details.nc, e = this.v.rig, X = (e?.tx ?? 0) / PATCH - .5, Y = (e?.tz ?? 0) / PATCH - .5, d = c => (c % s - X) ** 2 + ((c / s | 0) - Y) ** 2; this.known = this.grid.known().map(c => [d(c), c]).sort((a, b) => a[0] - b[0]).map(q => q[1]); this.next = 0; this.todo = this.known.length; }
+  /** Squares out of the window (window.js) are emptied. */
+  trim() { const d = this.details, w = this.w; for (const C of [...d.full]) if (C.cx < w.x0 || C.cx >= w.x1 || C.cz < w.y0 || C.cz >= w.y1) { const c = Math.floor(C.cz / PATCH) * d.nc + Math.floor(C.cx / PATCH); this.keys[c] = NaN; if (C.n) { d.begin(); d.end(c); } delete d.chunks[c]; d.full.splice(d.full.indexOf(C), 1); } }
   /** Reads the state of the town; a change that shows makes the squares be drawn again, a few per frame. */
   look() { readState(this.v.game, this.S); let bus = false; for (const b of this.w.buildings.values()) if (b.type === 't_bus' || b.type === 'm_ebus') { bus = true; break; } this.E.bus = bus; this.stamp = stateKey(this.S) * 2 + (bus ? 1 : 0); }
   /** Everything the drawing of a square depends on. */

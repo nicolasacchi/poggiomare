@@ -42,14 +42,20 @@ export const tileToMap = (w, x, y) => { const f = mapFrame(w); return { u: (x - 
 export const mapToTile = (w, u, v) => { const f = mapFrame(w); return { x: Math.max(w.x0, Math.min(w.x1, u * f.side - f.dx + w.x0)), y: Math.max(w.y0, Math.min(w.y1, v * f.side - f.dy + w.y0)) }; };
 /** Paint the land of a world, then scale. mode: overlay id; contours: the slower drawn chart of the title and the preview. */
 export function paintMap(canvas, w, { mode = 'none', contours = false, px = canvas.width } = {}) {
-  if (contours) chart(w, px); else tiles(w, mode);
-  const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours || Math.max(w.w, w.h) > px; const f = mapFrame(w), z = px / f.side; if (f.dx || f.dy) k.clearRect(0, 0, px, px); k.drawImage(LAYER, f.dx * z, f.dy * z, w.w * z, w.h * z);
+  const big = Math.max(w.w, w.h) > 1024; if (contours && !big) chart(w, px); else tiles(w, mode, big ? Math.ceil(Math.max(w.w, w.h) / 768) : 1);
+  const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours || Math.max(w.w, w.h) > px; const f = mapFrame(w), z = px / f.side; if (f.dx || f.dy) k.clearRect(0, 0, px, px); k.drawImage(LAYER, 0, 0, LAYER.width, LAYER.height, f.dx * z, f.dy * z, w.w * z, w.h * z);
 }
-// one pixel per tile, plain numbers only: it runs while the game does
-function tiles(w, mode) {
-  const n = w.size, d = surface(w.w, w.h), meta = MAP_META[mode], S = n + 1, ht = w.height, sl = w.seaLevel, { water, trees, net: nets, bld: blds, zone, hazard } = w;
-  for (let y = w.y0, o = 0; y < w.y1; y++) for (let x = w.x0, i = y * n + x; x < w.x1; x++, i++, o += 4) {
-    const q = y * S + x, z = ht[q], net = nets[i], bld = blds[i], wet = water[i]; let r, g, b;
+// one pixel per tile, plain numbers only: it runs while the game does. each: on a very wide land one pixel for so many tiles a side, and what is built in them shows
+function tiles(w, mode, each = 1) {
+  if (each > 1) return squares(w, mode, each);
+  const d = surface(w.w, w.h); draw(w, mode, d, 1); ctx.putImageData(img, 0, 0);
+}
+function squares(w, mode, each) { const d = surface(Math.ceil(w.w / each), Math.ceil(w.h / each)); draw(w, mode, d, each); ctx.putImageData(img, 0, 0); }
+function draw(w, mode, d, each) {
+  const n = w.size, meta = MAP_META[mode], S = n + 1, ht = w.height, sl = w.seaLevel, { water, trees, net: nets, bld: blds, zone, hazard } = w;
+  for (let Y = w.y0, o = 0; Y < w.y1; Y += each) for (let X = w.x0; X < w.x1; X += each, o += 4) {
+    let x = X, y = Y; for (let k = 0; k < each && each > 1 && X + k < w.x1 && Y + k < w.y1; k++) { const j = (Y + k) * n + X + k; if (blds[j] || nets[j] || zone[j] || hazard[j]) { x = X + k; y = Y + k; break; } }
+    const i = y * n + x, q = y * S + x, z = ht[q], net = nets[i], bld = blds[i], wet = water[i]; let r, g, b;
     if (wet) { if (wet === 2) { r = 122; g = 178; b = 205; } else { const dep = Math.max(0, sl - z); r = 168 - dep * 21; g = 203 - dep * 16; b = 214 - dep * 11; } }
     else {
       const k = Math.max(0, z - sl) / 14, sh = (z - ht[q + S + 1]) * 9 + (z - ht[q + 1]) * 4;
@@ -67,7 +73,6 @@ function tiles(w, mode) {
     }
     d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
   }
-  ctx.putImageData(img, 0, 0);
 }
 /** Heights softened twice, so that the drawn relief has no tile steps. */
 export function softHeights(h, S) {

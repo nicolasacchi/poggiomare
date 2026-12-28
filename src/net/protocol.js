@@ -21,7 +21,8 @@
 //   work_start { from, kind } · work_give { from, work, amount } · say { text }
 //
 // REGION { v, id, name, w, h, owner, made, rev, seq, lots: [{x,y,city|null}], cities: { id: CITY }, past, contracts: [CONTRACT], works: [WORK], chat: [{id,by,name,text,at}], recent, closed, ended }
-// CITY { id, name, owner, mayor, x, y, joined, seen, snap, snapAt, marks: { years: population }, brought, book }
+// CITY { id, name, owner, mayor, x, y, joined, seen, snap, snapAt, marks: { years: population }, brought, book, entry, stay: { months, earned } }
+//   entry: the sum of its ledger when it took the lot; stay: months of its own calendar lived here since, and what its monthly accounts have left it. Private, like the ledger.
 // CONTRACT { id, kind, seller, buyer, by, amount, price, months, status: 'offer'|'active', made, start, done, broken, failing: [city] }
 //   for waste the seller is who takes the rubbish and is paid for it, as in the game. start/done/broken = { city: months }, each in its own calendar.
 // WORK { id, kind, cost, paid, by, given: { city: florins }, names: { city: name }, made, finished }
@@ -29,6 +30,8 @@
 // MONEY. The funds of a city live in its own save, so a transfer is a line in the ledger (`book`) of each city: n grows by one, `sum` is the running
 // total. A save remembers the n and the sum it has reached: what it owes or is owed is always `sum` minus the sum it knows. This is why a line can be
 // read twice, late, or by a save older than the line, and still count exactly once; and why old lines can be forgotten, keeping only their total.
+// Nobody can vouch for the money a city arrives with: it may be a copy, or have been founded a minute ago. So what leaves a city towards the others is never more than what it has
+// earned or received here (`givable`), and nothing in the first months. A penalty is always paid whole; what goes beyond that reaches nobody and is added to `closed`.
 // The file of the gulf is written before any city hears of a line, so a city never knows more than the file. At any moment: sums of all books + money in the works + `closed` = 0.
 
 export const PROTOCOL_VERSION = 2, REGION_VERSION = 1; // 1: the cities lived in the browsers
@@ -42,6 +45,8 @@ export const SIDES = ['N', 'E', 'S', 'W'], GOODS = ['power', 'water', 'waste'], 
 export const TRADE = {
   power: { min: 10, top: 6.5, links: ['wire'] }, water: { min: 20, top: 4.5, links: ['pipe'] }, waste: { min: 20, top: 5.5, links: ['road', 'rail'] },
 };
+/** months a city lives in a gulf before it can give; free: what it may give without having earned it (only tests raise it). */
+export const NEWCOMER = { months: 6, free: 0 };
 const NEED_FLOOR = 60;   // even a village may buy this much
 export const BREACH_MONTHS = 3, BREACH = { seller: 0.75, buyer: 0.15 }; // months of failure before a contract falls, share of the yearly price owed to the other side
 
@@ -80,6 +85,7 @@ export const ERRORS = {
   bad_amount: 'La quantità non va bene.', bad_price: 'Il prezzo è fuori misura.', bad_months: 'La durata va da uno a vent\'anni.', no_surplus: 'Chi vende non ne ha abbastanza da cedere.', no_need: 'Chi compra non ne ha bisogno di così tanta.', have_deal: 'Fra queste due città c\'è già un contratto di questo tipo.',
   too_many: 'Troppe proposte aperte: aspetta una risposta o ritirane una.', no_contract: 'Contratto inesistente.', not_offer: 'La proposta è già stata accettata.', not_active: 'Il contratto non è ancora in vigore.', own_offer: 'Tocca all\'altra città rispondere.',
   no_emergency: 'In quella città non c\'è un\'emergenza in corso.', no_crew: 'Non hai squadre da mandare.', aid_sent: 'Una squadra è già in viaggio.', no_work: 'Opera sconosciuta.', work_there: 'Quest\'opera è già stata avviata.', work_done: 'Quest\'opera è già finita.',
+  too_new: `Una città può dare denaro dopo ${NEWCOMER.months} mesi nel golfo.`, not_earned: 'Una città può dare solo quello che ha guadagnato da quando è nel golfo.',
   bad_text: 'Il messaggio è vuoto.', not_idle: 'Il lotto si libera solo dopo sessanta giorni di silenzio.', not_member: 'Serve una città nel golfo.',
 };
 export const errorText = code => (typeof code === 'string' && Object.hasOwn(ERRORS, code) ? ERRORS[code] : 'Qualcosa non ha funzionato.');
@@ -87,7 +93,7 @@ export const errorText = code => (typeof code === 'string' && Object.hasOwn(ERRO
 export const EVENTS = {
   region_created: [], region_renamed: ['name'], region_closed: [], city_joined: ['city', 'name', 'mayor', 'x', 'y'], city_left: ['city', 'name', 'freed'], city_renamed: ['city', 'name'],
   offer_made: ['contract', 'from', 'to', 'goods'], offer_declined: ['contract', 'from', 'to', 'goods'], offer_withdrawn: ['contract', 'from', 'to', 'goods'], contract_started: ['contract', 'seller', 'buyer', 'goods'],
-  contract_failing: ['contract', 'city', 'seller', 'buyer', 'goods'], contract_restored: ['contract', 'city', 'seller', 'buyer', 'goods'], contract_ended: ['contract', 'seller', 'buyer', 'goods', 'reason', 'by', 'fee'], // reason: term | cancel | breach | left | closed
+  contract_failing: ['contract', 'city', 'seller', 'buyer', 'goods'], contract_restored: ['contract', 'city', 'seller', 'buyer', 'goods'], contract_ended: ['contract', 'seller', 'buyer', 'goods', 'reason', 'by', 'fee', 'got'], // reason: term | cancel | breach | left | closed; got: the part of the fee that reaches the other city
   gift: ['from', 'to', 'amount'], aid: ['from', 'to', 'crew'], emergency: ['city', 'disaster'], work_started: ['work', 'work_kind', 'city'], work_given: ['work', 'work_kind', 'city', 'amount'], work_phase: ['work', 'work_kind', 'phase'], work_done: ['work', 'work_kind'], said: ['id', 'name'],
 };
 
@@ -124,6 +130,7 @@ export function cleanSnapshot(raw) {
     failing: Array.isArray(s.failing) ? [...new Set(s.failing.slice(0, 32).filter(shortId))] : [], over: s.over === true,
   };
 }
+const cleanStay = raw => { const q = obj(raw); return { months: fig(q?.months, 0, 1e5), earned: fig(q?.earned, -ROUND, ROUND) }; };
 const ENTRY_KINDS = ['gift', 'penalty', 'work', 'aid', 'total'], ROUND = 1e12;
 /** A line of a ledger, or null. `book` says which ledger, `n` and `sum` where it stands; `other`/`name` is the city on the other side. */
 export function cleanEntry(raw) {
@@ -180,6 +187,8 @@ export function entriesOf(region, id) {
   const b = (cityOf(region, id) || (region.past && pastOf(region, id)))?.book; if (!b) return [];
   return [...(b.base.n ? [{ id: `${b.id}#${b.base.n}`, book: b.id, city: id, n: b.base.n, amount: b.base.sum, sum: b.base.sum, kind: 'total', at: 0 }] : []), ...b.entries];
 }
+/** What a city may give to the others now: { max, wait }; wait: months still to live here before it can. Earned here, plus what the others have sent it, minus what it has already given. */
+export function givable(region, id) { const c = cityOf(region, id); if (!c) return { max: 0, wait: 0 }; const wait = Math.max(0, NEWCOMER.months - c.stay.months); return { max: wait ? 0 : Math.max(0, NEWCOMER.free + c.stay.earned + c.book.sum - c.entry), wait }; }
 /** Effects of the finished works on every city. */
 export function regionFx(region) { const fx = {}; for (const w of region.works) if (w.finished) for (const k in WORKS[w.kind].fx) fx[k] = (fx[k] || 0) + WORKS[w.kind].fx[k]; return fx; }
 /** Cities compared at the same age, never by who has played more: [{ years, rows: [{ city, name, population, brought? }] }], youngest age first. brought: it was not born on this server, so nobody can vouch for it. */
@@ -192,7 +201,7 @@ export function ledgerBalance(region) { let t = region.closed; for (const c of [
 /** What a mayor may read: other people's account ids, ledgers and the memory of the server stay out. `mine` marks what is theirs. */
 export function viewFor(region, whoId) {
   const { recent, past, closed, ...r } = region, me = v => (v === whoId ? v : null); r.mine = region.owner === whoId; r.owner = me(region.owner); r.cities = {};
-  for (const c of Object.values(region.cities)) { const mine = c.owner === whoId; r.cities[c.id] = { ...c, mine, owner: me(c.owner), book: mine ? c.book : null }; }
+  for (const c of Object.values(region.cities)) { const mine = c.owner === whoId; const { stay, entry, ...seen } = c; r.cities[c.id] = { ...seen, mine, owner: me(c.owner), book: mine ? c.book : null, ...(mine ? { give: givable(region, c.id) } : {}) }; }
   r.chat = region.chat.map(m => ({ ...m, mine: m.by === whoId, by: me(m.by) })); return r;
 }
 
@@ -207,6 +216,13 @@ function write(region, city, amount, kind, at, more) {
 function transfer(region, from, to, amount, kind, at, more = {}) {
   write(region, from, -amount, kind, at, { ...more, other: to, name: region.cities[to].name, side: 'out' }); write(region, to, amount, kind, at, { ...more, other: from, name: region.cities[from].name, side: 'in' });
 }
+/** A penalty: whole for who pays it, but the other city receives only what the first could have given. */
+function fine(region, from, to, fee, at, goods) {
+  const got = Math.min(fee, givable(region, from).max); if (!fee) return 0;
+  write(region, from, -fee, 'penalty', at, { goods, other: to, name: region.cities[to].name, side: 'out' }); if (got) write(region, to, got, 'penalty', at, { goods, other: from, name: region.cities[from].name, side: 'in' }); region.closed += fee - got; return got;
+}
+/** May this city send away this sum? */
+const generous = (region, id, amount) => { const { max, wait } = givable(region, id); return wait ? 'too_new' : amount > max ? 'not_earned' : null; };
 const monthOf = s => s.year * 12 + s.month;
 const parties = c => ({ contract: c.id, seller: c.seller, buyer: c.buyer, goods: c.kind });
 const offerParties = c => ({ contract: c.id, from: c.by, to: c.by === c.seller ? c.buyer : c.seller, goods: c.kind });
@@ -222,7 +238,7 @@ function start(region, c, events) {
 }
 function remove(region, id, freed, events, reason = 'left') {
   const c = region.cities[id];
-  for (const q of [...region.contracts]) if (q.seller === id || q.buyer === id) { drop(region, q); events.push(q.status === 'active' ? { kind: 'contract_ended', ...parties(q), reason, by: id, fee: 0 } : { kind: 'offer_withdrawn', ...offerParties(q) }); }
+  for (const q of [...region.contracts]) if (q.seller === id || q.buyer === id) { drop(region, q); events.push(q.status === 'active' ? { kind: 'contract_ended', ...parties(q), reason, by: id, fee: 0, got: 0 } : { kind: 'offer_withdrawn', ...offerParties(q) }); }
   lotAt(region, c.x, c.y).city = null; delete region.cities[id];
   // The ledger stays: the city may come back, or its save may not have read everything yet. The first to be forgotten are those that have.
   region.past.push({ id, name: c.name, owner: c.owner, book: c.book }); while (region.past.length > LIMITS.past) region.closed += region.past.splice(Math.max(0, region.past.findIndex(p => p.book.acked >= p.book.n)), 1)[0].book.sum;
@@ -237,7 +253,7 @@ const APPLY = { // (region already copied, op, who, now, events) -> error code, 
     const lot = lotAt(r, o.x, o.y), old = r.past.findIndex(p => p.id === o.city.id); if (!lot) return 'no_lot'; if (lot.city) return 'lot_taken';
     if (old >= 0 && r.past[old].owner !== who.id) return 'id_taken'; if (citiesOf(r, who).length >= LIMITS.citiesEach) return 'too_many_cities';
     const book = old >= 0 ? r.past.splice(old, 1)[0].book : freshBook(r, o.city.id);
-    lot.city = o.city.id; r.cities[o.city.id] = { id: o.city.id, name: o.city.name, owner: who.id, mayor: who.name, x: o.x, y: o.y, joined: now, seen: now, snap: null, snapAt: 0, marks: {}, brought: !!o.city.brought, book };
+    lot.city = o.city.id; r.cities[o.city.id] = { id: o.city.id, name: o.city.name, owner: who.id, mayor: who.name, x: o.x, y: o.y, joined: now, seen: now, snap: null, snapAt: 0, marks: {}, brought: !!o.city.brought, book, entry: book.sum, stay: { months: 0, earned: 0 } };
     ev.push({ kind: 'city_joined', city: o.city.id, name: o.city.name, mayor: who.name, x: o.x, y: o.y }); return { made: o.city.id };
   },
   leave(r, o, who, now, ev) { const e = mine(r, o.city, who); if (e) return e; remove(r, o.city, false, ev); return null; },
@@ -262,10 +278,10 @@ const APPLY = { // (region already copied, op, who, now, events) -> error code, 
   withdraw(r, o, who, now, ev) { const [c, e] = open(r, o, who, true); if (e) return e; drop(r, c); ev.push({ kind: 'offer_withdrawn', ...offerParties(c) }); return null; },
   cancel(r, o, who, now, ev) {
     const c = r.contracts.find(q => q.id === o.contract); if (!c) return 'no_contract'; const me = [c.by, c.seller, c.buyer].find(k => !mine(r, k, who)); if (!me) return 'not_yours'; if (c.status !== 'active') return 'not_active';
-    const fee = cancelFee(c, me); drop(r, c); if (fee) transfer(r, me, me === c.seller ? c.buyer : c.seller, fee, 'penalty', now, { goods: c.kind }); ev.push({ kind: 'contract_ended', ...parties(c), reason: 'cancel', by: me, fee }); return null;
+    const fee = cancelFee(c, me); drop(r, c); const got = fine(r, me, me === c.seller ? c.buyer : c.seller, fee, now, c.kind); ev.push({ kind: 'contract_ended', ...parties(c), reason: 'cancel', by: me, fee, got }); return null;
   },
   gift(r, o, who, now, ev) {
-    const e = mine(r, o.from, who); if (e) return e; if (!cityOf(r, o.to)) return 'no_city'; if (o.from === o.to) return 'same_city'; if (int(o.amount, 1, LIMITS.gift) === null) return 'bad_amount';
+    const e = mine(r, o.from, who); if (e) return e; if (!cityOf(r, o.to)) return 'no_city'; if (o.from === o.to) return 'same_city'; if (int(o.amount, 1, LIMITS.gift) === null) return 'bad_amount'; const no = generous(r, o.from, o.amount); if (no) return no;
     transfer(r, o.from, o.to, o.amount, 'gift', now, { note: o.note }); ev.push({ kind: 'gift', from: o.from, to: o.to, amount: o.amount }); return null;
   },
   aid(r, o, who, now, ev) {
@@ -280,7 +296,7 @@ const APPLY = { // (region already copied, op, who, now, events) -> error code, 
   },
   work_give(r, o, who, now, ev) {
     const e = mine(r, o.from, who); if (e) return e; const w = r.works.find(q => q.id === o.work); if (!w) return 'no_work'; if (w.finished) return 'work_done'; if (int(o.amount, 1, LIMITS.give) === null) return 'bad_amount';
-    const before = workPhase(w).done, amount = Math.min(o.amount, w.cost - w.paid); // never more than what is missing
+    const before = workPhase(w).done, amount = Math.min(o.amount, w.cost - w.paid), no = generous(r, o.from, amount); if (no) return no; // never more than what is missing
     write(r, o.from, -amount, 'work', now, { work: w.kind, side: 'out' }); w.paid += amount; w.given[o.from] = (w.given[o.from] || 0) + amount; w.names[o.from] = r.cities[o.from].name;
     ev.push({ kind: 'work_given', work: w.id, work_kind: w.kind, city: o.from, amount }); const after = workPhase(w).done;
     if (w.paid >= w.cost) { w.finished = Math.max(1, now); ev.push({ kind: 'work_done', work: w.id, work_kind: w.kind }); } else if (after > before) ev.push({ kind: 'work_phase', work: w.id, work_kind: w.kind, phase: after });
@@ -329,7 +345,7 @@ export function applyOp(region, op, who, now, opId) {
  */
 export function applySnap(region, city, snap, now) {
   const s = cleanSnapshot(snap), t = instant(now); if (!s || t === null) return fail(region, 'bad_op'); if (!usable(region)) return fail(region, 'bad_region'); if (!cityOf(region, city)) return fail(region, 'no_city');
-  const r = structuredClone(region), c = r.cities[city], old = c.snap, events = []; if (s.name && s.name !== c.name) { c.name = s.name; events.push({ kind: 'city_renamed', city, name: c.name }); } s.name = c.name; s.mayor = c.mayor; c.snap = s; c.snapAt = t; c.seen = Math.max(c.seen, t);
+  const r = structuredClone(region), c = r.cities[city], old = c.snap, events = []; if (s.name && s.name !== c.name) { c.name = s.name; events.push({ kind: 'city_renamed', city, name: c.name }); } s.name = c.name; s.mayor = c.mayor; c.snap = s; c.snapAt = t; c.stay = cleanStay(snap.stay); c.seen = Math.max(c.seen, t);
   const years = Math.floor(s.age / 120) * 10; if (years >= 10 && years <= 400 && !Object.hasOwn(c.marks, years)) c.marks[years] = s.population;
   if (s.emergency && !old?.emergency) events.push({ kind: 'emergency', city, disaster: s.emergency });
   for (const q of [...r.contracts]) {
@@ -338,8 +354,8 @@ export function applySnap(region, city, snap, now) {
     const links = linkState(r, city, other, q.kind), bad = !links.a || s.failing.includes(q.id), was = q.failing.includes(city);
     if (bad && !was) { q.failing.push(city); events.push({ kind: 'contract_failing', ...parties(q), city }); } else if (!bad && was) { q.failing.splice(q.failing.indexOf(city), 1); events.push({ kind: 'contract_restored', ...parties(q), city }); }
     if (!bad) q.broken[city] = 0; else if (!old || at > monthOf(old) || !was) q.broken[city]++;
-    if (q.broken[city] >= BREACH_MONTHS) { const fee = Math.round(q.price * BREACH[role]); drop(r, q); if (fee) transfer(r, city, other, fee, 'penalty', t, { goods: q.kind }); events.push({ kind: 'contract_ended', ...parties(q), reason: 'breach', by: city, fee }); }
-    else if (q.done[q.seller] >= q.months && q.done[q.buyer] >= q.months) { drop(r, q); events.push({ kind: 'contract_ended', ...parties(q), reason: 'term', by: null, fee: 0 }); }
+    if (q.broken[city] >= BREACH_MONTHS) { const fee = Math.round(q.price * BREACH[role]); drop(r, q); const got = fine(r, city, other, fee, t, q.kind); events.push({ kind: 'contract_ended', ...parties(q), reason: 'breach', by: city, fee, got }); }
+    else if (q.done[q.seller] >= q.months && q.done[q.buyer] >= q.months) { drop(r, q); events.push({ kind: 'contract_ended', ...parties(q), reason: 'term', by: null, fee: 0, got: 0 }); }
   }
   r.rev++; return { ok: true, region: r, events, error: null };
 }
@@ -371,7 +387,7 @@ export function cleanRegion(raw) {
   for (const [id, q] of Object.entries(s.cities)) {
     const c = obj(q), lot = c && lotAt(r, c.x, c.y), who = c && cleanText(c.owner, 80), book = c && bookOf(c.book, id); if (!c || !cleanId(id) || !lot || lot.city || !who || !book) return null; lot.city = id;
     const marks = {}; for (const k in obj(c.marks) || {}) if (/^\d{2,3}$/.test(k) && Number.isFinite(c.marks[k])) marks[k] = fig(c.marks[k], 0, 1e8);
-    const snap = cleanSnapshot(c.snap); r.cities[id] = { id, name: cleanText(c.name) || 'Senza nome', owner: who, mayor: cleanText(c.mayor) || 'Sindaco', x: c.x, y: c.y, joined: instant(c.joined) ?? 0, seen: instant(c.seen) ?? 0, snap, snapAt: snap ? instant(c.snapAt) ?? 0 : 0, marks, brought: c.brought === true, book };
+    const snap = cleanSnapshot(c.snap); r.cities[id] = { id, name: cleanText(c.name) || 'Senza nome', owner: who, mayor: cleanText(c.mayor) || 'Sindaco', x: c.x, y: c.y, joined: instant(c.joined) ?? 0, seen: instant(c.seen) ?? 0, snap, snapAt: snap ? instant(c.snapAt) ?? 0 : 0, marks, brought: c.brought === true, book, entry: Number.isInteger(c.entry) ? whole(c.entry) : book.sum, stay: cleanStay(c.stay) };
   }
   for (const p of list(s.past)) { const id = cleanId(p.id), book = id && bookOf(p.book, id), who = cleanText(p.owner, 80); if (id && book && who && !cityOf(r, id)) r.past.push({ id, name: cleanText(p.name), owner: who, book }); }
   for (const q of list(s.contracts)) {

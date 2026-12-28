@@ -1,4 +1,5 @@
 import { wipe } from './util.js';
+import { eachSet } from '../scan.js';
 // Port and airport zones: facilities appear in useful clusters once a minimum area and access exist.
 import { ZONE, WATER, NET } from '../constants.js';
 import { defOf } from './shared.js';
@@ -8,15 +9,15 @@ export class SpecialZones {
   // Connected areas of the same special zone with their usefulness.
   scan() {
     const { sim, seen } = this, { world, n } = sim, N = n * n, q = sim.queue; wipe(seen, n, sim.area); this.clusters.length = 0;
-    const A = sim.area; for (let y = A.y0; y < A.y1; y++) for (let s = y * n + A.x0, to = y * n + A.x1; s < to; s++) {
-      const z = world.zone[s]; if (seen[s] || (z !== ZONE.PORT && z !== ZONE.AIRPORT)) continue;
+    eachSet({ size: n, ...sim.area }, world.zone, (s, z) => {
+      if (seen[s] || (z !== ZONE.PORT && z !== ZONE.AIRPORT)) return;
       let head = 0, tail = 0; q[tail++] = s; seen[s] = 1;
       const tiles = []; let coast = 0, powered = 0, road = false, x0 = n, y0 = n, x1 = 0, y1 = 0;
       while (head < tail) {
         const i = q[head++], x = i % n, y = (i / n) | 0; tiles.push(i);
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
         if (world.powered[i]) powered++;
-        if (!road && sim.traffic.access[i] >= 0) road = true;
+        if (!road && sim.traffic.door(i) >= 0) road = true;
         for (let k = 0; k < 4; k++) {
           const xx = x + (k === 1) - (k === 3), yy = y + (k === 2) - (k === 0); if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
           const j = yy * n + xx; if (world.water[j] === WATER.SEA) coast++;
@@ -25,7 +26,7 @@ export class SpecialZones {
       }
       const c = { zone: z, tiles, coast, powered: powered > tiles.length * 0.3, road, x0, y0, x1, y1 };
       c.min = z === ZONE.PORT ? 8 : 18;           /* the smallest areas the zoning tool accepts */ c.ok = this.problem(c) === null; this.clusters.push(c);
-    }
+    });
     return this.clusters;
   }
   problem(c) {

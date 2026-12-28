@@ -1,7 +1,7 @@
 // Electricity: flood through wires, buildings and zoned land; brownouts when a grid is short; plant ageing.
 import { NET } from '../constants.js';
 import { defOf, isPlant, occupancy } from './shared.js';
-import { clamp, clamp01, florins, inTurns, wipe, copy } from './util.js';
+import { clamp, clamp01, florins, inTurns, wipe, copy, sameOver } from './util.js';
 
 const LIFE_WARN = 0.9;
 
@@ -86,7 +86,7 @@ function* powerGrid(sim, seeds) {
   let same = G.ready && from.length === seeds.length / 2;
   for (let s = 0; s < seeds.length; s += 2) if (from[s / 2] !== seeds[s]) { same = false; from[s / 2] = seeds[s]; }
   from.length = seeds.length / 2;
-  if (!sameWires(cond, bld, zone, net, n, sim.area) || !same) { G.ready = false; } else return;
+  if (!(yield* sameOver(sim.area, B => sameWires(cond, bld, zone, net, n, B))) || !same) { G.ready = false; } else return;
   wipe(comp, n, sim.area); yield;
   [G.nc] = yield* floodAll(n, from, G); G.ready = true;
 }

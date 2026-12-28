@@ -10,7 +10,8 @@
 //   snapshotOf(game)                the photograph of the city the others see; lastRead(game): how far these books have read
 //   joinError(game)                 error code when this game cannot join a region, or null
 //
-// state.region = { v, id, city, sides: [N,E,S,W] of null or SIDE, works: [finished], aid: [{ crew, by, until }], books: { ledger id: { n, sum } }, gone? }
+// state.region = { v, id, city, sides: [N,E,S,W] of null or SIDE, works: [finished], aid: [{ crew, by, until }], books: { ledger id: { n, sum } }, stay: { since, months, earned }, gone? }
+// stay: when it took its lot, the months closed since then and what they have left in the till, loans, works and gifts apart: the gulf lets it give no more than that. A new entry starts from zero.
 // SIDE = { city, name, mayor, population, links: { road, rail, wire, pipe } of theirs towards us, free (jobs), idle (people), tourism, smoke, was: { name, population } of the invented one }
 // After leaving, `gone` and `books` stay: a city that comes back, or that a crash has brought back to an older save, must know how far it had read, or the ledger would pay it twice.
 import { neighboursOf, entriesOf, monthsLeft, cityOf, cleanText, cleanId, cleanEntry, isBook, SIDES, TRADE, WORKS, GOODS, CREWS, regionFx } from '../net/protocol.js';
@@ -57,6 +58,9 @@ export function addRegionFx(state, out) {
 /** Crews lent by others (+) or away to help (-). */
 export function crewsAway(state, crew) { const r = live(state); let t = 0; if (r) for (const a of r.aid) if (a.crew === crew && a.until > state.totalDays) t += a.by; return t; }
 
+/** A month has been closed with this result. */
+export function monthHere(state, net) { const r = live(state); if (r?.stay) { r.stay.months++; r.stay.earned = Math.round((r.stay.earned + net) * 100) / 100; } }
+
 // ------------------------------------------------------------------------------------------------ following the region
 export function joinError(game) { const s = game.state; return s.scenario ? 'scenario' : s.sandbox ? 'sandbox' : s.editor || s.over ? 'bad_op' : null; }
 const news = (game, type, data, tone) => game.sim.report(type, data, tone);
@@ -71,7 +75,7 @@ export function attachRegion(game, view, city) {
 export function applyRegionView(game, view) {
   const s = game.state, r = live(s); if (!r) return { ok: false, error: 'no_city', changed: false, ids: [] }; if (!obj(view) || view.id !== r.id) return { ok: false, error: 'bad_region', changed: false, ids: [] };
   const me = cityOf(view, r.city); if (!me) { detachRegion(game); return { ok: false, error: 'no_city', changed: true, ids: [] }; }
-  const before = shape(s), around = neighboursOf(view, r.city);
+  if (r.stay?.since !== me.joined) r.stay = { since: me.joined, months: 0, earned: 0 }; const before = shape(s), around = neighboursOf(view, r.city);
   around.forEach((c, i) => { seat(game, r, i, c); });
   s.neighbors.forEach((nb, i) => deals(game, view, r, nb, around[i]));
   for (const w of view.works) if (w.finished && !r.works.includes(w.kind)) { r.works.push(w.kind); news(game, 'regionWork', { name: WORKS[w.kind].name, what: WORKS[w.kind].effect }, 'good'); game.toast?.(`Opera comune finita: ${WORKS[w.kind].name}.`, 'good'); }
@@ -181,6 +185,7 @@ export function snapshotOf(game) {
     power: { supply: R(Math.max(0, s.power.supply - sold('power'))), demand: R(s.power.demand) }, water: { supply: R(Math.max(0, s.water.supply - sold('water'))), demand: R(s.water.demand) }, waste: { capacity: R(Math.max(0, s.waste.capacity - sold('waste'))), produced: R(s.waste.produced) },
     links, tourism: R(s.tourism), smoke: R(s.averages.pollution || 0), evShare: R((s.modern?.evShare || 0) * 1000) / 10, renewable: all > 0 ? R(clean / all * 1000) / 10 : 0,
     crews: Object.fromEntries(CREWS.map(k => [k, cap(k)])), emergency: s.disasters[0]?.type ?? null, failing, over: !!s.over,
+    stay: { months: live(s)?.stay?.months ?? 0, earned: Math.floor(live(s)?.stay?.earned ?? 0) }, // for the gulf alone: src/net/protocol.js keeps it from the others
   };
 }
 
@@ -192,6 +197,7 @@ export function cleanRegionState(s) {
   const books = {}; for (const [k, q] of Object.entries(obj(r.books) || {}).slice(-BOOKS)) if (isBook(k) && obj(q) && Number.isSafeInteger(q.n) && q.n >= 0 && Number.isSafeInteger(q.sum)) books[k] = { n: q.n, sum: q.sum };
   const out = { v: 1, id: r.id, city: r.city, sides: [null, null, null, null], works: [], aid: [], books };
   if (r.gone) { s.region = { ...out, gone: true }; return true; }
+  const stay = obj(r.stay); if (stay && Number.isSafeInteger(stay.since) && Number.isSafeInteger(stay.months) && stay.months >= 0 && Number.isFinite(stay.earned)) out.stay = { since: stay.since, months: stay.months, earned: stay.earned };
   for (let i = 0; i < 4; i++) {
     const q = obj(r.sides[i]), was = obj(q?.was); if (!q) continue; if (!cleanId(q.city) || !was || !cleanText(was.name)) { s.region = { ...out, gone: true }; return false; }
     out.sides[i] = { city: q.city, name: cleanText(q.name) || 'Senza nome', mayor: cleanText(q.mayor) || 'Sindaco', population: whole(q.population, 0, 1e9), links: Object.fromEntries(LINKS.map(k => [k, obj(q.links)?.[k] === true])), free: whole(q.free, 0, 1e8), idle: whole(q.idle, 0, 1e8), tourism: whole(q.tourism, 0, 1e8), smoke: whole(q.smoke, 0, 255), was: { name: cleanText(was.name), population: whole(was.population, 0, 1e9) } };

@@ -29,6 +29,22 @@ Apri quell'indirizzo sul telefono e scrivi codice e nome. Se non risponde, di so
 
 Una città senza nessuno resta in pausa. In **Calendario** (dal menu) il sindaco può farla andare avanti per un certo tempo, oppure finché non la ferma. Al ritorno un riassunto dice che cosa è successo.
 
+### Una terra più larga
+La terra cresce con la città fino a 1024 caselle per lato. Chi ha un computer grande può alzare il limite, fino a 8192:
+
+```
+node server/index.mjs --land 4096
+```
+
+| Lato (`--land`) | Server: città piccola / paesi fino agli angoli | Pagina | Per chi |
+|---|---|---|---|
+| 1024 (normale) | 0,3 / 0,5 GB; 1,4 GB se costruita quasi tutta | 0,25 GB | qualsiasi computer |
+| 2048 | 0,4 / 1,1 GB | 0,3 GB | un computer con 8 GB. Con paesi fino agli angoli la velocità lenta va, le altre rallentano |
+| 4096 | 0,8 / 2,8 GB | 0,5 GB | un computer con 16 GB. Piacevole finché la città resta raccolta; sparsa fino agli angoli va a metà della velocità lenta |
+| 8192 | 1,6 / 7 GB, fino a 13 mentre ridisegna la carta | 0,9 GB | almeno 32 GB e una città raccolta: si apre in mezzo minuto e poi scorre bene. Sparsa fino agli angoli funziona, ma un mese dura un minuto e mezzo |
+
+I dettagli sono in [docs/SERVER.md](docs/SERVER.md).
+
 ### Città di prima
 
 Le città giocate quando il gioco viveva nel browser si portano sul server dalla pagina iniziale, con **Porta le tue città sul server**. Quelle vecchie restano dove sono. Un archivio appartiene a un solo indirizzo: se avevi giocato altrove, esporta la città da lì e poi scegli **Apri da un file**.

@@ -73,7 +73,7 @@ export class Journal {
       // the same trouble told again month after month is an alarm only the first time
       const alarm = ALARMS.has(n.type) && !this.game.state.news.some(q => q !== n && q.type === n.type && q.x === n.x && daysOf(n.date) - daysOf(q.date) < 180); this.write('news', alarm && n.body ? `${n.headline}. ${n.body}` : n.headline, { tone: n.tone, ...(alarm ? { alarm: true } : {}), ...at(n) });
     });
-    on('disaster', ({ phase, d }) => { if (phase !== 'move') this.write('disaster', `${d.name || d.type}: ${phase === 'start' ? 'in corso' : 'finito'}`, { phase, ...at(d) }); });
+    on('disaster', ({ phase, d }) => { if (phase !== 'move') this.write('disaster', `${d.name || d.type}: ${phase === 'start' ? 'in corso' : 'cessato allarme'}`, { phase, ...at(d) }); });
     on('offer', o => this.write('offer', o.title, { id: o.id, ...at(o) }));
     on('honour', p => this.write('honour', 'La città ha meritato una lode: scegli una di tre opere', { id: p.id }));
     on('work', e => this.write(e.kind === 'choice' ? 'decision' : 'work', e.kind === 'choice' ? 'Un cantiere aspetta una decisione' : `${e.name}: ${e.title}`, { id: e.b?.id, ...at(e.b) }));

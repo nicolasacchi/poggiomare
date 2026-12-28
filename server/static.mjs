@@ -8,6 +8,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 const TEXT = /^(text\/|image\/svg|application\/(json|manifest))/, SMALLEST = 1024, BIGGEST = 64 << 20;
 const FOREVER = 'public, max-age=31536000, immutable', ASK = 'no-cache';
 
+/** The page is not shown inside the page of somebody else, who could make a player press what he does not see. The rest of the policy is in index.html. */
+const FRAMED = { 'content-security-policy': "frame-ancestors 'self'", 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'same-origin' };
 /** Every plain file below dir; hidden files and links are left out. */
 function walk(dir, base = '') {
   const out = [];
@@ -49,7 +51,7 @@ export function statics(dir, { watch = false, log = () => {} } = {}) {
       let path; try { path = decodeURIComponent(req.url.split(/[?#]/, 1)[0]); } catch { return say(400, 'Indirizzo non valido'); }
       const f = table.get(path); if (!f) return say(404, path === '/' ? 'Il gioco non è ancora costruito: npm run build' : 'Non trovato');
       const coding = ['br', 'gzip'].find(c => f.bodies[c] && takes(req.headers['accept-encoding'], c)) || '', b = f.bodies[coding], etag = `"${f.tag}${coding && '-' + coding}"`;
-      Object.assign(head, { 'cache-control': f.cache, etag, ...(f.bodies.gzip ? { vary: 'Accept-Encoding' } : {}) });
+      if (f.type.startsWith('text/html')) Object.assign(head, FRAMED); Object.assign(head, { 'cache-control': f.cache, etag, ...(f.bodies.gzip ? { vary: 'Accept-Encoding' } : {}) });
       const asked = req.headers['if-none-match']; if (asked && (asked.trim() === '*' || asked.split(',').some(t => t.trim().replace(/^W\//, '') === etag))) { res.writeHead(304, head); return res.end(); }
       res.writeHead(200, { ...head, 'content-type': f.type, 'content-length': b.length, ...(coding ? { 'content-encoding': coding } : {}) }); res.end(req.method === 'HEAD' ? undefined : b);
     },
