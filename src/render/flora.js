@@ -18,7 +18,7 @@ export class Flora {
   constructor(world, U, scene) {
     this.world = world; this.scene = scene; this.mat = cityMaterial(U, 'INST'); this.grid = new Grid(world, C); this.nc = this.grid.nc; this.eye = null; this.density = 1; this.lodAt = [30, 90]; this.draws = []; this.meshes = []; this.vis = '';
     for (const s of SPECIES) { this.meshes.push([0, 1, 2].map(l => { const b = new Builder(l); (l === 2 && FAR[s] || l === 1 && MID[s] || SP[s])(b); const m = new InstancedMesh(b.geometry(), this.mat, 16); m.setColorAt(0, _w); m.count = 0; m.visible = false; m.frustumCulled = false; m.renderOrder = -1; m.castShadow = true; m.receiveShadow = l < 2; m.name = 'flora_' + s; scene.add(m); this.draws.push(m); return m; })); }
-    this.chunks = []; this.q = new Queue(this.grid, c => this.steps(c), (c, o) => { this.chunks[c] = o; this.repack = true; }); for (const c of this.known()) this.q.add(c); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
+    this.chunks = []; this.q = new Queue(this.grid, c => this.steps(c), (c, o) => { this.chunks[c] = o; this.repack = true; }); this.q.drop = c => { if (this.chunks[c]) { delete this.chunks[c]; this.repack = true; } }; for (const c of this.known()) this.q.add(c); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
   }
   get dirty() { return this.q.dirty; }
   known(b) { return this.grid.known(b); }

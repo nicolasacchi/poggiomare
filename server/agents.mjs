@@ -1,19 +1,14 @@
 // The door for programs, on a port of its own and closed unless asked for. A key opens one city; nothing else counts: the identity headers of a proxy, its secret and
 // the cookies are never even read here, and a web page (whatever carries an Origin) is turned away.
 import { createServer } from 'node:http';
-import { CityApi, API_VERSION, REGISTRY, openapi, statusFor as status } from '../src/api/index.js';
+import { API_VERSION, REGISTRY, closest, openapi, statusFor as status } from '../src/api/index.js';
 import { holder, Refused } from './cities.mjs';
 import { offered, TABLE } from './gate.mjs';
-import { publicSchema, obj, int, str, flag, TILE } from '../src/api/schema.js';
+import { listed } from './commands.mjs';
 import { cleanLine } from '../src/net/city-protocol.js';
 import { Buckets } from './limits.mjs';
 
 const BODY = 64 << 10, STREAMS = 64, EACH = 4, HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-/** Written beside the fields of a command that acts, never among them. */
-const BESIDE = { why: str('Perché lo fai, in una frase: le persone la leggono nel registro. Obbligatorio per una chiave in «agisce»', { maxLength: 240 }), propose: flag('true: chiedilo a chi decide, invece di essere rifiutato quando riguarda un altro settore') };
-const AREA = Object.fromEntries(Object.entries({ x0: 'Colonna più a ovest', y0: 'Riga più a nord', x1: 'Colonna più a est', y1: 'Riga più a sud' }).map(([k, d]) => [k, int(d, ...TILE)]));
-const withMore = c => ({ ...c, input: { ...c.input, properties: { ...c.input.properties, ...(c.name === 'problems' ? AREA : {}), ...(c.kind === 'write' ? BESIDE : {}) } }, ...(c.name === 'problems' || c.name === 'sites' ? { description: `${c.description} Su una terra più larga di 128 caselle serve una finestra x0, y0, x1, y1 di al massimo 128x128; la risposta si rifà una volta al mese del calendario.` } : {}) });
-export const listed = () => [...CityApi.describe().filter(c => offered(c.name)), ...Object.values(TABLE).map(c => ({ name: c.name, title: c.title, description: c.desc, kind: c.kind, danger: false, input: publicSchema(c.input), ...(c.example ? { example: c.example } : {}) }))].map(withMore);
 const statusFor = r => ({ not_yours: 403, changed: 409, too_big: 413 })[r.error?.code] || status(r);
 const fail = (code, message, hint, wait) => ({ ok: false, error: { code, message, ...(hint ? { hint } : {}), ...(wait ? { wait } : {}) } });
 
@@ -33,7 +28,7 @@ export async function startAgents({ cities, port, host = '127.0.0.1', log = () =
       if (path === '/api/events') return events(req, res, who); return reply(res, 404, fail('not_found', 'Indirizzo sconosciuto', 'Si parte da GET /api/commands'));
     }
     const name = /^\/api\/commands\/([a-z_]{1,40})$/.exec(path)?.[1]; if (!name) return reply(res, 404, fail('not_found', 'Indirizzo sconosciuto', 'Si parte da GET /api/commands')); if (req.method !== 'POST') return reply(res, 405, fail('invalid_input', 'Usa POST'), { allow: 'POST' });
-    if (!Object.hasOwn(REGISTRY, name) && !Object.hasOwn(TABLE, name)) return reply(res, 404, fail('not_found', 'Questo comando non esiste', 'Elenco: GET /api/commands')); const text = await body(req); if (text && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return reply(res, 415, fail('invalid_input', 'Serve content-type: application/json'));
+    if (!Object.hasOwn(REGISTRY, name) && !Object.hasOwn(TABLE, name)) { const near = closest(name, listed().map(c => c.name)); return reply(res, 404, { command: name, ...fail('unknown_command', `Il comando «${name}» non esiste.`, near.length ? `Forse intendevi ${near.join(', ')}?` : 'L\'elenco è in help, o in GET /api/commands.') }); } const text = await body(req); if (text && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return reply(res, 415, fail('invalid_input', 'Serve content-type: application/json'));
     let input; try { input = text ? JSON.parse(text) : {}; } catch { return reply(res, 400, fail('invalid_input', 'JSON non valido')); } const gone = new AbortController(); res.on('close', () => { if (!res.writableFinished) gone.abort(); });
     let why, propose; if (input && typeof input === 'object' && !Array.isArray(input)) { ({ why, propose, ...input } = input); if (why !== undefined && typeof why !== 'string' || propose !== undefined && typeof propose !== 'boolean') return reply(res, 400, fail('invalid_input', 'why è un testo, propose è true o false')); }
     const r = await cities.command(who.city, who.actor, name, input, { signal: gone.signal, why: cleanLine(why) || undefined, propose: propose || undefined }); return reply(res, statusFor(r), r, r.error?.wait ? { 'retry-after': String(Math.ceil(r.error.wait / 1000)) } : undefined);

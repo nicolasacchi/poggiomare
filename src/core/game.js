@@ -9,12 +9,12 @@ import { Draft, generateTerrain, normalizeTerrainOpts, recomputeSea, slopesValid
 import { florins } from './sim/util.js';
 import { planCommand, applyDraft, revertJournal, revertTiles, toolLock, siteError, stageBuilding, turned, SITE_WATER, cleanText } from './commands.js';
 import { Disasters } from './disasters.js';
-import { saveGame, saveSteps, loadGame } from './save.js';
+import { saveGame, saveSteps, loadGame, loadSteps } from './save.js';
 import { STEP } from './land.js';
 import { diagnose } from './inspect.js';
 import { settle, eraOf } from './eras.js';
 import { Horizon } from './horizon.js';
-import { frameFor } from './frame.js';
+import { frameFor, WIDEST } from './frame.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
@@ -407,15 +407,19 @@ export class Game {
   /** The same in slices: a generator whose last value is the save. Nothing may touch the game until it is done. */
   saveSteps() { return saveSteps(this); }
   static load(obj, opts) { return loadGame(obj, Game, opts); }
+  /** The same in slices; max: straight into a frame with room for land up to that width, for whoever calls Game.open next. */
+  static loadSteps(obj, opts) { return loadSteps(obj, Game, opts); }
   /** Lets the land follow the town: the same city in a frame with room around, and a horizon. The game itself comes back when it must stay as it is (editor, visit). max: the widest land, in tiles. */
-  static open(game, { max = 512 } = {}) {
+  static open(game, { max = WIDEST } = {}) {
     if (game.state.editor || game.visit) return game;
     const w = game.world, room = Math.min(w.x0, w.y0, w.size - w.x1, w.size - w.y1), frame = frameFor(w.w, w.h, max), g = room >= STEP || w.size === frame && (w.grown || w.size !== w.w) ? game : loadGame(saveGame(game), Game, { frame });
     if (g !== game) moveIn(game, g); g.horizon = new Horizon(g, { max }); return g;
   }
   /** The same game in another frame, with room on the sides that want land. Names do not change, the undo stack comes along; the running objects are new ones. */
-  static widen(game, frame) {
-    const h = game.horizon, g = loadGame(saveGame(game), Game, { frame, want: h?.wanted ?? 0 }); moveIn(game, g);
+  static widen(game, frame) { const it = Game.widenSteps(game, frame); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+  /** The same in slices, for a host with other cities to look after: until the last one the old game may be looked at, not changed. */
+  static *widenSteps(game, frame) {
+    const h = game.horizon, saved = yield* saveSteps(game); yield; const g = yield* loadSteps(saved, Game, { frame, want: h?.wanted ?? 0, own: true }); yield; moveIn(game, g);
     if (h || !g.state.editor && !g.visit) g.horizon = new Horizon(g, { max: h?.max }); return g;
   }
   /** Why the land will not grow any more, or null. */

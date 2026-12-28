@@ -57,5 +57,5 @@ describe('names and frames', () => {
   let w; beforeAll(() => { w = World.framed(256, 96, 128, -32, 0); });
   it('go both ways and never check the bounds', () => { expect(w.toName(w.x0, w.y0)).toEqual({ x: -32, y: 0 }); expect(w.toPlace(-32, 0)).toEqual({ x: w.x0, y: w.y0 }); expect(w.toName(...Object.values(w.toPlace(900, -7)))).toEqual({ x: 900, y: -7 }); });
   it('tell the land with its last tile', () => { expect(w.namedBounds()).toEqual({ x0: -32, y0: 0, x1: 63, y1: 127 }); });
-  it('leave 64 tiles on every side while they can', () => { expect([frameFor(64, 64), frameFor(128, 128), frameFor(160, 128), frameFor(288, 96), frameFor(416, 416), frameFor(128, 128, 256), frameFor(160, 160, 256), frameFor(320, 320, 256)]).toEqual([256, 256, 384, 512, 512, 256, 256, 320]); });
+  it('leave 64 tiles on every side while they can', () => { expect([frameFor(64, 64), frameFor(128, 128), frameFor(160, 128), frameFor(288, 96), frameFor(416, 416), frameFor(416, 416, 512), frameFor(800, 640), frameFor(1024, 1024), frameFor(128, 128, 256), frameFor(160, 160, 256), frameFor(320, 320, 256)]).toEqual([256, 256, 384, 512, 768, 512, 1024, 1024, 256, 256, 320]); });
 });

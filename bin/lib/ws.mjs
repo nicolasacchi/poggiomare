@@ -1,7 +1,7 @@
 // The server side of a WebSocket (RFC 6455), only what a single trusted page needs: text messages, ping and close, with a ceiling on size.
 // Compression (RFC 7692, permessage-deflate) only where accept() is told so, and always without memory of the messages before: one squeezed message serves every listener.
 import { createHash } from 'node:crypto';
-import { deflateRawSync, inflateRawSync, constants as Z } from 'node:zlib';
+import { deflateRaw, deflateRawSync, inflateRawSync, constants as Z } from 'node:zlib';
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 /** Whether what has just come ends with the goodbye of a client: a masked close frame of up to 125 bytes. */
 const farewell = d => { for (let n = 0; n <= 125 && d.length >= n + 6; n++) { const at = d.length - n - 6; if (d[at] === 0x88 && d[at + 1] === (0x80 | n)) return true; } return false; };
@@ -11,6 +11,8 @@ export const wantsSocket = req => /(^|,\s*)websocket(,|$)/i.test(req.headers.upg
 
 /** A text ready for sendCompressed() of any number of lines; it can be made in a worker. */
 export function squeeze(text, level = 3) { const z = deflateRawSync(text, { level, finishFlush: Z.Z_SYNC_FLUSH }); return z.subarray(0, z.length - 4); }
+/** The same beside the thread, for long texts. */
+export const squeezeLater = (text, level = 3) => new Promise((ok, no) => deflateRaw(text, { level, finishFlush: Z.Z_SYNC_FLUSH }, (e, z) => (e ? no(e) : ok(z.subarray(0, z.length - 4)))));
 /** Back to text, for a line that did not offer compression. Throws when it would be longer than max bytes, without opening more than that. */
 export function unsqueeze(z, max = 64 << 20) { return inflateRawSync(Buffer.concat([z, TAIL]), { finishFlush: Z.Z_SYNC_FLUSH, maxOutputLength: max }).toString('utf8'); }
 /** The answer to the compressions the other side offers, or null. An offer with a word we do not know, or that wants a smaller window than ours, is passed over as the standard asks. */

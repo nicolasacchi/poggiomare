@@ -52,7 +52,7 @@ export async function startRegionServer({ mode = 'local', secret, origins = [], 
     }
     if (!read) return no(req, res, 405, 'method', 'Usa GET', { allow: 'GET, HEAD' });
     if (path === '/region/entra') { res.writeHead(302, { ...NO_STORE, location: '../?accesso=1' }); return res.end(); } // opened after a login ran out: the proxy asks for it, then this page says that it is done
-    if (path === '/region/me') return !who && mode === 'proxy' ? no(req, res, 401, 'who', 'Identità mancante') : reply(req, res, 200, { v: PROTOCOL_VERSION, city: CITY_PROTOCOL, auth: mode, you: who && { id: who.id, name: who.name } });
+    if (path === '/region/me') return !who && mode === 'proxy' ? no(req, res, 401, 'who', 'Identità mancante') : reply(req, res, 200, { v: PROTOCOL_VERSION, city: CITY_PROTOCOL, auth: mode, you: who && { id: who.id, name: who.name }, ...(who && agents ? { programs: { port: agents.port } } : {}) });
     if (!who) return no(req, res, 401, 'who', 'Identità mancante'); return no(req, res, 404, 'unknown', 'Indirizzo sconosciuto');
   }
 

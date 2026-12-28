@@ -179,7 +179,7 @@ export class App {
   theirs(error, orders) {
     const g = this.game, w = g.world, named = orders.map(q => ({ name: q.name, input: ON_TILES.has(q.name) ? shifted(q.input, -w.ox, -w.oy) : q.input })); // in names: the land may have been drawn wider before the button is pressed
     this.audio.play('error'); this.toast({ slot: 'asked', text: error.message, tone: 'warn', ms: 12000, action: 'Proponi', onAction: async () => {
-      if (this.game !== g || !this.ready()) return; const all = await Promise.all(named.map(q => g.do(q.name, placeIn(g.world, q.name, q.input), undefined, { propose: true }))), bad = all.find(r => !r.ok); if (this.game === g) this.toast(bad ? { text: bad.error.message, tone: 'warn' } : { slot: 'asked', text: 'La proposta è partita.', tone: 'info' });
+      if (this.game !== g || !this.ready()) return; const why = await this.council?.reason(error.who?.[0]?.dept); if (why === null || this.game !== g || !this.ready()) return; const all = await Promise.all(named.map(q => g.do(q.name, placeIn(g.world, q.name, q.input), why || undefined, { propose: true }))), bad = all.find(r => !r.ok); if (this.game === g) this.toast(bad ? { text: bad.error.message, tone: 'warn' } : { slot: 'asked', text: 'La proposta è partita.', tone: 'info' });
     } }); return false;
   }
   /** One change of the city, by name: a command of the API layer. Says no aloud when it is refused, and gives back the answer. cue: the sound of a yes. */
@@ -192,7 +192,8 @@ export class App {
   /** One work on the map. Told at once when it cannot be; otherwise its tiles show as arriving until the server has done it. Resolves with true when it is done. */
   async run(cmd) {
     if (this.guest() || !this.ready()) return false; const t = TOOLS[cmd.tool], g = this.game, no = text => { this.audio.play('error'); this.toast({ text: text || 'Qui non si può costruire.', tone: 'warn' }); return false; }, p = g.preview(cmd); if (!p.ok) return no(p.error);
-    this.audio.play(soundForTool(t)); const orders = toApi(cmd, g.world), all = await Promise.all(orders.map(q => g.do(q.name, q.input))), bad = all.find(r => !r.ok), errors = all.flatMap(r => r.data?.errors || []); if (this.game !== g) return false; this.windows.touched(); if (bad) return bad.error.may_propose ? this.theirs(bad.error, orders.filter((_, k) => all[k].error?.may_propose)) : no(bad.error.message); if (errors.length) no(errors[0].error);
+    const dept = this.palette.foreign(t); let why; if (dept) { why = await this.council.reason(dept, { tool: t, cost: p.cost }); if (why === null || this.game !== g || !this.ready()) return false; }
+    this.audio.play(soundForTool(t)); const orders = toApi(cmd, g.world), all = await Promise.all(orders.map(q => g.do(q.name, q.input, why || undefined, dept ? { propose: true } : undefined))), bad = all.find(r => !r.ok), errors = all.flatMap(r => r.data?.errors || []); if (this.game !== g) return false; this.windows.touched(); if (bad) return bad.error.may_propose ? this.theirs(bad.error, orders.filter((_, k) => all[k].error?.may_propose)) : no(bad.error.message); if (errors.length) no(errors[0].error);
     if (all.some(r => r.pending)) this.toast({ slot: 'asked', text: 'È di un altro settore: la proposta è partita.', tone: 'info' }); else this.emit('exec', { tool: t, cmd, result: { ok: true, cost: all.reduce((a, r) => a + (r.data?.cost ?? r.data?.total_cost ?? 0), 0) } });
     if (t.group === 'emergency') this.release(); this.hud.update(); if (t.building && this.palette.open) this.palette.render(); if (t.building && BUILDINGS[t.building].unique && this.tool === t) { this.setTool(null); this.windows.refresh('works'); } this.hud.tools(); return true;
   }
@@ -201,8 +202,8 @@ export class App {
   }
   query(x, y) { this.windows.load().then(() => { if (!this.windows.open.has('query')) { const p = this.view.worldToScreen(x + 0.5, y + 0.5); if (!isPhone() && p.x < 460) this.windows.pos.set('query', { x: innerWidth - (this.palette.open ? 850 : 500), y: 104 }); else this.windows.pos.delete('query'); } this.windows.show('query', { x, y }); this.reveal(x, y); }); this.view.setCursor({ tiles: [{ x, y, ok: true }], ok: true, tool: 'query' }); this.emit('query'); }
   /** Slides the map just enough to keep a tile clear of the open sheet and of the top bars. Zoom does not change. */
-  reveal(x, y) {
-    const v = this.view, w = this.windows.open.get('query'); if (!v || !w) return; const p = v.worldToScreen(x + 0.5, y + 0.5), r = w.el.getBoundingClientRect(), top = (this.hud.vitals.getBoundingClientRect().bottom || 60) + 24, side = r.width < innerWidth * 0.9, m = 28;
+  reveal(x, y, id = 'query') {
+    const v = this.view, w = this.windows.open.get(id); if (!v || !w) return; const p = v.worldToScreen(x + 0.5, y + 0.5), r = w.el.getBoundingClientRect(), top = (this.hud.vitals.getBoundingClientRect().bottom || 60) + 24, side = r.width < innerWidth * 0.9, m = 28;
     const hid = p.x > r.left - m && p.x < r.right + m && p.y > r.top - m && p.y < r.bottom + m; if (!hid && p.y > top && p.x > m && p.x < innerWidth - m && p.y < innerHeight - m) return;
     const to = side ? { x: r.left > innerWidth - r.right ? r.left / 2 : (r.right + innerWidth) / 2, y: hid ? innerHeight * 0.55 : p.y } : { x: Math.max(60, Math.min(innerWidth - 60, p.x)), y: (top + Math.max(top + 40, r.top)) / 2 };
     const g = v.pick(to.x, to.y), c = v.pick(innerWidth / 2, innerHeight / 2); if (g && c) v.focus(c.x + 0.5 + x - g.x, c.y + 0.5 + y - g.y, { animate: !this.settings.reducedMotion, dist: v.rig?.goal.d });

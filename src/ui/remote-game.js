@@ -7,6 +7,7 @@
 import { Emitter } from '../core/emitter.js';
 import { planCommand, toolLock } from '../core/commands.js';
 import { Disasters } from '../core/disasters.js';
+import { WIDEST } from '../core/frame.js';
 import { Mirror } from '../net/city-stream.js';
 import { CityClient } from '../net/city-client.js';
 import { LOCAL_ERRORS } from '../net/city-protocol.js';
@@ -20,7 +21,7 @@ export class RemoteGame {
    * url, city and the rest: see CityClient; client: one already made, in tests. max: the widest frame the renderer can take.
    * Events: those of Game, and besides  replaced { why, size }  state { keys }  link (see LINES)  slow  people  proposals  log  load  undo  arriving (the list)  answer { key } (see remote-sim.js)  answered (proposals that are over, see `over` in city-protocol.js)
    */
-  constructor({ client, max = 512, ...line }) {
+  constructor({ client, max = WIDEST, ...line }) {
     this.events = new Emitter(); this.mirror = null; this.max = max; this.disasters = new Disasters(this); this.people = { seats: {}, here: [], clock: { speed: 0, running: false, pauses: [] } }; this.proposals = new Map(); this.log = []; this.pace = 1; this.undos = 0; this.arriving = [];
     this.sim = new RemoteSim(this); // what the renderer, the registers and the goals of a scenario read; the simulation itself is on the server
     this.ready = new Promise(ok => { this.settled = ok; }); this.client = client || new CityClient(line); this.client.onMessage = m => this.hear(m); this.client.probe = () => ({ x: this.mirror.land.x0, y: this.mirror.land.y0 });

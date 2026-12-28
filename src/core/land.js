@@ -6,6 +6,7 @@ import { RNG, hash2 } from './rng.js';
 import { spanAt } from './networks.js';
 
 export const STEP = 32;                    // depth of a strip: one block of the renderer
+const BROAD = 5;                          // tiles a river that goes on is brought back to
 const FADE = 24, FULL = 90;                // tiles over which the old border is forgotten; tiles after which the wide country has taken over from the plan of the first map
 const sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -159,8 +160,9 @@ export function* stripSteps(world, country, side, D = STEP) {
   const run = new Uint8Array(U * D);
   for (let u = 0; u < U;) {
     if (b.water[u] !== WATER.FRESH || way[u]) { u++; continue; } let z = u; while (z < U && b.water[z] === WATER.FRESH && !way[z]) z++;
-    const { lo, hi } = cones(pin, S, D), c0 = u, wide = z - u; let c = c0, lv = 99; for (let k = u; k <= z; k++) lv = Math.min(lv, b.h[k]); const [qx, qy] = cornerOf(w, side, u, 0), key = qx - w.ox + 31 * (qy - w.oy); let since = 0;
+    const { lo, hi } = cones(pin, S, D), c0 = u; let wide = z - u, c = c0, lv = 99; for (let k = u; k <= z; k++) lv = Math.min(lv, b.h[k]); const [qx, qy] = cornerOf(w, side, u, 0), key = qx - w.ox + 31 * (qy - w.oy); let since = 0;
     for (let t = 0; t < D; t++) {
+      if (t & 1 && wide > BROAD) { wide--; if (t & 2) c++; } // every strip cuts a slanting river a little wider than it is: without this, far from home it would be a lake with straight banks
       const want = Math.round(c0 + (country.L.fbm(key * 0.37, t * 0.09, 2) - country.L.fbm(key * 0.37, 0, 2)) * 26), nc = clamp(c + Math.sign(want - c), 0, U - wide); let ok = nc !== c; for (let k = nc - 1; ok && k <= nc + wide; k++) if (k >= 0 && k < U && near[k] < 2) ok = false; if (ok && t > 0) c = nc;
       since++; const R = (t + 1) * S; let low = 99, high = 0, least = -999, most = 999; for (let k = c; k <= c + wide; k++) { low = Math.min(low, T[R + k]); high = Math.max(high, T[R + k]); least = Math.max(least, lo[R + k]); most = Math.min(most, hi[R + k]); }
       const salt = Math.round(high) <= sea; if (salt && lv <= sea + 1) break; if ((since > 4 || salt || most < lv) && lv > sea + 1 && (low < lv - 0.8 || most < lv)) { lv--; since = 0; }

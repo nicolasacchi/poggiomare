@@ -1,23 +1,27 @@
 // A thread with some cities in it. It gives them their turns, listens between one breath and the next, and writes in shared memory that it is alive and whose turn it is.
 import { parentPort, workerData } from 'node:worker_threads';
-import { gunzipSync, gzip } from 'node:zlib';
+import { gunzip, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { Game } from '../src/core/game.js';
-import { squeeze } from '../bin/lib/ws.mjs';
-import { Scheduler, BREATH } from './scheduler.mjs';
+import { squeeze, squeezeLater } from '../bin/lib/ws.mjs';
+import { WIDEST } from '../src/core/frame.js';
+import { Scheduler, BREATH, SLICE } from './scheduler.mjs';
 import { City } from './city.mjs';
 
-const { sign } = workerData, cities = new Map(), shrink = promisify(gzip), post = m => parentPort.postMessage(m), SMALL = 400;
+const { sign } = workerData, cities = new Map(), shrink = promisify(gzip), stretch = promisify(gunzip), opening = new Map(), breath = () => new Promise(ok => setImmediate(ok)), post = m => parentPort.postMessage(m), SMALL = 400;
 const pack = text => (text.length < SMALL ? { text } : { z: squeeze(text) }), run = c => { Atomics.store(sign, 1, c?.slot ?? 0); }, alive = () => { Atomics.add(sign, 0, 1); };
 console.error = (...a) => post({ t: 'log', text: a.map(q => q?.stack || String(q)).join(' ').slice(0, 1000) }); console.warn = console.error;
 const turns = new Scheduler({ mark: run }), heard = { worst: 0, last: performance.now() };
 
+async function load(m) {
+  const bytes = await stretch(m.gz, { maxOutputLength: 256 << 20 }), mine = f => { run(m); try { return f(); } finally { run(null); } }, o = mine(() => JSON.parse(bytes)), was = o.version, it = Game.loadSteps(o, { max: WIDEST, own: true }); let game;
+  while (!game) { mine(() => { const t = performance.now(); do { const r = it.next(); if (r.done) game = r.value; } while (!game && performance.now() - t < SLICE); }); await breath(); }
+  return mine(() => { const c = new City({ id: m.city, game, meta: m.meta, out: q => post({ ...q, city: m.city }), pack, packLater: async text => (text.length < SMALL ? { text } : { z: await squeezeLater(text) }) }); c.slot = m.slot; cities.set(m.city, c); turns.add(c); const { card, runs } = c.record(); return { card, runs, converted: was < 2 }; });
+}
 const HOW = {
+  /** In turns, like everything else: the cities already in play go on meanwhile. Whatever is said to this one before it is open waits (see hear). */
   open(m) {
-    run(m); try {
-      const o = JSON.parse(gunzipSync(m.gz, { maxOutputLength: 256 << 20 })), was = o.version, c = new City({ id: m.city, game: Game.load(o), meta: m.meta, out: q => post({ ...q, city: m.city }), pack }); c.slot = m.slot; cities.set(m.city, c); turns.add(c);
-      const { card, runs } = c.record(); return { card, runs, converted: was < 2 };
-    } finally { run(null); }
+    const p = load(m); opening.set(m.city, p); const over = () => { if (opening.get(m.city) === p) opening.delete(m.city); }; p.then(over, over); return p;
   },
   /** The city makes it in its turns; the compression goes on beside the game. */
   async save(m, c) { const { text, ...more } = await c.save(); return { ...more, gz: await shrink(text, { level: 6 }) }; },
@@ -27,7 +31,7 @@ const HOW = {
   join: (m, c) => c.join(m), leave: (m, c) => c.leave(m.line), whole: (m, c) => c.whole(m.line), meta: (m, c) => c.setMeta(m.meta), cancel: (m, c) => c.cancel(m.tag), listen(m, c) { c.listening = m.on; }, gulf: (m, c) => c.gulfNews(m), gulfsays: (m, c) => c.gulfSays(m), again: (m, c) => { if (c.gulf) c.gulf.photo = undefined; }, fit: (m, c) => c.fit(), warn: (m, c) => c.game.toast(m.text, 'bad'),
 };
 function hear(m) {
-  const now = performance.now(); if (m.t === 'hold') { for (const c of cities.values()) c.hold(m.why); return; } const c = cities.get(m.city), f = Object.hasOwn(HOW, m.t) ? HOW[m.t] : null;
+  const now = performance.now(); if (m.t === 'hold') { for (const c of cities.values()) c.hold(m.why); for (const [id, p] of opening) p.then(() => cities.get(id)?.hold(m.why), () => {}); return; } const wait = m.t !== 'open' && opening.get(m.city); if (wait) return void wait.catch(() => {}).then(() => { try { hear(m); } catch (e) { console.error(e); } }); const c = cities.get(m.city), f = Object.hasOwn(HOW, m.t) ? HOW[m.t] : null;
   if (!c && m.city !== undefined && m.t !== 'open') { if (m.re !== undefined) post({ re: m.re, error: 'La città dorme' }); return; }
   if (!f) { run(c); try { return c.hear(m); } finally { run(null); heard.last = Math.max(heard.last, now); } } if (m.re === undefined) { run(c); try { return void f(m, c); } finally { run(null); } }
   const bad = e => { if (e?.name !== 'SaveError') console.error(e); post({ re: m.re, error: e?.message || 'errore' }); }; let r; try { r = f(m, c); } catch (e) { return bad(e); } Promise.resolve(r).then(q => post({ re: m.re, ...q }), bad);

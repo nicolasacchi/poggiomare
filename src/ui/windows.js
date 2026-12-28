@@ -60,8 +60,8 @@ export class Windows {
   place(w) {
     const { el, def, id } = w; if (isPhone() || def.modal) { el.style.left = el.style.top = ''; return; }
     const r = el.getBoundingClientRect(), k = this.app.settings.uiScale || 1, W = innerWidth / k, H = innerHeight / k, bw = r.width / k, bh = r.height / k;
-    const n = [...this.open.keys()].indexOf(id), g = this.app.tutorial?.el?.getBoundingClientRect(), x0 = g && g.right / k + 12 + bw < W - 96 ? g.right / k + 12 : 28, p = this.pos.get(id) || { x: x0 + n * 34, y: 104 + n * 26 }; // the guide stays in sight
-    el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 82, Math.max(82, H - bh - 24)) + 'px';
+    const n = [...this.open.keys()].indexOf(id), g = this.app.tutorial?.el?.getBoundingClientRect(), x0 = g && g.right / k + 12 + bw < W - 96 ? g.right / k + 12 : 28, co = (this.app.hud?.tall || 0) * (this.app.scale || 1) / k, p = this.pos.get(id) || { x: x0 + n * 34, y: 104 + co + n * 26 }; // the guide stays in sight
+    el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 82 + co, Math.max(82 + co, H - bh - 24)) + 'px';
   }
   drag(w) {
     const head = w.el.querySelector('.win-head'); let s0 = null;

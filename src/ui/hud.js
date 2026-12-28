@@ -41,6 +41,8 @@ export class Hud {
     ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
     app.on('window', ({ id, open }) => { if (open) { const slot = { honours: 'honour', works: 'work', offers: 'offer' }[id]; if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); } this.deskBtns[id]?.setAttribute('aria-expanded', open); this.dodge(); });
   }
+  /** Height of the strip of the company under the bar, 0 when there is nobody else. */
+  get tall() { return this.slot.childElementCount ? 46 : 0; }
   layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); this.dodge(); }
   /** The speed on the buttons: the one just asked for, until the server has answered. */
   now() { const v = this.app.speed; if (this.asked && (this.asked.v === v || performance.now() > this.asked.until)) this.asked = null; return this.asked ? this.asked.v : v; }
@@ -85,7 +87,7 @@ export class Hud {
     const W = this.app.windows, k = this.app.scale || 1, put = (el, o) => { const t = JSON.stringify(o); if (el.at === t) return; el.at = t; for (const p of ['left', 'right', 'top', 'bottom', 'width', 'transform', 'justify-items', 'max-width', 'flex-flow']) el.style.setProperty(p, o[p] ?? ''); };
     const sheets = this.ph || !this.app.playing ? [] : [...W.open.values()].filter(w => !w.def.modal).map(w => w.el.getBoundingClientRect()).filter(r => r.width); if (!sheets.length) { put(this.toasts, {}); put(this.pinBox, {}); this.app.ui.style.removeProperty('--mid'); return; }
     const place = freeStrip(sheets, 16, innerWidth - (this.app.palette.open ? 412 : 88) * k), top = document.body.classList.contains('tight') ? 146 : 84, room = place.r - place.l - 20, wide = room >= 236 * k, w = Math.min(420, (wide ? room : 290 * k) / k);
-    const n = this.pinBox.childElementCount, under = n > 0 && sheets.some(r => r.left < 270 * k && r.top < (84 + n * 50) * k), px = v => Math.round(v) + 'px'; this.app.ui.style.setProperty('--mid', px(wide ? (place.l + place.r) / 2 / k : innerWidth / 2 / k));
+    const n = this.pinBox.childElementCount, under = n > 0 && sheets.some(r => r.left < 270 * k && r.top < (84 + this.tall + n * 50) * k), px = v => Math.round(v) + 'px'; this.app.ui.style.setProperty('--mid', px(wide ? (place.l + place.r) / 2 / k : innerWidth / 2 / k));
     const left = px(wide ? (place.l + 10) / k : (innerWidth / k) - 98 - w); put(this.pinBox, under && wide ? { left, top: px(top), 'max-width': px(w), 'flex-flow': 'row wrap' } : {});
     put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(top + (under ? this.pinBox.offsetHeight + 8 : 4)) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
   }

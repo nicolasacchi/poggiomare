@@ -145,6 +145,7 @@ export class Terrain {
     const N = world.size * world.size; this.grid = new Grid(world, CHUNK); this.nc = this.grid.nc; this.hard = new Uint8Array(N).fill(255); this.wet = Uint8Array.from(world.water); this.soft = new Float32Array(N); this.softOk = new Uint8Array(this.nc * this.nc); this.beds = new Map(); this.eye = null;
     this.chunks = []; this.waters = []; this.calm = true; // one mesh per chunk of known land, made when it is first drawn
     this.land = new Queue(this.grid, c => this.chunkSteps(c), (c, g) => this.showGround(c, g)); this.sea = new Queue(this.grid, c => this.poolSteps(c), (c, g) => this.showWater(c, g));
+    const let_go = L => c => { const m = L[c]; if (!m) return; delete L[c]; m.geometry.dispose(); this.group.remove(m); }; this.land.drop = let_go(this.chunks); this.sea.drop = let_go(this.waters);
     for (const c of this.known()) { this.land.add(c); this.sea.add(c); } if (!lazy) this.flush(Infinity);
   }
   get dirty() { return this.land.dirty; } get pools() { return this.sea.dirty; }

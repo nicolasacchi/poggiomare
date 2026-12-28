@@ -118,16 +118,23 @@ La finestra dice sempre che cosa aspettano gli altri da te. Chi ha una città ne
 
 ## Giocare insieme a un modello linguistico
 
-Un programma, un modello linguistico o la riga di comando possono lavorare in una tua città. La porta è chiusa finché non la apri tu:
+Un programma, un modello linguistico o la riga di comando possono tenere uno o più settori di una tua città, accanto alle persone. La porta è chiusa finché non la apri tu:
 
 ```
 npm start -- --agents 8081 --key-file chiave.txt     # scrive una chiave per la tua città più recente e i comandi da copiare
 ```
 
-La chiave vale per una sola città e ha un tetto di spesa al mese. Mentre in città c'è qualcuno il programma può costruire, ma non far passare i giorni.
+Poi, da un altro terminale, i comandi stampati, che sono questi:
 
-- [`docs/API.md`](docs/API.md): riga di comando, HTTP, MCP, permessi, risposte.
-- [`docs/llm.md`](docs/llm.md): la guida da dare al modello, con regole, strategia e metodo.
+```
+export POGGIOMARE_SERVER=http://127.0.0.1:8081 POGGIOMARE_KEY="$(cat chiave.txt)"
+node bin/poggiomare.mjs status
+```
+
+Una chiave per un settore solo si fa nel gioco, con «Affida un settore a un programma»: può guardare, proporre o agire entro un tetto di spesa, e si ferma quando vuoi. Mentre in città c'è qualcuno il programma può costruire, ma non far passare i giorni.
+
+- [`docs/API.md`](docs/API.md): riga di comando, HTTP, MCP, chiavi, risposte.
+- [`docs/llm.md`](docs/llm.md): la guida da dare al modello, una consegna pronta per ogni settore, un ciclo semplice da copiare, e come raggiungere il server da un altro computer.
 
 ## Parametri dell'indirizzo
 
@@ -156,6 +163,7 @@ Le regole comuni e i contratti fra le parti sono in [`SPEC.md`](SPEC.md). Il per
 ```
 node scripts/ui_city.mjs           # dopo npm run build: la pagina con il suo server, una linea lenta che cade e torna (anche phone, delay=150)
 node scripts/region_bots.mjs        # sindaci automatici su un server vero, ucciso a metà: alla fine si controllano i conti
+node scripts/council_bots.mjs      # sette consiglieri, uno per settore, governano una città su un server vero solo con i comandi dei programmi
 node scripts/sim_scenarios.mjs     # gli scenari giocati da un sindaco automatico
 node scripts/long_games.mjs        # partite intere fino al 2150, una per processo (--jobs 2, small:lampare:7, --from salvataggio, --full)
 ```

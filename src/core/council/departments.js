@@ -44,7 +44,7 @@ export const COMMANDS = {
   build: 'tool', batch: 'jobs', undo: 'own', dispatch: 'servizi', advance: 'clock', speed: 'mayor', land: 'mayor', set_tax: 'sindaco', set_funding: 'fund', set_ordinance: 'law', take_loan: 'sindaco', repay_loan: 'sindaco',
   answer_offer: 'offer', sign_deal: 'goods', cancel_deal: 'deal', choose_honour: 'sindaco', choose_work: 'sindaco', set_work_pace: 'sindaco', trigger_disaster: 'sindaco', set_option: 'sindaco',
   region_offer: 'goods', region_answer: 'contract', region_give: 'sindaco', region_aid: 'servizi', region_work: 'sindaco', region_say: 'sindaco',
-  ...Object.fromEntries(words(`new_game start_scenario save load saves focus overlay screenshot`).map(k => [k, 'gone'])),
+  ...Object.fromEntries(words(`new_game start_scenario save load saves`).map(k => [k, 'gone'])),
 };
 
 const index = key => { const m = new Map(); for (const id of DEPT_IDS) for (const v of DEPARTMENTS[id][key]) m.set(v, id); return m; };

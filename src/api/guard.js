@@ -27,10 +27,10 @@ export class Guard {
   spend(s, cost) { this.roll(s); if (!s.sandbox) this.spent = Math.max(0, this.spent + (cost || 0)); }
   /** Can the command be executed now, must it be proposed, or is it refused? */
   verdict(cmd, live, input) {
-    if (!this.enabled) { if (cmd.kind === 'read') return 'go'; throw new ApiError('not_allowed', 'Il comando esterno è spento.', 'La persona può accenderlo nel gioco, nel pannello «Comando esterno».'); }
+    if (!this.enabled) { if (cmd.kind === 'read') return 'go'; throw new ApiError('not_allowed', 'Il comando esterno è spento.', 'Lo accende chi ha aperto la città.'); }
     if (cmd.kind === 'read') return 'go';
     if (this.paused) throw new ApiError('not_allowed', 'La persona ha messo in pausa il comando esterno.', 'Puoi continuare a guardare: riprova quando la pausa finisce.');
-    if (this.level === 'look') throw new ApiError('not_allowed', 'Hai il permesso di guardare, non di agire.', 'La persona può cambiare il permesso nel pannello «Comando esterno».');
+    if (this.level === 'look') throw new ApiError('not_allowed', 'Hai il permesso di guardare, non di agire.', 'Lo cambia chi ha aperto la città.');
     if (cmd.tempo && !this.time) throw new ApiError('not_allowed', 'La persona tiene per sé il passare del tempo.', 'Costruisci e proponi pure: i giorni li fa scorrere lei.');
     if (cmd.harmless) return 'go';
     return this.level === 'suggest' || (live && (cmd.danger || cmd.risky?.(input))) ? 'ask' : 'go';

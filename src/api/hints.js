@@ -1,15 +1,15 @@
 // From the refusals of the game to what to do next.
 const HINTS = [
-  [/Fondi insufficienti|Servono ƒ|Non ci sono fondi/, 'Controlla finances: puoi aspettare con advance, ritoccare le tasse con set_tax o chiedere un prestito con take_loan.'],
+  [/Fondi insufficienti|Servono ƒ|Non ci sono fondi/, 'Guarda finances. Aspetta che entrino soldi o scegli qualcosa di più piccolo; tasse e prestiti (set_tax, take_loan) li decide il sindaco: puoi proporli.'],
   [/Disponibile dal/, 'Quella tecnica non esiste ancora: catalog con available=true mostra solo ciò che si può costruire oggi.'],
-  [/Fuori dalla mappa/, 'I confini della terra conosciuta sono in status.land.'], [/editor del terreno/, 'La persona sta ancora modellando il terreno: riprova quando la città è fondata.'],
+  [/Fuori dalla mappa/, 'I confini della terra conosciuta sono in status.land.'], [/editor del terreno/, 'Il sindaco sta ancora modellando il terreno: riprova quando la città è fondata.'],
   [/riva al mare|sul mare|accanto alla riva/, 'Chiedi a sites i luoghi adatti: considera già la costa.'], [/cascata/, 'Chiedi a sites: se non trova nulla, su questa mappa non ci sono cascate.'],
   [/binari/, 'Posa prima la ferrovia con lo strumento rail, poi la stazione accanto.'], [/metropolitana qui sotto/, 'Scava prima la linea con lo strumento metro, poi la stazione sopra.'],
   [/troppo irregolare|Pendenza|dislivello/, 'Livella con lo strumento level oppure cerca un posto piano con sites.'], [/edificio/, 'Guarda che cosa c\'è con tile; per liberare il posto usa bulldoze, oppure cerca altrove con sites.'],
   [/linea di trasporto|occupato/, 'Il posto è preso da una strada o da un\'altra linea: guarda map con il livello base e scegli caselle libere.'], [/acqua/, 'Sull\'acqua passano solo i ponti: guarda map per trovare la terraferma.'],
   [/ad angolo retto|curvare|incrocio/, 'Attraversa l\'altra linea in linea retta e ad angolo retto, un tratto alla volta.'], [/Ponte|ponti|sponde|Sponda/, 'Il ponte deve essere dritto e finire su terra da tutte e due le parti: allunga il tratto o spostalo di qualche casella.'],
   [/già costruito|già così|già in piano|dice già/, 'Non serve rifarlo: passa al lavoro successivo.'], [/Nessuna emergenza/, 'Le squadre si inviano solo durante un disastro.'], [/lodi|Lodi/, 'Le opere speciali si ottengono governando bene: guarda honours.'],
-  [/macerie/, 'Lo strumento rubble le sgombera tutte insieme.'], [/Incendio|incendio|radiazioni|allagata|sommossa|tossica|lava/i, 'Aspetta la fine dell\'emergenza o invia le squadre con dispatch.'], [/Ne esiste già uno/, 'Se ne può avere uno solo.'], [/partita è finita/, 'Il mandato è finito: crea o apri un\'altra città.'],
+  [/macerie/, 'Lo strumento rubble le sgombera tutte insieme.'], [/Incendio|incendio|radiazioni|allagata|sommossa|tossica|lava/i, 'Aspetta la fine dell\'emergenza o invia le squadre con dispatch.'], [/Ne esiste già uno/, 'Se ne può avere uno solo.'], [/partita è finita/, 'Il mandato è finito: si può solo guardare.'],
   [/Contratto inesistente/, 'I contratti in corso, con il loro index, sono in neighbours.'], [/Cantiere sconosciuto|Scelta sconosciuta|scelta da fare|già deciso/i, 'I cantieri aperti, con il loro numero e che cosa aspettano, sono in works.'], [/proposta non c'è più|proposta non è più/, 'Le proposte aperte sono in honours (lodi) e in offers (petizioni e contratti).'], [/prestito/i, 'Prestiti in corso, limite e tasso sono in finances.'],
   [/linea elettrica fino al confine|tubatura fino al confine|strada fino al confine/, 'Porta la linea fino al bordo della mappa dal lato di quel vicino, poi chiedi di nuovo neighbours.'],
 ];

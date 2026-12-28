@@ -8,7 +8,7 @@
 //            s.follow(game)      the same city in another object (Game.widen)          s.digest()          s.dispose()
 //   page     m = new Mirror(city, { emit, max })   m.world  m.state  m.fields  m.apply(message)  m.map(message)  m.adopt(city)  m.digest()
 import { World, building } from '../core/world.js';
-import { frameFor } from '../core/frame.js';
+import { frameFor, WIDEST } from '../core/frame.js';
 import { SIZES, SEA_LEVEL } from '../core/constants.js';
 import { createInitialState } from '../core/sim/state.js';
 import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS } from './city-protocol.js';
@@ -220,6 +220,13 @@ export class CityStream {
     const layers = {}; for (const k of DRAWN) if (this.old[k]) layers[k] = runs(this.old[k]); const state = {}; for (const [k, o] of this.said) state[k] = o.v;
     return { t: 'city', rev: this.rev, epoch: this.epoch, land: this.land, grows: !!this.game.horizon, sea: this.sea, layers, buildings: this.records(), state, signs: JSON.parse(this.signs) };
   }
+  /** The text of whole(), in slices: a wide land takes a while to write. What is said meanwhile would not fit it: no frame() until it is over. */
+  *wholeSteps() {
+    const head = { t: 'city', rev: this.rev, epoch: this.epoch, land: this.land, grows: !!this.game.horizon, sea: this.sea }, { signs } = this, L = [], S = [], B = [];
+    for (const k of DRAWN) if (this.old[k]) { L.push(`"${k}":[${runs(this.old[k]).join(',')}]`); yield; } for (const [k, o] of this.said) { S.push(`${JSON.stringify(k)}:${JSON.stringify(o.v)}`); yield; }
+    const R = this.records(); yield; for (let k = 0; k < R.length; k += 500) { B.push(JSON.stringify(R.slice(k, k + 500)).slice(1, -1)); yield; }
+    return `${JSON.stringify(head).slice(0, -1)},"layers":{${L.join(',')}},"buildings":[${B.join(',')}],"state":{${S.join(',')}},"signs":${signs}}`;
+  }
   records() { return [...this.told.values()].sort((a, b) => a[0] - b[0]); } // of this stream: to be written out, not kept
 
   watch(layers) {
@@ -242,7 +249,7 @@ const NEWS = 20, STRIP = 32;
 
 export class Mirror {
   /** emit(event, payload): the events of Game, after every message, when everything is in its place. max: widest frame to lay the land in; visitor: fill in what is not told. */
-  constructor(city, { emit = () => {}, max = 512, visitor = !!city.you?.visitor } = {}) { this.emit = emit; this.max = max; this.visitor = visitor; this.replace(city); }
+  constructor(city, { emit = () => {}, max = WIDEST, visitor = !!city.you?.visitor } = {}) { this.emit = emit; this.max = max; this.visitor = visitor; this.replace(city); }
 
   /** Starts over from a whole picture, with a new world. */
   replace(m) {

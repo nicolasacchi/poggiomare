@@ -30,8 +30,8 @@ export function holderIn(metas, key, now, role) {
 export class Voices {
   constructor() { this.map = new Map(); }
   add(text, by) { const t = typeof text === 'string' ? text.trim() : ''; if (t.length > 1 && !this.map.has(t)) this.map.set(t, by || ''); return this; }
-  /** Who wrote something of this text, or null. A short name counts only as a whole word. */
-  in(text) { for (const [t, by] of this.map) { let i = text.indexOf(t); while (i >= 0) { if (t.length > 12 || !(/[\p{L}\p{N}]/u.test(text[i - 1] || ' ') || /[\p{L}\p{N}]/u.test(text[i + t.length] || ' '))) return { by }; i = text.indexOf(t, i + 1); } } return null; }
+  /** Who wrote something of this text, or null. A short name counts only as a whole word. One word alone, inside a sentence of the game, stays there: it can order nothing, and a key called «acqua» would take every sentence about water. */
+  in(text) { for (const [t, by] of this.map) { if (t.length <= 20 && !/[^\p{L}\p{N}_-]/u.test(t) && text.trim() !== t) continue; let i = text.indexOf(t); while (i >= 0) { if (t.length > 12 || !(/[\p{L}\p{N}]/u.test(text[i - 1] || ' ') || /[\p{L}\p{N}]/u.test(text[i + t.length] || ' '))) return { by }; i = text.indexOf(t, i + 1); } } return null; }
 }
 export const said = (by, text) => ({ ...(by ? { by: cleanLine(by, 60) } : {}), text: cleanLine(text, 240) });
 /**

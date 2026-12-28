@@ -24,7 +24,7 @@ Il server si fida del nome che arriva dal proxy solo se la richiesta porta anche
 | `HOST`, `PORT` | `0.0.0.0` e `8080` |
 | `CITY_WORKERS` | quanti motori fanno girare le città: 2, da 1 a 16. Le città di un golfo stanno tutte nello stesso |
 | `CITY_ALONE_SPEED` | la velocità massima di una città che continua da sola: 1, da 1 a 3 |
-| `AGENT_PORT`, `AGENT_HOST` | la porta dei programmi; se manca è chiusa. **Non va messa dietro il proxy né pubblicata**: vi si entra con una chiave, non con l'accesso |
+| `AGENT_PORT`, `AGENT_HOST` | la porta dei programmi; se manca è chiusa. **Non va messa dietro il proxy né pubblicata**: vi si entra con una chiave, non con l'accesso. Come arrivarci da un altro computer: [llm.md](llm.md#raggiungere-il-server) |
 
 Un esempio completo per Traefik e Authelia è in [`deploy/compose.example.yml`](../deploy/compose.example.yml):
 ```

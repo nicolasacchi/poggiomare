@@ -12,8 +12,8 @@ import { Council, purseOf } from '../src/core/council/council.js';
 import { monthOf } from '../src/core/council/ledger.js';
 import { LIMITS } from '../src/net/city-protocol.js';
 
-/** Commands that need a page in front of them, or that belong outside a city. */
-const NOT_HERE = { focus: 'camera', overlay: 'camera', screenshot: 'camera', new_game: 'outside', start_scenario: 'outside', load: 'outside', save: 'outside', saves: 'outside' };
+/** Commands that belong outside a city. */
+const NOT_HERE = new Set(['new_game', 'start_scenario', 'load', 'save', 'saves']);
 /** The mayor's, whatever the seats, and never given to a key. */
 const MAYOR = new Set(['speed', 'land']);
 /** Commands that exist only around a table: they are carried out by the city itself (city.mjs). */
@@ -23,7 +23,7 @@ export const TABLE = {
   departments: { name: 'departments', title: 'Chi si occupa di che cosa', desc: 'I settori della città, chi li tiene, quanto hanno speso questo mese e quanto hanno aggiunto alla spesa di ogni anno, i tetti del sindaco. mine dice quali puoi decidere adesso.', kind: 'read', input: obj() },
 };
 /** What a key may see in the list of commands. */
-export const offered = name => !Object.hasOwn(NOT_HERE, name) && !MAYOR.has(name);
+export const offered = name => !NOT_HERE.has(name) && !MAYOR.has(name);
 const refuse = (code, message, hint, extra) => { throw new ApiError(code, message, hint, extra); };
 
 const span = (a, b) => Math.abs((b ?? a ?? 0) - (a ?? 0)) + 1;
@@ -49,7 +49,7 @@ export function authorize(actor, name, input, { game, council, region, propose =
   if (!actor?.id || !['mayor', 'member', 'visitor', 'key'].includes(actor.role) || (actor.role === 'key') !== !!actor.key) refuse('not_allowed', 'Non fai parte di questa città.');
   const command = typeof name === 'string' && Object.hasOwn(REGISTRY, name) ? REGISTRY[name] : null;
   if (!command) { const near = closest(name, [...Object.keys(REGISTRY), ...Object.keys(TABLE)]); refuse('unknown_command', 'Questo comando non esiste.', near.length ? `Forse intendevi ${near.join(', ')}?` : 'L\'elenco dei comandi si ottiene con help.'); }
-  if (Object.hasOwn(NOT_HERE, name)) refuse('unavailable', NOT_HERE[name] === 'camera' ? 'Qui questa funzione non c\'è: la città vive sul server, senza una telecamera.' : 'La città vive sul server, che la salva da solo.', NOT_HERE[name] === 'camera' ? undefined : 'Città nuove, scenari e versioni si aprono dalla pagina del gioco.');
+  if (NOT_HERE.has(name)) refuse('unavailable', 'La città vive sul server, che la salva da solo.', 'Città nuove, scenari e versioni si aprono dalla pagina del gioco.');
   const value = checked(command, input);
   if (name === 'build' || name === 'preview') within(value);
   if (name === 'batch') { let all = 0; for (const j of value.jobs) all += within(j); if (all > LIMITS.stroke * 4) refuse('too_big', 'La serie di lavori è troppo grande.', 'Dividila in più serie.'); }

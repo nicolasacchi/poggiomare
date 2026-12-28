@@ -2,7 +2,7 @@
 // Nothing that exists moves: every tile keeps its index and its name. The day of arrival is written in state.land and depends on nothing else, so a game is the same
 // at any frame rate, on any machine and after any reload.
 import { Country, stripSteps, laySteps, stillFits, STEP } from './land.js';
-import { frameFor } from './frame.js';
+import { frameFor, WIDEST } from './frame.js';
 
 export const NEAR = 20;              // a building or a zone this close to a side calls for more land
 export const NOTICE = 15;            // days between the first request and the arrival
@@ -11,7 +11,7 @@ const clock = () => (typeof performance !== 'undefined' ? performance.now() : Da
 
 export class Horizon {
   /** max: the widest the land may become, in tiles. */
-  constructor(game, { max = 512 } = {}) { this.game = game; this.max = max; this.want = 0; this.job = null; this.ready = null; this.unsure = false; this.asked = 0; this.country = new Country(game.world, game.state); this.look(); }
+  constructor(game, { max = WIDEST } = {}) { this.game = game; this.max = max; this.want = 0; this.job = null; this.ready = null; this.unsure = false; this.asked = 0; this.country = new Country(game.world, game.state); this.look(); }
   get world() { return this.game.world; }
   /** After a command, a building or an undo: marks the sides that want more land. What only removes asks for nothing. */
   built({ cells }) {

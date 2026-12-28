@@ -257,8 +257,9 @@ export class Modern {
   /** Everything that matters lives in state.modern, which is saved with the town: the maps are drawn again from it. */
   serialize() { return { v: 1 }; }
   /** Call it once the rest of the simulation is back on its feet. A town saved before all this gets its cars, panels and cables here. */
-  restore() {
-    if (this.mem.months) this.drain(this.paint()); else this.settle();
+  restore() { this.drain(this.restoreSteps()); }
+  *restoreSteps() {
+    if (this.mem.months) yield* this.paint(); else yield* this.month(true);
     const g = this.st.grid; if (!this.day && g.badHours.some(q => q.demand)) this.day = { bad: dayOfRows(g.badHours, g.badPeak) }; return this;
   }
 }

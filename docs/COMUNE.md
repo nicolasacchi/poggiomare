@@ -79,7 +79,7 @@
 
 **For every seat:** all reads, `preview`, `note`, `undo` of one's own works, `sign`, `bulldoze` (section 2.6).
 **Mayor only, whatever the seats:** speed, ceilings, seats, invitations, versions, export, closing, deletion, gulf membership, `land`.
-**Removed:** `focus overlay screenshot`. `new_game start_scenario load save saves` become requests outside a city (section 2.10).
+**Removed** (stage 5, done): `focus overlay screenshot`. `new_game start_scenario load save saves` become requests outside a city (section 2.10).
 
 **Who holds what at the start**
 
@@ -183,7 +183,7 @@ All dynamic addresses stay under `region/`: installed service workers already re
 
 | Address | |
 |---|---|
-| `GET region/me`, `GET region/cities` | who I am; my cities, invitations, places I may visit |
+| `GET region/me`, `GET region/cities` | who I am (and `programs: { port }` when the door for programs is open, so that the keys panel can show the address); my cities, invitations, places I may visit |
 | `POST region/city` | new city or scenario, same options as `new_game` |
 | `POST region/city/import` | gzip of a save |
 | `GET region/city/<id>/export` | mayor only, same format as today, without seats or keys |
@@ -229,6 +229,7 @@ For option 2: a router with an explicit priority, **without** the middleware tha
 
 **Working well with a model**
 - `status` for a key is a short department briefing: figures, spending, up to 3 problems, proposals to answer.
+- What people write reaches a program only inside `said`. A single word of at most 20 letters (a name) inside a sentence of the game stays where it is: it cannot be an instruction, and a key called «acqua» would otherwise claim every sentence about water.
 - `problems` and `sites` are computed at most once per game month per area. On land larger than 128x128 they need a window of at most 128x128.
 - Waiting: `GET /api/events`, or `changes` with a cursor.
 - A key in `agisce` must send `why`.
@@ -267,7 +268,7 @@ gulfs/<id>.json                map, contracts, works, messages, invitations, led
 | `batch` | 200 jobs, run in turns of 4 ms |
 | Lines | 4 per person per city, 300 in all |
 | Cities | 20 per person, 4 awake per person, 40 awake in all (adjust after measuring) |
-| Land | 512x512 until endless land has been measured with full towns |
+| Land | 1024x1024 (measured: docs/TERRA.md, section 18) |
 | Import | 20 MB compressed, 64 MB opened, 3 a minute, one at a time; at most 1 MB of accounts and 600 bytes per building (plus 1 MB), since the accounts go to every page |
 | Wrong keys | 10 a minute per address |
 | Container | 2 GB, `pids_limit` 128; higher CPU weight, no quota |
@@ -453,12 +454,12 @@ Purses, reserved areas, votes, budget session, standing orders for emergencies.
 - the `land` message and growth in the page;
 - negative or large coordinates in `src/api/{act,look}.js` (today 0-511 for reads, -512 to 1023 for works);
 - undo steps across a growth: they store tile indexes, so that team remaps them, or the server empties the list at each growth;
-- raising the 512x512 cap and the budgets for big towns;
+- raising the 512x512 cap and the budgets for big towns (done: 1024x1024);
 - scenarios on endless land: they grow too (owner's decision), see docs/TERRA.md.
 
 **Files that team owns meanwhile:** `src/core/{world,terrain,save,game,constants}.js` and the renderer. No package above edits them.
 
-**Two requests to that team:** remove whole-map work from `planCommand`, and make `save()` divisible. A full 512 town takes about 0.4 s to save here, and stops its worker meanwhile.
+**Two requests to that team:** remove whole-map work from `planCommand`, and make `save()` divisible. Done: saving, opening, changing frame and the first picture go in turns of 4 ms.
 
 ---
 

@@ -14,7 +14,7 @@ export function readHash(hash) {
   const k = m[2].indexOf('.'); return k > 0 && k < m[2].length - 1 ? { invite: { id: m[2].slice(0, k), code: m[2].slice(k + 1) } } : null;
 }
 export class Server {
-  constructor({ base = document.baseURI, fetch = (...a) => globalThis.fetch(...a) } = {}) { Object.assign(this, { base, fetch, state: 'asking', you: null, auth: null, cities: [], invites: [], places: [], limits: { each: 20 }, ceiling: 1, known: false, subs: new Set() }); }
+  constructor({ base = document.baseURI, fetch = (...a) => globalThis.fetch(...a) } = {}) { Object.assign(this, { base, fetch, state: 'asking', you: null, auth: null, door: null, cities: [], invites: [], places: [], limits: { each: 20 }, ceiling: 1, known: false, subs: new Set() }); }
   subscribe(fn) { this.subs.add(fn); return () => this.subs.delete(fn); }
   tell() { for (const f of [...this.subs]) f(this); }
   set(state) { if (this.state !== state) { this.state = state; this.tell(); } }
@@ -30,7 +30,7 @@ export class Server {
   /** Asks who I am. Sets the state; the list of cities comes with list(). */
   async me() {
     const r = await this.call('region/me'); if (r.status === 401) this.set('expired'); else if (!r.ok) this.set(r.status === 404 || r.status === 200 ? 'none' : 'away');
-    else if (r.data.v !== PROTOCOL_VERSION || r.data.city !== undefined && r.data.city !== CITY_PROTOCOL) this.set('outdated'); else if (r.data.city === undefined) this.set('none'); else { this.auth = r.data.auth; this.you = r.data.you; this.set(this.you ? 'ready' : 'enter'); } return this.state;
+    else if (r.data.v !== PROTOCOL_VERSION || r.data.city !== undefined && r.data.city !== CITY_PROTOCOL) this.set('outdated'); else if (r.data.city === undefined) this.set('none'); else { this.auth = r.data.auth; this.door = r.data.programs || null; this.you = r.data.you; this.set(this.you ? 'ready' : 'enter'); } return this.state;
   }
   /** The first question of the page, with the code of the address when there is one. */
   async start(once) { if (once) await this.enter({ once }); await this.me(); if (this.state === 'ready') await this.list(); return this.state; }

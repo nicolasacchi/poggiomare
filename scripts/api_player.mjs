@@ -1,5 +1,5 @@
 // A mayor that knows nothing but the commands: it looks with the API, thinks a little and acts with the API, from an empty land to a healthy town.
-// It proves that the observations are enough to govern. Usage: node scripts/api_player.mjs [--seed s] [--size small|medium|large] [--goal 2000] [--years 20] [--hold 6] [--url http://… --token …] [--quiet]
+// It proves that the observations are enough to govern. Usage: node scripts/api_player.mjs [--seed s] [--size small|medium|large] [--goal 2000] [--years 20] [--hold 6] [--quiet]
 import { pathToFileURL } from 'node:url';
 
 const S = 6; // a street every six tiles, blocks of five by five
@@ -58,8 +58,7 @@ export async function playMayor(call, { goal = 2000, years = 20, hold = 6, start
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const A = process.argv.slice(2), get = (k, d) => { const i = A.indexOf(`--${k}`); return i < 0 ? d : A[i + 1]; }, quiet = A.includes('--quiet'); let call;
-  if (get('url')) call = async (name, input) => { const r = await fetch(`${get('url')}/api/commands/${name}`, { method: 'POST', headers: { authorization: `Bearer ${get('token', process.env.POGGIOMARE_TOKEN)}`, 'content-type': 'application/json', 'x-poggiomare-client': 'sindaco-di-prova' }, body: JSON.stringify(input || {}) }); if (r.status === 429) { await new Promise(q => setTimeout(q, 1100)); return call(name, input); } return r.json(); };
-  else { const { CityApi } = await import('../src/api/index.js'), api = new CityApi(null, { actor: 'sindaco di prova' }); call = (n, i) => api.call(n, i); }
+  { const { CityApi } = await import('../src/api/index.js'), api = new CityApi(null, { actor: 'sindaco di prova' }); call = (n, i) => api.call(n, i); }
   const t = performance.now(), r = await playMayor(call, { goal: +get('goal', 2000), years: +get('years', 20), hold: +get('hold', 6), start: { size: get('size', 'medium'), seed: get('seed', 'levante'), year: +get('year', 1950), name: 'Borgo Prova' }, log: quiet ? undefined : m => console.log(m) });
   delete r.sent; console.log(JSON.stringify({ ...r, seconds: Math.round((performance.now() - t) / 1000) }, null, 1)); process.exit(r.reached ? 0 : 1);
 }

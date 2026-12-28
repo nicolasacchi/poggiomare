@@ -3,9 +3,9 @@ import { Game } from '../src/core/game.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 import { TOOLS } from '../src/core/catalog.js';
 import { CityApi, REGISTRY, validate, journalOf, GUIDE, openapi, toolsOf, mapText } from '../src/api/index.js';
-import { parseCode } from '../src/api/pair.js';
 import { readFileSync } from 'node:fs';
 import { ANNA, TOWN, gulf, viewOf } from './region-fixture.js';
+import { listed } from '../server/commands.mjs';
 import { applyOp } from '../src/net/protocol.js';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 90000 }); // the machine may be busy with other work
@@ -41,7 +41,7 @@ describe('registro dei comandi', () => {
     choose_work: null, set_work_pace: null, // proven below, on a city that has building sites
     trigger_disaster: [{ type: 'storm' }, () => expect(game.state.disasters.length).toBe(1)], set_option: [{ option: 'autoReplace', value: false }, () => expect(game.state.settings.autoReplace).toBe(false)], new_game: [{ name: 'Altra', size: 'small', seed: 'altra' }, d => { expect(d).toMatchObject({ city: 'Altra', population: 0 }); expect(api.game).not.toBe(game); }], start_scenario: [{ id: 'ginestra' }, d => expect(d.scenario).toBe('ginestra')],
     land: [{ action: 'found' }, d => expect(d.editor).toBe(false), async () => { await ok('new_game', { size: 'small', seed: 'x', editor: true }); await ok('land', { action: 'sea_level', level: 3 }); await ok('land', { action: 'regenerate', seed: 'y' }); }], save: [{ id: 'uno' }, d => expect(d.saved).toBe('uno')], load: [{ id: 'uno' }, () => expect(api.game).not.toBe(game), () => ok('save', { id: 'uno' })],
-    focus: [{ x: 5, y: 6 }, () => expect(api.room.host.focus).toHaveBeenCalledWith(5, 6, undefined), () => { api.room.host.focus = vi.fn(); }], overlay: [{ id: 'power' }, () => expect(api.room.host.overlay).toHaveBeenCalledWith('power'), () => { api.room.host.overlay = vi.fn(); }], screenshot: [{ width: 320 }, d => expect(d.image).toBe('AAAA'), () => { api.room.host.screenshot = async () => ({ image: 'AAAA', mime: 'image/jpeg' }); }], note: [{ text: 'Ciao' }, () => expect(journalOf(game).list.at(-1)).toMatchObject({ kind: 'note', actor: 'prova', text: 'Ciao' })],
+    note: [{ text: 'Ciao' }, () => expect(journalOf(game).list.at(-1)).toMatchObject({ kind: 'note', actor: 'prova', text: 'Ciao' })],
   };
   let deal = null; // a wire to the western edge opens the trade with that neighbour
   const border = async () => { await ok('batch', { jobs: [...starter, { tool: 'wire', x0: 0, y0: 54, x1: 10, y1: 54 }] }); await ok('advance', { days: 2 }); const n = (await ok('neighbours')).neighbours.find(q => q.can_sign.length); deal = { side: n.side, kind: n.can_sign[0].kind, direction: n.can_sign[0].direction }; };
@@ -50,7 +50,7 @@ describe('registro dei comandi', () => {
   it('ogni esempio pubblicato rispetta il suo schema', () => { for (const c of CityApi.describe()) if (c.example) expect(validate(c.input, c.example).errors, c.name).toEqual([]); });
   it('strumenti, mappe e uso si leggono dalle tabelle vive', () => { const d = CityApi.describe(['build'])[0]; for (const id of Object.keys(TOOLS)) if (id !== 'query' && !id.startsWith('dispatch_')) expect(d.input.properties.tool.enum).toContain(id); });
   it('OpenAPI e strumenti MCP nascono dagli stessi comandi', () => { const names = Object.keys(REGISTRY); expect(Object.keys(openapi().paths).filter(p => p.startsWith('/api/commands/')).map(p => p.slice(14))).toEqual(names); expect(toolsOf().map(t => t.name)).toEqual(names); for (const t of toolsOf()) { expect(t.inputSchema.type).toBe('object'); expect(JSON.stringify(t.inputSchema)).not.toContain('x-alias'); } });
-  it('i documenti nominano ogni comando', () => { const t = readFileSync('docs/API.md', 'utf8'); for (const n of Object.keys(REGISTRY)) expect(t).toContain(`#### \`${n}\``); });
+  it('i documenti nominano ogni comando del server, e solo quelli', () => { const t = readFileSync('docs/API.md', 'utf8').split('<!-- comandi:')[1]; expect([...t.matchAll(/^#### `(\w+)`/gm)].map(m => m[1]).sort()).toEqual(listed().map(c => c.name).sort()); });
   it('la guida nei documenti è la stessa del comando', () => { expect(readFileSync('docs/llm.md', 'utf8')).toContain(GUIDE.trim()); });
 });
 
@@ -62,7 +62,7 @@ describe('grandi opere', () => {
     if (open) expect(await a.call('set_work_pace', { building: open.building, pace: 0 })).toMatchObject({ ok: true }); if (ask) expect(await a.call('choose_work', { building: ask.building, choice: 'b' })).toMatchObject({ ok: true }); expect(open || ask).toBeTruthy();
   });
   it('ogni risposta ha una misura contenuta anche in una grande città', async () => {
-    for (const c of CityApi.describe()) if (c.kind === 'read' && c.name !== 'screenshot') { const r = await a.call(c.name, c.name === 'changes' ? { cursor: 'aaaaa-0' } : c.name === 'sites' || c.name === 'tile' || c.name === 'building' || c.name === 'preview' ? c.example : {}); expect(JSON.stringify(r).length, c.name).toBeLessThan(26000); }
+    for (const c of CityApi.describe()) if (c.kind === 'read') { const r = await a.call(c.name, c.name === 'changes' ? { cursor: 'aaaaa-0' } : c.name === 'sites' || c.name === 'tile' || c.name === 'building' || c.name === 'preview' ? c.example : {}); expect(JSON.stringify(r).length, c.name).toBeLessThan(26000); }
   });
   it('la mappa di una regione grande è riassunta e quella piccola è esatta', async () => {
     const all = (await a.call('map')).data, part = (await a.call('map', { x0: 40, y0: 40, x1: 79, y1: 69 })).data; expect(all.step).toBeGreaterThan(1); expect(part.step).toBe(1); const rows = part.layers.base.text.split('\n').filter(l => /^\s*\d+ /.test(l) && l.length > 40); expect(rows.filter(l => l.length === rows.at(-1).length)).toHaveLength(30); expect(mapText(part)).toContain('strada');
@@ -83,7 +83,7 @@ describe('lavori in serie', () => {
 
 describe('dati sbagliati', () => {
   it('spiega come rimediare', async () => {
-    expect((await no('buidl')).hint).toContain('build'); expect((await no('build', { tool: 'raod', x0: 1, y0: 1 })).message).toContain('road'); expect((await no('build', { tool: 'road', x: 1 })).message).toContain('x0'); expect((await no('build', { tool: 'road' })).message).toContain('x0'); expect((await no('sites', {})).hint).toContain('area'); expect((await no('map', { layers: ['boh'] })).hint).toContain('base'); expect((await no('tile', { x: 500, y: 1 })).hint).toContain('status.land'); expect((await no('load', { id: '../../etc/passwd' })).code).toBe('invalid_input'); expect((await no('screenshot')).code).toBe('unavailable');
+    expect((await no('buidl')).hint).toContain('build'); expect((await no('build', { tool: 'raod', x0: 1, y0: 1 })).message).toContain('road'); expect((await no('build', { tool: 'road', x: 1 })).message).toContain('x0'); expect((await no('build', { tool: 'road' })).message).toContain('x0'); expect((await no('sites', {})).hint).toContain('area'); expect((await no('map', { layers: ['boh'] })).hint).toContain('base'); expect((await no('tile', { x: 500, y: 1 })).hint).toContain('status.land'); expect((await no('load', { id: '../../etc/passwd' })).code).toBe('invalid_input'); expect((await no('screenshot')).code).toBe('unknown_command');
   });
   it('mille richieste a caso non lanciano mai, non rompono e non corrompono la città', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {}); let seed = 12345; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; }, junk = [null, undefined, NaN, Infinity, -1, 0, 1e99, 3.5, '', 'x', '<b>', '__proto__', '\u202e\u0000', [], [[]], {}, { a: 1 }, true, 'road', 63, 64, 'z'.repeat(5000), [1, 2, 3], { x: 1 }, -0, '10'], names = Object.keys(REGISTRY).filter(n => !['new_game', 'start_scenario', 'load', 'advance'].includes(n));
@@ -101,8 +101,6 @@ describe('tempo', () => {
   it('si ferma quando la misura è raggiunta', async () => { const d = await ok('advance', { days: 400, condition: { metric: 'population', value: 20 } }); expect(d.condition_met).toBe(true); expect(d.days).toBeLessThan(400); expect(d.figures.population.to).toBeGreaterThanOrEqual(20); });
   it('changes racconta solo il nuovo', async () => { const { cursor } = await ok('status'); await ok('advance', { days: 90 }); const d = await ok('changes', { cursor }); expect(d.figures.population.to).toBeGreaterThan(d.figures.population.from); expect(Object.keys(d.built).length).toBeGreaterThan(0); expect((await ok('changes', { cursor: d.cursor })).events).toEqual([]); expect((await ok('changes', { cursor: 'zzzzz-4' })).reset).toBe(true); });
 });
-
-describe('codice di collegamento', () => { it('si legge comunque sia scritto', () => { const c = 'ABCDEFGHJKMNPQRS'; for (const t of ['7341-ABCD-EFGH-JKMN-PQRS', ' 7341-abcd-efgh-jkmn-pqrs ', '7341 ABCD EFGH JKMN PQRS']) expect(parseCode(t)).toEqual({ host: '127.0.0.1', port: 7341, code: c }); expect(parseCode('192.168.1.5:7341-ABCD-EFGH-JKMN-PQRS').host).toBe('192.168.1.5'); for (const t of ['', 'ciao', '7341-ABCD', '99999-ABCD-EFGH-JKMN-PQRS', null]) expect(parseCode(t)).toBeNull(); }); });
 
 describe('il golfo comandato da fuori', () => {
   let guard, buying; 

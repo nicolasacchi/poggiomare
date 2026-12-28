@@ -1,4 +1,4 @@
-// Fine light map of the whole town, four texels per tile, kept up to date in small blocks and only where something changed.
+// Fine light map of the whole town, four texels per tile (two where memory is short), kept up to date in small blocks and only where something changed.
 // R: sky hidden by nearby walls and trees (ambient occlusion). G: warm light under street lamps. B: light spilling from shops and windows.
 import { DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, LinearMipmapLinearFilter } from 'three';
 import { NET, HAZ } from '../core/constants.js';
@@ -6,8 +6,8 @@ import { send } from './tilemaps.js';
 import { lampSpots } from './lamps.js';
 export const RES = 4; const BLOCK = 8, REACH = 2;
 export class Baked {
-  constructor(world, U, buildings, lazy = false) {
-    this.w = world; this.b = buildings; const n = this.n = world.size, s = n * RES; this.tex = new DataTexture(new Uint8Array(s * s * 4), s, s, RGBAFormat, UnsignedByteType); this.tex.magFilter = LinearFilter; this.tex.minFilter = LinearMipmapLinearFilter; this.tex.generateMipmaps = true; U.tBake.value = this.tex;
+  constructor(world, U, buildings, lazy = false, res = RES) {
+    this.w = world; this.b = buildings; this.res = res; const n = this.n = world.size, s = n * res; this.tex = new DataTexture(new Uint8Array(s * s * 4), s, s, RGBAFormat, UnsignedByteType); this.tex.magFilter = LinearFilter; this.tex.minFilter = LinearMipmapLinearFilter; this.tex.generateMipmaps = true; U.tBake.value = this.tex;
     this.sig = new Uint16Array(n * n).fill(65535); this.nb = Math.ceil(n / BLOCK); this.dirty = new Set(); this.buf = new Float32Array(3 * (BLOCK * RES) ** 2); this.lamps = []; this.out = []; if (!lazy) { this.refresh(); this.flush(Infinity); }
   }
   // no current anywhere in town: the lamps of lonely roads go out with everything else
@@ -23,17 +23,19 @@ export class Baked {
   // current comes and goes without a word: the whole town is looked over a few rows at a time, not in one picture
   look() { const w = this.w; if (!(this.row >= w.y0 && this.row < w.y1)) this.row = w.y0; this.rest = w.h; }
   sweep(rows = 4) { if (!this.rest) return; const y0 = this.row, y1 = Math.min(this.w.y1, y0 + rows) - 1; this.refresh(this.w.x0, y0 + 1, this.w.x1 - 1, Math.max(y0, y1 - 1)); this.rest = Math.max(0, this.rest - rows); this.row = y1 + 1 >= this.w.y1 ? this.w.y0 : y1 + 1; }
+  /** The dirty blocks within `reach` tiles of the eye. */
+  near(eye, reach) { return new Set([...this.dirty].filter(b => Math.max(Math.abs((b % this.nb + .5) * BLOCK - eye.x), Math.abs(((b / this.nb | 0) + .5) * BLOCK - eye.z)) <= reach)); }
   bake(bi) {
-    const w = this.w, n = this.n, S = BLOCK * RES, F = this.buf.fill(0), X0 = (bi % this.nb) * BLOCK, Y0 = (bi / this.nb | 0) * BLOCK, seen = new Set();
+    const w = this.w, n = this.n, R = this.res, S = BLOCK * R, F = this.buf.fill(0), X0 = (bi % this.nb) * BLOCK, Y0 = (bi / this.nb | 0) * BLOCK, seen = new Set();
     // splat: fn(distance outside the rectangle) -> amount, accumulated so overlapping shades never exceed one
-    const rect = (c, ax, ay, bx, by, reach, amount, inside) => { const i0 = Math.max(0, Math.floor((ax - reach - X0) * RES)), i1 = Math.min(S - 1, Math.ceil((bx + reach - X0) * RES)), j0 = Math.max(0, Math.floor((ay - reach - Y0) * RES)), j1 = Math.min(S - 1, Math.ceil((by + reach - Y0) * RES)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = X0 + (i + .5) / RES, y = Y0 + (j + .5) / RES, dx = Math.max(ax - x, 0, x - bx), dy = Math.max(ay - y, 0, y - by), d = Math.hypot(dx, dy); if (d >= reach) continue; const t = 1 - d / reach, a = d === 0 ? inside : amount * t * t, k = (j * S + i) * 3 + c; F[k] = 1 - (1 - F[k]) * (1 - a); } };
+    const rect = (c, ax, ay, bx, by, reach, amount, inside) => { const i0 = Math.max(0, Math.floor((ax - reach - X0) * R)), i1 = Math.min(S - 1, Math.ceil((bx + reach - X0) * R)), j0 = Math.max(0, Math.floor((ay - reach - Y0) * R)), j1 = Math.min(S - 1, Math.ceil((by + reach - Y0) * R)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = X0 + (i + .5) / R, y = Y0 + (j + .5) / R, dx = Math.max(ax - x, 0, x - bx), dy = Math.max(ay - y, 0, y - by), d = Math.hypot(dx, dy); if (d >= reach) continue; const t = 1 - d / reach, a = d === 0 ? inside : amount * t * t, k = (j * S + i) * 3 + c; F[k] = 1 - (1 - F[k]) * (1 - a); } };
     for (let y = Math.max(w.y0, Y0 - REACH); y < Math.min(w.y1, Y0 + BLOCK + REACH); y++) for (let x = Math.max(w.x0, X0 - REACH); x < Math.min(w.x1, X0 + BLOCK + REACH); x++) {
       const i = y * n + x, q = w.bld[i]; if (q) { if (seen.has(q)) continue; seen.add(q); const o = w.buildings.get(q); if (!o) continue; const h = this.b.items.get(q)?.h || .5, m = .1; rect(0, o.x + m, o.y + m, o.x + o.w - m, o.y + o.h - m, Math.min(1.7, .45 + h * .26), Math.min(.62, .30 + h * .07), .16); if (o.powered !== false && !o.abandoned) { const shop = /^C/.test(o.type) ? .75 : /^R|^s_|^p_|^t_|^r_/.test(o.type) ? .26 : .16; rect(2, o.x + .15, o.y + .15, o.x + o.w - .15, o.y + o.h - .15, .75, shop, shop * .55); } continue; }
       const t = w.trees[i]; if (t) rect(0, x + .35, y + .35, x + .65, y + .65, .85, .10 + .07 * Math.min(4, t), .16 + .07 * Math.min(4, t)); if (this.sig[i] & 256) for (const l of lampSpots(w, x, y)) rect(1, x + l.hx, y + l.hy, x + l.hx, y + l.hy, l.r, l.k, l.k);
     }
-    const D = this.tex.image.data, W = n * RES; for (let j = 0; j < S; j++) { const y = Y0 * RES + j; if (y >= W) break; for (let i = 0; i < S; i++) { const x = X0 * RES + i; if (x >= W) break; const k = (j * S + i) * 3, o = (y * W + x) * 4; D[o] = F[k] * 255; D[o + 1] = F[k + 1] * 255; D[o + 2] = F[k + 2] * 255; D[o + 3] = 255; } }
+    const D = this.tex.image.data, W = n * R; for (let j = 0; j < S; j++) { const y = Y0 * R + j; if (y >= W) break; for (let i = 0; i < S; i++) { const x = X0 * R + i; if (x >= W) break; const k = (j * S + i) * 3, o = (y * W + x) * 4; D[o] = F[k] * 255; D[o + 1] = F[k + 1] * 255; D[o + 2] = F[k + 2] * 255; D[o + 3] = 255; } }
   }
   /** rest: least time between two uploads in ms; the whole map goes to the card each time, with its smaller copies. */
-  flush(max = 5, rest = 0) { if (!this.dirty.size && !this.late) return false; let k = 0; for (const b of this.dirty) { if (k++ >= max) break; this.bake(b); this.dirty.delete(b); this.out.push(b); } const t = performance.now(); this.late = !!rest && t - (this.sent || 0) < rest; if (!this.late) { this.sent = t; const S = BLOCK * RES, W = this.n * RES - 1; for (const b of this.out) { const x = b % this.nb * S, y = (b / this.nb | 0) * S; send(this.tex, x, y, Math.min(W, x + S - 1), Math.min(W, y + S - 1)); } this.out.length = 0; } return true; }
+  flush(max = 5, rest = 0) { if (!this.dirty.size && !this.late) return false; let k = 0; for (const b of this.dirty) { if (k++ >= max) break; this.bake(b); this.dirty.delete(b); this.out.push(b); } const t = performance.now(); this.late = !!rest && t - (this.sent || 0) < rest; if (!this.late) { this.sent = t; const R = this.res, S = BLOCK * R, W = this.n * RES - 1; for (const b of this.out) { const x = b % this.nb * S, y = (b / this.nb | 0) * S; send(this.tex, x, y, Math.min(W, x + S - 1), Math.min(W, y + S - 1)); } this.out.length = 0; } return true; }
   dispose() { this.tex.dispose(); }
 }

@@ -6,7 +6,7 @@ import { findRoadAccess } from '../networks.js';
 import { Newspaper, disasterName } from '../newspaper.js';
 import { councilReport } from '../advisors.js';
 import { createInitialState, DEPTS, DEPT_NAMES, SECTOR_NAMES, HISTORY_KEYS } from './state.js';
-import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide, florins, inTurns } from './util.js';
+import { SimRng, hashSeed, nowMs, clamp, clamp01, curve, elide, florins, inTurns, wipe } from './util.js';
 import { defOf, capacityOf, ordinanceFx, isPlant } from './shared.js';
 import { powerTask, agePlants, plantOutput } from './power.js';
 import { waterTask, pumpOutput } from './water.js';
@@ -294,24 +294,26 @@ export class Sim {
     while (this.inDay) { this.step(4); yield; }
     const T = this.traffic, keep = {}, A = this.area, n = this.n, list = {}; for (const k of KEEP) keep[k] = this[k];
     for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) { list[k] = sparse(T[k], n, A); yield; }
-    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, origins: T.origins, cum: T.cum, ...list } }));
+    const out = JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, } })), Q = out.traffic; yield;
+    Q.origins = [...T.origins]; Q.cum = [...T.cum]; Object.assign(Q, list); return out; // plain figures, copied already
   }
   /** Lists that start empty have no template to be judged by: what is not a number would turn the accounts into nonsense for ever. */
   figuresOnly() {
     for (const k of ['cycles', 'marketRef', 'anger', 'lastOffer']) for (const q in this[k]) if (!Number.isFinite(this[k][q])) delete this[k][q];
     this.boosts = this.boosts.filter(p => p && Number.isFinite(p.amount) && Number.isFinite(p.until));
   }
-  restore(o) {
-    this.alloc(); if (!o) { this.onNewGame(); return; }
+  restore(o) { this.drain(this.restoreSteps(o)); }
+  *restoreSteps(o) {
+    this.alloc(); yield; if (!o) { this.onNewGame(); return; }
     this.rng.s = o.rng >>> 0; this.know.set(o.know); Object.assign(this, structuredClone(o.keep)); this.figuresOnly(); this.paper.restore(structuredClone(o.paper));
     const T = this.traffic, t = o.traffic;
-    this.findLinks(); this.drain(T.begin());                       // rebuilds graph and access
+    this.findLinks(); yield; yield* T.begin();                       // rebuilds graph and access
     this.rng.s = o.rng >>> 0;
     Object.assign(T, { tripNo: t.tripNo, offset: t.offset, ext: t.ext.slice(), month: t.month, weight: t.weight, workers: t.workers, jobTotal: t.jobTotal, carShare: t.carShare, carCost: t.carCost, transitK: t.transitK, origins: t.origins.slice(), cum: t.cum.slice() });
     const parts = Math.ceil(this.n / 8) ** 2, whole = a => Array.isArray(a) && a.length === parts; if (whole(t.cj) && whole(t.cl)) { T.cj = Float32Array.from(t.cj); T.cl = Float32Array.from(t.cl); } else T.cj = T.cl = null;
     for (const k in T.mem) if (t.mem?.[k]?.length === T.mem[k].length) T.mem[k].set(t.mem[k]); T.outlets = t.outlets || 0;
-    T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k]);
-    this.dirtyUtilities = false; this.modern.restore();
+    T.stat = { ...t.stat, modes: Float64Array.from(t.stat.modes) }; for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) unsparse(t[k], T[k], this.n, this.area);
+    this.dirtyUtilities = false; yield; yield* this.modern.restoreSteps();
   }
 }
 const sameBox = (a, b) => a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
@@ -320,4 +322,4 @@ const r2 = v => Math.round(v * 100) / 100;
 const round = o => { const r = {}; for (const k in o) r[k] = Math.round(o[k]); return r; };
 const total = o => { let t = 0; for (const k in o) t += o[k]; return t; };
 const sparse = (a, n, A) => { const o = []; for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (a[i]) o.push(i, a[i]); return o; };
-const unsparse = (o, a) => { a.fill(0); for (let i = 0; i < o.length; i += 2) a[o[i]] = o[i + 1]; };
+const unsparse = (o, a, n, A) => { wipe(a, n, A); for (let i = 0; i < o.length; i += 2) a[o[i]] = o[i + 1]; };

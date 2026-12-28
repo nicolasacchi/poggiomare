@@ -40,18 +40,21 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 ## 3. Opening a city to growth (`src/core/game.js`)
     Game.create(opts)                 unchanged: a bare, bounded world
     Game.load(obj, { frame = 0 })     frame 0: the smallest that fits
-    Game.open(game, { max = 512 })    -> the same city in a frame with room, and a Horizon; returns `game` itself when it must stay bounded
+    Game.loadSteps(obj, { max, own }) the same in slices; max: straight into the frame `open` would choose; own: the data need not be copied
+    Game.open(game, { max = WIDEST }) -> the same city in a frame with room, and a Horizon; returns `game` itself when it must stay bounded
     Game.widen(game, frame)           -> the same city in another frame, land centred again; carries the undo stack over
+    Game.widenSteps(game, frame)      the same in slices: until the last one the old game may be looked at, not changed
     game.horizon                      Horizon or null; null = bounded
     game.boundedWhy()                 null | 'editor' | 'visit' | 'closed' | 'limit'
     game.visit = true                 set by whoever opens somebody else's city: `open` and `widen` then leave it bounded
 - Era settling and demo towns are built on the bare world, BEFORE `Game.open`.
 - Whoever creates or loads a city to play calls `Game.open`: the app, the API hosts, the headless CLI.
-- Frames: 256, 384, 512. `open` picks the smallest that leaves at least 64 tiles on each side, up to `max`. When even `max` leaves less, it uses `max`.
-- `max`: 512 on desktop and headless. On phones 256 until the memory targets of section 10 are met, then 384.
+- Frames: 256, 384, 512, 768, 1024. `WIDEST` in `src/core/frame.js` is the one switch for the widest land (1024). `open` picks the smallest that leaves at least 64 tiles on each side, up to `max`. When even `max` leaves less, it uses `max`.
+- `max`: `WIDEST` everywhere. The land belongs to the city, not to the page that looks at it: a phone does not narrow it, it draws less of it (section 10).
 - A land already wider than `max` opens and plays; it only stops growing.
 - **Changing frame**: when a side is wanted, the frame has no room there and the land may still grow, the game emits `frame { size }` once.
   The host answers with `Game.widen` between two days and replaces its game as when a save is opened. Undo survives, moved to the new indexes.
+  On the server this, like opening and saving a city and writing the first picture for a page, goes in turns of 4 ms: a wide city must not stop the others. Commands wait, and nothing reaches a page before its first picture.
 
 ## 4. When land arrives (`src/core/horizon.js`)
     NEAR = 20, NOTICE = 15, STEP = 32
@@ -96,7 +99,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 - Every loop over the map walks `sim.area`. The only exceptions are loading, saving, `look()` and the search for fires and rubble, which walk the land.
 - **When the area or the land changes, `settle()` invalidates the cached networks**: power, water mains, traffic graph and the caches of the modern layer.
 - Rates follow the first land. Everyday fires and potholes make `round(tries * lots / firstTiles)` draws, which is the old number until the land grows, so a wide town is not safer than a small one.
-- Traffic search arrays should be sized to the worked area (81 bytes per tile of frame today).
+- The search arrays of traffic are sized to the worked area. What is still sized to the frame is zero-filled and touched only inside the area, so it costs address space more than memory.
 
 ## 8. Save (`src/core/save.js`)
 - A town that never grew is written as version 2, byte for byte as before.
@@ -123,6 +126,8 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 - No loop over the frame: use the land, or known chunks. Includes traffic, events, modern layer, `surfaceY` and the decks of bridges.
 - **Memory**: drop the JS copy of ground and water geometry after upload; pack normals and colours; draw flat open sea in fans of 8 by 8 tiles (not one quad per chunk: the depth that colours the water changes near the coast). When the graphics context is lost, rebuild from the world, not from the dropped copies.
   Targets with the reference town: JS heap at most 180 MB with land 256, 280 MB with land 448.
+- **Opening a wide city**: only what lies within 272 tiles of the eye is drawn before the town is shown; the rest follows, 4 ms a frame.
+- **Phones** (any device with a coarse pointer) on a frame above 512: ground, water and woods exist only within 176 tiles of the eye, plus every 32x32 piece with a street or a building; the rest is let go and made again when the eye goes there. The light map has two texels per tile instead of four. The simulation data of the whole land are there, so the small map, the data maps and the questions work everywhere.
 - Camera: `rig.setBounds(world)`. The farthest distance is capped, not proportional to the land.
 - `pick`, `getViewQuad` and overlays use places and stay inside the land.
 
@@ -136,7 +141,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 ## 12. API, CLI and language models (`src/api/`, `bin/`)
 - **Everything that goes in or comes out is a name.** Coordinates may be negative. They never change under a client.
 - One conversion at the edge: `src/api/names.js` with `placeIn(world, command, input)` and `nameOut(world, command, data)`; which commands name tiles depends on the command, and the gulf's coordinates are not tiles. Texts containing coordinates are built from names.
-- Schemas accept -1024..1535. Outside the land: "Fuori dalla mappa", with the current bounds as the hint.
+- Schemas accept -1024..1535, which holds every name of a land of 1024 (-960..1023). Outside the land: "Fuori dalla mappa", with the current bounds as the hint.
 - `status` keeps `size` (side of the first land) and adds `land: { x0, y0, x1, y1 }`, bounds included, and `growing: true|false`.
 - `map` without a rectangle: the whole land while it is ungrown, as today; afterwards the town with its surroundings, at most 128x128, and it says what was left out.
 - Each strip writes a journal line: side and new bounds.
@@ -159,7 +164,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
     limit  { side }                   once per side: the land will not grow there
 
 ## 16. The limit
-Free cities grow up to 512x512 on desktop, less on phones. On reaching it the building goes on normally up to the border and the newspaper says once:
+Free cities grow up to 1024x1024. 4096x4096 was asked for and is not reasonable with arrays as wide as the frame: about 2.4 GB a city. On reaching it the building goes on normally up to the border and the newspaper says once:
 "Il catasto si ferma qui: oltre questo confine comincia la terra di {vicino}." No error, no lock.
 
 ## 17. Acceptance tests
@@ -177,4 +182,22 @@ Free cities grow up to 512x512 on desktop, less on phones. On reaching it the bu
 12. API: a building placed at a name is found at that name after west and north strips, a reload and a frame change. No text shows a place.
 13. Versions 1, 2 and 3 load; damaged land fields are refused with a SaveError.
 14. Speed: worst JS frame in a strip under 50 ms on the reference desktop up to land 256; month on land 512 at most 1.4 times the month on land 128, same town.
-15. Memory targets of section 10. One real phone, by hand, before raising its limit.
+15. Memory targets of section 10. One real phone, by hand: an emulated one opens and crosses a land of 1024, a real one has not been tried yet.
+16. Slices give what one block gives: loading, widening, the text of a save, the first picture (`tests/land-wide.test.js`).
+
+## 18. What a land of 1024 costs
+Measured on a 12-thread i7-9750H (2.6 GHz) with `scripts/land_wide.mjs`, `land_page.mjs` and `city_load.mjs`. Reference town: 944 buildings, 60,000 people. Large: 9,300 buildings. Built over: 37,000 buildings on a square of 490 tiles. "512" is the frame of 512.
+
+| | Reference 512 | Reference 1024 | Large 512 | Large 1024 | Built over 512 | Built over 1024 |
+|---|---|---|---|---|---|---|
+| A month, ms | 157 | 156-200 | 666 | 755 | 2,074 | 2,252 |
+| Core memory, MB | 37 | 136 | 47 | 146 | 78 | 180 |
+| Load / longest block, ms | 155 / 11 | 349 / 33 | 340 / 32 | 450 / 47 | 774 / 105 | 828 / 105 |
+| Change of frame / longest block, ms | 191 / 11 | 517 / 67 | 362 / 12 | 692 / 26 | 911 / 19 | 1,071 / 39 |
+| First picture, KB on the wire | 137 | 457 | 255 | 577 | 634 | 954 |
+| First picture / longest block, ms | 42 / 12 | 129 / 36 | 48 / 9 | 136 / 33 | 92 / 16 | 179 / 33 |
+| Save, MB of text | 0.8 | 2.0 | 3.3 | 4.5 | 11.4 | 12.7 |
+
+Page at 1440x900, high quality, land 512 against 1024 (here both frames had room to grow: 768 and 1024): reference town 169 and 309 MB of heap after a tour of the land, 6.7 and 7.1 s to open, median frame 16.7 ms near and 33.3 ms far on both. A town over the whole of 1024 (10 million people) opens in 50 s, takes 387 MB and is not pleasant to play: median frame 50 ms near, 233 ms far. There the town is the limit, not the land.
+Server: 12 mixed cities, 2 of them on 1024, at speed 2: pace 99-100%, 971 MB in all (718 MB with those two on 512). Longest silence of a worker while it opens and serves a built over city: 116 ms.
+

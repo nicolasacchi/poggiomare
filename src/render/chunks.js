@@ -12,8 +12,15 @@ export class Grid {
 export const NOW = 0, HAND = 1, LAND = 2;
 export class Queue {
   /** make(c): a generator that returns the finished piece; put(c, piece): shows it. */
-  constructor(grid, make, put) { this.grid = grid; this.make = make; this.put = put; this.dirty = new Set(); this.held = new Map(); this.wait = new Map(); this.work = null; this.at = -1; this.made = null; /* called with every finished piece, shown or not */ this.shown = 0; }
-  add(c, why = NOW) { this.dirty.add(c); const h = this.held.get(c); if (why && (h === undefined || h > why)) this.held.set(c, why); else if (!why && h === undefined) this.wait.delete(c); }
+  constructor(grid, make, put) { this.grid = grid; this.make = make; this.put = put; this.dirty = new Set(); this.held = new Map(); this.wait = new Map(); this.work = null; this.at = -1; this.made = null; /* called with every finished piece, shown or not */ this.shown = 0; this.reach = Infinity; this.far = new Set(); this.eye = null; this.keep = null; this.drop = null; }
+  add(c, why = NOW) { if (this.hides(c)) { this.park(c); return; } this.far.delete(c); this.dirty.add(c); const h = this.held.get(c); if (why && (h === undefined || h > why)) this.held.set(c, why); else if (!why && h === undefined) this.wait.delete(c); }
+  /** How far a piece is from the eye, in tiles, on the longer side. */
+  away(c, eye) { const { nc, side } = this.grid; return Math.max(Math.abs((c % nc + .5) * side - eye.x), Math.abs(((c / nc | 0) + .5) * side - eye.z)); }
+  // A small device does not hold the whole of a wide land: empty country farther than `reach` tiles from the eye is let go, and made again when the eye goes there. keep(rect): pieces that always stay.
+  hides(c, more = 0) { return this.reach < Infinity && !!this.eye && this.away(c, this.eye) > this.reach + more && !this.keep?.(this.grid.rect(c)); }
+  park(c) { this.far.add(c); this.dirty.delete(c); this.held.delete(c); this.wait.get(c)?.drop?.(); this.wait.delete(c); if (this.at !== c) this.drop?.(c); }
+  /** The eye has moved: what has come near is drawn, what is well out of the window goes. */
+  look(eye) { this.eye = { x: eye.x, z: eye.z }; for (const c of [...this.far]) if (!this.hides(c)) this.add(c); for (const c of this.grid.known()) if (c !== this.at && !this.far.has(c) && this.hides(c, this.grid.side)) this.park(c); }
   get busy() { return this.dirty.size > 0 || !!this.work; }
   /** What a hand has done comes first, then what is nearest to the eye. */
   pick(eye) {
@@ -34,6 +41,6 @@ export class Queue {
   release(why) { let k = 0; for (const [c, h] of this.held) if (h === why) { this.held.delete(c); if (this.wait.has(c)) { this.show(c, this.wait.get(c)); this.wait.delete(c); k++; } } return k; }
   build(c) { const it = this.make(c); let r = it.next(); while (!r.done) r = it.next(); this.dirty.delete(c); this.done(c, r.value); }
   finish() { while (this.work) this.step(null); }
-  /** For the loading screen: everything there is to do, telling how far it is. */
-  *steps() { const all = this.dirty.size || 1; while (this.step(null)) yield Math.max(0, 1 - this.dirty.size / all); }
+  /** For the loading screen: what lies within `near` tiles of the eye, telling how far it is; the rest is drawn once the town is on show. */
+  *steps(eye = null, near = Infinity) { this.finish(); const L = [...this.dirty].filter(c => !eye || this.away(c, eye) <= near); for (let k = 0; k < L.length; k++) { if (!this.dirty.delete(L[k])) continue; this.at = L[k]; this.work = this.make(this.at); while (this.work) { this.step(null); yield (k + .5) / L.length; } } }
 }

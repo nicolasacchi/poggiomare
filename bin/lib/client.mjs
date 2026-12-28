@@ -1,40 +1,51 @@
-// The commands of a city that lives elsewhere: the local server, reached with its address and its token.
-import { readFileSync, rmSync, mkdirSync, lstatSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { tmpdir } from 'node:os';
-import { CityApi } from '../../src/api/index.js';
-import { writeSafely } from './headless.mjs';
+// The commands of a city that lives on a server, reached through the door for programs with a key.
+import { readFileSync, statSync } from 'node:fs';
+import { Usage } from './args.mjs';
 
-/** Where a running server leaves its address for the other commands of the same user. Readable by the owner only. */
-export const noteFile = () => join(process.env.XDG_RUNTIME_DIR || join(tmpdir(), `poggiomare-${process.getuid?.() ?? 'io'}`), 'poggiomare-server.json');
-/** Only a folder that belongs to this user is trusted, since the shared temporary folder is open to everybody. */
-const ours = () => { try { const s = lstatSync(dirname(noteFile())); return s.isDirectory() && (process.getuid === undefined || s.uid === process.getuid()); } catch { return false; } };
-export const leaveNote = o => { mkdirSync(dirname(noteFile()), { recursive: true, mode: 0o700 }); if (ours()) writeSafely(noteFile(), JSON.stringify(o), 0o600); };
-export const readNote = () => { if (!ours()) return null; try { const o = JSON.parse(readFileSync(noteFile(), 'utf8')); process.kill(o.pid, 0); return o; } catch { return null; } };
-export const dropNote = pid => { if (readNote()?.pid === pid) rmSync(noteFile(), { force: true }); };
-export class Offline extends Error { offline = true; }
+/** Nobody answers there, or the key opens nothing: there is no city to talk to. */
+export class Offline extends Error { constructor(message, code = 'offline') { super(message); this.code = code; } offline = true; }
+const KEY = /^pgm_[A-Za-z0-9_-]{22}$/, nap = (ms, signal) => new Promise(r => { const t = setTimeout(end, ms); function end() { clearTimeout(t); signal?.removeEventListener('abort', end); r(); } signal?.addEventListener('abort', end, { once: true }); });
 
-/** find, when given, tells where the server is now: whoever stays connected for days must survive a server that was started again, with a new token. */
-export function remote({ url, token, actor = 'cli', find }) {
-  const head = who => ({ authorization: `Bearer ${token}`, 'x-poggiomare-client': encodeURIComponent(who || actor) }), look = () => { const n = find?.(); if (!n || (n.url === url && n.token === token)) return false; ({ url, token } = n); return true; };
-  if (url) url = url.replace(/\/+$/, ''); else look();
-  const once = async (path, o, who) => { try { return await fetch(url + path, { ...o, redirect: 'error', headers: { ...head(who), ...o.headers } }); } catch (e) { if (o.signal?.aborted) throw e; throw new Offline(`Nessun server risponde a ${url} (${e.cause?.code || e.message}). Avvialo con: node bin/poggiomare.mjs serve`); } };
-  const get = async (path, o = {}, who) => {
-    if (!url && !look()) throw new Offline('Nessun server avviato su questo computer. La persona lo avvia con: node bin/poggiomare.mjs serve');
-    try { const r = await once(path, o, who); if (r.status !== 401 || !look()) return r; } catch (e) { if (!(e instanceof Offline) || !look()) throw e; } return once(path, o, who);
+/** Which server and which key, from the options and the environment. A key is never read from the command line: everybody on the computer can see it there. warn(text): something to put right. */
+export function whereTo(o, env = process.env, warn = () => {}) {
+  if (o.token !== undefined || o.key !== undefined) throw new Usage('Una chiave scritta qui si legge nell\'elenco dei processi del computer. Mettila in POGGIOMARE_KEY, oppure in un file indicato con --key-file.');
+  const server = o.server ?? o.url ?? env.POGGIOMARE_SERVER ?? env.POGGIOMARE_URL; if (!server) throw new Usage('Quale server? Indicalo con --server http://127.0.0.1:8081 o in POGGIOMARE_SERVER. Per aprire la porta dei programmi: npm start -- --agents 8081 --key-file chiave.txt');
+  let u; try { u = new URL(server); } catch { /* reported below */ } if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password) throw new Usage('--server vuole un indirizzo come http://127.0.0.1:8081');
+  const file = o['key-file'] ?? (env.POGGIOMARE_KEY || env.POGGIOMARE_TOKEN ? undefined : env.POGGIOMARE_KEY_FILE); let key = env.POGGIOMARE_KEY || env.POGGIOMARE_TOKEN;
+  if (file !== undefined) { try { key = readFileSync(file, 'utf8').trim(); if (process.platform !== 'win32' && statSync(file).mode & 0o077) warn(`Attenzione: ${file} lo possono leggere anche altri utenti. Chiudilo con: chmod 600 ${file}`); } catch (e) { throw new Usage(`Non riesco a leggere la chiave in ${file}: ${e.code || e.message}`); } }
+  if (!key) throw new Usage('Manca la chiave: mettila in POGGIOMARE_KEY, oppure indica un file con --key-file. La crea chi tiene un settore, dalla pagina del gioco.'); if (!KEY.test(key)) throw new Usage('Questa non è una chiave di Poggiomare: comincia con pgm_ ed è lunga 26 caratteri.');
+  return { url: u.origin + u.pathname.replace(/\/+$/, ''), key };
+}
+
+/** The largest window the server looks at, around a place: near, or the middle of the city. */
+export function windowOf({ land: l, centre }, near = centre) { const from = (at, a, b) => Math.max(a, Math.min(at - 64, b - 127)), x0 = from(near.x, l.x0, l.x1), y0 = from(near.y, l.y0, l.y1); return { x0, y0, x1: Math.min(l.x1, x0 + 127), y1: Math.min(l.y1, y0 + 127) }; }
+/** Like back.call. On wide land problems and sites want a window: whoever has not given one gets that around `near`, or around the middle of the city, and reads it in `window`. */
+export async function ask(back, name, input = {}, o) {
+  const r = await back.call(name, input, o); if (!['problems', 'sites'].includes(name) || r.error?.code !== 'invalid_input' || !input || typeof input !== 'object' || ['x0', 'y0', 'x1', 'y1'].some(k => input[k] !== undefined)) return r;
+  const s = await back.call('status', {}, o), l = s.data?.land; if (!l || l.x1 - l.x0 < 128 && l.y1 - l.y0 < 128) return r; const near = Number.isFinite(input.near?.x) && Number.isFinite(input.near?.y) ? input.near : undefined, window = windowOf(s.data, near), q = await back.call(name, { ...input, ...window }, o); return q.ok ? { ...q, data: { ...q.data, window } } : q;
+}
+
+/** patience: how long, in milliseconds, a command that found the server busy keeps trying. It is safe: a busy answer means that nothing has been done. */
+export function remote({ url, key, patience = 20000 }) {
+  let list = null; const get = async (path, o = {}) => {
+    let r; try { r = await fetch(url + path, { ...o, redirect: 'manual', headers: { authorization: `Bearer ${key}`, ...o.headers } }); } catch (e) { if (o.signal?.aborted) throw e; throw new Offline(`Nessun server risponde a ${url} (${e.cause?.code || e.message}). La porta dei programmi è aperta? npm start -- --agents 8081 --key-file chiave.txt`); }
+    if (r.status >= 300 && r.status < 400) { await r.body?.cancel(); throw new Offline(`A ${url} risponde una pagina di accesso, non la porta dei programmi. Un programma ci arriva dalla rete di casa, con una VPN o con un tunnel SSH: docs/llm.md spiega come.`); }
+    if (r.status === 401) { await r.body?.cancel(); throw new Offline('La chiave non vale: è sbagliata, scaduta o fermata, oppure la città è chiusa agli ospiti. Se ne fa un\'altra dalla pagina del gioco.', 'unauthorized'); } return r;
   };
+  const read = async r => { const b = await r.json().catch(() => null); if (!b || typeof b !== 'object') throw new Offline(`A ${url} non risponde un server di Poggiomare (${r.status}).`); return b; };
   return {
-    kind: 'http', get url() { return url; }, describe: () => CityApi.describe(),
-    async call(name, input, who, { signal } = {}) {
-      for (let turn = 0; ; turn++) {
-        const r = await get(`/api/commands/${encodeURIComponent(name)}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(input ?? {}) }, who), b = await r.json().catch(() => null);
-        if (r.status === 429 && !b?.command && turn < 8) { await new Promise(q => setTimeout(q, 400 + turn * 300)); continue; } // the server asks to slow down
-        if (r.status === 401) throw new Offline(b?.error?.message || 'Gettone non valido'); if (!b) throw new Offline(`Risposta incomprensibile dal server (${r.status})`); return { command: name, ...b };
+    url,
+    /** The commands of this server, with their schemas: asked once. */
+    async commands() { if (!list) { const b = await read(await get('/api/commands')); if (!Array.isArray(b.commands)) throw new Offline(`A ${url} non risponde un server di Poggiomare.`); list = b.commands; } return list; },
+    async call(name, input, { signal } = {}) {
+      const until = Date.now() + patience; for (;;) {
+        const b = await read(await get(`/api/commands/${encodeURIComponent(name)}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(input ?? {}) })), wait = b.error?.code === 'busy' && b.error.wait;
+        if (!wait || signal?.aborted || Date.now() + wait > until) return { command: name, ...b }; await nap(Math.max(50, wait), signal); if (signal?.aborted) return { command: name, ...b };
       }
     },
-    async status() { return (await get('/api/health')).json(); },
-    /** Calls fn for every entry of the logbook until the signal says stop. */
-    async watch(fn, signal) { const r = await get('/api/events', { signal }); if (!r.ok) throw new Offline((await r.json().catch(() => null))?.error?.message || `Errore ${r.status}`); let rest = ''; const d = new TextDecoder(); for await (const c of r.body) { rest += d.decode(c, { stream: true }); let i; while ((i = rest.indexOf('\n\n')) >= 0) { const t = rest.slice(0, i); rest = rest.slice(i + 2); if (t.startsWith('data: ')) fn(JSON.parse(t.slice(6))); } } },
-    onEvent(fn) { const stop = new AbortController(); (async () => { while (!stop.signal.aborted) { try { await this.watch(fn, stop.signal); } catch { /* try again below */ } if (!stop.signal.aborted) await new Promise(r => setTimeout(r, 2000)); } })(); return () => stop.abort(); }, close() {},
+    /** Calls fn for every line of the logbook until the signal says stop, or the server closes. */
+    async watch(fn, signal, opened) { const r = await get('/api/events', { signal }); if (!r.ok) throw new Offline((await read(r)).error?.message || `Errore ${r.status}`); opened?.(); let rest = ''; const d = new TextDecoder(); for await (const c of r.body) { rest += d.decode(c, { stream: true }); let i; while ((i = rest.indexOf('\n\n')) >= 0) { const t = rest.slice(0, i); rest = rest.slice(i + 2); if (t.startsWith('data: ')) fn(JSON.parse(t.slice(6))); } } },
+    /** The same for whoever stays for days: a server that restarts is found again. Returns the way to stop. */
+    onEvent(fn) { const stop = new AbortController(); (async () => { while (!stop.signal.aborted) { try { await this.watch(fn, stop.signal); } catch { /* try again below */ } if (!stop.signal.aborted) await nap(2000, stop.signal); } })(); return () => stop.abort(); },
   };
 }
