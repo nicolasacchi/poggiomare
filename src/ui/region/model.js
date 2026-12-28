@@ -1,6 +1,5 @@
 // What the window of the gulf says, worked out from the view of the region: no DOM and no network, so that every sentence can be tried on its own.
 import { SIDES, GOODS, TRADE, LIMITS, cityOf, neighboursOf, sideOf, lotAt, linkState, spareOf, needOf, monthsLeft, cancelFee, delivery, workPhase, WORKS, BREACH, BREACH_MONTHS } from '../../net/protocol.js';
-import { cityKey } from '../store.js';
 const nf = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }), n = v => nf.format(Math.round(v || 0)), ƒ = v => `ƒ\u00a0${n(v)}`;
 export const SIDE_IN = { N: 'a nord', E: 'a est', S: 'a sud', W: 'a ovest' }, WAY_NAME = { road: 'Strada', rail: 'Ferrovia', wire: 'Linea elettrica', pipe: 'Acquedotto' };
 export const GOOD = { power: { name: 'Energia', of: 'di energia', unit: 'MW' }, water: { name: 'Acqua', of: 'd’acqua', unit: 'unità' }, waste: { name: 'Rifiuti', of: 'di rifiuti', unit: 't al mese' } };
@@ -9,9 +8,15 @@ const DO = { road: 'Costruisci una strada', rail: 'Posa i binari', wire: 'Tira u
 
 const sentence = l => { const t = l.join(' e '); return t[0].toUpperCase() + t.slice(1); };
 
-/** The id of a town in its gulf: the one it has already, or one made from its key. */
-export function regionCityId(state) { if (state?.region?.city) return state.region.city; const k = cityKey(state || {}).replace(/[^A-Za-z0-9-]/g, '').slice(0, 44); return `c1-${k || '0'}`; }
-export const isLive = state => !!state?.region && !state.region.gone;
+/** An operation of the rules as a command of the city on the table (src/api/region.js), or null when it is not one. */
+export function commandOf(op) {
+  switch (op.t) {
+    case 'offer': return { name: 'region_offer', input: { city: op.to, goods: op.kind, direction: op.dir, amount: op.amount, price: op.price, years: Math.round(op.months / 12) } };
+    case 'accept': case 'decline': case 'withdraw': case 'cancel': return { name: 'region_answer', input: { contract: op.contract, action: op.t } };
+    case 'gift': return { name: 'region_give', input: { city: op.to, amount: op.amount, ...(op.note ? { note: op.note } : {}) } }; case 'work_give': return { name: 'region_give', input: { work: op.work, amount: op.amount } };
+    case 'aid': return { name: 'region_aid', input: { city: op.to, unit: op.kind } }; case 'work_start': return { name: 'region_work', input: { kind: op.kind } }; case 'say': return { name: 'region_say', input: { text: op.text } }; default: return null;
+  }
+}
 export const amountOf = (kind, v) => `${n(v)} ${GOOD[kind].unit}`;
 const years = m => (m < 12 ? (m === 1 ? 'un mese' : `${m} mesi`) : m % 12 ? `${Math.floor(m / 12)} ${m < 24 ? 'anno' : 'anni'} e ${m % 12} ${m % 12 === 1 ? 'mese' : 'mesi'}` : m === 12 ? 'un anno' : `${m / 12} anni`);
 export const lasting = years;
@@ -56,7 +61,7 @@ export function consequences(c, me) {
 }
 /** Why this contract could not start now, or null. */
 export function obstacle(view, c, me) {
-  const other = c.seller === me ? c.buyer : c.seller, name = cityOf(view, other)?.name || 'l’altra città', side = sideOf(view, me, other); if (!side) return 'Non siete più confinanti.'; if (!cityOf(view, me)?.snap || !cityOf(view, other)?.snap) return 'Mancano ancora i dati di una delle due città: arrivano da soli in pochi secondi di gioco.';
+  const other = c.seller === me ? c.buyer : c.seller, name = cityOf(view, other)?.name || 'l’altra città', side = sideOf(view, me, other); if (!side) return 'Non siete più confinanti.'; if (!cityOf(view, me)?.snap || !cityOf(view, other)?.snap) return 'Mancano ancora i dati di una delle due città: arrivano da soli quando si apre.';
   const l = linkState(view, me, other, c.kind); if (!l.ok) { const way = THEIR[TRADE[c.kind].links[0]]; return !l.a && !l.b ? `Serve ${way} fino al confine ${SIDE_IN[side]}, da tutte e due le parti.` : !l.a ? `Manca il tuo tratto: porta ${way} fino al bordo ${SIDE_IN[side]}.` : !l.b ? `Manca il tratto di ${name}: ${way} deve arrivare al confine.` : 'I due tratti non sono dello stesso tipo: serve strada con strada o ferrovia con ferrovia.'; }
   if (c.amount > spareOf(view, c.seller, c.kind)) return c.seller === me ? `Non ne hai abbastanza da cedere: ora puoi darne ${amountOf(c.kind, spareOf(view, me, c.kind))}.` : `${name} ora può cederne solo ${amountOf(c.kind, spareOf(view, other, c.kind))}.`;
   if (c.amount > needOf(view, c.buyer, c.kind)) return c.buyer === me ? 'È più di quanto ti serve.' : `È più di quanto serve a ${name}.`; return null;
@@ -101,7 +106,7 @@ export function eventNote(view, e, me) {
     case 'offer_declined': return my(e.from) && !my(e.to) ? { slot: 'gulf-offer', tone: 'warn', text: `${name(e.to)} ha detto di no alla tua proposta: ${good}.` } : null;
     case 'contract_started': { const k = view.contracts.find(q => q.id === e.contract), other = my(e.seller) ? e.buyer : e.seller; return k && my(k.by) && !my(other) ? { slot: 'gulf-offer', tone: 'good', text: `${name(other)} ha accettato: contratto in vigore (${good}).`, go: { tab: 'deals' } } : null; }
     case 'contract_failing': return my(e.city) ? { slot: 'gulf-deal', tone: 'warn', text: `${name(e.city)} non rispetta il contratto con ${name(e.city === e.seller ? e.buyer : e.seller)}: ${good}.`, go: { tab: 'deals' } } : null;
-    case 'contract_ended': { if (!my(e.seller) && !my(e.buyer)) return null; const other = my(e.seller) ? e.buyer : e.seller; return my(e.by) && e.reason === 'cancel' ? null : { slot: 'gulf-deal', tone: e.reason === 'term' ? 'info' : 'warn', text: { term: `Il contratto con ${name(other)} è arrivato alla fine (${good}).`, cancel: `${name(e.by)} ha disdetto il contratto (${good}) e paga ${ƒ(e.fee)}.`, breach: `Il contratto con ${name(other)} è caduto (${good}): ${my(e.by) ? 'non lo abbiamo rispettato' : 'non lo hanno rispettato'}.`, left: `${name(e.by)} ha lasciato il golfo: il contratto finisce qui.` }[e.reason] || 'Un contratto è finito.', go: { tab: 'deals' } }; }
+    case 'contract_ended': { if (!my(e.seller) && !my(e.buyer)) return null; const other = my(e.seller) ? e.buyer : e.seller; return my(e.by) && e.reason === 'cancel' ? null : { slot: 'gulf-deal', tone: e.reason === 'term' ? 'info' : 'warn', text: { term: `Il contratto con ${name(other)} è arrivato alla fine (${good}).`, cancel: `${name(e.by)} ha disdetto il contratto (${good}) e paga ${ƒ(e.fee)}.`, breach: `Il contratto con ${name(other)} è caduto (${good}): ${my(e.by) ? 'non lo abbiamo rispettato' : 'non lo hanno rispettato'}.`, left: `${name(e.by)} ha lasciato il golfo: il contratto finisce qui.`, closed: 'Il golfo si chiude: il contratto finisce qui.' }[e.reason] || 'Un contratto è finito.', go: { tab: 'deals' } }; }
     case 'gift': return my(e.to) && e.to !== me && !my(e.from) ? { slot: 'gulf-gift', tone: 'good', text: `${name(e.from)} manda ${ƒ(e.amount)} a ${name(e.to)}.` } : null;
     case 'emergency': return my(e.city) ? null : { slot: 'gulf-aid', tone: 'warn', text: `Emergenza a ${name(e.city)}. Puoi mandare una squadra.`, go: { lot: e.city }, action: 'Aiuta', bell: true };
     case 'work_started': return my(e.city) ? null : { slot: 'gulf-work', tone: 'info', text: `${name(e.city)} propone un’opera comune: ${WORKS[e.work_kind]?.name}.`, go: { tab: 'works' } };
@@ -112,20 +117,13 @@ export function eventNote(view, e, me) {
   }
 }
 
-const HIDDEN = ['cityId', 'region', 'funds', 'loans', 'loanLimit', 'loanRate', 'creditRating', 'budget', 'offers', 'pledges', 'monthsInRed', 'commissioner', 'poll', 'spill'], PURSE = ['funds', 'income', 'expense', 'cityValue'];
-/** The copy others may visit: the town as it is built, without its accounts. The save handed in is not touched. */
-export function visitCopy(save) {
-  const state = { ...save.state }; for (const k of HIDDEN) delete state[k]; state.history = { ...state.history }; for (const k of PURSE) if (Array.isArray(state.history[k])) state.history[k] = [];
-  if (state.neighbors) state.neighbors = state.neighbors.map(({ links, ...q }) => { const { own, ...L } = links || {}; return { ...q, links: L, deals: (q.deals || []).filter(d => !d.cut).map(({ kind, dir, amount, ok }) => ({ kind, dir, amount, price: 0, months: 120, ok, broken: 0 })) }; }); // without what comes from the neighbours a town would look dark
-  return { ...save, meta: { ...save.meta, funds: 0 }, state, sim: null };
-}
 /** How long ago, in words. */
 export function ago(t, now = Date.now()) { const m = Math.round((now - t) / 60000); if (!t) return 'mai'; if (m < 2) return 'adesso'; if (m < 60) return `${m} minuti fa`; const o = Math.round(m / 60); if (o < 24) return o === 1 ? 'un’ora fa' : `${o} ore fa`; const d = Math.round(o / 24); return d === 1 ? 'ieri' : `${d} giorni fa`; }
+/** idle: not asked yet; offline: nobody answers, and we go on trying; expired: the login ran out. */
+export const LINKS = ['idle', 'online', 'offline', 'expired'];
 /** One line for each state of the line: {tone, text}. */
-export function lineWords(link, { name = '', why = '', pending = 0, onLine = true } = {}) {
-  const wait = pending ? ` ${pending === 1 ? 'Una richiesta parte' : `${pending} richieste partono`} appena torna la linea.` : '';
-  return { idle: { tone: 'wait', text: 'Cerco il golfo…' }, probing: { tone: 'wait', text: 'Cerco il golfo…' }, connecting: { tone: 'wait', text: 'Mi collego…' }, online: { tone: 'ok', text: name ? `In linea come ${name}` : 'In linea' },
-    absent: { tone: 'off', text: onLine && why === 'silent' ? 'Il server del golfo non risponde. Riprovo da solo ogni pochi secondi; il resto del gioco funziona come sempre.' : onLine ? 'Qui il gioco è senza server, quindi non c’è un golfo da raggiungere: tutto il resto funziona come sempre.' : 'Sei senza rete: il golfo si raggiunge quando torna, il resto funziona come sempre.' },
-    enter: { tone: 'wait', text: 'Serve l’invito di chi ospita il golfo.' }, expired: { tone: 'bad', text: 'Il tuo accesso è scaduto. La città è al sicuro in questo browser.' }, offline: { tone: 'warn', text: (why || 'La linea è caduta. Puoi continuare a governare: riprovo da solo.') + wait }, outdated: { tone: 'warn', text: 'Il gioco è stato aggiornato: ricarica la pagina per tornare in linea. Prima salvo la città.' } }[link] || { tone: 'off', text: '' };
+export function lineWords(link, { name = '', onLine = true } = {}) {
+  return { idle: { tone: 'wait', text: 'Cerco il golfo…' }, online: { tone: 'ok', text: name ? `In linea come ${name}` : 'In linea' }, expired: { tone: 'bad', text: 'Il tuo accesso è scaduto. La città è al sicuro sul server.' },
+    offline: { tone: 'warn', text: onLine ? 'Il server non risponde. Riprovo da solo ogni pochi secondi.' : 'Sei senza rete: il golfo si riapre quando torna.' } }[link] || { tone: 'off', text: '' };
 }
 export { GOODS };

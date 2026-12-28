@@ -22,9 +22,9 @@ const HOW = {
   /** The city makes it in its turns; the compression goes on beside the game. */
   async save(m, c) { const { text, ...more } = await c.save(); return { ...more, gz: await shrink(text, { level: 6 }) }; },
   close(m, c) { turns.remove(c); cities.delete(m.city); c.dispose(); return {}; },
-  call(m, c) { return new Promise(ok => c.order({ actor: m.actor, name: m.name, input: m.input, why: m.why, tag: m.tag, reply: ({ shown, ...result }) => ok({ result }) })); },
+  call(m, c) { return new Promise(ok => c.order({ actor: m.actor, name: m.name, input: m.input, why: m.why, propose: m.propose, tag: m.tag, reply: ({ shown, ...result }) => ok({ result }) })); },
   stats() { const s = { heap: process.memoryUsage().heapUsed, cpu: process.threadCpuUsage?.() ?? null, silence: heard.worst, cities: [...cities.values()].map(c => ({ id: c.id, days: c.game.state.totalDays, pace: c.pace, population: c.game.state.population })) }; heard.worst = 0; return s; },
-  join: (m, c) => c.join(m), leave: (m, c) => c.leave(m.line), whole: (m, c) => c.whole(m.line), meta: (m, c) => c.setMeta(m.meta), cancel: (m, c) => c.cancel(m.tag), listen(m, c) { c.listening = m.on; }, warn: (m, c) => c.game.toast(m.text, 'bad'),
+  join: (m, c) => c.join(m), leave: (m, c) => c.leave(m.line), whole: (m, c) => c.whole(m.line), meta: (m, c) => c.setMeta(m.meta), cancel: (m, c) => c.cancel(m.tag), listen(m, c) { c.listening = m.on; }, gulf: (m, c) => c.gulfNews(m), gulfsays: (m, c) => c.gulfSays(m), again: (m, c) => { if (c.gulf) c.gulf.photo = undefined; }, fit: (m, c) => c.fit(), warn: (m, c) => c.game.toast(m.text, 'bad'),
 };
 function hear(m) {
   const now = performance.now(); if (m.t === 'hold') { for (const c of cities.values()) c.hold(m.why); return; } const c = cities.get(m.city), f = Object.hasOwn(HOW, m.t) ? HOW[m.t] : null;

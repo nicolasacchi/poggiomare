@@ -58,7 +58,7 @@ export const EFFECT = { traffic: ['strade', 'Traffico', -1], transit: ['strade',
 const MONEY_TAB = [[/dati|altrove/i, 'rete'], [/carbonio|emissioni/i, 'clima'], [/orto|volo/i, 'casa'], [/ricariche|pacchi/i, 'strade'], [/idrogeno|navi/i, 'corrente']];
 /** Effects of the month that belong to a section, strongest first: {label, why, value, good}. value in percent; money rows carry `florins`. */
 export function effectsOf(m, tab) {
-  const e = m.effects(), out = []; for (const r of e.reasons) { const q = EFFECT[r.key]; if (!q || q[0] !== tab || Math.abs(r.value) < .0005) continue; out.push({ label: q[1], why: nice(r.why), value: Math.round(r.value * 1000) / 10, good: r.value * q[2] > 0 }); }
+  const e = m.effects(), out = []; if (!e) return out; for (const r of e.reasons) { const q = EFFECT[r.key]; if (!q || q[0] !== tab || Math.abs(r.value) < .0005) continue; out.push({ label: q[1], why: nice(r.why), value: Math.round(r.value * 1000) / 10, good: r.value * q[2] > 0 }); }
   out.sort((a, b) => Math.abs(b.value) - Math.abs(a.value)); for (const [side, sign] of [['income', 1], ['expense', -1]]) for (const r of e.economy[side]) if ((MONEY_TAB.find(([re]) => re.test(r.why)) || [])[1] === tab && Math.round(r.value)) out.push({ label: sign > 0 ? 'Entrate' : 'Uscite', why: nice(r.why), florins: sign * r.value, good: sign > 0 }); return out;
 }
 

@@ -80,7 +80,7 @@ export class CityClient {
     const q = { n, text, cmd, sent: false, at: this.now() }, answer = new Promise(ok => { q.done = ok; }); this.waiting.set(n, q); this.post(q); return { n, answer };
   }
   /** { n, answer }: n is 0 when the command has not left. */
-  command(name, input = {}, why) { return this.carry({ t: 'cmd', name, input, ...(why ? { why } : {}) }, true); }
+  command(name, input = {}, why, propose) { return this.carry({ t: 'cmd', name, input, ...(why ? { why } : {}), ...(propose ? { propose: true } : {}) }, true); }
   ask(q, more = {}) { return this.carry({ t: 'ask', ...more, q }, false).answer; }
   speedTo(speed) { return this.ready && this.send({ t: 'clock', speed }); }
   pause(on) { return this.ready && this.send({ t: 'clock', pause: !!on }); }

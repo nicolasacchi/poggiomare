@@ -1,141 +1,117 @@
-// The gulf in the page: one controller holds the line, the town on the table and what is waiting. The window is in sheet.js, the words in model.js.
-// A town that is not in a gulf never comes through here: nothing is asked to the network until the window is opened.
+// The gulf in the page. It lives on the server: the page reads it over HTTP (server/gulf.mjs) and acts in two ways. What the city on the table does (contracts, gifts, crews, works, square) is a
+// command of that city, through app.game.do(), and the server says no to who may not. Entering, leaving, inviting and closing go to the gulf itself.
+//
+// WHAT THE PAGE CALLS (src/ui/app.js)
+//   installGulf(app)               from panels/index.js: makes app.gulf and the window 'gulf'. It uses app.server (server.js) when it is there
+//   app.gulf.doors = { ... }       what the page lends. A door that is missing hides the button that needs it
+//     open(id)                     opens one of my cities, to govern it                  -> Promise<boolean>
+//     visit(id, { name, mayor })   opens the city of another mayor, only to look         -> Promise<boolean>   (the usual hello to that city: the server makes a visitor of us)
+//     found(done)                  the window «Nuova città»; done(id) once the server has made it
+//     enter()                      nobody has said who I am, or the login ran out: shows the entrance
+//     look(x, y)                   moves the eye. x, y are PLACES of app.game.world: everything here speaks in names, and placeOf() below is the one edge where they become places
+//   app.gulf.city(id, role)        the city on the table has changed: its id on the server and 'mayor' | 'member' | 'visitor'; city(null) at the title
+//   app.gulf.wake()                the page is seen again, or the network is back
+//   app.gulf.pin()                 the standing reminder for the bar, { text, bad?, act } or null
+//   app.gulf.accept(code)          an invitation to a gulf, from the address #golfo=CODE    -> Promise<boolean>
 import './region.css';
-import { h, btn, clear, cleanText } from '../dom.js';
-import { icon } from '../icons.js';
-import { RegionClient, Wheel, pack } from '../../net/client.js';
-import { attachRegion, applyRegionView, takeEntries, detachRegion, snapshotOf, joinError } from '../../core/region.js';
-import { cityOf, errorText, LIMITS } from '../../net/protocol.js';
-import { cityKey, listSaves, getSave } from '../store.js';
-import { regionCityId, isLive, eventNote, waitingFor, visitCopy, ago } from './model.js';
+import { cleanText } from '../dom.js';
+import { Server } from '../server.js';
+import { cityOf, errorText, SIDES } from '../../net/protocol.js';
+import { commandOf, eventNote, waitingFor } from './model.js';
 import { defineGulf } from './sheet.js';
 
-const TICK = 6000, READ = 'poggiomare.golfo.letto', SHOW = 'poggiomare.golfo.visite';
+const READ = 'poggiomare.golfo.letto', AGAIN = [1000, 2000, 5000, 10000, 20000];
 const recall = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* only for this page */ } };
+const some = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+/** A tile called by name, as a place of the world on the table; null when that land is not here. */
+export function placeOf(world, X, Y) { const p = world?.toPlace?.(X, Y); return p && world.inb(p.x, p.y) ? p : null; }
+/** The name of the tile in the middle of a border. */
+export function borderOf(world, side) { const b = world.namedBounds(), x = (b.x0 + b.x1) >> 1, y = (b.y0 + b.y1) >> 1; return { N: [x, b.y0], E: [b.x1, y], S: [x, b.y1], W: [b.x0, y] }[side]; }
 
 export class Gulf {
-  constructor(app, { client = new RegionClient(), wheel } = {}) {
-    Object.assign(this, { app, client, game: null, parked: false, drives: false, plan: null, joining: null, lastSnap: '', lastCopy: 0, copyOf: '', tab: 'map', pick: null });
-    this.wheel = wheel || new Wheel({ onLost: () => this.lost() }); client.subscribe((what, p) => this.hear(what, p));
-    app.on('game', g => this.onGame(g)); app.on('founded', () => this.settle()); app.on('title', () => { this.game = null; this.plan = null; this.parked = this.drives = false; this.wheel.drop(); this.bar(); });
-    app.on('window', e => { if (e.id === 'new' && !e.open && this.plan) setTimeout(() => { if (!app.opening && !app.editing) this.plan = null; }, 60); }); app.on('visit', () => this.bar());
-    addEventListener('online', () => this.wake()); addEventListener('offline', () => this.repaint()); document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
-    this.clock = setInterval(() => this.tick(), TICK); if (app.game && app.playing) this.onGame(app.game);
+  constructor(app, { server = app.server || new Server(), pause = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+    Object.assign(this, { app, server, pause, doors: {}, here: null, link: 'idle', list: null, limits: null, view: null, online: [], invites: 0, guests: [], want: null, pending: [], tab: 'map', pick: null, turn: 0, at: null });
+    app.on?.('window', e => { if (e.id === 'gulf') this.wake(); });
   }
   // ---- what the rest of the interface asks
-  get view() { return this.client.region; }
-  /** The town on the table, as the gulf knows it. */
-  get me() { const s = this.game?.state; return isLive(s) && this.view?.id === s.region.id ? cityOf(this.view, s.region.city) : null; }
+  /** The city on the table, as the gulf knows it, when it lives in the gulf that is shown and we govern it. */
+  get me() { const h = this.here; return h && h.role !== 'visitor' ? cityOf(this.view, h.id) : null; }
   get id() { return this.me?.id || null; }
-  get live() { return isLive(this.game?.state); }
-  /** Proposals that wait for an answer. */
+  get mayor() { return this.here?.role === 'mayor'; }
+  /** Can the city on the table act now? */
+  get acts() { return !!this.me && typeof this.app.game?.do === 'function'; }
+  get visiting() { return this.here?.role === 'visitor'; }
   get waiting() { return waitingFor(this.view); }
   get unread() { const v = this.view; if (!v) return 0; const at = recall(READ, {})[v.id] || 0; return v.chat.filter(m => !m.mine && +m.id.slice(1) > at).length; }
-  read() { const v = this.view, last = v?.chat.at(-1); if (!last) return; const o = recall(READ, {}), k = +last.id.slice(1); if (o[v.id] !== k) { keep(READ, { ...o, [v.id]: k }); this.app.hud.pins(); } }
-  get shows() { return recall(SHOW, true) !== false; }
-  /** Lets others visit, or takes the copy back at once. */
-  show(v) { keep(SHOW, !!v); this.lastCopy = 0; this.copyOf = ''; if (!v && this.me && this.drives) this.client.publish(this.id, null); else this.tick(); }
-  /** The standing reminder of the gulf on the map, or null. */
+  read() { const v = this.view, last = v?.chat.at(-1); if (!last) return; const o = recall(READ, {}), k = +last.id.slice(1); if (o[v.id] !== k) { keep(READ, { ...o, [v.id]: k }); this.pins(); } }
+  pins() { if (this.app.playing) this.app.hud?.pins?.(); }
+  get shown() { return !!this.app.windows?.open.has('gulf'); }
   pin() {
-    if (this.app.visiting) return null; const open = arg => () => this.app.windows.show('gulf', arg);
-    if (this.parked) return { text: 'Aperta in un’altra scheda', bad: true, act: () => this.takeWheel() }; if (!this.live) return null;
-    if (this.client.link === 'expired') return { text: 'Accesso al golfo scaduto', bad: true, act: open({}) }; const n = this.waiting, m = this.unread;
+    if (!this.me || this.visiting) return null; const open = arg => () => this.app.windows.show('gulf', arg); if (this.link === 'expired') return { text: 'Accesso scaduto', bad: true, act: open({}) }; const n = this.waiting, m = this.unread;
     return n ? { text: n === 1 ? 'Una proposta dal golfo' : `${n} proposte dal golfo`, act: open({ tab: 'deals' }) } : m ? { text: m === 1 ? 'Un messaggio in piazza' : `${m} messaggi in piazza`, act: open({ tab: 'square' }) } : null;
   }
 
-  // ---- the town on the table
-  async onGame(g) {
-    this.bar(); if (this.app.visiting) return; this.game = g; this.parked = false; this.drives = false; this.lastSnap = ''; this.since = Date.now();
-    if (this.plan && !this.app.editing) return this.settle(); if (!this.live) { this.wheel.drop(); return this.app.hud.pins(); }
-    const ok = await this.wheel.claim(g.state.region.city); if (this.game !== g) return; this.drives = ok; this.parked = !ok; if (!ok) { g.setSpeed(0); this.parkedNote(); this.app.hud.pins(); this.repaint(); return; }
-    this.connect(g.state.region.id); if (this.view) this.follow(this.view);
+  // ---- reading
+  city(id, role = 'mayor') { const h = id ? { id, role } : null; if (h?.id === this.here?.id && h?.role === this.here?.role) return; this.here = h; this.pick = null; if (h) this.want = role === 'visitor' && cityOf(this.view, id) ? this.view.id : null; // on a visit the gulf stays the one we came from
+    this.load(); }
+  wake() { if (!this.shown && !this.here) this.turn++; else if (this.loop !== this.turn || this.link !== 'online') this.load(); }
+  /** The gulf of the city on the table, or the one that was chosen in the list. */
+  get target() { const l = this.list || [], home = this.here && this.here.role !== 'visitor' && l.find(g => [...g.mine, ...g.seats].includes(this.here.id)); return home?.id || (l.some(g => g.id === this.want) ? this.want : null); }
+  set(link) { if (this.link !== link) { this.link = link; this.pins(); this.repaint(); } }
+  /** Which gulfs there are for me, then the one to follow. */
+  async load() {
+    const turn = ++this.turn; for (let k = 0; turn === this.turn; k++) {
+      const r = await this.server.call('region/gulfs'); if (turn !== this.turn) return; if (r.ok) { this.list = r.data.gulfs; this.limits = r.data.limits; this.set('online'); break; } if (r.status === 401) return this.set('expired'); this.set('offline'); await this.pause(AGAIN[Math.min(k, 4)]);
+    } const id = this.target; if (turn !== this.turn) return; if (!id) { this.drop(); return; } if (this.view?.id !== id) this.drop(); return this.follow(id, turn);
   }
-  /** Another page has taken this town: a last copy, then hands off. */
-  async lost() { const g = this.game; if (!g || !this.drives) return; g.setSpeed(0); await this.app.autosave(true); this.drives = false; this.parked = true; this.parkedNote(); this.app.hud.pins(); this.app.hud.update(); this.repaint(); }
-  /** True, and says so, when this page may only look because another one governs. */
-  parkedNote() { if (!this.parked) return false; this.app.toast({ slot: 'gulf-park', text: 'Questa città è aperta in un’altra scheda: si governa da una sola alla volta.', tone: 'warn', action: 'Governa da qui', onAction: () => this.takeWheel(), ms: 12000 }); return true; }
-  async takeWheel() {
-    const g = this.game; if (!g || !this.parked || this.taking) return; this.taking = true; try { while (this.app.opening) await new Promise(r => setTimeout(r, 100)); await this.grab(g); } finally { this.taking = false; }
+  drop() { this.view = null; this.at = null; this.online = []; this.pins(); this.repaint(); }
+  open(id) { this.want = id; this.pick = null; this.tab = 'map'; return this.load(); }
+  /** Asks again and again: the server answers when something has changed, or after a while. A page nobody looks at does not ask. */
+  async follow(id, turn) {
+    this.loop = turn; try { for (let k = 0; turn === this.turn;) {
+      if (globalThis.document?.hidden || !this.shown && !this.me && this.view) return; const r = await this.server.call(`region/gulf/${encodeURIComponent(id)}${this.at ? `?at=${encodeURIComponent(this.at)}` : ''}`); if (turn !== this.turn) return;
+      if (r.ok) { k = 0; this.set('online'); if (!r.data.same) this.take(r.data); this.at = r.data.at; continue; } if (r.status === 401) return this.set('expired'); if (r.status === 404) { this.want = null; this.drop(); return this.load(); } this.set('offline'); await this.pause(AGAIN[Math.min(k++, 4)]);
+    } } finally { if (this.loop === turn) this.loop = null; }
   }
-  async grab(g) {
-    if (!(await this.wheel.take(g.state.region.city))) return this.app.toast({ slot: 'gulf-park', text: 'L’altra scheda non risponde: chiudila e riprova.', tone: 'bad' });
-    const rec = await this.newest(cityKey(g.state)); this.parked = false; if (rec && rec.saved > this.since) return this.app.load(rec.data); await this.onGame(g); this.app.toast({ slot: 'gulf-park', text: 'Adesso governi da questa scheda.', tone: 'good' });
+  take({ gulf, online, events = [], invites = 0, guests = [] }) {
+    const ours = this.here?.role === 'member' && cityOf(gulf, this.here.id); if (ours) ours.mine = true; // who holds a seat in a city speaks of it as his own
+    Object.assign(this, { view: gulf, online, invites, guests }); this.news(events); this.pins(); this.repaint();
   }
-  /** The last copy of a town kept by this browser under its own key, or null. */
-  async newest(key) { const r = (await listSaves()).find(q => q.id.startsWith(`auto-${key}-`) || q.id === `q-${key}`); return r ? getSave(r.id) : null; }
-
-  // ---- the line
-  async connect(region = null) { const l = await this.client.probe({ again: this.client.link === 'absent' }); if (l === 'connecting' || l === 'online' || l === 'offline') this.client.open(region || this.client.want || this.client.last); return this.client.link; }
-  wake() { if (!this.live && !this.app.windows.open.has('gulf')) return; if (['absent', 'idle'].includes(this.client.link)) this.connect(this.game?.state.region?.id); else this.client.wake(); }
-  hear(what, p) {
-    if (what === 'region' && p) this.follow(p); else if (what === 'events') this.news(p); else if (what === 'entries') this.books(p); else if (what === 'link') { if (p === 'online') { this.lastSnap = ''; setTimeout(() => this.tick(), 300); } if (p === 'expired' && this.live) this.app.toast({ slot: 'gulf-line', text: 'L’accesso al golfo è scaduto. La città continua, ma da sola.', tone: 'warn', action: 'Accedi', onAction: () => this.signIn(), ms: 12000 }); }
-    else if (what === 'problem' && p.about !== 'visit' && p.about !== 'snap' && p.text) this.app.toast({ slot: 'gulf-line', text: cleanText(p.text, 200), tone: 'warn' });
-    if (this.app.playing) this.app.hud.pins(); this.repaint();
-  }
-  repaint() { const w = this.app.windows.open.get('gulf'); if (w && !this.sheet?.soft(w)) this.app.windows.refresh('gulf'); }
-  /** Brings the news of the gulf into the simulation. Only in the page that drives, never while visiting. */
-  follow(view) {
-    const g = this.game, s = g?.state; if (!g || this.app.visiting || !this.drives && !this.joining) return;
-    if (this.joining && this.joining.game === g && view.id === this.joining.region) { if (!cityOf(view, this.joining.city)?.mine) return; const r = attachRegion(g, view, this.joining.city); this.joining = null; if (!r.ok) return this.fail(r.error); this.settled(g, r.ids); return; }
-    if (!isLive(s) || view.id !== s.region.id) return; const r = applyRegionView(g, view); if (!r.ok) { if (r.error === 'no_city') { this.drives = false; this.wheel.drop(); this.app.toast({ slot: 'gulf-line', text: 'La città non è più nel golfo: tornano i vicini di prima.', tone: 'warn', ms: 9000 }); this.app.autosave(true); } else if (r.error === 'not_yours') this.disown(g); return; } this.sign(r.ids);
-  }
-  /** The town of somebody else, opened from a file: it goes on as a copy under a name of its own, so that it can take a lot too. The saves of the original are not touched. */
-  disown(g) {
-    detachRegion(g); delete g.state.region; g.state.cityId = Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); this.drives = false; this.wheel.drop(); this.app.autosave(true);
-    this.app.toast({ slot: 'gulf-line', text: 'Nel golfo questa città è di un altro sindaco. Qui continua come copia, con i vicini di prima.', tone: 'warn', ms: 12000 });
-  }
-  async settled(g, ids) { this.drives = await this.wheel.claim(g.state.region.city); this.sign(ids); this.app.autosave(true); this.tick(); this.app.audio.play('fanfare'); this.app.toast({ slot: 'gulf-line', text: `${g.state.name} è nel golfo.`, tone: 'good', action: 'Guarda', onAction: () => this.app.windows.show('gulf', { tab: 'map', lot: g.state.region.city }) }); this.repaint(); }
-  books({ city, entries }) { const g = this.game; if (g && this.drives && !this.app.visiting && isLive(g.state) && g.state.region.city === city) this.sign(takeEntries(g, entries)); }
-  /** The server is told that a line is in the books only after the town that holds it has been put away. */
-  sign(ids) {
-    const top = this.me?.book?.acked ?? 0, fresh = (ids || []).filter(id => +id.split('#')[1] > top); if (!fresh.length || this.signing === fresh.at(-1)) return; this.signing = fresh.at(-1); const city = this.id;
-    setTimeout(async () => { if (await this.app.autosave(true)) this.client.ack(city, fresh); else this.signing = null; }, 400);
-  }
-  tick() {
-    if (this.client.link === 'online' && !this.view && this.app.windows.open.has('gulf')) this.client.list(); // somebody may be opening a gulf right now
-    if (this.client.link === 'absent' && this.client.why === 'silent' && !this.live && navigator.onLine !== false && this.app.windows.open.has('gulf')) this.connect(); // the server may be starting again
-    const g = this.game, s = g?.state; if (!g || !this.drives || this.app.visiting || !isLive(s)) return; const L = this.client.link; if (L === 'absent' && navigator.onLine !== false && Date.now() - (this.asked || 0) > 60000) { this.asked = Date.now(); this.connect(s.region.id); return; }
-    if (L !== 'online' || !this.me || g.utilitiesPending) return; const now = Date.now(), snap = snapshotOf(g), key = JSON.stringify([snap.year, snap.month, snap.links, snap.emergency, snap.failing, snap.over]);
-    if (key !== this.lastSnap && this.client.snap(this.id, snap)) this.lastSnap = key; if (s.name !== this.me.name && !this.client.pending.some(q => q.op.t === 'rename')) this.client.op({ t: 'rename', city: this.id, name: s.name });
-    const what = `${snap.year}/${snap.month}`; if (this.shows && this.copyOf !== what && now - this.lastCopy > LIMITS.visitEvery + 5000 && !s.over) { this.lastCopy = now; this.copyOf = what; const id = this.id; this.app.notch?.(); pack(visitCopy(g.save())).then(d => { if (d && d.length < LIMITS.visitBytes * 1.33 && this.id === id && this.shows) this.client.publish(id, d); }, e => console.warn('copia da visitare non pronta', e)); }
-  }
+  repaint() { const w = this.app.windows?.open.get('gulf'); if (w && !this.sheet?.soft(w)) this.app.windows.refresh('gulf'); }
   news(events) {
-    const v = this.view; if (!v || this.app.visiting) return; for (const e of events) { const q = eventNote(v, e, this.id); if (!q || !this.app.playing || !this.live && !this.app.windows.open.has('gulf')) continue; if (q.bell) this.app.audio.play('bell'); this.app.toast({ slot: q.slot, tone: q.tone, text: q.text, ...(q.go ? { action: q.action || 'Guarda', onAction: () => this.app.windows.show('gulf', q.go), ms: 11000 } : {}) }); }
+    const v = this.view; if (!this.app.playing || this.visiting || !this.me && !this.shown) return; for (const e of events) { const q = eventNote(v, e, this.id); if (!q) continue; if (q.bell) this.app.audio.play('bell'); this.app.toast({ slot: q.slot, tone: q.tone, text: q.text, ...(q.go ? { action: q.action || 'Guarda', onAction: () => this.app.windows.show('gulf', q.go), ms: 11000 } : {}) }); }
   }
 
-  // ---- what the mayor does
-  fail(code, text) { this.app.audio.play('error'); this.app.toast({ slot: 'gulf-op', text: cleanText(text, 200) || errorText(code), tone: 'warn', ms: 7000 }); return { ok: false, error: { code, text } }; }
-  /** One operation, with its word when it goes wrong or has to wait. */
-  async run(op, good) {
-    if (this.parked) { this.parkedNote(); return { ok: false }; } if (this.client.link !== 'online') this.app.toast({ slot: 'gulf-op', text: 'La linea è giù: la richiesta parte appena torna.', tone: 'info' });
-    const p = this.client.op(op); this.repaint(); const r = await p; if (!r.ok) return this.fail(r.error?.code, r.error?.text); if (good) { this.app.audio.play('coin'); this.app.toast({ slot: 'gulf-op', text: good, tone: 'good' }); } this.repaint(); return r;
+  // ---- acting
+  fail(text) { this.app.audio.play('error'); this.app.toast({ slot: 'gulf-op', text: cleanText(text || errorText(''), 200), tone: 'warn', ms: 7000 }); return { ok: false }; }
+  busy(test) { return this.pending.some(test); }
+  async during(op, ask, good) {
+    this.pending.push(op); this.repaint(); let r; try { r = await ask(); } finally { this.pending.splice(this.pending.indexOf(op), 1); } if (!r.ok) { this.repaint(); return this.fail(r.error?.text || r.error?.message); }
+    if (r.pending) this.app.toast({ slot: 'gulf-op', text: 'Decide un altro settore: la proposta è partita.', tone: 'info' }); else if (r.data?.waiting) this.app.toast({ slot: 'gulf-op', text: r.data.waiting, tone: 'warn' }); else if (good) { this.app.audio.play('coin'); this.app.toast({ slot: 'gulf-op', text: good, tone: 'good' }); } this.repaint(); return r;
   }
-  busy(test) { return this.client.pending.some(q => test(q.op)); }
-  /** What the town on the table can give now, without what is already on its way. */
-  get purse() { return this.me && this.drives ? Math.max(0, Math.floor(this.game.state.funds) - this.client.pending.reduce((t, q) => t + (['gift', 'work_give'].includes(q.op.t) && q.op.from === this.id ? q.op.amount : 0), 0)) : 0; }
-  /** Puts the town on the table on a lot. */
-  async settle(plan = this.plan) {
-    this.plan = null; const g = this.game || this.app.game; if (!plan || !g || this.app.editing || this.app.visiting) return { ok: false }; const no = joinError(g); if (no) return this.fail(no); if (isLive(g.state) && g.state.region.id !== plan.region) return this.fail('', 'Questa città vive già in un altro golfo: prima deve lasciarlo.');
-    this.game = g; const city = regionCityId(g.state); if (cityOf(this.view, city)?.mine) { this.joining = { game: g, region: plan.region, city }; this.follow(this.view); return { ok: true }; }
-    this.joining = { game: g, region: plan.region, city }; const r = await this.run({ t: 'join', x: plan.x, y: plan.y, city: { id: city, name: cleanText(g.state.name, 40) || 'Città' } }); if (!r.ok) this.joining = null; else if (this.view) this.follow(this.view); return r;
-  }
-  /** A town still to be founded, or taken from the shelf: the lot waits for it. */
-  async withNew(x, y) { if (this.app.playing && !this.app.editing && !this.app.visiting && !(await this.app.putAway())) return; this.plan = { region: this.view.id, x, y }; this.app.windows.show('new'); }
-  async withSaved(x, y, id) { const rec = await getSave(id); if (!rec) return; if (this.app.playing && !this.app.editing && !(await this.app.putAway())) return; this.plan = { region: this.view.id, x, y }; try { await this.app.load(rec.data); } catch (e) { console.warn(e); this.plan = null; this.app.toast({ text: 'Questo salvataggio è rovinato e non si apre.', tone: 'bad' }); } }
-  async leaveGulf() { const g = this.game, r = await this.run({ t: 'leave', city: this.id }); if (!r.ok) return r; if (isLive(g.state)) detachRegion(g); this.drives = false; this.wheel.drop(); await this.app.autosave(true); this.app.toast({ slot: 'gulf-line', text: `${g.state.name} ha lasciato il golfo. I vicini tornano quelli di prima.`, tone: 'info' }); this.repaint(); return r; }
-  /** The gulf of this town is not on this server any more: back to the invented neighbours. */
-  async forget() { if (!this.live || this.view) return; detachRegion(this.game); this.drives = false; this.wheel.drop(); await this.app.autosave(true); this.app.hud.pins(); this.repaint(); }
-  async visit(id) {
-    if (this.fetching) return; const c = cityOf(this.view, id); if (!c) return; this.fetching = id; this.repaint(); try { const r = await this.client.visit(this.view.id, id); if (!r.ok) return this.fail(r.error?.code, r.error?.text);
-      await this.app.visit(r.data, { region: this.view.id, city: id, name: c.name, mayor: c.mayor, at: this.view.visits?.[id] || 0 }); } catch (e) { console.warn(e); this.fail('', 'Questa copia non si apre.'); } finally { this.fetching = null; this.repaint(); }
-  }
-  /** Opens the login in a page of its own, so that the town on the table is not lost; if the browser refuses, saves and goes there. */
-  async signIn() { const at = this.client.url('region/entra'), w = window.open(at, '_blank'); await this.app.autosave(true); if (!w) location.assign(at); }
-  async reload() { if (!this.app.playing || this.app.visiting || await this.app.putAway()) location.reload(); }
-  /** The bar that says whose town this is, while visiting. */
-  bar() {
-    const v = this.app.visiting; if (!v) { this.barEl?.remove(); this.barEl = null; return; } this.barEl ||= h('div', { id: 'visitbar', class: 'paper', role: 'region', 'aria-label': 'Visita' }); if (!this.barEl.isConnected) this.app.ui.append(this.barEl);
-    clear(this.barEl).append(icon('gulf', 26), h('p', null, h('b', null, `In visita a ${v.name}`), h('small', null, `Governa ${v.mayor}. Copia ${ago(v.at) === 'adesso' ? 'appena pubblicata' : `di ${ago(v.at)}`}: si guarda, non si tocca.`)), h('div', null, btn('Il golfo', () => this.app.windows.toggle('gulf')), btn(v.own ? `Torna a ${v.own.state.name}` : 'Torna al titolo', () => this.app.endVisit(), 'btn-main')));
-  }
+  /** One operation of the city on the table, in the words of src/net/protocol.js. */
+  run(op, good) { const c = commandOf(op); if (!c || !this.acts) return Promise.resolve(this.fail('Per questo serve la tua città del golfo, aperta.')); return this.during(op, () => this.app.game.do(c.name, c.input), good); }
+  /** One operation on the gulf itself. */
+  act(id, action, body = {}, good) { return this.during({ t: action, ...body }, () => this.server.call(`region/gulf/${encodeURIComponent(id)}/${action}`, { method: 'POST', json: body }), good); }
+  /** What the city can give now, without what is already on its way. */
+  get purse() { return this.acts ? Math.max(0, Math.floor(this.app.game.state?.funds ?? 0) - this.pending.reduce((t, q) => t + (['gift', 'work_give'].includes(q.t) ? q.amount : 0), 0)) : 0; }
+
+  // ---- entering and leaving
+  async create({ name, w, h }) { const op = this.making ||= some(), r = await this.during({ t: 'create' }, () => this.server.call('region/gulf', { method: 'POST', json: { name, w, h, op } })); if (!r.ok) return r; this.making = null; await this.choose(r.data.id); return r; } // the same number until it has worked: asking twice makes one gulf
+  /** Not awaited to the end: following a gulf lasts as long as it is looked at. */
+  async choose(id) { this.open(id); for (let k = 0; k < 100 && this.view?.id !== id && this.link === 'online'; k++) await this.pause(30); }
+  async accept(code) { const r = await this.during({ t: 'accept' }, () => this.server.call('region/gulf/accept', { method: 'POST', json: { code } })); if (!r.ok) return false; this.app.toast({ slot: 'gulf-op', text: `Benvenuto in «${cleanText(r.data.name, 40)}»: scegli un lotto per la tua città.`, tone: 'good' }); await this.choose(r.data.id); this.app.windows.show('gulf', { tab: 'map' }); return true; }
+  /** A city of mine takes a lot. */
+  async join(city, x, y, name = '') { const v = this.view, r = await this.act(v.id, 'join', { city, x, y }); if (!r.ok) return r; this.app.audio.play('fanfare'); this.app.toast({ slot: 'gulf-line', text: `${name || 'La città'} è nel golfo.`, tone: 'good' }); this.pick = { x, y }; this.want = v.id; this.load(); return r; }
+  /** A city still to be founded: the lot waits for it. */
+  joinNew(x, y) { const id = this.view.id; this.doors.found?.(async city => { this.want = id; if (this.view?.id !== id) await this.choose(id); if (this.view?.id === id) await this.join(city, x, y); }); }
+  /** Cities of mine that could take a lot: { ok, list }. */
+  async mine() { const r = await this.server.call('region/cities'); return r.ok ? { ok: true, list: r.data.cities.filter(c => c.role === 'mayor' && !c.scenario && !c.sandbox && !c.over && !c.gulf && !c.quarantine) } : { ok: false, list: [] }; }
+  async leave(city, name) { const id = this.view.id, r = await this.act(id, 'leave', { city }); if (r.ok) { this.app.toast({ slot: 'gulf-line', text: `${name} ha lasciato il golfo. I vicini tornano quelli di prima.`, tone: 'info' }); this.want = id; this.load(); } return r; }
+  async close() { const r = await this.act(this.view.id, 'close', { sure: true }, 'Il golfo è chiuso.'); if (r.ok) { this.want = null; this.load(); } return r; }
+  /** The address to send to somebody. */
+  async invite() { const r = await this.act(this.view.id, 'invite'); return r.ok ? `${new URL('./', this.server.url('./')).href}#golfo=${r.data.code}` : null; }
+  /** The eye goes to our end of the ways with that neighbour. */
+  border(side) { const w = this.app.game?.world; if (!w || !SIDES.includes(side) || !this.doors.look) return false; const p = placeOf(w, ...borderOf(w, side)); if (p) this.doors.look(p.x, p.y); return !!p; }
 }
 export function installGulf(app) { app.gulf = new Gulf(app); defineGulf(app, app.gulf); }

@@ -5,7 +5,7 @@ import { buildCmd, interpolate, pinchDelta, edgePush, dockEnds } from '../src/ui
 import { GROUPS, toolsOf, lockReason, toolFacts, toolDesc, costLabel } from '../src/ui/catalogue.js';
 import { niceTicks, thin } from '../src/ui/charts.js';
 import { cleanText, compact, money, signed } from '../src/ui/dom.js';
-import { parseImport, wrapExport, sanitizeSettings, safeThumb, fileSlug, describe as describeSave, DEFAULTS, cityKey, stale } from '../src/ui/store.js';
+import { parseImport, wrapExport, sanitizeSettings, safeThumb, fileSlug, describe as describeSave, DEFAULTS, cityKey } from '../src/ui/store.js';
 import { netYear, annuity, sum } from '../src/ui/economy.js';
 import { moodOf, composeBar, arrange, SECTION, MODES } from '../src/audio/audio.js';
 import { toolIcon, iconNames } from '../src/ui/icons.js';
@@ -89,7 +89,6 @@ describe('bordi, copie e contratti', () => {
   const box = { l: 0, r: 400, t: 100, b: 800 };
   it('spinge la mappa solo vicino al bordo', () => { expect(edgePush(200, 400, box)).toEqual({ x: 0, y: 0 }); expect(edgePush(2, 400, box).x).toBeGreaterThan(0.9); expect(edgePush(399, 400, box).x).toBeLessThan(-0.9); expect(edgePush(200, 90, box).y).toBe(1); });
   it('due città con lo stesso nome non dividono le copie', () => { expect(cityKey({ cityId: 'a1', name: 'X', seed: 1 })).not.toBe(cityKey({ cityId: 'b2', name: 'X', seed: 1 })); expect(cityKey({ name: 'Età d’oro', seed: 7 })).toMatch(/^[\w-]+$/); });
-  it('scarta solo le copie automatiche più vecchie', () => { const l = [{ id: 'm', auto: false }, ...Array.from({ length: 14 }, (_, i) => ({ id: 'a' + i, auto: true }))]; expect(stale(l)).toEqual(['a12', 'a13']); });
   it('i rifiuti non si comprano', () => { expect(dealName('buy', 'waste')).toBe('Affida i tuoi rifiuti'); expect(dealName('sell', 'waste')).toBe('Accogli i loro rifiuti'); expect(dealName('buy', 'power')).toMatch(/^Compra /); });
   it('i primi cassetti sono quelli del primo giorno', () => expect(GROUPS.slice(0, 5).map(g => g.id)).toEqual(['zone', 'transport', 'power', 'water', 'bulldoze']));
   it('spiega perché i soccorsi non partono', () => { game.disasters = { capacity: () => 0 }; expect(lockReason(TOOLS.dispatch_fire, game)).toMatch(/caserma/); game.disasters = { capacity: () => 2 }; expect(lockReason(TOOLS.dispatch_fire, game)).toBeNull(); });

@@ -1,23 +1,22 @@
 import './ui/styles.css';
 import { h } from './ui/dom.js';
-function fatal(title, text) {
-  document.body.append(h('div', { class: 'fatal', role: 'alert' }, h('h1', null, title), h('p', { class: 'lead' }, text), h('p', null, h('button', { type: 'button', class: 'btn btn-main', onclick: () => location.reload() }, 'Ricarica'))));
-}
+function page(title, text, act, label, role = 'alert') { document.body.append(h('div', { class: 'fatal', role }, h('h1', null, title), h('p', { class: 'lead' }, text), h('p', null, h('button', { type: 'button', class: 'btn btn-main', onclick: act }, label)))); }
+const fatal = (title, text) => page(title, text, () => location.reload(), 'Ricarica');
 function hasWebGL() { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } }
 async function boot() {
-  if (new URLSearchParams(location.search).has('accesso')) { // the tab where the login of the gulf was renewed: the town is open in the other one
-    history.replaceState(null, '', './'); document.body.append(h('div', { class: 'fatal', role: 'status' }, h('h1', null, 'Accesso rinnovato'), h('p', { class: 'lead' }, 'Torna alla scheda della tua città: si ricollega da sola.'), h('p', null, h('button', { type: 'button', class: 'btn btn-main', onclick: () => { window.close(); setTimeout(() => location.reload(), 300); } }, 'Chiudi questa scheda')))); return;
+  if (new URLSearchParams(location.search).has('accesso')) { // the tab where the login was renewed: the city is open in the other one
+    history.replaceState(null, '', './'); page('Accesso rinnovato', 'Torna alla scheda della tua città: si ricollega da sola.', () => { window.close(); setTimeout(() => location.reload(), 300); }, 'Chiudi questa scheda', 'status'); return;
   }
   if (!hasWebGL()) { fatal('Qui la mappa non si può disegnare', 'Il browser non offre WebGL 2. Aggiornalo o attiva l’accelerazione grafica, poi ricarica.'); return; }
-  const { App } = await import('./ui/app.js'), app = window.__app = new App(), q = new URLSearchParams(location.search);
-  import('./ui/remote.js').then(m => m.installRemote(app)).catch(e => console.warn('comando esterno non disponibile', e));
+  const [{ App }, { readHash }] = await Promise.all([import('./ui/app.js'), import('./ui/server.js')]), hash = readHash(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search); // a code is used once and does not stay in the address
+  const app = window.__app = new App(), q = new URLSearchParams(location.search);
   if (['low', 'medium', 'high', 'auto'].includes(q.get('quality'))) { app.settings.quality = q.get('quality'); app.applySettings(false); }
-  if (q.get('autostart') === '1' || q.get('demo') === '1') {
-    await Promise.all([app.engine(), app.windows.load()]);
-    const { seedFrom } = await import('./ui/title.js'), size = ['small', 'medium', 'large'].includes(q.get('size')) ? q.get('size') : 'medium', demo = q.get('demo') === '1';
-    await app.start({ seed: seedFrom(q.get('seed') ?? '42'), size, year: +q.get('year') || (demo ? 2008 : 1949), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', sandbox: demo, terrain: {} }, { tutorial: false, prepare: demo ? (async g => { const { raise } = await import('./ui/demos.js'); await raise(app.loader, g); }) : null });
+  await app.begin(hash);
+  if (app.server.state === 'ready' && (q.get('autostart') === '1' || q.get('demo') === '1')) { // for whoever tries the game out: a city founded at once
+    history.replaceState(null, '', location.pathname); await Promise.all([app.engine(), app.windows.load()]); const demo = q.get('demo') === '1', size = ['small', 'medium', 'large'].includes(q.get('size')) ? q.get('size') : 'medium';
+    await app.found({ seed: q.get('seed') ?? '42', size, year: +q.get('year') || (demo ? 2008 : 1949), difficulty: 'normal', name: 'Poggiomare', mayor: 'Sindaco', ...(demo ? { sandbox: true, demo: true } : {}) }, { tutorial: false });
   }
   document.documentElement.dataset.ready = '1';
 }
-boot().catch(e => { console.error(e); fatal('Il gioco non è partito', 'Qualcosa si è rotto durante l’avvio. Le città salvate sono al sicuro.'); });
-if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(e => console.warn('uso offline non disponibile', e)));
+boot().catch(e => { console.error(e); fatal('Il gioco non è partito', 'Qualcosa si è rotto durante l’avvio. Le città sono al sicuro sul server.'); });
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(e => console.warn('pagina installata non disponibile', e)));

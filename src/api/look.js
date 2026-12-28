@@ -38,7 +38,7 @@ const line = ({ seq, kind, date, text, actor, x, y, cost, id, tone }) => { const
 
 function statusOf({ game, s, w, guard, room }) {
   const f = figures(game), P = s.power, J = journalOf(game), free = { R: 0, C: 0, I: 0 }; for (let i = 0; i < w.zone.length; i++) { const z = w.zone[i]; if (z && z < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE)) free[ZONE_SECTOR[z]]++; }
-  const p = problemsOf(game, { limit: 5, fixes: false }), T = s.transport || {};
+  const p = room.problems?.() || problemsOf(game, { limit: 5, fixes: false }), T = s.transport || {};
   return {
     city: s.name, mayor: s.mayor, date: dateOf(s), size: w.first, land: spanOf(w), growing: !!game.horizon && !game.boundedWhy(), speed: s.speed, difficulty: DIFFICULTY[s.difficulty]?.label || s.difficulty, ...(s.sandbox ? { sandbox: true } : {}), ...(s.editor ? { editor: true } : {}), ...(s.over ? { over: true } : {}), ...(s.commissioner ? { commissioner: true } : {}),
     population: s.population, approval: r0(s.approval), unemployment: r1(s.unemployment), jobs: { commerce: r0(s.jobs.C), industry: r0(s.jobs.I), public: r0(s.jobs.S) },

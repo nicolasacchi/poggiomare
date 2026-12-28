@@ -19,6 +19,8 @@ function offlineList() {
 export default defineConfig({
   base: './',
   build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } } }, chunkSizeWarningLimit: 800 },
+  // npm run dev shows the page as it is being written, with the cities of a server started apart (npm run region)
+  server: { proxy: (at => ({ '/region': { target: at, ws: true, changeOrigin: true, rewriteWsOrigin: true, headers: { origin: at } } }))(process.env.POGGIOMARE_SERVER || 'http://localhost:8080') },
   plugins: [offlineList()],
   test: { testTimeout: 30000, hookTimeout: 60000, include: ["tests/**/*.test.js"] }, // whole towns are simulated: on a busy machine the 5 s default is too short
 });

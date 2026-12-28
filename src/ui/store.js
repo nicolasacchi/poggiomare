@@ -1,12 +1,12 @@
-// Persistence: IndexedDB for cities (in-memory fallback), localStorage for preferences.
+// What stays in the browser: preferences, the point of view of each city, and the cities of before, which are only read (bring.js takes them to the server).
 import { cleanText, num } from './dom.js';
 const DB = 'poggiomare', ST = 'cities';
 export const MAX_IMPORT = 40 * 1024 * 1024;
 export const DEFAULTS = {
-  quality: 'auto', master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.6, muted: false, uiScale: 1, reducedMotion: false, cvd: false, disasters: true,
-  autosave: 6, edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false,
+  quality: 'auto', master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.6, muted: false, uiScale: 1, reducedMotion: false, cvd: false,
+  edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false,
 };
-const RANGES = { master: [0, 1], music: [0, 1], sfx: [0, 1], ambience: [0, 1], uiScale: [0.85, 2], autosave: [0, 24] };
+const RANGES = { master: [0, 1], music: [0, 1], sfx: [0, 1], ambience: [0, 1], uiScale: [0.85, 2] };
 const ENUMS = { quality: ['auto', 'low', 'medium', 'high'], confirmBuild: ['touch', 'dear', 'always', 'never'], dayNight: ['auto', 'day', 'sunset', 'night'] };
 export function sanitizeSettings(raw) {
   const out = { ...DEFAULTS };
@@ -25,44 +25,35 @@ export function loadSettings() {
 }
 export function saveSettings(st) { try { localStorage.setItem('poggiomare.settings', JSON.stringify(st)); } catch { /* storage denied */ } }
 
-const mem = new Map(); let dbp;
+const VIEWS = 'poggiomare.sguardi', KEPT = 40;
+const views = () => { try { const o = JSON.parse(localStorage.getItem(VIEWS)); return Array.isArray(o) ? o.filter(q => Array.isArray(q) && typeof q[0] === 'string' && q[1] && typeof q[1] === 'object') : []; } catch { return []; } };
+/** Where the eye was in a city, in names: { x, y, d, yaw, pitch } or null. */
+export const loadView = id => views().find(q => q[0] === id)?.[1] || null;
+export function saveView(id, v) { if (!id) return; try { localStorage.setItem(VIEWS, JSON.stringify([[id, v], ...views().filter(q => q[0] !== id)].slice(0, KEPT))); } catch { /* storage denied */ } }
+
+let dbp;
+/** The old store, opened only when it is there: a new player gets no empty one. */
 function db() {
   return dbp ||= new Promise(res => {
     try {
-      const r = indexedDB.open(DB, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: 'id' });
-      r.onsuccess = () => { const d = r.result; d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch { /* gone */ } }; res(d); }; r.onerror = () => res(null); r.onblocked = () => res(null);
+      const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => { r.transaction.abort(); };
+      r.onsuccess = () => { const d = r.result; d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch { /* gone */ } }; res(d.objectStoreNames.contains(ST) ? d : null); }; r.onerror = e => { e.preventDefault?.(); res(null); }; r.onblocked = () => res(null);
     } catch { res(null); }
   });
 }
-async function tx(mode, fn, again = true) {
-  const d = await db(); if (!d) return null;
-  let t; try { t = d.transaction(ST, mode); } catch (e) { if (!again) throw e; dbp = null; return tx(mode, fn, false); } // phones drop the connection of a page left in the background
-  return new Promise((res, rej) => {
-    const r = fn(t.objectStore(ST)); if (mode === 'readwrite') t.commit?.(); // a page being closed has no time left to confirm it
-    t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Memoria piena'));
-  });
+async function read(fn, again = true) {
+  const d = await db(); if (!d) return null; let t; try { t = d.transaction(ST, 'readonly'); } catch (e) { if (!again) throw e; dbp = null; return read(fn, false); } // phones drop the connection of a page left in the background
+  return new Promise((res, rej) => { const r = fn(t.objectStore(ST)); t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Lettura interrotta')); });
 }
-export const isPersistent = async () => !!(await db());
 export function describe(data) {
   const st = data?.state || data || {};
   return { name: cleanText(st.name || 'Città senza nome', 32), mayor: cleanText(st.mayor, 32), year: num(st.year), month: num(st.month), population: num(st.population), funds: num(st.funds), sandbox: !!st.sandbox };
 }
 /** Stable name of a city among its saves. */
 export const cityKey = st => String(st?.cityId || `${st?.seed}-${fileSlug(st?.name)}`).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
-/** Ids of the automatic copies beyond the newest ones (three for each of the last cities). list: newest first. */
-export const stale = (list, keep = 12) => list.filter(r => r.auto).slice(keep).map(r => r.id);
-export async function putSave(id, data, thumb = '', auto = false) {
-  const rec = { id, auto, saved: Date.now(), thumb: safeThumb(thumb), meta: describe(data), data };
-  if (await db()) await tx('readwrite', o => o.put(rec)); else mem.set(id, structuredClone(rec));
-  return rec;
-}
-export async function listSaves() {
-  const all = (await db()) ? await tx('readonly', o => o.getAll()) : [...mem.values()];
-  return (all || []).map(({ data, ...m }) => m).sort((a, b) => b.saved - a.saved);
-}
-export async function getSave(id) { return (await db()) ? tx('readonly', o => o.get(id)) : mem.get(id); }
-export async function deleteSave(id) { return (await db()) ? tx('readwrite', o => o.delete(id)) : mem.delete(id); }
+/** The saves of before, the newest first, without the cities themselves; `key` is the same for all the saves of a city. */
+export async function listSaves() { const out = []; for (const { data, ...m } of (await read(o => o.getAll())) || []) if (data?.state) out.push({ ...m, key: cityKey(data.state) }); return out.sort((a, b) => b.saved - a.saved); }
+export const getSave = id => read(o => o.get(id));
 export const safeThumb = t => (typeof t === 'string' && t.length < 400000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(t) ? t : '');
 
 export const wrapExport = data => JSON.stringify({ format: 'poggiomare-city', version: 1, exported: new Date().toISOString(), city: data });

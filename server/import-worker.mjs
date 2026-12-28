@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { Game } from '../src/core/game.js';
+import { demoCitySteps } from '../src/core/demo.js';
 import { SCENARIOS } from '../src/core/scenarios.js';
 import { REGISTRY, validate } from '../src/api/index.js';
 import { digestOfGame } from '../src/net/city-stream.js';
@@ -23,10 +24,11 @@ function bring(gz) {
   delete city.state.region; // the books of a gulf stay with the gulf
   let game; try { game = Game.load(city); } catch (e) { no(e.name === 'SaveError' ? e.message : 'Il file non è una città che si possa aprire.'); } if (heavy(game)) no('Il file contiene dati che una città non ha.'); return { game, origin };
 }
-function found({ scenario, ...input }) {
+function found({ scenario, demo, ...input }) {
   const { value: o, errors } = validate(REGISTRY.new_game.input(), input); if (errors.length) no(`Dati non validi: ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
   if (scenario !== undefined && !SCENARIOS.some(s => s.id === scenario)) no('Questo scenario non esiste.');
   if (scenario) return { game: Game.create({ scenario, ...(o.name ? { name: o.name } : {}), ...(o.mayor ? { mayor: o.mayor } : {}) }) };
+  if (demo === true) { const game = Game.create({ ...o, settle: false }); for (const _ of demoCitySteps(game)); game.runDays(60); game.setSpeed(0); return { game }; } // a town already built, to look around: two months later people have settled
   const { empty, editor, ...rest } = o, settle = !!rest.era && !empty, game = Game.create({ ...rest, settle: settle && !editor }); if (!editor) return { game };
   game.setEditor(true); return { game, pendingEra: settle ? rest.era : null }; // the small beginning is set on the land once it has been shaped
 }

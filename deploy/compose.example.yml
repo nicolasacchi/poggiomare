@@ -8,13 +8,15 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
-    pids_limit: 64
-    stop_grace_period: 10s
+    mem_limit: 2g
+    pids_limit: 128
+    cpu_shares: 2048 # the cities live here: before the others when the machine is busy, without a ceiling
+    stop_grace_period: 60s # every open city is saved before the end
     environment:
       REGION_AUTH: proxy
       REGION_ORIGIN: https://gioco.example.org
       REGION_PROXY_SECRET: ${REGION_PROXY_SECRET:?manca il segreto}
+      # AGENT_PORT opens the door for programs. It is entered with a key, not with the login: leave it out here, and never route it through the proxy
     volumes: [poggiomare:/data]
     networks: [proxy] # no published port: only the proxy reaches it
     labels:

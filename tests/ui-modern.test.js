@@ -1,4 +1,4 @@
-// The contemporary city in the interface: words, choices, sums of the day and wiring. The drawing itself is played by scripts/ui-modern-shots.mjs.
+// The contemporary city in the interface: words, choices, sums of the day and wiring. The drawing itself is played by scripts/ui_city.mjs.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { cpSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,5 +1,5 @@
 // Who is inside: families, firms, streets, and one person followed for a day. Details come from sim.modern on request and are kept until something changes.
-import { h, fmt, fmt1, btn, clamp, isPhone } from '../dom.js';
+import { h, fmt, fmt1, btn, clamp, isPhone, waiting } from '../dom.js';
 import { icon } from '../icons.js';
 import { bars, SERIES } from '../charts.js';
 import { NET } from '../../core/constants.js';
@@ -16,7 +16,7 @@ export const mixRows = mix => VEHICLE.map(([k, label, c]) => ({ label, value: mi
 
 export function definePeople(app) {
   const W = app.windows, M = () => app.game?.sim?.modern; let memo = { key: '' };
-  const told = (key, make) => { const g = app.game, k = `${key}|${g.state.totalDays}|${g.state.cityId}`; if (memo.key !== k || memo.game !== g) memo = { key: k, game: g, v: make() }; return memo.v; };
+  const told = (key, make) => { const g = app.game; if (g.sim.remote) return make(); const k = `${key}|${g.state.totalDays}|${g.state.cityId}`; if (memo.key !== k || memo.game !== g) memo = { key: k, game: g, v: make() }; return memo.v; };
   const energyChip = e => e?.class && h('li', null, h('small', null, 'Classe energetica'), h('b', null, h('i', { class: 'ps-class', style: { background: GRADE[e.class] } }, e.class), e.heating));
   const families = (d, w, back) => {
     const open = w.fam ||= new Set([0]), more = w.fams || 3;
@@ -64,10 +64,12 @@ export function definePeople(app) {
   W.define('citizen', {
     title: 'Una giornata', icon: 'person', width: 352, live: 'live', help: 'm_people',
     onClose(w) { w.off?.(); if (w.lit) app.applySettings(false); if (!app.tool || app.tool.id === 'query') app.view?.setCursor(null); },
+    whole: w => !w.person || w.person.gone, // nothing to follow yet
     /** Once a second: a quarter of an hour goes by, an hour while asleep. Nothing runs while the card is closed. */
     refresh(w) { const p = w.person; if (!p || p.gone || !w.play) return; const q = w.now, asleep = /^(Dorme|Al lavoro|A lezione)/.test(q?.label || ''), still = !q?.mode && q?.to - q?.from > 90, t = Math.min(w.min + (asleep ? 60 : still ? 30 : STEP), asleep ? Math.max(w.min + STEP, q.to) : 1440); if (t >= 1440) { go(w, 1439); play(w, false); app.say('Giornata finita'); return; } go(w, t); },
     build(b, a, w) {
       const p = w.person = a && M()?.citizen(a.id); w.key = ''; w.clock = null; w.stops = []; w.off ||= app.on('camera', k => { if ((k === 'pan' || k === 'pinch') && !w.free && w.back) { w.free = true; w.back.hidden = false; } }); const back = a?.back && btn([icon('back', 17), a.back === 'today' ? 'Città di oggi' : 'Torna alla casa'], () => { W.close('citizen', false); a.back === 'today' ? W.show('today', { tab: 'gente' }) : app.query(a.back.x, a.back.y); }, 'btn-link', { 'data-k': 'back' });
+      if (!p && app.game.sim.remote && !app.game.sim.knows('person:' + a?.id)) { w.title.textContent = 'Una giornata'; b.append(back, waiting()); return; }
       if (!p || p.gone) { w.title.textContent = 'Ha traslocato'; b.append(back, h('p', { class: 'empty' }, p?.text || 'Non trovo più questa persona.')); return; }
       w.title.textContent = p.name; if (w.id2 !== p.id) { w.id2 = p.id; w.min = p.day.find(q => q.from > 300)?.from ?? 420; w.play = false; w.free = false; }
       w.clock = h('b', { class: 'ct-clock' }); w.doing = h('span'); w.run = h('button', { type: 'button', class: 'btn btn-main ct-run', 'data-k': 'run', onclick: () => play(w, !w.play) }); w.back = h('button', { type: 'button', class: 'btn', hidden: !w.free, 'data-k': 'cam', onclick: () => { w.free = false; w.key = ''; w.back.hidden = true; go(w, w.min); } }, icon('eye', 18), 'Ritrova');

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import { Game, flatGame } from './world-fixtures.js';
 import { NET, UNDER } from '../src/core/constants.js';
 import { SCENARIOS } from '../src/core/scenarios.js';
-import { attachRegion, applyRegionView, takeEntries, detachRegion, snapshotOf, joinError, owedBy, realSide, outletOf, handsAcross, addRegionFx } from '../src/core/region.js';
+import { attachRegion, applyRegionView, takeEntries, detachRegion, snapshotOf, joinError, followRegion, lastRead, realSide, outletOf, handsAcross, addRegionFx } from '../src/core/region.js';
 import { viewFor, entriesOf, cleanSnapshot, applySnap, ledgerBalance, WORKS, workCost } from '../src/net/protocol.js';
 import { SimRng } from '../src/core/sim/util.js';
 import { ANNA, BRUNO, Table, snapOf, all } from './region-fixtures.js';
@@ -20,13 +20,13 @@ function town({ plants = 1, seed = 3 } = {}) {
 /** Anna (west) and Bruno (east) with real games, and a hub that behaves like the server. */
 class Pair extends Table {
   constructor(a = {}, b = {}) {
-    super(); this.a = town(a); this.b = town({ ...b, seed: 4 }); this.do(ANNA, { t: 'create', region: 'pair-1', name: 'Due', w: 2, h: 2 });
+    super(); this.a = town(a); this.b = town({ ...b, seed: 4 }); this.a.state.name = 'Alba'; this.b.state.name = 'Borea'; this.do(ANNA, { t: 'create', region: 'pair-1', name: 'Due', w: 2, h: 2 });
     this.do(ANNA, { t: 'join', x: 0, y: 0, city: { id: 'city-a1', name: 'Alba' } }); this.do(BRUNO, { t: 'join', x: 1, y: 0, city: { id: 'city-b1', name: 'Borea' } });
     attachRegion(this.a, this.viewA, 'city-a1'); attachRegion(this.b, this.viewB, 'city-b1'); this.sync(); this.sync();
   }
   get viewA() { return json(viewFor(this.region, ANNA.id)); }
   get viewB() { return json(viewFor(this.region, BRUNO.id)); }
-  tell(who, city, g) { this.now += 6000; const r = applySnap(this.region, city, json(snapshotOf(g)), who, this.now); if (!r.ok) throw new Error(r.error); this.put(r); }
+  tell(who, city, g) { this.now += 6000; const r = applySnap(this.region, city, json(snapshotOf(g)), this.now); if (!r.ok) throw new Error(r.error); this.put(r); }
   see() { applyRegionView(this.a, this.viewA); applyRegionView(this.b, this.viewB); this.a.refreshUtilities(); this.b.refreshUtilities(); }
   sync() { this.tell(ANNA, 'city-a1', this.a); this.tell(BRUNO, 'city-b1', this.b); this.see(); }
   sign(op) { this.do(ANNA, { t: 'offer', from: 'city-a1', to: 'city-b1', kind: 'power', dir: 'sell', amount: 40, price: 160, months: 12, ...op }); const id = this.region.contracts.at(-1).id; this.do(BRUNO, { t: 'accept', contract: id }); this.see(); return id; }
@@ -90,7 +90,7 @@ describe('contratti fra città vere', () => {
 describe('il denaro arriva una volta sola', () => {
   let p, early; beforeEach(() => { p = new Pair(); early = save(p.b); });
   const lines = () => entriesOf(p.viewB, 'city-b1');
-  it('parte da una cassa e arriva nell\'altra', () => { const [a, b] = [p.a.state.funds, p.b.state.funds]; p.gift(1200); expect(owedBy(p.b, lines())).toBe(1200); p.see(); expect(p.a.state.funds).toBe(a - 1200); expect(p.b.state.funds).toBe(b + 1200); expect(owedBy(p.b, lines())).toBe(0); });
+  it('parte da una cassa e arriva nell\'altra', () => { const [a, b] = [p.a.state.funds, p.b.state.funds]; p.gift(1200); p.see(); expect(p.a.state.funds).toBe(a - 1200); expect(p.b.state.funds).toBe(b + 1200); expect(lastRead(p.b)).toEqual({ 'pair-1': 1 }); });
   it('ripetuta, in disordine o a pezzi, la consegna vale uno', () => { const f = p.b.state.funds; for (const k of [10, 20, 30]) p.gift(k); const [x, y, z] = lines(); expect(takeEntries(p.b, [y])).toEqual([y.id]); expect(p.b.state.funds).toBe(f + 30); takeEntries(p.b, [z, x, z]); takeEntries(p.b, [x, y, z]); expect(p.b.state.funds).toBe(f + 60); });
   it('due finestre della stessa città contano ciascuna una volta', () => { const twin = Game.load(early), f = twin.state.funds; p.gift(700); p.see(); applyRegionView(twin, p.viewB); applyRegionView(twin, p.viewB); expect(twin.state.funds).toBe(f + 700); expect(p.b.state.funds).toBe(f + 700); });
   it('un salvataggio vecchio ritrova quello che non aveva', () => { const f = early.state.funds; p.gift(700); p.see(); p.gift(300, 'city-b1'); p.see(); const back = Game.load(early); expect(back.state.funds).toBe(f); expect(applyRegionView(back, p.viewB).ids).toHaveLength(2); expect(back.state.funds).toBe(f + 400); const again = Game.load(save(back)); applyRegionView(again, p.viewB); expect(again.state.funds).toBe(f + 400); });
@@ -98,7 +98,10 @@ describe('il denaro arriva una volta sola', () => {
   it('anche quando il salvataggio è di prima dell\'ingresso', () => { const g = town({ seed: 4 }), f = g.state.funds; p.gift(900); attachRegion(g, p.viewB, 'city-b1'); expect(g.state.funds).toBe(f + 900); });
   it('uscire e rientrare non la fa pagare due volte', () => { p.gift(500); p.see(); const f = p.b.state.funds; p.do(BRUNO, { t: 'leave', city: 'city-b1' }); p.see(); p.do(BRUNO, { t: 'join', x: 1, y: 1, city: { id: 'city-b1', name: 'Borea' } }); expect(attachRegion(p.b, p.viewB, 'city-b1').ok).toBe(true); expect(p.b.state.funds).toBe(f); p.gift(40); p.see(); expect(p.b.state.funds).toBe(f + 40); });
   it('le righe altrui, storte o di un altro golfo non toccano la cassa', () => { const f = p.b.state.funds; p.gift(500); const [e] = lines(); for (const q of [null, 7, {}, { ...e, city: 'city-a1' }, { ...e, book: 'other-9:city-b1:1' }, { ...e, amount: NaN }, { ...e, sum: 1.5 }]) expect(takeEntries(p.b, [q])).toEqual([]); expect(takeEntries(p.b, 'no')).toEqual([]); expect(p.b.state.funds).toBe(f); });
-  it('le città di un altro sindaco non si muovono', () => { const g = Game.load(early), before = JSON.stringify(save(g)); expect(applyRegionView(g, p.viewA).error).toBe('not_yours'); expect(JSON.stringify(save(g))).toBe(before); });
+  it('uscita mentre il salvataggio non lo sapeva: al ritorno salda, e i vicini sono quelli di prima', () => {
+    const f = early.state.funds; p.gift(700); p.do(BRUNO, { t: 'leave', city: 'city-b1' }); const pasts = [{ id: 'pair-1', entries: entriesOf(p.region, 'city-b1') }], g = Game.load(early); expect(followRegion(g, 'city-b1', null, pasts)).toBe(true); expect(g.state.funds).toBe(f + 700); expect(realSide(g.state, 3)).toBe(null); expect(followRegion(g, 'city-b1', null, pasts)).toBe(false); expect(g.state.funds).toBe(f + 700);
+  });
+  it('un salvataggio di prima dell\'ingresso salda anche il golfo già lasciato', () => { const g = town({ seed: 4 }), f = g.state.funds; p.gift(900); p.do(BRUNO, { t: 'leave', city: 'city-b1' }); followRegion(g, 'city-b1', null, [{ id: 'pair-1', entries: entriesOf(p.region, 'city-b1') }]); expect(g.state.funds).toBe(f + 900); expect(g.state.region.gone).toBe(true); });
   it('una serie a caso di doni, quote, finestre e caricamenti torna sempre al fiorino', () => {
     const rng = new SimRng(5), start = p.a.state.funds + p.b.state.funds, saves = [early]; p.do(ANNA, { t: 'work_start', from: 'city-a1', kind: 'vena' }); const work = p.region.works[0].id;
     for (let k = 0; k < 160; k++) {

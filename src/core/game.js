@@ -125,7 +125,7 @@ export class Game {
     }
     entry.cost = this.charge(p.cost);
     this.undoStack.push(entry);
-    if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
+    if (this.undoStack.length > (this.undoMost || UNDO_LIMIT)) this.undoStack.shift(); // undoMost: with several people at the table the server keeps twenty steps for each
     this.emit('command', { tool: cmd.tool, cost: p.cost });
     const r = { ok: true, cost: p.cost, changed, error: null };
     if (p.warning) r.warning = p.warning;

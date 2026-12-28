@@ -6,7 +6,7 @@ import { open, rm, readFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, renameSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { writeWhole, SAFE_ID, StoreError } from './store.mjs';
+import { writeWhole, SAFE_ID, StoreError } from './disk.mjs';
 
 export const META = 'poggiomare-citta', META_VERSION = 1, AUTO = 3, DAILY = 7, NAMED = 10;
 const DAY = 864e5, FILE = /^v-(\d{1,9})\.json\.gz$/, dayOf = t => Math.floor(t / DAY);

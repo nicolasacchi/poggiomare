@@ -112,7 +112,8 @@ export class Input {
     const was = this.turn ?? shown; this.turn = !was; const c = this.pending?.cmd; if (c) { const [w, h] = c.turn ? [d.h, d.w] : [d.w, d.h], x = c.x0 + ((w - 1) >> 1), y = c.y0 + ((h - 1) >> 1); this.setPending(buildCmd(this.tool, { x, y }, { x, y }, { turn: this.turn })); } this.done = null; this.dirtyHover = true; if (this.kc) this.show(buildCmd(this.tool, this.kc, this.kc, { turn: this.turn })); return true;
   }
   setPending(cmd) { this.pending = cmd ? { cmd } : null; this.want = undefined; this.show(cmd); this.app.palette?.confirm(this.pending); }
-  async confirmPending() { const c = this.pending?.cmd; if (!c) return; if (await this.app.commit(c)) this.setPending(null); else if (this.pending?.cmd === c && this.tool) this.setPending(c); }
+  /** The yes is said once: the ghost gives way to the tiles that are arriving, and comes back when the server says no and nothing else is in hand. */
+  async confirmPending() { const c = this.pending?.cmd, t = this.tool, g = this.app.game; if (!c) return; if (this.pending.result && !this.pending.result.ok) return void await this.app.commit(c); this.setPending(null); if (!(await this.app.commit(c)) && !this.pending && !this.g && this.tool === t && t && this.app.game === g && g.link === 'online') this.setPending(c); }
   /** Evaluate a command and draw its footprint. */
   show(cmd) {
     if (!this.view) return; if (!cmd || !this.tool) { this.view.setCursor(null); this.app.palette?.tag(null); this.last = null; return; }
@@ -145,11 +146,11 @@ export class Input {
     if (app.shortcut(e)) e.preventDefault();
   }
   moveKeyCursor(e) {
-    const n = this.app.game.world.size, c = this.kc || { ...(this.view.pick(innerWidth / 2, innerHeight / 2) || { x: n >> 1, y: n >> 1 }), a: null }; const st = e.shiftKey ? 5 : 1;
-    if (this.kc) { c.x = clamp(c.x + ({ ArrowLeft: -st, ArrowRight: st }[e.key] || 0), 0, n - 1); c.y = clamp(c.y + ({ ArrowUp: -st, ArrowDown: st }[e.key] || 0), 0, n - 1); }
+    const w = this.app.game.world, c = this.kc || { ...(this.view.pick(innerWidth / 2, innerHeight / 2) || { x: w.x0 + (w.w >> 1), y: w.y0 + (w.h >> 1) }), a: null }; const st = e.shiftKey ? 5 : 1;
+    if (this.kc) { c.x = clamp(c.x + ({ ArrowLeft: -st, ArrowRight: st }[e.key] || 0), w.x0, w.x1 - 1); c.y = clamp(c.y + ({ ArrowUp: -st, ArrowDown: st }[e.key] || 0), w.y0, w.y1 - 1); }
     c.screen = { x: innerWidth / 2, y: innerHeight / 2 }; this.kc = c; this.view.focus(c.x + 0.5, c.y + 0.5, { animate: !this.app.settings.reducedMotion });
     if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, c.a || c, c, { radius: this.radius, turn: this.turn })); else this.view.setCursor({ tiles: [{ x: c.x, y: c.y, ok: true }], ok: true, tool: 'query' });
-    this.app.say(`Colonna ${c.x}, riga ${c.y}${this.last?.cost ? ', ' + this.last.cost + ' fiorini' : ''}${this.last?.error ? ', ' + this.last.error : ''}`);
+    const nm = w.toName(c.x, c.y); this.app.say(`Colonna ${nm.x}, riga ${nm.y}${this.last?.cost ? ', ' + this.last.cost + ' fiorini' : ''}${this.last?.error ? ', ' + this.last.error : ''}`);
   }
   enter() {
     if (this.pending) return this.confirmPending(); const c = this.kc; if (!c) return; if (!this.tool || NAVIGATE.has(this.tool.id)) return this.app.query(c.x, c.y);

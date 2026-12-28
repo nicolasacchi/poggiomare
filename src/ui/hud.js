@@ -1,9 +1,9 @@
 // Top cartouche, vital signs, minimap, map instruments, legend, toasts.
-import { h, s, clear, fmt, money, signed, compact, clamp, isPhone } from './dom.js';
+import { h, s, clear, fmt, money, signed, compact, isPhone } from './dom.js';
 import { washed, icon, weatherIcon } from './icons.js';
 import { MONTH_NAMES } from '../core/constants.js';
 import { OVERLAYS } from '../core/catalog.js';
-import { paintMap, MAP_META } from './mapdraw.js';
+import { paintMap, tileToMap, mapToTile, MAP_META } from './mapdraw.js';
 import { legendStops } from '../render/overlay.js';
 import { running } from './economy.js';
 const SPEEDS = [['pause', 'Pausa'], ['slow', 'Lenta'], ['play', 'Normale'], ['fast', 'Veloce']];
@@ -20,9 +20,10 @@ export class Hud {
     this.ticks = Array.from({ length: 30 }, () => h('i')); this.frameEl = h('div', { id: 'frame', 'aria-hidden': 'true' }, this.ticks);
     this.name = h('b'); this.date = h('span'); this.sky = h('span', { class: 'sky' }); // on phones the weather sits next to the date
      this.speedBtns = SPEEDS.map(([ic, l], i) => ib(ic, l, () => app.setSpeed(i), { 'aria-pressed': 'false' }));
-    this.bPlay = ib('pause', 'Ferma il tempo', () => app.setSpeed(app.game.state.speed ? 0 : app.lastSpeed || 1), { class: 'ib play' }); this.bRate = ib('slow', 'Cambia velocità', () => { const s = app.game.state.speed; app.setSpeed(s ? s % 3 + 1 : app.lastSpeed || 1); }, { class: 'ib rate' });
+    this.bPlay = ib('pause', 'Ferma il tempo', () => app.setSpeed(this.now() ? 0 : app.lastSpeed || 1), { class: 'ib play' }); this.bRate = ib('slow', 'Cambia velocità', () => { const s = this.now(); app.setSpeed(s ? s % 3 + 1 : app.lastSpeed || 1); }, { class: 'ib rate' });
     this.menu = ib('menu', 'Registri e menu', () => app.windows.toggle('menu'), { id: 'menuBtn' }); this.menuDot = h('span', { class: 'dot', hidden: true }); this.menu.append(this.menuDot);
-    this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, h('span', { class: 'when' }, this.date, this.sky)), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns.map(b => (b.classList.add('full'), b)), this.bPlay, this.bRate), this.menu);
+    this.slot = h('div', { id: 'company' }); // it belongs to the people of the city: council, who is here
+    this.city = h('header', { id: 'city', class: 'hud' }, h('button', { type: 'button', class: 'city-name', title: 'Statistiche della città', onclick: () => app.windows.toggle('stats') }, this.name, h('span', { class: 'when' }, this.date, this.sky)), h('div', { class: 'speed', role: 'group', 'aria-label': 'Velocità' }, this.speedBtns.map(b => (b.classList.add('full'), b)), this.bPlay, this.bRate), this.slot, this.menu);
     const vit = (cls, label, win) => { const b = h('b'), em = h('em'), el = h('button', { type: 'button', class: 'vit ' + cls, onclick: () => app.windows.toggle(win) }, h('small', null, label), b, em); el.b = b; el.em = em; return el; };
     this.funds = vit('v-fund', 'Cassa', 'budget'); this.pop = vit('v-pop', 'Abitanti', 'population'); this.appr = vit('v-app', 'Consenso', 'approval'); this.wx = vit('v-wx', 'Meteo', 'stats'); this.pop.em.remove(); this.appr.em.remove(); this.wx.em.remove();
     this.bars = ['house', 'shop', 'works'].map((k, i) => h('div', null, washed(icon(k, 19), 1 + 2 * i), h('span', { class: 'pull' }, h('i'), h('i'), h('i')))); // who would like to come: arrows up, arrows down, or a flat line
@@ -35,12 +36,16 @@ export class Hud {
     this.bindMini(this.canvas);
     this.bUndo = ib('undo', 'Annulla l’ultima costruzione', () => app.undo()); this.bUnder = ib('under', 'Vista sotterranea (U)', () => app.setUnderground(!app.underground), { 'aria-pressed': 'false' }); this.bPan = ib('hand', 'Un dito muove la mappa', () => app.setPanMode(!app.panMode), { 'aria-pressed': 'false' }); this.bMini = ib('compass', 'Mostra la minimappa', () => { this.mini.classList.toggle('small'); this.bMini.setAttribute('aria-pressed', !this.mini.classList.contains('small')); this.paint(); }, { 'aria-pressed': 'false' });
     this.side = h('div', { id: 'side', role: 'group', 'aria-label': 'Strumenti di vista' }, this.bPan, this.bUndo, this.bUnder, this.bMini);
-    this.pinBox = h('div', { id: 'pins' });
+    this.pinBox = h('div', { id: 'pins' }); this.extra = new Map();
     this.waiting = []; this.legend = h('aside', { class: 'legend', hidden: true, 'aria-label': 'Legenda' }); this.toasts = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); this.live = h('div', { class: 'sr', 'aria-live': 'assertive' });
     ui.append(this.frameEl, this.city, this.vitals, this.desk, this.mini, this.side, this.pinBox, this.legend, this.toasts, this.live); this.layout(); addEventListener('resize', () => this.layout());
     app.on('window', ({ id, open }) => { if (open) { const slot = { honours: 'honour', works: 'work', offers: 'offer' }[id]; if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); } this.deskBtns[id]?.setAttribute('aria-expanded', open); this.dodge(); });
   }
   layout() { const ph = isPhone(); this.bMini.hidden = !ph; if (ph !== this.ph) { this.mini.classList.toggle('small', ph); this.bMini.setAttribute('aria-pressed', 'false'); this.ph = ph; } this.tools(); this.dodge(); }
+  /** The speed on the buttons: the one just asked for, until the server has answered. */
+  now() { const v = this.app.speed; if (this.asked && (this.asked.v === v || performance.now() > this.asked.until)) this.asked = null; return this.asked ? this.asked.v : v; }
+  /** A reminder under the bar that somebody else keeps: f(game) gives { text, icon, act, bad?, title?, button? } or null, and is asked at every turn. addPin(id, null) takes it away. */
+  addPin(id, f) { if (f) this.extra.set(id, f); else this.extra.delete(id); this.pinKey = null; }
   /** Buttons that would do nothing are not shown on a phone, where every one of them hides some city. */
   tools() {
     const ph = this.ph, app = this.app, can = !!app.game?.canUndo?.(); this.bPan.hidden = !(matchMedia('(any-pointer: coarse)').matches || ph) || ph && (!app.tool || app.tool.id === 'query'); this.bUndo.hidden = ph && !can; this.bUndo.disabled = !can;
@@ -50,8 +55,8 @@ export class Hud {
   update() {
     const game = this.app.game; if (!game) return; const st = game.state, T = (el, v) => { if (el.textContent !== v) el.textContent = v; }, A = (el, k, v) => { v = String(v); if (el.getAttribute(k) !== v) el.setAttribute(k, v); }, C = (el, k, v) => { if (el.classList.contains(k) !== v) el.classList.toggle(k, v); };
     if (this.day !== st.day) { this.day = st.day; this.ticks.forEach((t, i) => C(t, 'on', i < st.day)); this.tools(); } T(this.name, st.name); C(this.name, 'long', st.name.length > 18); T(this.date, `${st.day} ${(this.ph ? MONTH_NAMES[st.month].slice(0, 3) : MONTH_NAMES[st.month]).toLowerCase()} ${st.year}`);
-    if (this.spd !== st.speed || this.rate !== (st.speed || this.app.lastSpeed || 1)) {
-      this.spd = st.speed; const k = this.rate = st.speed || this.app.lastSpeed || 1; this.speedBtns.forEach((b, i) => A(b, 'aria-pressed', st.speed === i)); this.bPlay.replaceChildren(icon(st.speed ? 'pause' : 'slow')); A(this.bPlay, 'aria-label', st.speed ? 'Ferma il tempo' : 'Avvia il tempo'); C(this.bPlay, 'stopped', !st.speed); C(this.city, 'stopped', !st.speed);
+    const sp = this.now(); if (this.spd !== sp || this.rate !== (sp || this.app.lastSpeed || 1)) {
+      this.spd = sp; const k = this.rate = sp || this.app.lastSpeed || 1; this.speedBtns.forEach((b, i) => A(b, 'aria-pressed', sp === i)); this.bPlay.replaceChildren(icon(sp ? 'pause' : 'slow')); A(this.bPlay, 'aria-label', sp ? 'Ferma il tempo' : 'Avvia il tempo'); C(this.bPlay, 'stopped', !sp); C(this.city, 'stopped', !sp);
       this.bRate.replaceChildren(h('span', { class: 'gear', 'aria-hidden': 'true' }, [1, 2, 3].map(i => h('i', { class: i <= k ? 'on' : '' })))); A(this.bRate, 'aria-label', `Velocità ${SPEEDS[k][1].toLowerCase()}, tocca per cambiare`);
     }
     const net = running(st.budget?.current); T(this.funds.b, st.sandbox ? 'ƒ ∞' : Math.abs(st.funds) > 999999 ? 'ƒ ' + compact(st.funds) : money(st.funds)); C(this.funds.b, 'neg', st.funds < 0); T(this.funds.em, `${net >= 0 ? '▲' : '▼'} ${Math.abs(net) > 99999 ? 'ƒ ' + compact(Math.abs(net)) : signed(net)}`); C(this.funds.em, 'neg', net < 0); A(this.funds, 'title', 'Gestione dell’anno, senza le costruzioni: ' + signed(net));
@@ -67,8 +72,10 @@ export class Hud {
   pick(st) { let k = 0; if (st.population) for (const b of this.app.game.world.buildings.values()) if (b.site === 'scelta') k++; return k; }
   /** Standing reminders under the top bar: what is burning, how far the goals are. */
   pins() {
-    const g = this.app.game, st = g?.state; if (!st) return; const praise = st.honours?.proposals.length || 0, ill = this.trouble?.(g) || '', pick = this.pick(st), D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, far = this.app.gulf?.pin(), key = [D.map(d => d.type).join(), goals?.join(), praise, pick, ill, far?.text].join('|'); if (key === this.pinKey) return; this.pinKey = key;
+    const g = this.app.game, st = g?.state; if (!st) return; const praise = st.honours?.proposals.length || 0, ill = this.trouble?.(g) || '', pick = this.pick(st), D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, far = this.app.gulf?.pin?.(), stop = this.app.status?.pause(), more = [...this.extra.values()].map(f => f(g)).filter(Boolean), key = [D.map(d => d.type).join(), goals?.join(), praise, pick, ill, far?.text, stop?.text, ...more.map(q => q.text)].join('|'); if (key === this.pinKey) return; this.pinKey = key;
     clear(this.pinBox).append(D.length > 0 && h('div', { class: 'pin pin-bad' }, h('button', { type: 'button', onclick: () => { const l = st.disasters.filter(d => Number.isFinite(d.x)); if (l.length) { const d = l[(this.nextD = ((this.nextD ?? -1) + 1) % l.length)]; this.app.jump(d.x, d.y); } } }, icon('siren', 20), D.length > 1 ? `${D.length} emergenze` : this.app.disasterName(D[0])), h('button', { type: 'button', class: 'pin-do', onclick: () => this.app.rescue() }, 'Soccorsi')),
+      stop && h('div', { class: 'pin pin-stop' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('clock') }, icon('hourcity', 20), stop.text), stop.act && h('button', { type: 'button', class: 'pin-do', onclick: stop.act[1] }, stop.act[0])),
+      more.map(q => h('div', { class: 'pin' + (q.bad ? ' pin-ill' : '') }, h('button', { type: 'button', title: q.title, onclick: q.act }, icon(q.icon || 'flag', 20), q.text), q.button && h('button', { type: 'button', class: 'pin-do', onclick: q.button[1] }, q.button[0]))),
       goals && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('scenario') }, icon('flag', 20), `Obiettivi ${goals[0]}/${goals[1]}`)),
       ill && h('div', { class: 'pin pin-ill' }, h('button', { type: 'button', title: 'Che cosa blocca la città', onclick: () => this.app.windows.show('help', { tab: 'why' }) }, icon('lens', 20), ill)),
       praise > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('honours') }, icon('laurel', 20), praise > 1 ? `${praise} opere da scegliere` : 'Un’opera da scegliere')), pick > 0 && h('div', { class: 'pin' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('works') }, icon('terraces', 20), 'Il cantiere aspetta te')), far && h('div', { class: 'pin' + (far.bad ? ' pin-ill' : '') }, h('button', { type: 'button', onclick: far.act }, icon('gulf', 20), far.text)));
@@ -82,19 +89,21 @@ export class Hud {
     const left = px(wide ? (place.l + 10) / k : (innerWidth / k) - 98 - w); put(this.pinBox, under && wide ? { left, top: px(top), 'max-width': px(w), 'flex-flow': 'row wrap' } : {});
     put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(top + (under ? this.pinBox.offsetHeight + 8 : 4)) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
   }
-  paint() {
-    const { game, view } = this.app; if (!game || this.mini.classList.contains('small') || this.mini.hidden) return; const key = this.app.overlay + this.app.settings.cvd, now = performance.now();
+  /** now: the land itself has changed. */
+  paint(now = false) {
+    if (now && this.base) this.base.at = -Infinity;
+    const { game, view } = this.app; if (!game || this.mini.classList.contains('small') || this.mini.hidden) return; const key = this.app.overlay + this.app.settings.cvd, at = performance.now();
     // the terrain layer is costly: repaint it every 2.4 s, move the view frame over it in between
-    if (this.base?.key !== key || this.base.world !== game.world || now - this.base.at > 2400) { this.base ||= { cv: h('canvas', { width: 256, height: 256 }) }; Object.assign(this.base, { key, at: now, world: game.world }); paintMap(this.base.cv, game.world, { mode: this.app.overlay }); }
-    this.canvas.getContext('2d').drawImage(this.base.cv, 0, 0);
-    this.quad(this.canvas, view, game.world.size);
+    if (this.base?.key !== key || this.base.world !== game.world || at - this.base.at > 2400) { this.base ||= { cv: h('canvas', { width: 256, height: 256 }) }; Object.assign(this.base, { key, at, world: game.world }); paintMap(this.base.cv, game.world, { mode: this.app.overlay }); }
+    const c = this.canvas.getContext('2d'); c.clearRect(0, 0, 256, 256); c.drawImage(this.base.cv, 0, 0);
+    this.quad(this.canvas, view);
   }
-  quad(canvas, view, n) {
-    const q = view?.getViewQuad?.(), c = canvas.getContext('2d'), k = canvas.width / n; if (!q || q.length < 4 || q.some(p => !p || !Number.isFinite(p.x))) return; c.beginPath(); q.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p.x * k, p.y * k)); c.closePath(); c.lineWidth = 5; c.strokeStyle = '#fbf5e6'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = '#b4472a'; c.stroke();
-    for (const d of this.app.game.state.disasters || []) if (Number.isFinite(d.x)) { c.beginPath(); c.arc(d.x * k, d.y * k, 7, 0, 7); c.fillStyle = '#d6341ecc'; c.fill(); c.strokeStyle = '#fff'; c.stroke(); }
+  quad(canvas, view) {
+    const w = this.app.game.world, q = view?.getViewQuad?.()?.map(p => { const m = p && tileToMap(w, p.x, p.y); return m && { x: m.u * canvas.width, y: m.v * canvas.width }; }), c = canvas.getContext('2d'); if (!q || q.length < 4 || q.some(p => !p || !Number.isFinite(p.x))) return; c.beginPath(); q.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p.x, p.y)); c.closePath(); c.lineWidth = 5; c.strokeStyle = '#fbf5e6'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = '#b4472a'; c.stroke();
+    for (const d of this.app.game.state.disasters || []) if (Number.isFinite(d.x)) { const m = tileToMap(w, d.x, d.y); c.beginPath(); c.arc(m.u * canvas.width, m.v * canvas.width, 7, 0, 7); c.fillStyle = '#d6341ecc'; c.fill(); c.strokeStyle = '#fff'; c.stroke(); }
   }
   bindMini(cv) {
-    const go = e => { const r = cv.getBoundingClientRect(), n = this.app.game.world.size; this.app.view.focus(clamp((e.clientX - r.left) / r.width * n, 0, n), clamp((e.clientY - r.top) / r.height * n, 0, n), { animate: false }); this.app.emit('camera', 'pan'); };
+    const go = e => { const r = cv.getBoundingClientRect(), t = mapToTile(this.app.game.world, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); this.app.view.focus(t.x, t.y, { animate: false }); this.app.emit('camera', 'pan'); };
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); go(e); }); cv.addEventListener('pointermove', e => { if (cv.hasPointerCapture(e.pointerId)) go(e); });
     cv.addEventListener('keydown', e => { const d = { ArrowLeft: [90, 0], ArrowRight: [-90, 0], ArrowUp: [0, 90], ArrowDown: [0, -90] }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); this.app.view.pan(...d); } });
   }

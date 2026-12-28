@@ -1,5 +1,5 @@
 // «Città di oggi»: electricity hour by hour, streets, network, homes, climate and people. Every figure says what causes it and offers what can be done now.
-import { h, fmt, fmt1, money, signed, btn, segmented, isPhone } from '../dom.js';
+import { h, fmt, fmt1, money, signed, btn, segmented, isPhone, waiting } from '../dom.js';
 import { icon } from '../icons.js';
 import { bars, lineChart, SERIES } from '../charts.js';
 import { tabset, statBox } from '../panels/money.js';
@@ -18,10 +18,10 @@ export const once = { has: k => !!seen()[k], add(k) { try { localStorage.setItem
 
 export function defineToday(app) {
   const W = app.windows, G = () => app.game, view = { tab: 'corrente', bad: false, table: false, keep: {} };
-  const doIt = (d, w) => {
+  const doIt = async (d, w) => {
     if (d.kind === 'build') return app.go({ tool: d.tool });
-    const r = G().setOrdinance(d.law, true); if (r === false || r?.ok === false) { app.audio.play('error'); app.toast({ text: r?.error || 'Ordinanza non applicabile ora.', tone: 'warn' }); return; }
-    app.audio.play('paper'); app.hud.update(); W.render(w); app.toast({ slot: 'oggi', text: `In vigore: ${d.name}. ${d.hint}`, tone: 'good', ms: 9000, action: 'Revoca', onAction: () => { G().setOrdinance(d.law, false); app.hud.update(); const o = W.open.get('today'); if (o) W.render(o); } });
+    const r = await app.act('set_ordinance', { id: d.law, active: true }, { cue: 'paper' }); if (!r.ok || r.pending) return;
+    if (W.open.get('today') === w) W.render(w); app.toast({ slot: 'oggi', text: `In vigore: ${d.name}. ${d.hint}`, tone: 'good', ms: 9000, action: 'Revoca', onAction: async () => { await app.act('set_ordinance', { id: d.law, active: false }); const o = W.open.get('today'); if (o) W.render(o); } });
   };
   const deedButton = (d, w) => h('button', { type: 'button', class: 'td-do', 'data-k': d.key, onclick: () => doIt(d, w) }, icon(d.kind === 'law' ? LAW_ICON[d.law] || 'scroll' : BUILDING_ICON[d.tool.slice(2)] || 'pick', 26), h('span', null, h('b', null, `${d.kind === 'law' ? 'Approva' : TOOLS[d.tool].building ? 'Costruisci' : 'Usa'}: ${d.name}`), h('small', null, d.kind === 'law' ? (d.yearly ? `${signed(d.yearly)} l’anno` : 'Quasi gratis') : money(d.cost) + (d.each ? ' a casella' : ''))));
   const card = (row, w) => {
@@ -60,7 +60,7 @@ export function defineToday(app) {
       b.append(h('h3', { class: 'sec' }, 'Da dove esce il carbonio'), bars(L, { format: v => `${fmt(v)} t`, color: SERIES[1] })); const back = -((P.trees || 0) + (P.capture || 0)); if (back > 0) b.append(h('p', { class: 'td-back' }, icon('leaf', 18), `Alberi${P.capture ? ' e setaccio' : ''} ne riprendono ${fmt(back)} t l’anno.`));
     },
     gente(b) {
-      const l = G().sim.modern.detail.sample(8); if (!l.length) { b.append(h('p', { class: 'empty' }, 'Non c’è ancora nessuno. Le prime famiglie arrivano quando le case hanno strada e corrente.')); return; }
+      const l = G().sim.modern.detail.sample(8); if (!l) return void b.append(waiting()); if (!l.length) { b.append(h('p', { class: 'empty' }, 'Non c’è ancora nessuno. Le prime famiglie arrivano quando le case hanno strada e corrente.')); return; }
       b.append(h('ul', { class: 'td-people' }, l.map(p => h('li', null, h('button', { type: 'button', 'data-k': 'p-' + p.id, onclick: () => { if (!isPhone()) W.close('today', false); W.show('citizen', { id: p.id, back: 'today' }); } }, icon('person', 26), h('span', null, h('b', null, p.name), h('small', null, `${p.age} anni, ${p.job}`)), h('span', { class: 'td-go' }, 'Segui')))))); b.append(h('p', { class: 'q-note' }, 'Per una famiglia precisa tocca la sua casa sulla mappa e scegli «Chi ci abita». Domani in questo elenco ci saranno altre persone.'));
     },
   };
@@ -73,7 +73,7 @@ export function defineToday(app) {
       const page = h('div', { role: 'tabpanel', 'aria-label': t.name, class: 'td-page' }), P = { append: (...k) => page.append(...k.flat(9).filter(q => q != null && q !== false)) }; b.append(page);
       if (!once.has('t-' + t.id)) P.append(h('div', { class: 'td-hint' }, icon('hourcity', 24), h('p', null, t.intro), btn('Ho capito', () => { once.add('t-' + t.id); W.render(w); }, 'btn-link', { 'data-k': 'ok' })));
       if (!m) { P.append(h('p', { class: 'empty' }, 'Le misure arrivano alla fine del primo mese.')); return; }
-      PART[t.id](P, w); const rows = t.group ? m.report().filter(r => r.group === t.group) : []; if (rows.length) P.append(h('div', { class: 'td-cards' }, rows.map(r => card(r, w))));
+      PART[t.id](P, w); const all = t.group && m.report(), rows = all ? all.filter(r => r.group === t.group) : []; if (t.group && !all) return void P.append(waiting()); if (rows.length) P.append(h('div', { class: 'td-cards' }, rows.map(r => card(r, w))));
       if (t.group && !rows.length && !page.querySelector('.stats,.bars')) P.append(h('p', { class: 'lead' }, `Nel ${st.year} qui c’è ancora poco da misurare. Intanto puoi prepararti.`));
       if (t.group) P.append(effects(t.id), AFTER[t.id]?.(), future(t.id, !rows.length), h('p', { class: 'q-note td-end' }, `Misure di ${MONTH_NAMES[st.month].toLowerCase()} ${st.year}. Si rifanno alla fine di ogni mese.`));
     },

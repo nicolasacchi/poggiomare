@@ -56,6 +56,9 @@ export function cleanText(v, max = 40) {
   return String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+/** What a register shows while the server has not answered yet. */
+export const waiting = (t = 'Un momento…') => h('p', { class: 'empty', role: 'status' }, t);
+
 let uid = 0;
 export const nextId = p => `${p}-${++uid}`;
 

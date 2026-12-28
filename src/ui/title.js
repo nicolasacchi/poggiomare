@@ -1,35 +1,63 @@
 // Title screen and new-city window. The background is a real generated territory drawn as a sea chart.
-import { h, s, clear, slider, segmented, toggle, cleanText, money } from './dom.js';
+import { h, s, clear, slider, segmented, toggle, cleanText, money, fmt } from './dom.js';
 import { SIZES, ERAS, DIFFICULTY } from '../core/constants.js';
 import { World } from '../core/world.js';
 import { generateTerrain } from '../core/terrain.js';
 import { paintMap } from './mapdraw.js';
-import { listSaves, getSave } from './store.js';
 import { defineDemos } from './demos.js';
+import { oldCities } from './bring.js';
+import { MONTH_NAMES } from '../core/constants.js';
 const NAMES_A = ['Poggio', 'Cala', 'Monte', 'Borgo', 'Punta', 'Colle', 'Riva', 'Pietra'], NAMES_B = ['maggiore', 'chiara', 'serena', 'dorata', 'alta', 'nuova', 'fiorita', 'solare'];
 export const randomSeed = () => Math.floor(Math.random() * 1e9);
 export const suggestName = seed => { const a = NAMES_A[seed % 8], b = NAMES_B[(seed >> 5) % 8], m = ['Poggio', 'Monte', 'Borgo', 'Colle'].includes(a); return `${a}${m ? b.replace(/(chiar|dorat|alt|nuov|fiorit)a$/, '$1o').replace(/^seren.$/, 'sereno') : b}`.replace('aa', 'a'); };
 export function seedFrom(text) { const t = String(text).trim(); if (/^\d{1,9}$/.test(t)) return +t; let v = 2166136261; for (const c of t) v = Math.imul(v ^ c.codePointAt(0), 16777619); return (v >>> 0) % 1e9; }
+/** Pure: what the window has gathered, in the words of POST region/city. */
+export function foundingOf(o, { name, mayor, editor = false } = {}) {
+  const { coast, ...terrain } = o.terrain; return { name, mayor, seed: String(o.seed), size: o.size, difficulty: o.difficulty, era: o.era, ...(o.settle ? {} : { empty: true }), ...(o.sandbox ? { sandbox: true } : {}), ...(editor ? { editor: true } : {}), terrain: { ...terrain, ...(coast === 'auto' ? {} : { coast }) } };
+}
+/** Pure: my cities, the one to go on with first: the last that was saved, unless it cannot be opened. */
+export const inOrder = cities => [...cities].sort((a, b) => !!a.quarantine - !!b.quarantine || (b.saved || 0) - (a.saved || 0));
+/** Pure: a card in one line. */
+export const cardLine = c => `${MONTH_NAMES[(c.month || 1) - 1]} ${c.year}, ${fmt(c.population)} ${c.population === 1 ? 'abitante' : 'abitanti'}`;
 export class Title {
   constructor(app) {
-    this.app = app; const seed = randomSeed(); this.o = { seed, size: 'medium', era: ERAS[1].id, settle: true, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
+    this.app = app; const seed = randomSeed(); this.old = 0; this.o = { seed, size: 'medium', era: ERAS[1].id, settle: true, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
     this.sea = h('canvas', { class: 'sea', width: 1024, height: 1024, 'aria-hidden': 'true' }); const nav = this.nav = h('nav', { 'aria-label': 'Menu principale' });
-    this.el = h('main', { id: 'title' }, this.sea, h('div', { class: 'grat' }), rose(), h('section', { class: 'cartouche' }, h('h1', null, 'Poggiomare'), h('p', { class: 'sub' }, 'Una città fra le colline e il golfo, da amministrare come si deve.'), nav)); app.ui.append(this.el); this.show();
-    defineDemos(app); app.windows.define('new', { title: 'Nuova città', icon: 'compass', modal: true, sticky: true, width: 860, build: b => this.build(b) });
+    this.el = h('main', { id: 'title' }, this.sea, h('div', { class: 'grat' }), rose(), h('section', { class: 'cartouche' }, h('h1', null, 'Poggiomare'), h('p', { class: 'sub' }, 'Una città fra le colline e il golfo, da amministrare come si deve.'), nav)); app.ui.append(this.el); app.server.subscribe(() => { if (!this.el.hidden) this.menu(); }); this.chart(); this.menu();
+    defineDemos(app); app.windows.define('new', { title: 'Nuova città', icon: 'compass', modal: true, sticky: true, width: 860, build: (b, a) => this.build(b, a) });
   }
-  async show() { this.el.hidden = false; this.chart(); this.menu(null); try { const l = await listSaves(); this.menu(l[0]); } catch { /* list unavailable: the menu works without «Continua» */ } }
+  show() { this.el.hidden = false; this.menu(); this.ask(); }
   hide() { this.el.hidden = true; }
-  menu(last) {
-    const W = this.app.windows, b = (t, f, c = '') => h('button', { type: 'button', class: 'btn ' + c, onclick: f }, t);
-    clear(this.nav).append(...[last && b(`Continua: ${last.meta.name}, ${last.meta.year}`, async () => { try { await this.app.load((await getSave(last.id)).data); } catch (e) { console.warn(e); this.app.toast({ text: 'Questo salvataggio non si apre. Prova da «Città salvate».', tone: 'bad' }); } }, 'btn-main'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main'), h('div', { class: 'duo' }, b('Scenari', () => W.show('scenarios')), b('Città pronte', () => W.show('demos'))), b('Golfo in rete', () => W.show('gulf')), b('Città salvate e importazione', () => W.show('saves')), h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings')), b('Crediti', () => W.show('credits')))].filter(Boolean));
+  /** Asks the server again who I am and what I have; meanwhile the menu shows what it knew. */
+  async ask() { if (this.asking) return; this.asking = true; try { const s = this.app.server; await s.me(); if (s.state === 'ready') await s.list(); this.old = (await oldCities().catch(() => [])).filter(g => g.state !== 'done').length; } finally { this.asking = false; } this.menu(); }
+  menu() {
+    const W = this.app.windows, srv = this.app.server, b = (t, f, c = '', k) => h('button', { type: 'button', class: 'btn ' + c, onclick: f, 'data-k': k }, t), key = document.activeElement?.dataset?.k; this.nav.dataset.state = srv.state; const foot = h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings'), '', 'settings'), b('Crediti', () => W.show('credits'), '', 'credits')), wrap = (...k) => clear(this.nav).append(...k.filter(Boolean));
+    const say = (title, text, ...k) => wrap(h('div', { class: 'gate', role: 'status' }, h('b', null, title), h('p', null, text)), ...k, foot);
+    if (srv.state === 'enter') { if (!this.nav.querySelector('.enter')) wrap(this.entrance(), foot); return; }
+    if (!srv.known && srv.state === 'asking') return say('Cerco il server…', 'Le città vivono lì: un momento.');
+    if (srv.state === 'away') return say('Il server non risponde', 'Per giocare serve il server. Se è a casa tua, controlla che sia acceso.', b('Riprova', () => this.again(), 'btn-main', 'again'));
+    if (srv.state === 'none') return say('Per giocare serve il server', 'A questo indirizzo c’è solo la pagina. Nella cartella del gioco avvia «npm start» e apri l’indirizzo che compare.', b('Riprova', () => this.again(), 'btn-main', 'again'));
+    if (srv.state === 'expired') return say('Il tuo accesso è scaduto', 'Rientra: le tue città sono dove le hai lasciate.', b('Rientra', () => this.app.status.enter(), 'btn-main', 'renew'));
+    if (srv.state === 'outdated') return say('Il gioco è stato aggiornato', 'Questa pagina è più vecchia del server.', b('Ricarica la pagina', () => location.reload(), 'btn-main', 'reload'));
+    const all = inOrder(srv.cities), last = all.find(c => !c.quarantine), guests = srv.invites.length; wrap(last && b([h('span', null, `Continua: ${last.name}`), h('small', null, cardLine(last))], () => this.app.open(last.id), 'btn-main', 'last'), all.length > 0 && b(all.length > 1 ? `Le tue città (${all.length})` : 'Le tue città', () => W.show('cities'), '', 'cities'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main', 'new'), h('div', { class: 'duo' }, b('Scenari', () => W.show('scenarios'), '', 'scenarios'), b('Città pronte', () => W.show('demos'), '', 'demos')),
+      h('div', { class: 'duo' }, b(guests ? `Inviti (${guests})` : 'Inviti', () => W.show('invites'), guests ? 'btn-sea' : '', 'invites'), b('Il golfo', () => W.show('gulf'), '', 'gulf')), this.old > 0 && b('Porta le tue città sul server', () => W.show('bring'), 'btn-sea', 'bring'), foot); if (key) this.nav.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  async again() { this.app.server.set('asking'); await this.ask(); }
+  /** At home, from a computer that is not the server's: the invitation code and a name, or the return code. */
+  entrance() {
+    const srv = this.app.server, note = h('p', { class: 'note bad', role: 'alert', hidden: true }), f = (id, label, more) => h('label', { for: id }, label, h('input', { class: 'field', id, type: 'text', autocomplete: 'off', maxlength: 60, ...more })), code = f('ecode', 'Codice d’ingresso', { autocapitalize: 'characters' }), name = f('ename', 'Il tuo nome', { maxlength: 32 }), pass = f('epass', 'Codice di ritorno', { autocapitalize: 'characters' }); let back = false; pass.hidden = true;
+    const val = l => l.lastChild.value.trim(), turn = h('button', { type: 'button', class: 'btn btn-link', onclick: () => { back = !back; name.hidden = back; pass.hidden = !back; turn.textContent = back ? 'È la prima volta' : 'Ho un codice di ritorno'; } }, 'Ho un codice di ritorno');
+    return h('form', { class: 'enter', onsubmit: async e => { e.preventDefault(); note.hidden = true; const r = await srv.enter(back ? { code: val(code), pass: val(pass) } : { code: val(code), name: cleanText(val(name), 32) }); if (!r.ok) { note.textContent = r.error.text; note.hidden = false; return; } if (r.data.pass && !back) await this.app.windows.confirm({ title: `Benvenuto, ${r.data.you.name}`, text: `Il tuo codice di ritorno è ${r.data.pass}. Scrivilo: serve per rientrare da un altro browser.`, ok: 'L’ho scritto', cancel: 'Chiudi' }); await this.ask(); this.app.emit('entered'); } },
+      h('p', { class: 'lead' }, 'Chi sei?'), h('p', null, 'Il codice d’ingresso te lo dà chi ha acceso il server.'), code, name, pass, note, h('button', { type: 'submit', class: 'btn btn-main' }, 'Entra'), turn);
   }
   chart() { const w = new World(SIZES.large); generateTerrain(w, { hills: 0.7, water: 0.75, trees: 0.45, coast: 'W', river: 2 }, this.bgSeed ||= 7 + (Date.now() % 900)); paintMap(this.sea, w, { contours: true }); }
-  build(b) {
+  /** arg.done(id): called once the city is there (the gulf asks for one of its own). */
+  build(b, arg) {
     const o = this.o, app = this.app, cv = h('canvas', { width: 480, height: 480, role: 'img', 'aria-label': 'Anteprima del territorio' }), info = h('p', { 'aria-live': 'polite' }); let timer;
     const draw = () => { const w = new World(SIZES[o.size]); generateTerrain(w, o.terrain, o.seed); paintMap(cv, w, { contours: true }); let land = 0; for (const v of w.water) if (!v) land++; info.textContent = `${w.size}×${w.size} caselle, ${Math.round(land / w.water.length * 100)}% di terraferma.`; }, later = () => { clearTimeout(timer); timer = setTimeout(draw, 60); };
-    const seed = h('input', { class: 'field', type: 'text', id: 'nseed', maxlength: 24, value: o.seed, onchange: () => { o.seed = seedFrom(seed.value); seed.value = o.seed; draw(); } }), name = h('input', { class: 'field', type: 'text', id: 'nname', maxlength: 32, autocomplete: 'off', value: o.name || suggestName(o.seed), oninput: () => { o.name = name.value; } }), mayor = h('input', { class: 'field', type: 'text', id: 'nmayor', maxlength: 32, autocomplete: 'off', value: o.mayor, placeholder: 'Il tuo nome', oninput: () => { o.mayor = mayor.value; } });
+    const seed = h('input', { class: 'field', type: 'text', id: 'nseed', maxlength: 24, value: o.seed, onchange: () => { o.seed = seedFrom(seed.value); seed.value = o.seed; draw(); } }), name = h('input', { class: 'field', type: 'text', id: 'nname', maxlength: 32, autocomplete: 'off', value: o.name || suggestName(o.seed), oninput: () => { o.name = name.value; } }), mayor = h('input', { class: 'field', type: 'text', id: 'nmayor', maxlength: 32, autocomplete: 'off', value: o.mayor || app.server.you?.name || '', placeholder: 'Il tuo nome', oninput: () => { o.mayor = mayor.value; } });
     const T = (k, label) => slider({ label, value: Math.round(o.terrain[k] * 100), step: 5, format: v => (v < 15 ? 'pochissimo' : v < 40 ? 'poco' : v < 65 ? 'medio' : v < 85 ? 'molto' : 'moltissimo'), onInput: v => { o.terrain[k] = v / 100; later(); } });
-    const go = async editor => { if (this.going) return; this.going = true; try { await app.engine(); } catch { return; } finally { this.going = false; } app.audio.play('fanfare'); app.windows.close('new', false); await app.start({ ...o, terrain: { ...o.terrain }, name: cleanText(name.value, 32) || suggestName(o.seed), mayor: cleanText(mayor.value, 32) || 'Sindaco' }, { editor }); };
+    const go = async editor => { app.audio.play('fanfare'); const n = cleanText(name.value, 32) || suggestName(o.seed), options = foundingOf(o, { name: n, mayor: cleanText(mayor.value, 32) || app.server.you?.name || 'Sindaco', editor }); app.windows.close('new', false); if (await app.found(options, { tutorial: !editor, after: arg?.done })) { o.seed = randomSeed(); o.name = ''; } };
     b.append(h('form', { onsubmit: e => { e.preventDefault(); go(false); } }, h('div', { class: 'newgame' },
       h('div', { class: 'prev' }, cv, info, h('div', { class: 'form-row seed' }, h('label', { for: 'nseed' }, 'Codice del territorio'), seed, h('button', { type: 'button', class: 'btn', onclick: () => { const auto = !o.name || o.name === suggestName(o.seed); o.seed = randomSeed(); seed.value = o.seed; if (auto) { o.name = ''; name.value = suggestName(o.seed); } draw(); } }, 'Un altro'))),
       h('div', null, h('div', { class: 'form-row' }, h('label', { for: 'nname' }, 'Nome della città'), name), h('div', { class: 'form-row' }, h('label', { for: 'nmayor' }, 'Chi amministra'), mayor),

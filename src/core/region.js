@@ -1,21 +1,22 @@
 // Where the simulation meets the region: real cities in the place of the invented neighbours. Pure and deterministic, like the rest of the core.
 // Everything lives in state.region, which exists only in a city that has joined one; every hook of the simulation asks for it first and does nothing without it.
 //
-//   attachRegion(game, view, city)  puts this game in the region as `city` (its id there); view = what viewFor() of src/net/protocol.js returns
-//   applyRegionView(game, view)     follows the region: call it for every new view, after every load, and after attachRegion (which already does)
-//   takeEntries(game, entries)      writes ledger lines in the books of the city, each once; returns the ids to acknowledge
+//   followRegion(game, city, view, pasts)  the one call of the server: view = what viewFor() of src/net/protocol.js gives, or null when the city lives in no gulf;
+//                                   pasts = [{ id, entries }] of the gulfs it has left, whose last lines this save may not have read. Call it after every load and for every new view
+//   attachRegion(game, view, city)  puts this game in the region as `city` (its id there)
+//   applyRegionView(game, view)     the same for a game that is already in: neighbours, contracts, works, ledger
+//   takeEntries(game, entries)      writes ledger lines in the books of the city, each once; returns the ids of the new ones
 //   detachRegion(game)              back to the invented neighbours
-//   snapshotOf(game)                what the city publishes about itself
+//   snapshotOf(game)                the photograph of the city the others see; lastRead(game): how far these books have read
 //   joinError(game)                 error code when this game cannot join a region, or null
-//   owedBy(game, entries)           money the ledger still has to give (or take, when negative)
 //
 // state.region = { v, id, city, sides: [N,E,S,W] of null or SIDE, works: [finished], aid: [{ crew, by, until }], books: { ledger id: { n, sum } }, gone? }
 // SIDE = { city, name, mayor, population, links: { road, rail, wire, pipe } of theirs towards us, free (jobs), idle (people), tourism, smoke, was: { name, population } of the invented one }
-// After leaving, `gone` and `books` stay: a city that comes back must know how far it had read, or the ledger would pay it twice.
-import { neighboursOf, entriesOf, monthsLeft, cityOf, cleanText, cleanId, cleanEntry, SIDES, TRADE, WORKS, GOODS, CREWS, regionFx } from '../net/protocol.js';
+// After leaving, `gone` and `books` stay: a city that comes back, or that a crash has brought back to an older save, must know how far it had read, or the ledger would pay it twice.
+import { neighboursOf, entriesOf, monthsLeft, cityOf, cleanText, cleanId, cleanEntry, isBook, SIDES, TRADE, WORKS, GOODS, CREWS, regionFx } from '../net/protocol.js';
 import { florins } from './sim/util.js';
 
-const LINKS = ['road', 'rail', 'wire', 'pipe'], AID_DAYS = 20, BOOKS = 16;
+const LINKS = ['road', 'rail', 'wire', 'pipe'], AID_DAYS = 20, BOOKS = 64; // more than the gulfs a server can hold: a forgotten mark would be paid again
 const CLEAN = /^pp_(hydro|wind|solar|tidal|geo|wave|deep)$/;
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null), whole = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, Math.round(v))) : Math.max(a, 0));
 const live = state => (state.region && !state.region.gone ? state.region : null);
@@ -61,15 +62,15 @@ export function joinError(game) { const s = game.state; return s.scenario ? 'sce
 const news = (game, type, data, tone) => game.sim.report(type, data, tone);
 
 export function attachRegion(game, view, city) {
-  const no = joinError(game); if (no) return { ok: false, error: no }; const c = cityOf(view, city); if (!c) return { ok: false, error: 'no_city' }; if (c.mine === false) return { ok: false, error: 'not_yours' };
+  const no = joinError(game); if (no) return { ok: false, error: no }; const c = cityOf(view, city); if (!c) return { ok: false, error: 'no_city' };
   const s = game.state, old = s.region; if (live(s) && (old.id !== view.id || old.city !== city)) detachRegion(game);
   if (!live(s)) s.region = { v: 1, id: view.id, city, sides: [null, null, null, null], works: view.works.filter(w => w.finished).map(w => w.kind), aid: [], books: s.region?.books || {} };
   return applyRegionView(game, view);
 }
-/** Returns { ok, changed, ids }: ids are the ledger lines now in the books. When the region no longer knows this city, the game goes back to its invented neighbours. */
+/** Returns { ok, changed, ids }: ids are the ledger lines that were new. When the region no longer knows this city, the game goes back to its invented neighbours. */
 export function applyRegionView(game, view) {
   const s = game.state, r = live(s); if (!r) return { ok: false, error: 'no_city', changed: false, ids: [] }; if (!obj(view) || view.id !== r.id) return { ok: false, error: 'bad_region', changed: false, ids: [] };
-  const me = cityOf(view, r.city); if (me?.mine === false) return { ok: false, error: 'not_yours', changed: false, ids: [] }; if (!me) { detachRegion(game); return { ok: false, error: 'no_city', changed: true, ids: [] }; }
+  const me = cityOf(view, r.city); if (!me) { detachRegion(game); return { ok: false, error: 'no_city', changed: true, ids: [] }; }
   const before = shape(s), around = neighboursOf(view, r.city);
   around.forEach((c, i) => { seat(game, r, i, c); });
   s.neighbors.forEach((nb, i) => deals(game, view, r, nb, around[i]));
@@ -77,7 +78,17 @@ export function applyRegionView(game, view) {
   r.works = r.works.filter(k => view.works.some(w => w.kind === k && w.finished));
   game.sim.findLinks(); // settles the contracts too
   const changed = shape(s) !== before; if (changed) refresh(game);
-  const ids = takeEntries(game, entriesOf(view, r.city)); game.emit('region', { changed, ids: ids.length }); return { ok: true, changed, ids };
+  const ids = takeEntries(game, entriesOf(view, r.city)); if (changed || ids.length) game.emit('region', { changed, ids: ids.length }); return { ok: true, changed, ids };
+}
+/** What the server knows of this city and its gulf, brought into the game. True when something that must be saved has changed. */
+export function followRegion(game, city, view, pasts = []) {
+  const s = game.state, inside = live(s); let moved = false; if (view && !cityOf(view, city)) view = null;
+  for (const past of pasts) if (unread(s, past.entries)) { // the save is older than the farewell: what was given or received in between is written first
+    if (live(s)?.id !== past.id || s.region.city !== city) { if (live(s)) detachRegion(game); s.region = { v: 1, id: past.id, city, sides: [null, null, null, null], works: [], aid: [], books: s.region?.books || {} }; }
+    moved = takeEntries(game, past.entries).length > 0; detachRegion(game);
+  }
+  if (view) { const r = attachRegion(game, view, city); return moved || !inside || r.changed || r.ids?.length > 0; }
+  if (live(s)) { detachRegion(game); game.toast?.('La città non è più nel golfo: tornano i vicini di prima.', 'neutral'); moved = true; } return moved || !!inside;
 }
 /** What the networks depend on: the rest of a view changes nothing before the next month. */
 const shape = s => JSON.stringify([s.region?.gone, s.region?.works, (s.region?.sides || []).map(q => q && [q.city, q.links]), s.neighbors.map(nb => nb.deals.map(d => [d.region, d.kind, d.dir, d.amount, d.cut]))]);
@@ -123,15 +134,17 @@ function pages(state, entries) {
   for (const list of by.values()) list.sort((a, b) => a.n - b.n); return by;
 }
 const mark = (state, book) => (Object.hasOwn(state.region.books, book) ? state.region.books[book] : { n: 0, sum: 0 });
-export function owedBy(game, entries) { let t = 0; for (const [book, list] of pages(game.state, entries)) { const at = mark(game.state, book), last = list.at(-1); if (last.n > at.n) t += last.sum - at.sum; } return t; }
+const unread = (state, entries) => entries.some(e => e.n > (state.region?.books && Object.hasOwn(state.region.books, e.book) ? state.region.books[e.book].n : 0));
+/** How far these books have read, { gulf: line }, so that the server knows it once the save that holds them is on the disk. */
+export const lastRead = game => Object.fromEntries(Object.entries(game.state.region?.books || {}).map(([k, q]) => [k.slice(0, k.indexOf(':')), q.n]));
 /**
  * The money of a line is its running total minus the total this save already knows, so a line seen twice is worth nothing, a gap is filled, and an old save collects
- * exactly what it had not collected yet. Must run in the same breath as whatever saves the city: the mark and the funds are in the same file.
+ * exactly what it had not collected yet. The mark and the funds are in the same save, so they can never disagree.
  */
 export function takeEntries(game, entries) {
   const s = game.state, done = [];
   for (const [book, list] of pages(s, entries)) for (const e of list) {
-    const at = mark(s, book); done.push(e.id); if (e.n <= at.n) continue;
+    const at = mark(s, book); if (e.n <= at.n) continue; done.push(e.id);
     const money = e.sum - at.sum; delete s.region.books[book]; s.region.books[book] = { n: e.n, sum: e.sum }; const names = Object.keys(s.region.books); if (names.length > BOOKS) delete s.region.books[names[0]];
     enter(game, e, money);
   }
@@ -152,7 +165,7 @@ function lend(game, e, town) {
   r.aid.push({ crew: e.crew, by: here ? 1 : -1, until: s.totalDays + AID_DAYS }); if (here) { news(game, 'regionAid', { town, crew: { fire: 'pompieri', police: 'agenti', medic: 'medici' }[e.crew] }, 'good'); game.toast?.(`Arriva una squadra da ${town}.`, 'good'); }
 }
 
-// ------------------------------------------------------------------------------------------------ telling about ourselves
+// ------------------------------------------------------------------------------------------------ the photograph the others see
 export function snapshotOf(game) {
   const s = game.state, sold = kind => s.neighbors.reduce((t, nb) => t + nb.deals.reduce((a, d) => a + (d.kind === kind && d.dir === 'sell' && !d.region ? d.amount : 0), 0), 0); // promised to the invented neighbours: not ours to give
   const links = {}, failing = []; let clean = 0, all = 0; const R = Math.round;
@@ -176,7 +189,7 @@ export function snapshotOf(game) {
 export function cleanRegionState(s) {
   const raw = s.region; if (raw === undefined) return !s.neighbors.some(nb => obj(nb) && nb.links?.own);
   const r = obj(raw); if (!r || !cleanId(r.id) || !cleanId(r.city) || !Array.isArray(r.sides) || s.scenario) { delete s.region; return false; }
-  const books = {}; for (const [k, q] of Object.entries(obj(r.books) || {}).slice(-BOOKS)) if (/^[A-Za-z0-9:-]{6,120}$/.test(k) && obj(q) && Number.isSafeInteger(q.n) && q.n >= 0 && Number.isSafeInteger(q.sum)) books[k] = { n: q.n, sum: q.sum };
+  const books = {}; for (const [k, q] of Object.entries(obj(r.books) || {}).slice(-BOOKS)) if (isBook(k) && obj(q) && Number.isSafeInteger(q.n) && q.n >= 0 && Number.isSafeInteger(q.sum)) books[k] = { n: q.n, sum: q.sum };
   const out = { v: 1, id: r.id, city: r.city, sides: [null, null, null, null], works: [], aid: [], books };
   if (r.gone) { s.region = { ...out, gone: true }; return true; }
   for (let i = 0; i < 4; i++) {

@@ -12,7 +12,7 @@ const books = new WeakMap();
 const ALARMS = new Set(['blackout', 'thirst', 'inTheRed', 'lastCall', 'commissionerIn', 'plantOld', 'plantExplodes', 'landfillSoon', 'landfillFull', 'roadCollapse', 'promiseBroken']), daysOf = d => d.year * 360 + d.month * 30 + d.day;
 /** Things a mayor would stop the clock for. */
 export const TURNING = new Set(['disaster', 'offer', 'honour', 'decision', 'scenario', 'gameover', 'strike']);
-export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato' };
+export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato', council: 'settori e proposte' };
 export const PERSON = 'persona';
 const TAX = { R: 'case', C: 'botteghe', I: 'officine' };
 

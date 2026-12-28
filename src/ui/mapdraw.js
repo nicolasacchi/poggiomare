@@ -34,16 +34,21 @@ export function tintLayer(maps) {
   maps.paint = () => { paint(); if (!safe || !SWAP[maps.overlay]) return; const d = maps.over.image.data; for (let i = 0; i < d.length; i += 4) { c[0] = d[i]; c[1] = d[i + 1]; c[2] = d[i + 2]; tint(maps.overlay, c); d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; } maps.over.needsUpdate = true; };
 }
 const ZRGB = ZONE_COL.map(rgb), LAYER = typeof document === 'undefined' ? null : document.createElement('canvas'), oc = [0, 0, 0, 0]; let ctx, img;
-const surface = N => { if (LAYER.width !== N || !img || img.width !== N) { LAYER.width = LAYER.height = N; ctx = LAYER.getContext('2d'); img = ctx.createImageData(N, N); } return img.data; };
-/** Paint the whole world, then scale. mode: overlay id; contours: the slower drawn chart of the title and the preview. */
+const surface = (W, H) => { if (!img || img.width !== W || img.height !== H) { LAYER.width = W; LAYER.height = H; ctx = LAYER.getContext('2d'); img = ctx.createImageData(W, H); } return img.data; };
+/** Pure: where the land lies on a square map: true proportions, in the middle. side: tiles across; dx, dy: empty tiles at the edges. */
+export const mapFrame = w => { const side = Math.max(w.w, w.h); return { side, dx: (side - w.w) / 2, dy: (side - w.h) / 2 }; };
+/** Pure: a place of the frame on the map, 0..1, and back. What falls outside the land is brought to its edge. */
+export const tileToMap = (w, x, y) => { const f = mapFrame(w); return { u: (x - w.x0 + f.dx) / f.side, v: (y - w.y0 + f.dy) / f.side }; };
+export const mapToTile = (w, u, v) => { const f = mapFrame(w); return { x: Math.max(w.x0, Math.min(w.x1, u * f.side - f.dx + w.x0)), y: Math.max(w.y0, Math.min(w.y1, v * f.side - f.dy + w.y0)) }; };
+/** Paint the land of a world, then scale. mode: overlay id; contours: the slower drawn chart of the title and the preview. */
 export function paintMap(canvas, w, { mode = 'none', contours = false, px = canvas.width } = {}) {
   if (contours) chart(w, px); else tiles(w, mode);
-  const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours; k.drawImage(LAYER, 0, 0, px, px);
+  const k = canvas.getContext('2d'); k.imageSmoothingEnabled = contours || Math.max(w.w, w.h) > px; const f = mapFrame(w), z = px / f.side; if (f.dx || f.dy) k.clearRect(0, 0, px, px); k.drawImage(LAYER, f.dx * z, f.dy * z, w.w * z, w.h * z);
 }
 // one pixel per tile, plain numbers only: it runs while the game does
 function tiles(w, mode) {
-  const n = w.size, d = surface(n), meta = MAP_META[mode], S = n + 1, ht = w.height, sl = w.seaLevel, { water, trees, net: nets, bld: blds, zone, hazard } = w;
-  for (let y = 0, i = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, i++, o += 4) {
+  const n = w.size, d = surface(w.w, w.h), meta = MAP_META[mode], S = n + 1, ht = w.height, sl = w.seaLevel, { water, trees, net: nets, bld: blds, zone, hazard } = w;
+  for (let y = w.y0, o = 0; y < w.y1; y++) for (let x = w.x0, i = y * n + x; x < w.x1; x++, i++, o += 4) {
     const q = y * S + x, z = ht[q], net = nets[i], bld = blds[i], wet = water[i]; let r, g, b;
     if (wet) { if (wet === 2) { r = 122; g = 178; b = 205; } else { const dep = Math.max(0, sl - z); r = 168 - dep * 21; g = 203 - dep * 16; b = 214 - dep * 11; } }
     else {
@@ -71,19 +76,19 @@ export function softHeights(h, S) {
   return a;
 }
 function chart(w, px) {
-  const n = w.size, big = px > 700 ? 8 : 5, N = n * big, d = surface(N), S = n + 1, H = softHeights(w.height, S), sl = w.seaLevel, L = new Float32Array(S * S);
+  const n = w.size, big = px > 700 ? 8 : 5, W = w.w * big, T = w.h * big, d = surface(W, T), S = n + 1, H = softHeights(w.height, S), sl = w.seaLevel, L = new Float32Array(S * S);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const q = y * S + x; L[q] = ((H[q - (x > 0)] - H[q + (x < n)]) + (H[q - (y > 0) * S] - H[q + (y < n) * S])) * 13; }
   // bilinear masks give soft coasts, rivers and wood edges
   const soft = (a, X, Y, cap) => { const fx = X / big - 0.5, fy = Y / big - 0.5, x0 = Math.max(0, Math.floor(fx)), y0 = Math.max(0, Math.floor(fy)), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), u = Math.max(0, fx - x0), v = Math.max(0, fy - y0); return ((Math.min(cap, a[y0 * n + x0]) * (1 - u) + Math.min(cap, a[y0 * n + x1]) * u) * (1 - v) + (Math.min(cap, a[y1 * n + x0]) * (1 - u) + Math.min(cap, a[y1 * n + x1]) * u) * v) / cap; };
-  const mix = (a, q, u, v) => (a[q] * (1 - u) + a[q + 1] * u) * (1 - v) + (a[q + S] * (1 - u) + a[q + S + 1] * u) * v; let up = new Int16Array(N), row = new Int16Array(N);
-  for (let Y = 0, o = 0; Y < N; Y++) {
-    const y = (Y / big) | 0, v = Y % big / big; let left = 0;
-    for (let X = 0; X < N; X++, o += 4) {
-      const x = (X / big) | 0, q = y * S + x, u = X % big / big, z = mix(H, q, u, v), wet = soft(w.water, X, Y, 1), lev = Math.floor((z - sl) / 2); let r, g, b;
+  const mix = (a, q, u, v) => (a[q] * (1 - u) + a[q + 1] * u) * (1 - v) + (a[q + S] * (1 - u) + a[q + S + 1] * u) * v; let up = new Int16Array(W), row = new Int16Array(W);
+  for (let Y = 0, o = 0; Y < T; Y++) {
+    const y = w.y0 + (Y / big | 0), v = Y % big / big; let left = 0;
+    for (let X = 0; X < W; X++, o += 4) {
+      const x = w.x0 + (X / big | 0), q = y * S + x, u = X % big / big, z = mix(H, q, u, v), wet = soft(w.water, X + w.x0 * big, Y + w.y0 * big, 1), lev = Math.floor((z - sl) / 2); let r, g, b;
       if (wet > 0.5) { if (w.water[y * n + x] === 2) { r = 122; g = 178; b = 205; } else { const dep = Math.max(0, sl - z); r = 168 - dep * 21; g = 203 - dep * 16; b = 214 - dep * 11; } }
       else if (wet > 0.4) { r = 88; g = 108; b = 118; }
       else {
-        const k = Math.max(0, z - sl) / 14, sh = mix(L, q, u, v), t = soft(w.trees, X, Y, 4) + (X * 7 + Y * 13) % 5 * 0.02; r = 226 - k * 40 + sh; g = 220 - k * 62 + sh; b = 178 - k * 66 + sh;
+        const k = Math.max(0, z - sl) / 14, sh = mix(L, q, u, v), t = soft(w.trees, X + w.x0 * big, Y + w.y0 * big, 4) + (X * 7 + Y * 13) % 5 * 0.02; r = 226 - k * 40 + sh; g = 220 - k * 62 + sh; b = 178 - k * 66 + sh;
         if (t > 0.3) { const f = 0.42 + t * 0.3; r += (108 - r) * f; g += (142 - g) * f; b += (94 - b) * f; }
         if (X && Y && (lev !== left || lev !== up[X])) { r -= 24; g -= 24; b -= 24; }
       }

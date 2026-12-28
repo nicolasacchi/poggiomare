@@ -2,7 +2,7 @@
 
 Un gioco di città originale, ambientato tra le colline e le coste di un golfo mediterraneo. Sei il sindaco: tracci strade, assegni le zone, porti corrente e acqua, tieni i conti in ordine e accompagni la città dal 1900 fino a oltre il 2150. Le case le costruiscono i cittadini, se il posto li convince.
 
-Gira nel browser, su computer e telefono, senza account. Con un piccolo server, facoltativo, più città si collegano in un [golfo in rete](#il-golfo-in-rete). Pubblicato su HTTPS funziona anche senza rete, dopo la prima visita. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
+Si gioca nel browser, su computer e telefono. Le città vivono su un piccolo server che accendi tu, anche solo sul tuo computer: si salvano da sole, si ritrovano da ogni dispositivo e, se vuoi, le governate in più persone. Modelli, texture, icone, musica ed effetti sonori sono generati dal codice: il gioco non scarica nulla da altri siti.
 
 ## Come si avvia
 
@@ -10,17 +10,37 @@ Serve Node.js 22.12 o successivo e un browser con WebGL 2.
 
 ```
 npm install
-npm run dev        # versione di sviluppo, di solito su http://localhost:5173
-npm run build      # versione da pubblicare, nella cartella dist
-npm run preview    # prova della versione costruita
-npm test           # prove automatiche
+npm start
 ```
 
-### Sul telefono
+`npm start` costruisce il gioco se serve, accende il server e apre la pagina. L'indirizzo che compare contiene un codice che ti fa entrare e vale una volta sola: dopo, lo stesso browser ti riconosce. Il gioco funziona finché il server è acceso.
 
-Telefono e computer devono essere sulla stessa rete Wi-Fi. `npm run dev` e `npm run preview` scrivono anche un indirizzo **Network**, per esempio `http://192.168.1.20:5173`: aprilo nel browser del telefono. Se non risponde, di solito è il firewall del computer che blocca quella porta.
+### Sul telefono e con altri
 
-La cartella `dist` si può mettere su qualsiasi server di file statici, anche in una sottocartella. Per installare il gioco sul telefono e usarlo senza rete serve un indirizzo HTTPS: con quello della rete di casa si gioca, ma solo finché il computer è acceso.
+Telefono e computer devono essere sulla stessa rete Wi-Fi.
+
+```
+npm start -- --lan     # scrive l'indirizzo per la rete di casa e il codice d'ingresso
+```
+
+Apri quell'indirizzo sul telefono e scrivi codice e nome. Se non risponde, di solito è il firewall del computer che blocca la porta. Per governare una città insieme usa **Invita** dal menu. Per tenere il server sempre acceso, o dietro un indirizzo HTTPS, vedi [docs/SERVER.md](docs/SERVER.md).
+
+### Quando non c'è nessuno
+
+Una città senza nessuno resta in pausa. In **Calendario** (dal menu) il sindaco può farla andare avanti per un certo tempo, oppure finché non la ferma. Al ritorno un riassunto dice che cosa è successo.
+
+### Città di prima
+
+Le città giocate quando il gioco viveva nel browser si portano sul server dalla pagina iniziale, con **Porta le tue città sul server**. Quelle vecchie restano dove sono. Un archivio appartiene a un solo indirizzo: se avevi giocato altrove, esporta la città da lì e poi scegli **Apri da un file**.
+
+### Per chi modifica il gioco
+
+```
+npm run region     # il server, sulla porta 8080
+npm run dev        # la pagina mentre la scrivi; parla con quel server (POGGIOMARE_SERVER per un altro indirizzo)
+npm run build      # versione da pubblicare, nella cartella dist
+npm test           # prove automatiche
+```
 
 ## Come si comincia
 
@@ -76,42 +96,37 @@ Regole e numeri sono in [`docs/MODERN.md`](docs/MODERN.md).
 | Pausa, velocità | pulsanti in alto | `Spazio`, `,` e `.` |
 | Bilancio, tasse, mappe, grafici | cassa in alto, menu | `B`, `T`, `M`, `G` |
 | Città di oggi | menu | `Y` |
-| Salvare | menu, Salva | `Ctrl S` |
+| Mettere da parte una versione | menu, Versioni | `Ctrl S` |
 
 Si annullano le ultime venti costruzioni, entro un mese di gioco, se in quel punto non è cambiato nulla.
 
 Nelle impostazioni si trovano la grandezza dei testi fino al 200%, il movimento ridotto, i colori adatti ai daltonici, la richiesta di conferma prima di costruire e i volumi.
 
-Le città restano nel browser. Per tenerne una copia, o spostarla su un altro dispositivo, usa **Esporta in un file** nella finestra delle città salvate.
+Le città si salvano da sole sul server. Per tenerne una copia usa **Esporta** in **Le tue città**; per tornare indietro, **Versioni**.
 
-## Il golfo in rete
+## Il golfo
 
-Più sindaci, ognuno con la sua città, collegati in un solo golfo. Ogni città continua a girare nel browser di chi la governa, con il suo calendario; un piccolo server custodisce la mappa dei lotti, i contratti, i doni, le opere comuni e i messaggi. Senza server il gioco resta quello di sempre.
+Più città collegate su una sola mappa a lotti, anche di sindaci diversi. Ogni città vive sul server con il suo calendario; il golfo tiene i lotti, i contratti, i doni, le opere comuni e i messaggi.
 
-```
-npm run build
-node server/index.mjs --lan     # scrive l'indirizzo e il codice d'invito
-```
+Apri **Il golfo** dal titolo o dal menu (**Maiusc G**):
 
-Nel gioco apri **Golfo in rete** dal titolo, oppure **Il golfo** dal menu (**Maiusc G**):
-
-1. entra con l'invito, apri un golfo (da 2 a 6 lotti per lato) o scegline uno;
-2. metti su un lotto la città che stai giocando, una salvata o una nuova. Restano fuori gli scenari e le città senza limiti di spesa;
+1. apri un golfo (da 2 a 6 lotti per lato) e manda un invito a ogni sindaco, oppure apri l'invito che hai ricevuto;
+2. metti su un lotto una tua città, o fondane una nuova. Restano fuori gli scenari e le città senza limiti di spesa;
 3. porta una strada, un binario, una linea o una tubatura al bordo della mappa verso un'altra città: quando anche lei fa lo stesso, i due tratti si incontrano e si possono firmare contratti.
 
-La finestra dice sempre che cosa aspettano gli altri da te. Se lo permetti, gli altri possono visitare una copia della tua città: si guarda e basta, e non contiene i conti. La stessa città si governa da una sola scheda alla volta. Il server si può mettere anche dietro un proxy che controlla gli accessi: vedi [docs/SERVER.md](docs/SERVER.md).
+La finestra dice sempre che cosa aspettano gli altri da te. Chi ha una città nel golfo può visitare le altre: guarda e basta, e non vede i conti. Le regole sono in [docs/RETE.md](docs/RETE.md).
 
 ## Giocare insieme a un modello linguistico
 
-Un programma, un modello linguistico o la riga di comando possono lavorare nella stessa città, mentre giochi. È spento finché non lo accendi tu.
+Un programma, un modello linguistico o la riga di comando possono lavorare in una tua città. La porta è chiusa finché non la apri tu:
 
-1. Nella cartella del gioco: `node bin/poggiomare.mjs serve`. Stampa un codice per la pagina e un gettone per i programmi.
-2. Nel gioco: **Registri**, poi **Comando esterno**. Accendilo, scegli che cosa può fare, scrivi il codice e collega.
-3. Da un altro terminale: `node bin/poggiomare.mjs status`.
+```
+npm start -- --agents 8081 --key-file chiave.txt     # scrive una chiave per la tua città più recente e i comandi da copiare
+```
 
-Decidi tu se il programma può solo guardare, se deve chiederti il permesso o se può agire da solo entro un limite di spesa. Lo fermi quando vuoi.
+La chiave vale per una sola città e ha un tetto di spesa al mese. Mentre in città c'è qualcuno il programma può costruire, ma non far passare i giorni.
 
-- [`docs/API.md`](docs/API.md): riga di comando, HTTP, MCP, permessi, risposte. Funziona anche senza browser, su un file di città.
+- [`docs/API.md`](docs/API.md): riga di comando, HTTP, MCP, permessi, risposte.
 - [`docs/llm.md`](docs/llm.md): la guida da dare al modello, con regole, strategia e metodo.
 
 ## Parametri dell'indirizzo
@@ -125,8 +140,8 @@ Per provare in fretta: `?demo=1` apre una città già fatta, `?autostart=1` una 
 | `src/core` | il gioco vero e proprio: mondo, comandi, simulazione, disastri, scenari, salvataggi. Non conosce né la pagina né la grafica e gira anche in Node |
 | `src/render` | la vista 3D con three.js. Ciò che sta fermo si ridisegna solo quando cambia (`panes.js`); a inquadratura in moto si riporta l’ultima immagine finita, un pezzo per fotogramma (`glide.js`) |
 | `src/ui` | finestre, comandi, gesti, manuale (`guide.js`), diagnosi (`why.js`) |
-| `src/api`, `bin` | il comando esterno: elenco dei comandi, server locale, riga di comando, MCP |
-| `src/net`, `server` | il golfo in rete: regole comuni e collegamento della pagina; il server, senza pacchetti |
+| `src/api`, `bin` | i comandi della città per nome, usati da pagina e programmi; riga di comando, MCP |
+| `src/net`, `server` | la lingua fra pagina e server, le regole del golfo; il server delle città, senza pacchetti |
 | `src/audio` | musica ed effetti, composti sul momento |
 | `public` | icone, manifesto e service worker |
 | `tests` | prove automatiche con Vitest |
@@ -139,17 +154,7 @@ Le regole comuni e i contratti fra le parti sono in [`SPEC.md`](SPEC.md). Il per
 `npm test` controlla la logica. Gli script in `scripts` aprono un browser vero: usano Chromium in `/usr/bin/chromium` e salvano le immagini in `shots`.
 
 ```
-node scripts/ui-play.mjs p390      # prima partita con soli tocchi (anche p360, land, desk)
-node scripts/ui-sessions.mjs       # partite intere al telefono, con il conto dei tocchi: 2.000 abitanti su tre mappe, un disastro, uno scenario vinto (anche city 42, disaster, scenario). Richiede parecchi minuti
-node scripts/ui-flows.mjs          # mouse, dita, tastiera, salvataggi
-node scripts/ui-stages.mjs         # debito, fine mandato, scenari, rotazione, disco pieno
-node scripts/ui-shots.mjs          # immagini di tutte le finestre
-node scripts/ui-modern-shots.mjs   # la città di oggi: schede, persone, giornata seguita, testi al 200%
-node scripts/ui-cost.mjs           # tempo speso dall'interfaccia
-node scripts/ui-prod.mjs dist      # versione costruita: uso senza rete, sicurezza, audio
-node scripts/ui-update.mjs         # passaggio a una versione nuova, con e senza rete
-node scripts/ui-long.mjs           # dieci anni di gioco e dieci città di fila: memoria e ascoltatori
-node scripts/ui-firefox.mjs        # le stesse mani in Firefox, desktop e telefono
+node scripts/ui_city.mjs           # dopo npm run build: la pagina con il suo server, una linea lenta che cade e torna (anche phone, delay=150)
 node scripts/region_bots.mjs        # sindaci automatici su un server vero, ucciso a metà: alla fine si controllano i conti
 node scripts/sim_scenarios.mjs     # gli scenari giocati da un sindaco automatico
 node scripts/long_games.mjs        # partite intere fino al 2150, una per processo (--jobs 2, small:lampare:7, --from salvataggio, --full)

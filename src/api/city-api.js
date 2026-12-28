@@ -134,7 +134,7 @@ class Ctx {
     // the undo list is short and shared: when it overflows, the oldest step of the helper goes, not the person's
     if (oldest && S[0] !== oldest && oldest.actor !== this.actor) { const k = S.findIndex((e, i) => e.actor === this.actor && i < S.length - 1); if (k >= 0) { S.splice(k, 1); S.unshift(oldest); } }
     if (this.chain?.next) this.chain.now = this.chain.next;
-    this.guard.spend(this.s, r.cost); if (yearly && !this.approved) { const { w } = this; let step = S.at(-1), sum = yearly; const b = this.w.buildingAt(cmd.x0, cmd.y0), site = TOOLS[cmd.tool].building && b && greatOf(b.type) && b.id; this.guard.commit(this.s, () => { if (step?.undone) sum = 0; if (!S.includes(step)) step = null; return site ? siteYearly(w.buildings.get(site)) : sum; }, site ? { key: `site:${site}` } : {}); } return { ...r, yearly };
+    const seq = S.at(-1)?.seq; this.guard.spend(this.s, r.cost, seq); if (yearly && !this.approved) { const { w } = this; let step = S.at(-1), sum = yearly; const b = this.w.buildingAt(cmd.x0, cmd.y0), site = TOOLS[cmd.tool].building && b && greatOf(b.type) && b.id; this.guard.commit(this.s, () => { if (step?.undone) sum = 0; if (!S.includes(step)) step = null; return site ? siteYearly(w.buildings.get(site)) : sum; }, { step: seq, ...(site ? { key: `site:${site}` } : {}) }); } return { ...r, yearly };
   }
   refuse(error, extra) { this.fail('refused', error || 'Qui non si può.', /Fuori dalla mappa/.test(error) ? boundsText(this.w) : hintFor(error), extra); }
   /** For calls of the game that answer {ok, error}. */

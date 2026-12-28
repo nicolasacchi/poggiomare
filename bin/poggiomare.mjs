@@ -39,6 +39,8 @@ Quale città
 Opzioni
   --json                risposta JSON completa, su una riga, anche per gli errori
   --as NOME             il nome con cui compari nel registro (cli)
+  --why TESTO           città sul server: perché lo fai, si legge nel registro (serve alle chiavi in «agisce»)
+  --propose             città sul server: chiedilo a chi decide, se riguarda un altro settore
   --port N              serve: porta (7341); 0 ne sceglie una libera
   --origin URL          serve: altra pagina ammessa, ripetibile
   --lan                 serve: ascolta anche dalla rete locale (leggi l'avviso)
@@ -46,7 +48,7 @@ Opzioni
 
 Codici d'uscita: 0 fatto, 1 rifiutato dal gioco, 2 comando scritto male, 3 nessun collegamento, 4 in attesa della persona, 5 errore interno
 `;
-const SPEC = { json: 'flag', help: 'flag', as: 'text', city: 'text', url: 'text', token: 'text', port: 'text', origin: 'many', lan: 'flag', layers: 'text', step: 'text', until: 'text', 'on-error': 'text', 'dry-run': 'flag', count: 'text', compact: 'flag' };
+const SPEC = { json: 'flag', help: 'flag', as: 'text', city: 'text', url: 'text', token: 'text', port: 'text', origin: 'many', lan: 'flag', layers: 'text', step: 'text', until: 'text', 'on-error': 'text', 'dry-run': 'flag', count: 'text', compact: 'flag', why: 'text', propose: 'flag' };
 const out = t => process.stdout.write(t + '\n'), err = t => process.stderr.write(t + '\n'); process.stdout.on('error', e => { if (e.code === 'EPIPE') process.exit(0); throw e; });
 const schemaOf = name => { const c = CityApi.describe([name])[0]; if (!c) { const near = new CityApi(null).call(name); return near.then(r => { throw new Usage(showError(r)); }); } return c.input; };
 const partial = (name, r) => name === 'batch' && r.data?.errors?.length > 0 && r.data.complete !== true;
@@ -60,7 +62,7 @@ function connect(o) {
 /** Catalogue, guide and help need no city: they answer even when nothing is running. */
 const bookish = name => ['help', 'guide', 'catalog'].includes(name);
 const print = (o, name, r) => { if (o.json) out(JSON.stringify(r)); else if (r.ok) out(show(name, r)); else err(showError(r)); return codeFor(r, name); };
-const send = async (o, back, name, input) => print(o, name, await back.call(name, input));
+const send = async (o, back, name, input) => print(o, name, await back.call(name, o.why || o.propose ? { ...input, ...(o.why ? { why: o.why } : {}), ...(o.propose ? { propose: true } : {}) } : input));
 const number = (v, what) => { if (!/^-?\d+$/.test(v)) throw new Usage(`${what}: serve un numero intero, non «${v}»`); return +v; };
 const readAll = f => { try { return readFileSync(f === '-' ? 0 : f, 'utf8'); } catch (e) { throw new Usage(`Non riesco a leggere ${f}: ${e.code || e.message}`); } };
 

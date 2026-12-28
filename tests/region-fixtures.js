@@ -10,7 +10,7 @@ export class Table {
   put(r) { this.region = r.region; this.events = r.events; return r; }
   do(who, op, id) { const r = applyOp(this.region, op, who, this.now, id); if (!r.ok) throw new Error(`${op.t}: ${r.error}`); return this.put(r); }
   no(who, op) { const r = applyOp(this.region, op, who, this.now); if (r.ok || r.region !== this.region) throw new Error(`${op.t}: accettata`); return r.error; }
-  snap(who, city, o) { const r = applySnap(this.region, city, snapOf(o), who, this.now); if (!r.ok) throw new Error(r.error); return this.put(r); }
+  snap(who, city, o) { const r = applySnap(this.region, city, snapOf(o), this.now); if (!r.ok) throw new Error(r.error); return this.put(r); }
   get kinds() { return this.events.map(e => e.kind); }
   sums() { return Object.fromEntries(Object.values(this.region.cities).map(c => [c.id, c.book.sum])); }
 }

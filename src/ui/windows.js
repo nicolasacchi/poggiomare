@@ -3,7 +3,7 @@ import { h, add, focusables, isPhone, clamp, nextId } from './dom.js';
 import { icon } from './icons.js';
 const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.childNodes].every((n, i) => n.isEqualNode(b.childNodes[i])) && (q => [...a.querySelectorAll('input')].every((n, i) => n.value === q[i].value && n.checked === q[i].checked))(b.querySelectorAll('input'));
 /** What a guest may open in the town of somebody else: only what is read. */
-const FOR_GUESTS = new Set(['query', 'gulf', 'help', 'settings', 'datamap', 'stats', 'graphs', 'population', 'approval', 'education', 'industry']);
+const FOR_GUESTS = new Set(['confirm', 'query', 'gulf', 'help', 'settings', 'datamap', 'stats', 'graphs', 'population', 'approval', 'education', 'industry']);
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
@@ -25,7 +25,7 @@ export class Windows {
     const w = { id, def, el, body, title, arg, from: document.activeElement };
     if (def.modal) { w.scrim = h('div', { class: 'scrim', onpointerdown: () => { if (!def.locked && !def.sticky) this.close(id); } }); this.root.append(w.scrim); }
     this.root.append(el); this.open.set(id, w); this.drag(w);
-    el.addEventListener('pointerdown', () => { this.front(w); w.press = true; const free = () => { removeEventListener('pointerup', free, true); removeEventListener('pointercancel', free, true); setTimeout(() => { w.press = false; if (w.late && this.open.get(id) === w) { w.late = false; if (def.refresh) def.refresh(w); else this.render(w, true); } }, 60); }; addEventListener('pointerup', free, true); addEventListener('pointercancel', free, true); });
+    el.addEventListener('pointerdown', () => { this.front(w); w.press = true; const free = () => { removeEventListener('pointerup', free, true); removeEventListener('pointercancel', free, true); setTimeout(() => { w.press = false; if (w.late && this.open.get(id) === w) { w.late = false; this.again(w); } }, 60); }; addEventListener('pointerup', free, true); addEventListener('pointercancel', free, true); });
     el.addEventListener('keydown', e => this.keys(e, w));
     w.fade = () => { const b = w.body, on = b.scrollHeight - b.scrollTop - b.clientHeight > 12; if (on !== w.faded) { w.faded = on; el.classList.toggle('more', on); } }; body.addEventListener('scroll', w.fade, { passive: true }); w.watch = [new ResizeObserver(w.fade), new MutationObserver(w.fade)]; w.watch[0].observe(body); w.watch[1].observe(body, { childList: true, subtree: true });
     this.render(w); this.front(w); this.place(w);
@@ -35,9 +35,19 @@ export class Windows {
   render(w, gentle = false) {
     const top = w.body.scrollTop, key = document.activeElement && w.body.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.id : null;
     // built aside first: an unchanged sheet keeps its nodes, so a finger already on a button never loses it
-    const next = h('div'); next.append = (...k) => add(next, k); w.def.build(next, w.arg, w); if (gentle && same(next, w.body)) return; w.body.replaceChildren(...next.childNodes); w.body.scrollTop = top;
+    const next = h('div'); next.append = (...k) => add(next, k); this.reading(w, () => w.def.build(next, w.arg, w)); if (gentle && same(next, w.body)) return; w.body.replaceChildren(...next.childNodes); w.body.scrollTop = top;
     if (key) w.body.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
+  /** Remembers which questions to the server a sheet depends on: when one is answered the sheet is drawn again. */
+  reading(w, f, more) { const sim = this.app.game?.sim; if (!sim?.track) return f(); const n = sim.track(f); w.needs = more ? new Set([...w.needs || [], ...n]) : n; }
+  /** Draws a sheet again, unless a hand is on it: then as soon as it is free. */
+  again(w) {
+    const a = document.activeElement; if (w.body.contains(a) && a.matches('input[type=range]:active,input[type=text],input[type=number],select,textarea')) return;
+    if (w.press) { w.late = true; return; } if (w.def.refresh && !w.def.whole?.(w)) this.reading(w, () => w.def.refresh(w), true); else this.render(w, true);
+  }
+  answered(key) { for (const w of [...this.open.values()]) if (w.needs?.has(key)) this.again(w); }
+  /** Something was done to the city: whatever speaks of it is read again. */
+  touched() { for (const w of [...this.open.values()]) if (w.needs?.size || ['live', 'month', 'year', 'day'].includes(w.def.live)) this.again(w); }
   keys(e, w) {
     if (e.key === 'Escape' && !w.def.locked) { e.preventDefault(); e.stopPropagation(); this.close(w.id); return; }
     if (e.key === 'Tab' && w.def.modal) {
@@ -88,9 +98,7 @@ export class Windows {
   /** Live refresh; skipped while the user is manipulating a control inside the sheet. */
   refresh(when) {
     for (const w of this.open.values()) {
-      if (w.def.live !== when) continue;
-      const a = document.activeElement; if (w.body.contains(a) && a.matches('input[type=range]:active,input[type=text],select,textarea')) continue;
-      if (w.press) { w.late = true; continue; } if (w.def.refresh) w.def.refresh(w); else this.render(w, true);
+      if (w.def.live === when) this.again(w);
     }
   }
   confirm({ title, text, ok = 'Conferma', cancel = 'Annulla', danger, input, icon: ic }) {

@@ -44,7 +44,7 @@
 - **States:** `privata` (default), `invitati`, `visitabile` (whoever may enter the server can look).
 - **Invitation:** one-use link, 128 random bits, valid 7 days, tied to the identity that accepts it. It grants membership, not a department.
 - **Closing to guests:** cuts their lines at once and suspends their keys. What they built stays.
-- **Handover:** the mayor may pass the city on; the other must accept.
+- **Handover:** the mayor may pass the city on; the other must accept. Sending that person out, or closing the city, withdraws the offer.
 - **Scenarios:** same life. They stay out of the gulf, as do cities without spending limits.
 
 ## 2.4 Clock
@@ -57,7 +57,7 @@
   - **Emergency brake**, on by default, the mayor may switch it off: it stops on a disaster, a choice to make, accounts about to go red. The end of a scenario or of a mandate always stops it.
   - **On return** whoever enters sees what happened: days passed, money, what each department and program did, why it stopped.
   - Under load, cities nobody watches slow down first.
-- An agent's `advance` uses those same days when nobody is present. When people are present, an agent cannot touch the clock.
+- An agent's `advance` uses those same days when nobody is present. When people are present, an agent cannot touch the clock. A key made by the mayor may always ask for them when nobody is there; a key of anybody else only as far as the mayor lets the city run alone, and its days are taken from that term.
 - **Moved from the page to the server:** speed at most 1 when a disaster starts; stop at the end of a scenario or mandate; stop for the January budget when it is not automatic.
 
 ## 2.5 Departments
@@ -119,7 +119,7 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 
 ## 2.7 Proposals
 
-`{ id, from, to, command, input, cost, yearly, text, why, state, day }`
+`{ id, from, to, needs, command, input, cost, yearly, text, why, state, day }`; `needs` lists all the departments that must agree when the thing touches more than one, and `to` is the one that pays.
 
 - **Born from** an action that belongs to another department, an action that needs consent, or an agent in «Solo proposte».
 - The asker draws the real thing (the wire, the road). The other department sees it on the map with its price and answers **Va bene**, **Rifiuta**, or changes it by building something else.
@@ -133,7 +133,7 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 - One till, as today. The economy does not change.
 - Every department shows what it spent this month and what it added to the yearly bill.
 - The mayor may set a monthly ceiling per department; none by default.
-- **Ceiling count:** price now, plus one twelfth of the added yearly cost for every month it lasts. Entries are plain numbers `{step, cost, yearly}`, saved with the city's record. Only undoing the step removes one.
+- **Ceiling count:** price now, plus one twelfth of the added yearly cost for every month it lasts. Entries are plain numbers `{step, cost, yearly}`, saved with the city's record. Only undoing the step removes one, for the part of the price that the undo gives back.
 
 ## 2.9 Protocol of the page
 
@@ -244,7 +244,7 @@ For option 2: a router with an explicit priority, **without** the middleware tha
 server.json                    server key, invitation, home identities
 cities/<id>/meta.json          owner, members, seats, ceilings and counts, key hashes, alone-days, versions, current
 cities/<id>/v-<n>.json.gz      a whole save, never rewritten
-gulfs/<id>.json                map, contracts, works, messages, ledger
+gulfs/<id>.json                map, contracts, works, messages, invitations, ledger; the only place that says which gulf a city lives in
 ```
 
 - **When:** 60 s after a person or agent changed something, otherwise every 5 minutes while time runs, on falling asleep, on SIGTERM. Always between two days. One file at a time, from the main thread.
@@ -282,6 +282,7 @@ Awake cities are never put to sleep to make room; the next one is refused with a
 - The server knows the real funds: nobody can give what he does not have.
 - Only the mayor of a city acts for it, except contracts (by goods) and rescue crews (`servizi`).
 - An imported city carries the mark «portata da fuori» in the standings.
+- One enters by invitation only. Whoever has a city in a gulf is a visitor of all the others in it, even when they are «privata»: joining says so.
 
 ## 2.15 Client
 
@@ -354,10 +355,10 @@ Renderer, interface, sounds, local previews, settings, point of view, the shell 
 | `public/sw.js` | offline play | 2 |
 | `src/net/client.js` | whole file: `Wheel`, `pack`, operation queue | 3 |
 | `src/net/protocol.js` | `snap`, `visit`, `ack`, cleaning of client photographs | 3 |
-| `src/core/region.js` | `owedBy`, `gone` marks, defence against older saves. `takeEntries` and `snapshotOf` **stay, on the server only** | 3 |
-| `server/hub.mjs`, `server/store.mjs` | uploads and storage of visits | 3 |
+| `src/core/region.js` | `owedBy`, defence against saves of others. `takeEntries`, `snapshotOf` and the `gone` mark **stay, on the server only**: without it a town that left and comes back would be paid twice | 3 |
+| `server/hub.mjs`, `server/store.mjs` | uploads and storage of visits; reading and writing of the data folder is now `server/disk.mjs` | 3 |
 | `src/ui/region/model.js` | `visitCopy`, replaced by the allowed-fields stream | 3 |
-| `tests/handover.test.js`, `tests/net-client.test.js` | with what they test | 3 |
+| `tests/net-client.test.js` | with what it tests (`tests/handover.test.js` stays: it checks the game, not the passing of cities) | 3 |
 | `src/ui/remote.js`, `remote.css`, `src/api/pair.js` | pairing with an open page | 5 |
 | `bin/lib/server.mjs`, `bin/lib/headless.mjs`, HTTP MCP, commands `focus overlay screenshot` | local relay and file cities | 5 |
 
@@ -366,7 +367,7 @@ Renderer, interface, sounds, local previews, settings, point of view, the shell 
 ## 3.3 Old cities
 
 1. At the first visit the page finds the old store and offers «Porta le tue città sul server».
-2. Saves are grouped by city: the newest becomes the city, the others its versions.
+2. Saves are grouped by city: the newest becomes the city. The others are offered as separate cities, because `import` founds a city and has no door for the versions of one.
 3. Each goes to `import`. The page compares the digest, then marks the save as brought over. **It is never deleted.**
 4. Sending the same file again changes nothing. A city that went on in an old page afterwards arrives as a separate copy.
 5. Exported files use the same door.

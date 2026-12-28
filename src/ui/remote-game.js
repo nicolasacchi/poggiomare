@@ -7,23 +7,22 @@
 import { Emitter } from '../core/emitter.js';
 import { planCommand, toolLock } from '../core/commands.js';
 import { Disasters } from '../core/disasters.js';
-import { findRoadAccess } from '../core/networks.js';
-import { NET } from '../core/constants.js';
 import { Mirror } from '../net/city-stream.js';
 import { CityClient } from '../net/city-client.js';
 import { LOCAL_ERRORS } from '../net/city-protocol.js';
 import { shifted, ON_TILES } from '../api/names.js';
+import { RemoteSim } from './remote-sim.js';
 
-const LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
+const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
 
 export class RemoteGame {
   /**
    * url, city and the rest: see CityClient; client: one already made, in tests. max: the widest frame the renderer can take.
-   * Events: those of Game, and besides  replaced { why, size }  state { keys }  link (see LINES)  slow  people  proposals  log  load  undo  arriving (the list)
+   * Events: those of Game, and besides  replaced { why, size }  state { keys }  link (see LINES)  slow  people  proposals  log  load  undo  arriving (the list)  answer { key } (see remote-sim.js)  answered (proposals that are over, see `over` in city-protocol.js)
    */
   constructor({ client, max = 512, ...line }) {
     this.events = new Emitter(); this.mirror = null; this.max = max; this.disasters = new Disasters(this); this.people = { seats: {}, here: [], clock: { speed: 0, running: false, pauses: [] } }; this.proposals = new Map(); this.log = []; this.pace = 1; this.undos = 0; this.arriving = [];
-    const self = this; this.sim = { modern: { get fields() { return self.mirror?.fields; } }, hasRoad: b => !!findRoadAccess(this.world, b.x, b.y, b.w, b.h, 3, NET.ROAD | NET.TRAM | NET.BIKE) }; // what the renderer and the goals of a scenario read; the simulation itself is on the server
+    this.sim = new RemoteSim(this); // what the renderer, the registers and the goals of a scenario read; the simulation itself is on the server
     this.ready = new Promise(ok => { this.settled = ok; }); this.client = client || new CityClient(line); this.client.onMessage = m => this.hear(m); this.client.probe = () => ({ x: this.mirror.land.x0, y: this.mirror.land.y0 });
     this.client.subscribe((what, p) => { if (what === 'unsure') { this.clearArriving(); this.toast(LOCAL_ERRORS.unsure.message, 'warn'); } else this.emit(what, p); if (what === 'link' && STAYS.has(p)) this.settled(false); }); this.client.open();
   }
@@ -42,13 +41,13 @@ export class RemoteGame {
   // ---- what the server says
   hear(m) {
     switch (m.t) {
-      case 'city': { const first = !this.mirror; if (first) this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.clearArriving(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
+      case 'city': { const first = !this.mirror; if (first) this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.moved(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
       case 'same': return this.greet(m);
-      case 'f': case 'land': { const w = this.world; this.mirror.apply(m); if (this.world !== w) this.clearArriving(); else this.arrived(); return; }
+      case 'f': case 'land': { const w = this.world; this.mirror.apply(m); if (this.world !== w) this.moved(); else this.arrived(); return; }
       case 'm': return void this.mirror.map(m);
       case 'done': { const a = this.arriving.find(q => q.n === m.n); if (a) { if (m.ok && m.rev !== undefined) a.rev = m.rev; else a.rev = 0; this.arrived(); } if (m.undo !== undefined) this.undoable(m.undo); return; }
-      case 'people': { const { t: _, ...p } = m; this.people = { seats: p.seats || {}, here: p.here || [], clock: p.clock || {}, ...(p.back ? { back: p.back } : {}) }; return this.emit('people', this.people); }
-      case 'props': if (m.whole) this.proposals.clear(); for (const id of m.gone || []) this.proposals.delete(id); for (const p of m.list) this.proposals.set(p.id, p); return this.emit('proposals', [...this.proposals.values()]);
+      case 'people': { const { t: _, ...p } = m; this.people = { seats: p.seats || {}, here: p.here || [], clock: p.clock || {}, ...Object.fromEntries(['back', 'members', 'books', 'agents'].filter(k => p[k]).map(k => [k, p[k]])) }; return this.emit('people', this.people); }
+      case 'props': if (m.whole) this.proposals.clear(); for (const id of m.gone || []) this.proposals.delete(id); for (const p of m.list) this.proposals.set(p.id, p); if (m.over?.length) this.emit('answered', m.over); return this.emit('proposals', [...this.proposals.values()]);
       case 'log': { const last = m.whole ? -1 : this.log.at(-1)?.seq ?? -1; this.log = (m.whole ? m.list : this.log.concat(m.list.filter(e => !(e.seq <= last)))).slice(-LOG); return this.emit('log', this.log); }
       case 'load': this.pace = m.pace; return this.emit('load', m.pace);
     }
@@ -65,17 +64,24 @@ export class RemoteGame {
 
   // ---- what is asked of the server
   /** One command of the API layer. Resolves with { ok, data, pending? } or { ok: false, error: { code, message, hint? } }, never fails. When it resolves the change is already in `world`; what `data` says of tiles is in names. */
-  async do(name, input = {}, why) {
+  async do(name, input = {}, why, { propose = false } = {}) {
     const w = this.world; if (!w) return { ok: false, error: { ...LOCAL_ERRORS.offline } }; const tiles = this.online && (name === 'build' || name === 'batch' && !input.dry_run) ? this.touched(name, input) : null;
-    const { n, answer } = this.client.command(name, ON_TILES.has(name) ? shifted(input, -w.ox, -w.oy) : input, why); if (n && tiles?.length) { this.arriving.push({ n, tiles, rev: null }); this.emit('arriving', this.arriving); }
-    const r = await answer; if (!r.ok) this.forget(n); else if (!r.pending && name === 'build') this.emit('command', { tool: input.tool, cost: r.data?.cost ?? 0 }); return r;
+    const { n, answer } = this.client.command(name, ON_TILES.has(name) ? shifted(input, -w.ox, -w.oy) : input, why, propose); if (n && tiles?.length && !propose) { this.arriving.push({ n, tiles, rev: null }); this.emit('arriving', this.arriving); }
+    const r = await answer; this.sim.expire(); if (!r.ok) this.forget(n); else if (!r.pending && name === 'build') this.emit('command', { tool: input.tool, cost: r.data?.cost ?? 0 }); return r;
   }
-  /** Asks what only the simulation knows: 'tile' and 'diagnosis' { x, y }, 'council', 'quote' { side, kind, dir }, 'person' { id }, 'honours', 'works', 'digest'. Tiles are places, in the question and in the answer. */
+  /** Asks what only the simulation knows: 'tile' and 'diagnosis' { x, y }, 'place' { x, y }, 'council', 'today', 'quotes', 'quote' { side, kind, dir }, 'person' { id }, 'honours', 'works', 'digest'. Tiles are places, in the question and in the answer. */
   async ask(q, more = {}) {
     const w = this.world; if (!w) return { ok: false, error: { ...LOCAL_ERRORS.offline } }; const r = await this.client.ask(q, shifted(more, -w.ox, -w.oy)), d = r.data, { ox, oy } = this.world; if (!r.ok || !d || (!ox && !oy)) return r;
-    const to = o => (o && Number.isFinite(o.x) && Number.isFinite(o.y) ? { ...o, x: o.x + ox, y: o.y + oy } : o);
-    if (q === 'tile' || (q === 'diagnosis' && Number.isFinite(d.x))) { r.data = to(d); if (d.building) r.data.building = to(d.building); } else if (q === 'person') r.data = { ...d, home: to(d.home), work: to(d.work), ...(Array.isArray(d.day) ? { day: d.day.map(to) } : {}) }; return r;
+    if (PLACED.has(q) && (q !== 'diagnosis' || Number.isFinite(d.x))) r.data = shifted(d, ox, oy); return r;
   }
+  /** The description of a tile, as in Game: null until the server has answered. */
+  query(x, y) { return this.world.inb(x, y) ? this.sim.place(x, y)?.query ?? null : null; }
+  /** What a proposal would do, in places: to be drawn on the map like a work of our own. */
+  wanted(p) { const w = this.world; return ON_TILES.has(p.command) ? shifted(p.input, w.ox, w.oy) : p.input; }
+  /** Yes or no to a proposal, as it is on the screen. */
+  answer(p, yes, why) { return this.do('answer_proposal', { id: p.id, yes, rev: p.rev }, why); }
+  /** Departments that are ours now. */
+  get seats() { const me = this.client.you?.id; return Object.keys(this.people.seats).filter(d => this.people.seats[d]?.id === me); }
   setSpeed(v) { return this.client.speedTo(v); }
   pause(on = true) { return this.client.pause(on); }
   watch(layers) { this.client.watch(layers); }
@@ -91,5 +97,6 @@ export class RemoteGame {
   }
   arrived() { const l = this.arriving, left = l.filter(q => q.rev === null || q.rev > this.mirror.rev); if (left.length !== l.length) { this.arriving = left; this.emit('arriving', left); } }
   forget(n) { const left = this.arriving.filter(q => q.n !== n); if (left.length !== this.arriving.length) { this.arriving = left; this.emit('arriving', left); } }
+  moved() { this.clearArriving(); this.sim.forget(); }
   clearArriving() { if (this.arriving.length) { this.arriving = []; this.emit('arriving', this.arriving); } }
 }

@@ -10,6 +10,8 @@ import { REGISTRY, CityApi } from '../src/api/index.js';
 import { Scheduler, Allowance } from '../server/scheduler.mjs';
 import { Clock, cleanAlone, PRESENT, GRACE } from '../server/clock.mjs';
 import { authorize, sizeOf, offered } from '../server/gate.mjs';
+import { Council } from '../src/core/council/council.js';
+import { DEPT_IDS } from '../src/core/council/departments.js';
 import { City } from '../server/city.mjs';
 import { Pool, oneJob } from '../server/pool.mjs';
 import { Cities } from '../server/cities.mjs';
@@ -19,7 +21,7 @@ import { unsqueeze } from '../bin/lib/ws.mjs';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 90000 });
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 15000) => { const t = Date.now(); for (;;) { const v = f(); if (v) return v; if (Date.now() - t > ms) throw new Error(`mai: ${f}`); await wait(10); } };
-const MAYOR = { id: 'anna', name: 'Anna', role: 'mayor' }, KEY = { id: 'k1', name: 'programma', role: 'mayor', key: true }, MEMBER = { id: 'bruno', name: 'Bruno', role: 'member' }, GUEST = { id: 'carla', name: 'Carla', role: 'visitor' };
+const MAYOR = { id: 'anna', name: 'Anna', role: 'mayor' }, KEY = { id: 'kk1', name: 'programma', role: 'key', key: 'k1' }, KEYS = [{ id: 'k1', name: 'programma', by: 'anna', depts: DEPT_IDS, mode: 'agisce', ceiling: 1e6, until: Date.now() + 1e9 }], WHY = { why: 'prova' }, MEMBER = { id: 'bruno', name: 'Bruno', role: 'member' }, GUEST = { id: 'carla', name: 'Carla', role: 'visitor' };
 const refusal = f => { try { f(); return null; } catch (e) { return e.code; } }, pack = g => gzipSync(JSON.stringify(g.save()));
 const small = (o = {}) => Game.create({ size: 'small', seed: 'prova', era: 'mareggiata', sandbox: true, ...o });
 
@@ -50,15 +52,15 @@ describe('the gate', () => {
   it('test 11: the stroke of 400 points and radius 8 is refused in less than 5 ms', () => { authorize(MAYOR, 'status', {}); let code, ms = 1e9; for (let k = 0; k < 5; k++) { const t = performance.now(); code = refusal(() => authorize(MAYOR, 'build', stroke)); ms = Math.min(ms, performance.now() - t); } expect(code).toBe('too_big'); expect(ms).toBeLessThan(5); });
   it.each([['rectangle', { tool: 'z_rl', x0: 0, y0: 0, x1: 200, y1: 200 }], ['level', { tool: 'level', x0: 0, y0: 0, x1: 60, y1: 60 }]])('too much work at once: %s', (_, job) => { expect(refusal(() => authorize(MAYOR, 'build', job))).toBe('too_big'); expect(refusal(() => authorize(MAYOR, 'batch', { jobs: [job] }))).toBe('too_big'); expect(refusal(() => authorize(MAYOR, 'preview', job))).toBe('too_big'); });
   it('ordinary jobs are far below the ceilings', () => { for (const j of [{ tool: 'road', x0: 0, y0: 0, x1: 127, y1: 127 }, { tool: 'z_rl', x0: 0, y0: 0, x1: 63, y1: 63 }]) { const [n, most] = sizeOf(j); expect(n).toBeLessThan(most / 2); expect(refusal(() => authorize(MAYOR, 'build', j))).toBeNull(); } });
-  it('at this stage only the mayor acts', () => { for (const [name, c] of Object.entries(REGISTRY)) if (c.kind === 'write' && offered(name) && c.example) for (const who of [MEMBER, GUEST]) expect(refusal(() => authorize(who, name, c.example)), name).toBe('not_allowed'); expect(refusal(() => authorize(MEMBER, 'status', {}))).toBeNull(); expect(refusal(() => authorize(GUEST, 'status', {}))).toBe('not_allowed'); expect(refusal(() => authorize({ id: 'x', role: 'sindaco' }, 'status', {}))).toBe('not_allowed'); });
+  it('without a seat nobody acts', () => { for (const [name, c] of Object.entries(REGISTRY)) if (c.kind === 'write' && offered(name) && c.example) for (const who of [MEMBER, GUEST]) expect(refusal(() => authorize(who, name, c.example)), name).toBe('not_allowed'); expect(refusal(() => authorize(MEMBER, 'status', {}, { council: new Council({ owner: 'anna', members: { bruno: { name: 'Bruno' } } }) }))).toBeNull(); expect(refusal(() => authorize(GUEST, 'status', {}))).toBe('not_allowed'); expect(refusal(() => authorize({ id: 'x', role: 'sindaco' }, 'status', {}))).toBe('not_allowed'); });
   it('a key never touches the speed; commands of a page or of another city are not here', () => { expect(refusal(() => authorize(KEY, 'speed', { value: 3 }))).toBe('not_allowed'); for (const n of ['focus', 'screenshot', 'new_game', 'load', 'save']) expect(refusal(() => authorize(MAYOR, n, {})), n).toBe('unavailable'); for (const n of ['niente', '__proto__', 'constructor', 7, null]) expect(refusal(() => authorize(MAYOR, n, {}))).toBe('unknown_command'); expect(refusal(() => authorize(MAYOR, 'build', { tool: 'niente', x0: 1, y0: 1 }))).toBe('invalid_input'); });
 });
 
 describe('a city', () => {
   let now, out, city, base; const tab = 'pagina-di-prova', step = async ms => { for (const end = now + ms; now < end; now += 10) await city.turn(1e9, now); }, got = t => out.filter(m => m.text).map(m => JSON.parse(m.text)).filter(m => m.t === t), day = () => city.game.state.totalDays;
-  const look = (line = 1, a = MAYOR, more = {}) => { city.join({ line, who: { id: a.id, name: a.name }, role: a.role, tab, ...more }); city.hear({ t: 'seen', line }); }, order = async (name, input, actor = KEY) => { let r; city.order({ actor, name, input, reply: q => { r = q; } }); for (let k = 0; k < 4000 && !r; k++) { await city.turn(1e9, now); now += 10; } return r; };
+  const look = (line = 1, a = MAYOR, more = {}) => { city.join({ line, who: { id: a.id, name: a.name }, role: a.role, tab, ...more }); city.hear({ t: 'seen', line }); }, order = async (name, input, actor = KEY) => { let r; city.order({ actor, name, input, ...WHY, reply: q => { r = q; } }); for (let k = 0; k < 4000 && !r; k++) { await city.turn(1e9, now); now += 10; } return r; };
   const saved = async () => { const p = city.save(); let r; p.then(q => { r = q; }); while (!r) await city.turn(1, now); return r; };
-  const start = (o = {}, meta = {}) => { now = 0; out = []; city = new City({ id: 'c1', game: Game.load(JSON.parse(JSON.stringify(o.save || base))), meta: { owner: 'anna', ownerName: 'Anna', alone: cleanAlone(null), ceiling: 3, ...meta }, out: m => out.push(m), clock: () => now }); };
+  const start = (o = {}, meta = {}) => { now = 0; out = []; city = new City({ id: 'c1', game: Game.load(JSON.parse(JSON.stringify(o.save || base))), meta: { owner: 'anna', ownerName: 'Anna', alone: cleanAlone(null), ceiling: 3, keys: KEYS, ...meta }, out: m => out.push(m), clock: () => now }); };
   beforeAll(() => { const g = small(); g.state.settings.disasters = false; g.state.settings.autoBudget = true; base = g.save(); });
   beforeEach(() => start()); afterEach(() => city.dispose());
 
@@ -97,11 +99,11 @@ describe('workers', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   let pool, cities, n = 0; const who = { id: 'anna', name: 'Anna' }, house = (o = {}) => { log = []; const vault = new Vault({ dir: join(dir, `casa-${++n}`), log: t => log.push(t) }); vault.open(); pool = new Pool({ size: 1, log: t => log.push(t), ...o.pool }); cities = new Cities({ vault, pool, unpack: unsqueeze, ceiling: 3, log: t => log.push(t), ...o.cities }); };
   afterEach(async () => { await cities.close(); });
-  const RUN = { alone: { mode: 'sempre', days: 0, speed: 3, brake: false }, runs: true }, add = ([gz, card], more) => cities.add(who, { gz, card }, more).then(c => c.id), days = id => cities.of(id).days;
+  const RUN = { alone: { mode: 'sempre', days: 0, speed: 3, brake: false }, runs: true }, add = ([gz, card], more) => cities.add(who, { gz, card }, { keys: KEYS, ...more }).then(c => c.id), days = id => cities.of(id).days;
 
   it('test 12: who sends the heaviest commands leaves the neighbour above 90% of its pace', async () => {
     house(); const quiet = await add(plain, RUN), loud = await add(demo); await cities.resume(); await cities.wake(loud); await wait(1500); const from = days(quiet), t = performance.now(); let going = true, sent = 0, ok = 0; const jobs = Array.from({ length: 200 }, (_, k) => ({ tool: 'z_rl', x0: k % 20, y0: k % 30, x1: k % 20 + 60, y1: k % 30 + 60 }));
-    const heavy = [['sites', { tool: 'pp_coal' }], ['batch', { jobs: jobs.slice(0, 20), on_error: 'continue' }], ['map', {}], ['problems', {}], ['preview', { tool: 'raise', points: [[0, 0], [60, 60]], radius: 8 }]], attack = (async () => { while (going) { const [name, input] = heavy[sent++ % heavy.length], r = await cities.command(loud, KEY, name, input); if (r.ok) ok++; if (r.error?.wait) await wait(20); } })();
+    const heavy = [['sites', { tool: 'pp_coal' }], ['batch', { jobs: jobs.slice(0, 20), on_error: 'continue' }], ['map', {}], ['problems', {}], ['preview', { tool: 'raise', points: [[0, 0], [60, 60]], radius: 8 }]], attack = (async () => { while (going) { const [name, input] = heavy[sent++ % heavy.length], r = await cities.command(loud, KEY, name, input, WHY); if (r.ok) ok++; if (r.error?.wait) await wait(20); } })();
     await wait(9000); const pace = (days(quiet) - from) / ((performance.now() - t) / 1000 * 22.5); going = false; await attack; expect(ok).toBeGreaterThan(5); expect(pace).toBeGreaterThan(0.9);
   });
   it('test 14: an import that never ends is stopped, and the cities in play do not notice', async () => {
@@ -113,6 +115,6 @@ describe('workers', () => {
     house({ pool: { silence: 1000, url: new URL(`file://${join(dir, 'impazzito.mjs')}`) } }); const good = await add(plain, RUN), bad = await add(plain); await cities.resume(); const again = async () => { await cities.wake(bad); pool.send(bad, { t: 'cmd', name: 'blocca' }); await until(() => log.some(t => /motore fermato/.test(t))); await until(() => cities.of(good).state === 'awake'); };
     await again(); expect(log.join()).toContain(bad); await until(() => cities.meta(bad).falls?.length === 1); log.length = 0; await again(); await until(() => cities.meta(bad).quarantine); expect(await cities.wake(bad).catch(e => e.code)).toBe('quarantine'); const d = days(good); await until(() => days(good) > d); expect((await cities.export(bad, who)).gz.equals(plain[0])).toBe(true); await cities.act(bad, 'restore', who, { n: 1 }); await cities.wake(bad); expect(cities.of(bad).state).toBe('awake');
   });
-  it('a city nobody looks at falls asleep and is found where it was left', async () => { house({ cities: { times: { idle: 300 }, limits: { tick: 50 } } }); const id = await add(plain); const r = await cities.command(id, KEY, 'advance', { days: 12 }); expect(r.data.days).toBe(12); await until(() => cities.of(id).state === 'asleep'); expect(pool.has(id)).toBe(false); const s = await cities.command(id, KEY, 'status', {}); expect(s.data.date.total_days).toBe(12); });
+  it('a city nobody looks at falls asleep and is found where it was left', async () => { house({ cities: { times: { idle: 300 }, limits: { tick: 50 } } }); const id = await add(plain); const r = await cities.command(id, KEY, 'advance', { days: 12 }); expect(r).toMatchObject({ ok: true }); expect(r.data.days).toBe(12); await until(() => cities.of(id).state === 'asleep'); expect(pool.has(id)).toBe(false); const s = await cities.command(id, KEY, 'status', {}); expect(s.data.date.total_days).toBe(12); });
   it('a mayor keeps only a few cities awake', async () => { house({ cities: { limits: { awakeEach: 2 } } }); const ids = []; for (let k = 0; k < 3; k++) ids.push(await add(plain)); await cities.wake(ids[0]); await cities.wake(ids[1]); expect(await cities.wake(ids[2]).catch(e => e.code)).toBe('awake_each'); });
 });

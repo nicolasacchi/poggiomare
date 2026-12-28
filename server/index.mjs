@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { writeWhole } from './store.mjs';
+import { writeWhole } from './disk.mjs';
 import { startRegionServer } from './app.mjs';
 
 const HELP = `Poggiomare: il gioco, le città che vivono qui e il golfo, in un solo processo
@@ -51,7 +51,7 @@ if (mode === 'local') { // the invitation is for the person at the keyboard: it 
   console.log(`\n  Apri      ${door}\n${all.map(a => `  In casa   http://${a}:${s.port}\n`).join('')}  Invito    ${s.invite}\n`);
   if (o['key-file']) try {
     const who = await s.auth.homeUser(), mine = s.cities.list(who).cities.filter(c => c.role === 'mayor'), city = mine[0] ?? await s.cities.found(who, { size: 'medium', era: 'mareggiata' }), old = (await s.cities.act(city.id, 'keys', who)).keys.filter(k => k.name === 'riga di comando'); for (const k of old) await s.cities.act(city.id, 'keys', who, { revoke: k.id });
-    const { key } = await s.cities.act(city.id, 'keys', who, { create: { name: 'riga di comando' } }), file = resolve(o['key-file']); await writeWhole(file, key + '\n');
+    const { key } = await s.cities.act(city.id, 'keys', who, { create: { name: 'riga di comando', mode: 'agisce', ceiling: 5000 } }), file = resolve(o['key-file']); await writeWhole(file, key + '\n');
     console.log(`  Programmi: ${city.name}\n    export POGGIOMARE_URL=http://127.0.0.1:${s.agents.port} POGGIOMARE_TOKEN="$(cat '${file}')"\n    node bin/poggiomare.mjs status\n`);
   } catch (e) { console.error(`La chiave non è stata scritta: ${e.message}`); }
   if (o.open) { const [cmd, ...args] = process.platform === 'darwin' ? ['open'] : process.platform === 'win32' ? ['cmd', '/c', 'start', ''] : ['xdg-open']; const p = spawn(cmd, [...args, door], { stdio: 'ignore', detached: true }); p.on('error', () => console.log('Apri tu l’indirizzo qui sopra.')); p.unref(); }

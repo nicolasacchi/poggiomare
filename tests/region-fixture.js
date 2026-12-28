@@ -5,7 +5,7 @@ export const TOWN = { a: 'c1-anna1', b: 'c1-bruno2', c: 'c1-carla3', a2: 'c1-ann
 const L = (...on) => ({ road: on.includes('road'), rail: on.includes('rail'), wire: on.includes('wire'), pipe: on.includes('pipe') });
 export const snapOf = (over = {}) => ({ year: 1968, month: 4, age: 230, population: 5200, approval: 63, jobs: 2300, workforce: 2500, unemployment: 6.2, power: { supply: 400, demand: 150 }, water: { supply: 300, demand: 260 }, waste: { capacity: 100, produced: 140 }, links: { N: L(), E: L(), S: L(), W: L() }, tourism: 40, smoke: 12, evShare: 0, renewable: 0, crews: { fire: 2, police: 1, medic: 0 }, emergency: null, failing: [], over: false, ...over });
 /** Applies a list of operations (or functions of the region that give one) and returns the region; throws when one is refused, so that a wrong fixture is seen at once. */
-export function play(region, steps) { let t = T0; for (const [who, step] of steps) { t += 1000; const op = typeof step === 'function' ? step(region) : step; const r = op.snap ? applySnap(region, op.city, op.snap, who, t) : applyOp(region, op, who, t); if (!r.ok) throw new Error(`${JSON.stringify(op)}: ${r.error}`); region = r.region; } return region; }
+export function play(region, steps) { let t = T0; for (const [who, step] of steps) { t += 1000; const op = typeof step === 'function' ? step(region) : step; const r = op.snap ? applySnap(region, op.city, op.snap, t) : applyOp(region, op, who, t); if (!r.ok) throw new Error(`${JSON.stringify(op)}: ${r.error}`); region = r.region; } return region; }
 export function gulf() {
   return play(null, [
     [ANNA, { t: 'create', region: 'g1-prova', name: 'Golfo delle Lampare', w: 3, h: 3 }],
@@ -18,4 +18,4 @@ export function gulf() {
     [CARLA, { t: 'say', text: 'Buongiorno a tutti! <b>Da che parte</b> vi serve la strada?' }],
   ]);
 }
-export const viewOf = (who = ANNA, region = gulf()) => ({ ...viewFor(region, who.id), visits: { [TOWN.b]: T0 } });
+export const viewOf = (who = ANNA, region = gulf()) => viewFor(region, who.id);

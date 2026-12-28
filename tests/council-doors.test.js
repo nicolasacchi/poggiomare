@@ -1,0 +1,86 @@
+// Seats, ceilings and keys at the doors of the server: who gives them, what a program can do with them, what a restart, a restored version and a closed door leave of them (acceptance tests 9, 10 and 15 of docs/COMUNE.md); and a worker that dies at its start.
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { request } from 'node:http';
+import { gzipSync } from 'node:zlib';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startRegionServer } from '../server/app.mjs';
+import { Pool, restFor } from '../server/pool.mjs';
+import { cardOf } from '../server/card.mjs';
+import { Game } from '../src/core/game.js';
+import { DEPT_IDS } from '../src/core/council/departments.js';
+import { SUBPROTOCOL } from '../src/net/city-protocol.js';
+
+vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
+const SECRET = 'segreto-di-prova-lungo-abbastanza', ORIGIN = 'https://gioco.example.org', wait = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 15000) => { const t = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t > ms) throw new Error(`mai: ${f}`); await wait(15); } };
+const raw = (port, path, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => { const r = request({ host: '127.0.0.1', port, path, method, headers }, q => { const parts = []; q.on('data', d => parts.push(d)); q.on('end', () => { const b = Buffer.concat(parts); let json = null; try { json = JSON.parse(b.toString()); } catch { /* bytes */ } ok({ status: q.statusCode, json, text: b.toString() }); }); }); r.on('error', no); r.end(body); });
+const as = user => ({ 'x-region-proxy': SECRET, 'remote-user': user, 'remote-name': user, origin: ORIGIN });
+let home, dist, plain, turn = 0;
+beforeAll(() => { home = mkdtempSync(join(tmpdir(), 'pg-doors-')); dist = join(home, 'dist'); mkdirSync(dist); writeFileSync(join(dist, 'index.html'), 'prova'); const g = Game.create({ size: 'small', era: 'mareggiata', seed: 'uno', name: 'Prima' }); g.state.settings.disasters = false; g.state.settings.autoBudget = true; g.state.funds = 50000; plain = gzipSync(JSON.stringify(g.save())); cardOf(g); });
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+describe('seats, ceilings, keys', () => {
+  let s, dir, id, ids; const start = () => startRegionServer({ mode: 'proxy', secret: SECRET, origins: [ORIGIN], port: 0, dir, dist, workers: 1, agentPort: 0, agentHost: '127.0.0.1', limits: { http: { rate: 1000, burst: 1000 } } });
+  const call = (user, path, body) => raw(s.port, path, { method: body === undefined ? 'GET' : 'POST', headers: { ...as(user), ...(body === undefined ? {} : { 'content-type': Buffer.isBuffer(body) ? 'application/gzip' : 'application/json' }) }, body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body) }), act = (user, what, body = {}) => call(user, `/region/city/${id}/${what}`, body);
+  const api = (key, name, input = {}, headers = {}) => raw(s.agents.port, `/api/commands/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers }, body: JSON.stringify(input) });
+  const line = user => { const got = [], ws = new WebSocket(`ws://127.0.0.1:${s.port}/region/ws`, { protocols: [SUBPROTOCOL], headers: as(user) }); ws.onmessage = e => got.push(JSON.parse(e.data)); ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, city: id, tab: `pagina-${user}` })); return { ws, got, say: m => ws.send(JSON.stringify(m)), first: t => until(() => got.find(m => m.t === t)) }; };
+  const listen = async key => { const r = await fetch(`http://127.0.0.1:${s.agents.port}/api/events`, { headers: { authorization: `Bearer ${key}` } }), o = { text: '', over: false }, d = new TextDecoder(); (async () => { try { for await (const c of r.body) o.text += d.decode(c, { stream: true }); } catch { /* closed */ } o.over = true; })(); await until(() => o.text.includes('aperto')); return o; };
+  const key = async (user, create) => (await act(user, 'keys', { create })).json;
+  beforeEach(async () => { dir = join(home, `dati-${++turn}`); mkdirSync(dir); s = await start(); id = (await call('anna', '/region/city/import', plain)).json.id; for (const p of ['bruno', 'carla']) await act(p, 'accept', { code: (await act('anna', 'invite')).json.code }); ids = Object.fromEntries(await Promise.all(['anna', 'bruno', 'carla', 'zeno'].map(async p => [p, (await call(p, '/region/me')).json.you.id]))); await act('anna', 'seats', { seats: { strade: ids.bruno } }); });
+  afterEach(() => s.close());
+
+  it('the mayor gives and takes the departments, only to who is in the city', async () => {
+    const now = (await act('anna', 'seats')).json; expect(now.seats).toEqual(Object.fromEntries(DEPT_IDS.map(d => [d, d === 'strade' ? ids.bruno : ids.anna]))); expect(new Set(Object.values(now.suggestion))).toEqual(new Set([ids.anna, ids.bruno, ids.carla]));
+    for (const seats of [{ strade: ids.zeno }, { boh: ids.bruno }, { strade: 7 }, 'x', { strade: '__proto__' }]) expect((await act('anna', 'seats', { seats })).status, JSON.stringify(seats)).toBe(400); for (const p of ['bruno', 'zeno']) for (const what of ['seats', 'ceiling']) expect((await act(p, what, { seats: { piano: ids[p] }, ceilings: {} })).status).toBe(404);
+    expect((await act('anna', 'seats', { seats: { strade: null, verde: ids.carla } })).json.seats).toMatchObject({ strade: ids.anna, verde: ids.carla }); expect((await act('anna', 'seats', { forget: ids.carla })).json.seats.verde).toBe(ids.anna); expect((await call('carla', '/region/cities')).json.cities).toEqual([]);
+  });
+  it('a member acts for real in his department, at once and also with the city awake', async () => {
+    const a = line('anna'), b = line('bruno'), c = line('carla'); for (const l of [a, b, c]) await l.first('city'); expect((await b.first('city')).you.seats).toEqual(['strade']); b.say({ t: 'cmd', n: 1, name: 'set_funding', input: { department: 'transport', percent: 90 } }); expect((await b.first('done')).ok).toBe(true); c.say({ t: 'cmd', n: 1, name: 'set_funding', input: { department: 'transport', percent: 80 } }); expect((await c.first('done')).error.code).toBe('not_allowed');
+    await act('anna', 'seats', { seats: { verde: ids.carla } }); c.say({ t: 'cmd', n: 2, name: 'set_funding', input: { department: 'transport', percent: 80 }, propose: true }); expect(await until(() => c.got.find(m => m.n === 2 && m.t === 'done'))).toMatchObject({ ok: true, pending: true }); const p = await until(() => b.got.filter(m => m.t === 'props').flatMap(m => m.list || [])[0]); b.say({ t: 'cmd', n: 2, name: 'answer_proposal', input: { id: p.id, yes: true, rev: p.rev } }); expect((await until(() => b.got.find(m => m.n === 2 && m.t === 'done'))).ok).toBe(true); for (const l of [a, b, c]) l.ws.close();
+  });
+  it('a key is shown once, kept as a hash, for the departments of who makes it', async () => {
+    const k = await key('bruno', { name: 'robot' }); expect(k).toMatchObject({ mode: 'propone', depts: ['strade'], by: ids.bruno, byName: expect.any(String) }); expect(k.key).toMatch(/^pgm_[\w-]{22}$/); expect(readFileSync(join(dir, 'cities', id, 'meta.json'), 'utf8')).not.toContain(k.key); const l = (await act('bruno', 'keys')).text; expect(l).toContain('robot'); expect(l).not.toContain(k.key); expect(l).not.toContain('mark');
+    for (const c of [{ depts: ['piano'] }, { depts: [] }, { mode: 'tutto' }, { mode: 'agisce' }, { mode: 'agisce', ceiling: -1 }, { days: 0 }, { days: 181 }, 'x']) expect((await act('bruno', 'keys', { create: c })).status, JSON.stringify(c)).toBe(400); expect((await act('carla', 'keys', { create: {} })).status).toBe(400); expect((await act('zeno', 'keys', { create: {} })).status).toBe(404);
+    await key('bruno', {}); await key('bruno', {}); expect((await act('bruno', 'keys', { create: {} })).status).toBeGreaterThanOrEqual(400); expect((await act('anna', 'keys')).json.keys.length).toBe(3); const mine = await key('anna', {}); expect((await act('bruno', 'keys')).json.keys.map(q => q.id)).not.toContain(mine.id); await act('bruno', 'keys', { revoke: mine.id }); expect((await api(mine.key, 'status')).status).toBe(200);
+  });
+  it('«Fermala subito»: the key, its open lines and its proposals end together, also by the hand of the mayor', async () => {
+    const k = await key('bruno', { name: 'robot' }), r = await api(k.key, 'set_funding', { department: 'transport', percent: 77 }); expect(r.json).toMatchObject({ pending: true }); const live = await listen(k.key), a = line('anna'); await a.first('city'); await act('anna', 'keys', { revoke: k.id }); await until(() => live.over, 3000); expect(await until(() => a.got.find(m => m.t === 'props' && m.over?.length))).toMatchObject({ over: [{ state: 'withdrawn' }] }); a.ws.close();
+    const gone = await api(k.key, 'status'), wrong = await api(`pgm_${'x'.repeat(22)}`, 'status'); expect([gone.status, gone.text]).toEqual([401, wrong.text]);
+  });
+  it('whoever is sent out can no longer accept the city he had been offered, nor when the door is closed', async () => {
+    await act('anna', 'handover', { to: ids.bruno }); await act('anna', 'seats', { forget: ids.bruno }); expect((await act('bruno', 'accept', { handover: true })).status).toBe(404); expect((await call('bruno', '/region/cities')).json.invites).toEqual([]);
+    await act('anna', 'handover', { to: ids.carla }); await act('anna', 'close'); expect((await act('carla', 'accept', { handover: true })).status).toBe(404); expect((await act('anna', 'seats')).status).toBe(200);
+  });
+  it('programs that listen are cut when the door closes, the city changes mayor or is deleted', async () => {
+    const one = await listen((await key('bruno', {})).key); await act('anna', 'close'); await until(() => one.over, 3000); await act('anna', 'open'); const two = await listen((await key('bruno', {})).key), mine = await listen((await key('anna', {})).key);
+    await act('anna', 'handover', { to: ids.carla }); await act('carla', 'accept', { handover: true }); await until(() => two.over && mine.over, 3000); const last = await listen((await key('carla', {})).key); await act('carla', 'delete', { sure: true }); await until(() => last.over, 3000);
+  });
+  it('programs that listen go on hearing after the return to an old version', async () => {
+    const n = (await act('anna', 'versions', { name: 'Ieri' })).json.current, k = await key('anna', { mode: 'agisce', ceiling: 1000 }), o = await listen(k.key); await act('anna', 'restore', { n }); expect((await api(k.key, 'note', { text: 'ci sei?' })).status).toBe(200); await until(() => o.text.includes('ci sei?'), 3000); expect(o.over).toBe(false);
+  });
+  it('a seat taken away, a person sent out, a closed door: his keys follow', async () => { const k = await key('bruno', { mode: 'agisce', ceiling: 1000 }), job = () => api(k.key, 'set_funding', { department: 'transport', percent: 88, why: 'prova' }); expect((await job()).status).toBe(200); await act('anna', 'seats', { seats: { strade: null } }); expect((await job()).status).toBe(403); expect((await api(k.key, 'status')).status).toBe(200); await act('anna', 'close'); expect((await api(k.key, 'status')).status).toBe(401); await act('anna', 'open'); expect((await api(k.key, 'status')).status).toBe(200); await act('anna', 'seats', { forget: ids.bruno }); expect((await api(k.key, 'status')).status).toBe(401); expect((await act('anna', 'keys')).json.keys).toEqual([]); });
+  it('test 15: identity headers and cookies add nothing to a key', async () => { const k = await key('bruno', { mode: 'agisce', ceiling: 1000 }), me = { 'x-region-proxy': SECRET, 'remote-user': 'anna', 'remote-name': 'Anna', cookie: 'pg_region=x' }; expect((await api(null, 'status', {}, me)).status).toBe(401); const r = await api(k.key, 'set_tax', { key: 'R', percent: 1, why: 'x' }, me); expect(r.status).toBe(403); expect(r.json.error.code).toBe('not_yours'); for (const p of ['/region/cities', `/region/city/${id}/keys`, '/region/me']) expect((await raw(s.agents.port, p, { headers: { ...me, authorization: `Bearer ${k.key}` } })).status).toBe(404); });
+  it('the list for programs names what the server really takes', async () => { const k = await key('bruno', {}), { commands } = (await raw(s.agents.port, '/api/commands', { headers: { authorization: `Bearer ${k.key}` } })).json, of = n => commands.find(c => c.name === n); expect(of('departments').kind).toBe('read'); expect(of('answer_proposal').input.required).toEqual(['id', 'yes']); expect(of('build').input.properties).toMatchObject({ why: { type: 'string' }, propose: { type: 'boolean' } }); expect(of('status').input.properties.why).toBeUndefined(); expect(of('problems').input.properties.x0).toBeTruthy(); expect((await api(k.key, 'departments')).json.data.departments.length).toBe(7); expect((await api(k.key, 'build', { tool: 'road', x0: 1, y0: 1, why: 7 })).status).toBe(400); });
+  it('test 9: the ceiling holds after a restart and after going back to an old version', async () => {
+    await act('anna', 'ceiling', { ceilings: { sindaco: 100, strade: 300 } }); for (const c of [{ boh: 1 }, { strade: -1 }, { strade: 'x' }]) expect((await act('anna', 'ceiling', { ceilings: c })).status).toBe(400); const old = (await act('anna', 'versions', { name: 'Prima' })).json.current, k = await key('bruno', { mode: 'agisce', ceiling: 5000 }), at = {}; let last = 0;
+    for (let y = 0; y < 64 && last !== 'limit'; y += 2) for (let x = 0; x < 60; x += 8) { const r = (await api(k.key, 'build', { tool: 'road', x0: x, y0: y, x1: x + 7, y1: y, why: 'via' })).json; last = r.ok ? 'ok' : r.error.code; if (last === 'limit') { Object.assign(at, { x, y }); break; } } expect(last).toBe('limit'); const again = async () => (await api(k.key, 'build', { tool: 'road', x0: at.x, y0: at.y, x1: at.x + 7, y1: at.y, why: 'via' })).json.error?.code;
+    await s.close(); s = await start(); expect(await again()).toBe('limit'); expect((await act('anna', 'restore', { n: old })).status).toBe(200); expect(await again()).toBe('limit'); expect((await act('anna', 'ceiling')).json.ceilings).toEqual({ sindaco: 100, strade: 300 });
+  });
+  it('test 10: a restored version brings back neither seats nor keys', async () => { const k = await key('bruno', {}), n = (await act('anna', 'versions', { name: 'Con Bruno' })).json.current; await act('anna', 'keys', { revoke: k.id }); await act('anna', 'seats', { seats: { strade: ids.carla } }); await act('anna', 'seats', { forget: ids.bruno }); await act('anna', 'restore', { n }); expect((await api(k.key, 'status')).status).toBe(401); expect((await act('anna', 'seats')).json.seats.strade).toBe(ids.carla); expect((await call('bruno', '/region/cities')).json.cities).toEqual([]); });
+  it('with a new mayor the old keys fall and his departments are simply his', async () => { const k = await key('bruno', {}); await act('anna', 'handover', { to: ids.bruno }); await act('bruno', 'accept', { handover: true }); expect((await api(k.key, 'status')).status).toBe(401); expect(new Set(Object.values((await act('bruno', 'seats')).json.seats))).toEqual(new Set([ids.bruno])); expect((await act('anna', 'seats', { seats: {} })).status).toBe(404); });
+});
+
+describe('a worker that dies at its start', () => {
+  let pool, born; beforeEach(() => { born = join(home, `nati-${++turn}`); writeFileSync(born, ''); const f = join(home, 'muore.mjs'); writeFileSync(f, `import { appendFileSync } from 'node:fs'; import { workerData } from 'node:worker_threads'; appendFileSync(workerData.born, 'x'); throw new Error('no');`); pool = new Pool({ size: 1, url: new URL(`file://${f}`), settings: { born } }); }); afterEach(() => pool.end());
+  it('rests longer and longer, up to half a minute', () => { expect([0, 1, 2, 3, 4, 5].map(restFor)).toEqual([0, 0, 500, 1000, 2000, 4000]); expect(restFor(40)).toBe(30000); });
+  it('does not keep the machine busy: four starts in the first two seconds and a half', async () => { await wait(2500); const n = readFileSync(born, 'utf8').length; expect(n).toBeGreaterThanOrEqual(2); expect(n).toBeLessThanOrEqual(4); });
+});
+
+describe('a city opened again while it is still closing', () => {
+  let pool, heard; beforeEach(async () => { // a worker that is slow to say goodbye
+    const f = join(home, 'lento.mjs'); writeFileSync(f, `import { parentPort as p } from 'node:worker_threads'; p.postMessage({ t: 'ready' }); p.on('message', m => { const say = () => p.postMessage({ re: m.re, card: {} }); if (m.t === 'close') setTimeout(say, 200); else if (m.re !== undefined) say(); else p.postMessage({ t: 'eco', city: m.city }); });`);
+    heard = []; pool = new Pool({ size: 2, url: new URL(`file://${f}`) }); pool.onmessage = (id, m) => heard.push([id, m.t]); await pool.open('a', {}); await pool.open('b', {}); const closing = pool.close('a'); await pool.open('a', {}); await closing; });
+  afterEach(() => pool.end());
+  it('stays open, and what it says is heard', async () => { expect(pool.has('a')).toBe(true); expect(pool.send('a', { t: 'eco' })).toBe(true); await until(() => heard.length); expect(heard[0]).toEqual(['a', 'eco']); expect(pool.rooms.reduce((n, r) => n + r.cities.size, 0)).toBe(2); });
+});

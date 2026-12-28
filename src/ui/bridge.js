@@ -41,7 +41,7 @@ export const api = {
     return { text: q.label || goalLabel(q), value, target: q.value, unit: q.unit || METRICS[q.metric]?.unit || '', done, progress: done ? 1 : q.op === '<=' ? Math.max(0, q.value / Math.max(1e-9, value)) : Math.max(0, Math.min(1, value / (q.value || 1))) };
   },
   achievements: () => ACHIEVEMENTS,
-  /** Five council members: {portrait,name,role,mood,headline,tips[]} */
+  /** Five council members: {portrait,name,role,mood,headline,tips[]}; null while the server has not answered. */
   advice: g => g.sim.council(),
-  quote: (g, side, kind, dir) => g.sim.dealQuote(side, kind, dir), signDeal: (g, side, kind, dir) => g.sim.signDeal(side, kind, dir), cancelDeal: (g, side, i) => g.sim.cancelDeal(side, i), maxUnits: (g, kind) => g.disasters.capacity(kind),
+  quote: (g, side, kind, dir) => g.sim.dealQuote(side, kind, dir), maxUnits: (g, kind) => g.disasters.capacity(kind),
 };

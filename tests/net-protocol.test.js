@@ -23,10 +23,19 @@ describe('il golfo', () => {
   });
   it('lascia agire solo il proprietario', () => {
     t.do(ANNA, SELL); const c = t.region.contracts[0].id;
-    for (const op of [{ t: 'leave', city: 'city-a1' }, { t: 'rename', city: 'city-a1', name: 'Mia' }, { ...SELL, kind: 'water' }, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 5 }, { t: 'work_start', from: 'city-a1', kind: 'fari' }]) expect(t.no(BRUNO, op)).toBe('not_yours');
+    for (const op of [{ t: 'leave', city: 'city-a1' }, { ...SELL, kind: 'water' }, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 5 }, { t: 'work_start', from: 'city-a1', kind: 'fari' }]) expect(t.no(BRUNO, op)).toBe('not_yours');
     expect(t.no(CARLA, { t: 'accept', contract: c })).toBe('not_yours'); expect(t.no(ANNA, { t: 'accept', contract: c })).toBe('own_offer'); expect(t.no(BRUNO, { t: 'withdraw', contract: c })).toBe('not_yours');
-    expect(t.no(BRUNO, { t: 'rename', name: 'Altro' })).toBe('not_founder'); expect(P.applySnap(t.region, 'city-a1', snapOf(), BRUNO, 1).error).toBe('not_yours');
+    expect(t.no(BRUNO, { t: 'rename', name: 'Altro' })).toBe('not_founder'); expect(t.no(BRUNO, { t: 'close' })).toBe('not_founder');
   });
+  it('chi ha due città agisce per quella che lo chiede, non per l\'altra', () => {
+    const only = { ...ANNA, city: 'city-a2' }; expect(t.no(only, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 5 })).toBe('not_yours'); t.do(BRUNO, { t: 'offer', from: 'city-b1', to: 'city-a1', kind: 'power', dir: 'sell', amount: 40, price: 100, months: 12 }); const c = t.region.contracts[0].id; expect(t.no(only, { t: 'accept', contract: c })).toBe('not_yours'); t.do({ ...ANNA, city: 'city-a1' }, { t: 'accept', contract: c }); expect(t.no(only, { t: 'cancel', contract: c })).toBe('not_yours');
+  });
+  it('chiuso il golfo, chi aveva pagato un\'opera a metà riprende la sua parte e i conti restano a zero', () => {
+    t.do(ANNA, { t: 'work_start', from: 'city-a1', kind: 'vena' }); t.do(BRUNO, { t: 'work_give', from: 'city-b1', work: t.region.works[0].id, amount: 900 }); t.do(CARLA, { t: 'gift', from: 'city-c1', to: 'city-b1', amount: 30 }); t.do(ANNA, { t: 'close' });
+    expect(t.region.cities).toEqual({}); expect(t.region.past.find(p => p.id === 'city-b1').book.sum).toBe(30); expect(P.ledgerBalance(t.region)).toBe(0); expect(t.no(ANNA, { t: 'say', text: 'eh' })).toBe('ended'); expect(P.cleanRegion(json(t.region))).toEqual(t.region); expect(t.kinds.at(-1)).toBe('region_closed');
+  });
+  it('dice quali città sono nate altrove', () => { t.do(CARLA, { t: 'join', x: 2, y: 0, city: { id: 'city-c2', name: 'Lontana', brought: true } }); t.snap(CARLA, 'city-c2', { age: 125 }); t.snap(ANNA, 'city-a1', { age: 125 }); expect(Object.fromEntries(P.standings(t.region)[0].rows.map(r => [r.city, !!r.brought]))).toEqual({ 'city-c2': true, 'city-a1': false }); });
+  it('passa a un altro sindaco con il suo lotto e il suo libro', () => { t.do(CARLA, { t: 'gift', from: 'city-c1', to: 'city-b1', amount: 30 }); t.put(P.setOwner(t.region, 'city-b1', CARLA)); expect(t.no(BRUNO, { t: 'leave', city: 'city-b1' })).toBe('not_yours'); expect(P.viewFor(t.region, CARLA.id).cities['city-b1']).toMatchObject({ mine: true, book: { sum: 30 } }); });
   it('libera un lotto solo dopo sessanta giorni di silenzio', () => {
     t.now += 59 * DAY; expect(t.no(ANNA, { t: 'free', city: 'city-c1' })).toBe('not_idle'); t.now += 2 * DAY; expect(t.no(BRUNO, { t: 'free', city: 'city-c1' })).toBe('not_founder');
     t.do(ANNA, { t: 'free', city: 'city-c1' }); expect(t.region.lots.every(l => l.city !== 'city-c1')).toBe(true); expect(t.events.at(-1)).toMatchObject({ kind: 'city_left', freed: true });
@@ -78,7 +87,7 @@ describe('il libro mastro', () => {
     t.do(ANNA, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 70 }); t.do(BRUNO, { t: 'leave', city: 'city-b1' }); expect(t.no(CARLA, { t: 'join', x: 1, y: 0, city: { id: 'city-b1', name: 'Furba' } })).toBe('id_taken');
     t.do(BRUNO, { t: 'join', x: 2, y: 0, city: { id: 'city-b1', name: 'Ritorno' } }); expect(P.entriesOf(t.region, 'city-b1')).toHaveLength(1); expect(P.ledgerBalance(t.region)).toBe(0);
   });
-  it('segna le righe lette senza buttarle', () => { t.do(ANNA, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 70 }); const id = P.entriesOf(t.region, 'city-b1')[0].id, r = P.ackEntries(t.region, 'city-b1', [id, 4, null], BRUNO); expect(r.region.cities['city-b1'].book).toMatchObject({ acked: 1, n: 1 }); expect(P.entriesOf(r.region, 'city-b1')).toHaveLength(1); expect(P.ackEntries(t.region, 'city-b1', [id], ANNA).error).toBe('not_yours'); });
+  it('segna le righe lette senza buttarle', () => { t.do(ANNA, { t: 'gift', from: 'city-a1', to: 'city-b1', amount: 70 }); const r = P.readUpTo(t.region, 'city-b1', 1); expect(r.region.cities['city-b1'].book).toMatchObject({ acked: 1, n: 1 }); expect(P.entriesOf(r.region, 'city-b1')).toHaveLength(1); expect(P.readUpTo(r.region, 'city-b1', 0).region).toBe(r.region); expect(P.readUpTo(t.region, 'altra', 1).error).toBe('no_city'); });
   it('manda squadre solo durante un\'emergenza fresca', () => {
     const a = { t: 'aid', from: 'city-a1', to: 'city-b1', kind: 'fire' }; expect(t.no(ANNA, a)).toBe('no_emergency'); t.snap(BRUNO, 'city-b1', { emergency: 'fire' }); expect(t.kinds).toEqual(['emergency']); t.do(ANNA, a); expect(t.no(ANNA, a)).toBe('aid_sent');
     expect(P.entriesOf(t.region, 'city-b1')[0]).toMatchObject({ kind: 'aid', crew: 'fire', side: 'in', amount: 0 }); t.now += 31 * 60000; expect(t.no(CARLA, { ...a, from: 'city-c1' })).toBe('no_emergency');
@@ -100,8 +109,8 @@ describe('messaggi', () => {
   let rng, t; const pick = a => a[rng.int(a.length)];
   beforeAll(() => { rng = new SimRng(11); t = bay(); });
   it('tiene solo i campi noti', () => {
-    expect(P.cleanMessage({ t: 'op', id: 'abc-1', op: { ...SELL, who: 'altri', owner: 'io' }, extra: 1 })).toEqual({ t: 'op', id: 'abc-1', op: SELL }); expect(P.cleanMessage({ t: 'op', id: 'abc-1', op: { t: 'create', name: 'Golfo', w: 3, h: 3 } }).op.region).toBe('none-0');
-    expect(P.cleanMessage({ t: 'snap', city: 'constructor', snap: snapOf() })).toBe(null); expect(P.cleanText('a\u202eb\u0000  c<b>')).toBe('a b c<b>'); expect(P.cleanId('constructor')).toBe(null); expect(P.regionIdFor('u1', 'op-1')).toBe(P.regionIdFor('u1', 'op-1')); expect(P.cleanId(P.regionIdFor('u1', 'op-1'))).not.toBe(null);
+    expect(P.cleanOp({ ...SELL, who: 'altri', owner: 'io' })).toEqual(SELL);
+    expect(P.cleanText('a\u202eb\u0000  c<b>')).toBe('a b c<b>'); expect(P.cleanId('constructor')).toBe(null); expect(P.regionIdFor('u1', 'op-1')).toBe(P.regionIdFor('u1', 'op-1')); expect(P.cleanId(P.regionIdFor('u1', 'op-1'))).not.toBe(null);
   });
   it('rende finita ogni cifra di una fotografia', () => { const s = P.cleanSnapshot({ year: 2000, month: 3, population: NaN, power: { supply: Infinity, demand: -5 }, links: 3, failing: ['c1', 'c1', {}], crews: null, unemployment: '9', funds: 99 }); expect(s).toMatchObject({ population: 0, power: { supply: 0, demand: 0 }, failing: ['c1'], unemployment: 0 }); expect('funds' in s).toBe(false); expect(P.cleanSnapshot(s)).toEqual(s); expect(P.cleanSnapshot({ year: 'x', month: 1 })).toBe(null); });
   it('non inciampa mai nella spazzatura', () => {
@@ -109,7 +118,7 @@ describe('messaggi', () => {
     for (let k = 0; k < 6000; k++) {
       const op = { t: pick([...P.OPS, pick(JUNK)]) }; for (const f of fields) if (rng.chance(0.6)) op[f] = pick(JUNK); const who = rng.chance(0.7) ? ANNA : pick(JUNK), at = rng.chance(0.8) ? t.now : pick(JUNK);
       const r = P.applyOp(rng.chance(0.9) ? t.region : pick(JUNK), rng.chance(0.95) ? op : pick(JUNK), who, at, rng.chance(0.5) ? undefined : pick(JUNK)); expect(typeof r.ok).toBe('boolean'); if (!r.ok) { refused++; expect(P.ERRORS[r.error]).toBeDefined(); }
-      P.applySnap(t.region, pick(JUNK), pick(JUNK), who, at); P.ackEntries(t.region, pick(JUNK), pick(JUNK), who); P.cleanMessage(rng.chance(0.5) ? { ...op, op, snap: pick(JUNK), id: pick(JUNK), ids: pick(JUNK) } : pick(JUNK)); P.cleanRegion(pick(JUNK)); P.cleanEntry(pick(JUNK));
+      P.applySnap(t.region, pick(JUNK), pick(JUNK), at); P.readUpTo(t.region, pick(JUNK), pick(JUNK)); P.setOwner(t.region, pick(JUNK), pick(JUNK)); P.cleanWho(pick(JUNK)); P.cleanRegion(pick(JUNK)); P.cleanEntry(pick(JUNK));
     }
     expect(refused).toBeGreaterThan(4000);
   });
@@ -129,7 +138,7 @@ describe('sequenze a caso', () => {
     const rng = new SimRng(seed), t = bay(), p = a => a[rng.int(a.length)]; let done = 0, active = 0;
     for (let k = 0; k < 900; k++) {
       t.now += rng.int(3600000); const before = json(t.region), who = p(WHO), mine = Object.values(before.cities).filter(c => c.owner === who.id).map(c => c.id); let r;
-      if (rng.chance(0.35)) { const city = rng.chance(0.8) && mine.length ? p(mine) : p(NAMES); r = P.applySnap(t.region, city, snapOf({ year: 2000 + rng.int(3), month: rng.int(12), links: all(rng.chance(0.9)), emergency: p([null, 'fire']), failing: rng.chance(0.3) ? t.region.contracts.map(c => c.id) : [], power: { supply: rng.int(900), demand: rng.int(400) } }), who, t.now); if (!mine.includes(city)) expect(r.ok).toBe(false); }
+      if (rng.chance(0.35)) { const city = mine.length ? p(mine) : 'city-zero'; r = P.applySnap(t.region, city, snapOf({ year: 2000 + rng.int(3), month: rng.int(12), links: all(rng.chance(0.9)), emergency: p([null, 'fire']), failing: rng.chance(0.3) ? t.region.contracts.map(c => c.id) : [], power: { supply: rng.int(900), demand: rng.int(400) } }), t.now); if (!mine.includes(city)) expect(r.ok).toBe(false); }
       else r = P.applyOp(t.region, op(rng, t.region, mine), who, t.now, rng.chance(0.3) ? `op-${rng.int(200)}` : undefined);
       expect(json(t.region)).toEqual(before); // never in place
       if (!r.ok) { expect(r.region).toBe(t.region); continue; } done++; t.region = r.region; active = Math.max(active, r.region.contracts.filter(c => c.status === 'active').length);
