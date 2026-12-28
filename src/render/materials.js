@@ -1,6 +1,6 @@
 // One uber material family. Lighting comes from MeshLambert; albedo, windows, roofs, snow, night light,
 // construction, decay, data overlays are procedural and driven by the shared uniforms U.
-import { ShaderChunk, MeshLambertMaterial, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, RepeatWrapping, LinearMipmapLinearFilter, Vector3, Vector2, Color, FrontSide } from 'three';
+import { ShaderChunk, MeshLambertMaterial, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, RepeatWrapping, LinearMipmapLinearFilter, Vector4, Vector3, Vector2, Color, FrontSide } from 'three';
 import { rng } from './builder.js';
 import { patternTexture } from './patterns.js';
 
@@ -29,7 +29,7 @@ function blank() { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat
 export function createUniforms(lazy = false) {
   return {
     uTime: { value: 0 }, uNight: { value: 0 }, uLit: { value: 0.6 }, uSnow: { value: 0 }, uWind: { value: 0.3 }, uAutumn: { value: 0 }, uDry: { value: 0.3 }, uBare: { value: 0 }, uWet: { value: 0 },
-    uOver: { value: 0 }, uUnder: { value: 0 }, uSize: { value: 64 }, uGrid: { value: 0 }, uFine: { value: 1 }, uHaz: { value: 1 }, uFest: { value: 0 }, uFlash: { value: 0 }, uEra: { value: 2000 }, uSea: { value: 1.6 },
+    uOver: { value: 0 }, uUnder: { value: 0 }, uSize: { value: 64 }, uGrid: { value: 0 }, uFine: { value: 1 }, uHaz: { value: 1 }, uFest: { value: 0 }, uFlash: { value: 0 }, uEra: { value: 2000 }, uSea: { value: 1.6 }, uOrg: { value: new Vector2() }, uRise: { value: new Vector4() },
     uSky: { value: new Color(0.6, 0.8, 0.95) }, uHorizon: { value: new Color(0.95, 0.9, 0.8) }, uSun: { value: new Vector3(0.5, 0.8, 0.3) }, uSunCol: { value: new Color(1, 0.95, 0.85) },
     tNoise: { value: noiseTexture() }, tTile: { value: blank() }, tSoft: { value: blank() }, tOver: { value: blank() }, tBake: { value: blank() }, uCloud: { value: new Vector2() }, uCloudAmt: { value: 0.35 }, tPat: { value: patternTexture(4, lazy) },
   };
@@ -37,6 +37,9 @@ export function createUniforms(lazy = false) {
 export const HEAD = /* glsl */`
 uniform float uTime,uNight,uLit,uSnow,uWind,uAutumn,uDry,uBare,uWet,uOver,uUnder,uSize,uGrid,uFlash,uEra,uSea,uFine,uHaz,uFest;
 varying float vCl;
+uniform vec2 uOrg;
+// where a point is called, whatever the place of the land in its frame: everything drawn by lot or from the noise goes by it
+#define wN vec3(vW.x-uOrg.x,vW.y,vW.z-uOrg.y)
 uniform vec3 uSky,uHorizon,uSun,uSunCol;
 uniform sampler2D tNoise,tTile,tSoft,tOver,tBake;
 vec3 lin(vec3 c){return c*(c*(c*0.305306011+0.682171111)+0.012522878);}
@@ -54,7 +57,9 @@ export const light = n => /* glsl */`{ vec3 nW=${n}; float sd=dot(nW,(vec4(direc
     reflectedLight.directDiffuse+=diffuseColor.rgb*directionalLights[0].color*(sd*RECIPROCAL_PI*vCl); }
   reflectedLight.indirectDiffuse+=diffuseColor.rgb*mix(hemisphereLights[0].groundColor,hemisphereLights[0].skyColor,nW.y*.5+.5)*RECIPROCAL_PI; }`;
 const LIGHTS = /#include <lights_lambert_fragment>[\s\S]*?#include <lights_fragment_end>/;
-const CLOUD_PARS = 'uniform sampler2D tNoise; uniform vec2 uCloud; uniform float uCloudAmt; varying float vCl;\n', CLOUD_VERT = 'vCl=1.-uCloudAmt*smoothstep(.5,.68,textureLod(tNoise,vW.xz*.011+uCloud,0.).r);';
+const CLOUD_PARS = 'uniform sampler2D tNoise; uniform vec2 uCloud; uniform float uCloudAmt; uniform vec2 uOrg; uniform vec4 uRise; varying float vCl;\n', CLOUD_VERT = 'vCl=1.-uCloudAmt*smoothstep(.5,.68,textureLod(tNoise,(vW.xz-uOrg)*.011+uCloud,0.).r);';
+// New land unrolls from the old border: only the place on the screen changes, colours and light are those of the finished ground. uRise: direction out of the border, border, how much is missing.
+const RISE = '#include <project_vertex>\nif(uRise.w>0.){ float rD=clamp((dot(uRise.xy,vW.xz)-uRise.z)/32.,0.,1.); gl_Position=projectionMatrix*viewMatrix*vec4(vW.x,vW.y-(vW.y+1.72)*uRise.w*rD*rD*(3.-2.*rD),vW.z,1.); }';
 // The stock soft shadow turns its samples by a random angle in every pixel: grain on a sharp screen, a crawling weave on a coarse one.
 // A fixed square of filtered samples is smooth at any pixel ratio and costs less: four of them, two on the lightest quality.
 const TAP = (x, y) => `texture(shadowMap,vec3(shadowCoord.xy+vec2(${x},${y})*texelSize,shadowCoord.z))`;
@@ -80,10 +85,10 @@ const FRAG_COLOR = /* glsl */`
   #ifdef CITY_BLD
     float cut=vInst.g;
     if(cut<900.&&uOver<.5){ // a building site: scaffolding above the walls, never a hole, because a shader that may drop pixels makes the card draw hidden ones too
-      if(vLY>cut){ vec2 s=abs(fract((vLY>cut+.41?vec2(vW.x+vW.z,vW.x-vW.z)/* the lid: a pattern by height would make all of it flash while it rises */:vec2(vW.x+vW.z,vLY))*7.)-.5); col=max(s.x,s.y)<.4?mix(vec3(.10,.085,.065),col*.45,.5):vec3(.71,.39,.12); mid=0; }
+      if(vLY>cut){ vec2 s=abs(fract((vLY>cut+.41?vec2(wN.x+wN.z,wN.x-wN.z)/* the lid: a pattern by height would make all of it flash while it rises */:vec2(wN.x+wN.z,vLY))*7.)-.5); col=max(s.x,s.y)<.4?mix(vec3(.10,.085,.065),col*.45,.5):vec3(.71,.39,.12); mid=0; }
       else if(vLY>cut-.22) { col=mix(col,vec3(.51,.45,.35),.75); if(mid==1) mid=0; } }
   #endif
-  vec4 gn=texture2D(tNoise,(vW.xz+vW.yy*vec2(.7,1.3))*.75); float grain=gn.b, lay=vMS.z, rn=0., rk=0.;
+  vec4 gn=texture2D(tNoise,(wN.xz+wN.yy*vec2(.7,1.3))*.75); float grain=gn.b, lay=vMS.z, rn=0., rk=0.;
   if(mid==1){ vec2 cell=floor(vUv2); rn=h21(cell+floor(seed*97.)+floor(N.xz*3.)*7.); rk=h21(cell+seed*91.); if(sty==0&&rk<.22) lay=15.; }
   vec4 pt=texture(tPat,vec3(vUv2,lay));
   if(mid==1){
@@ -91,7 +96,7 @@ const FRAG_COLOR = /* glsl */`
     vec2 w=fwidth(vUv2); float far=smoothstep(.45,1.1,max(w.x,w.y)); rn=mix(rn,.5,far*.6);
     vec3 glass=mix(vec3(.022,.051,.073),sky*.62,big?.35+.18*rn:.16+.2*rn); if(sty==3) glass=mix(glass,acc*.8,.32);
     col*=.93+.14*grain;
-    if(abandoned>.5){ glass=rn<.45?vec3(.17,.10,.047):vec3(.012); pt.b*=.6; col=mix(col,vec3(dot(col,vec3(.33)))*vec3(.8,.76,.66),.55)*(.62+.35*texture2D(tNoise,vec2(vW.x+vW.z,vW.y*.3)*.6).g); } else if(powered<.5) glass*=.35;
+    if(abandoned>.5){ glass=rn<.45?vec3(.17,.10,.047):vec3(.012); pt.b*=.6; col=mix(col,vec3(dot(col,vec3(.33)))*vec3(.8,.76,.66),.55)*(.62+.35*texture2D(tNoise,vec2(wN.x+wN.z,wN.y*.3)*.6).g); } else if(powered<.5) glass*=.35;
     col=(col*max(0.,1.-pt.r-pt.g-pt.b)+(sty==2?col*.8:vec3(.89,.81,.64))*pt.g+acc*pt.b)*(1.-pt.a)+glass*pt.r; // shares of one cell: they still add up to one when the mip maps blur them
     if(uNight>.01){ float lt=sty==3?uLit*.56:uLit*.82, on=sty==4?1.:mix(step(sty==3?h21(vec2(floor(vUv2.x*.34),floor(vUv2.y))+seed*53.)*.55+rn*.45:rn,lt),lt,far); float hu=fract(rn*17.);
       vec3 warm=big?mix(vec3(1.,.80,.50),vec3(.70,.88,1.),step(.86,hu)):sty==8?mix(vec3(.3,1.,.8),vec3(1.,.7,.4),hu):mix(vec3(1.,.62,.26),vec3(.95,.86,.66),step(.75,hu));
@@ -99,23 +104,23 @@ const FRAG_COLOR = /* glsl */`
   } else if(mid==2||mid==10||mid==12||mid==16){ col*=pt.r*1.5*(mid==16?1.:.9+.2*gn.g); if(abandoned>.5&&mid==2) col=mix(col,vec3(.022,.015,.008),.5);
   } else if(mid==5||mid==6){
     col*=.72+.5*gn.g;
-    if(mid==5){ vec3 fall=mix(vec3(.71,.26,.027),vec3(.51,.073,.022),step(.5,h21(floor(vW.xz)))); col=mix(col,fall*(.7+.5*gn.g),uAutumn*.85); col=mix(col,vec3(.21,.15,.089),uBare*.8); }
+    if(mid==5){ vec3 fall=mix(vec3(.71,.26,.027),vec3(.51,.073,.022),step(.5,h21(floor(wN.xz)))); col=mix(col,fall*(.7+.5*gn.g),uAutumn*.85); col=mix(col,vec3(.21,.15,.089),uBare*.8); }
     else col=mix(col,col*vec3(1.12,1.02,.75),uDry*.4);
     float rim=1.-max(dot(N,normalize(cameraPosition-vW)),0.); col+=col*rim*rim*.35*(1.-uNight);
   } else if(mid==0||mid==18||mid==13){ col*=.92+.14*grain; if(abandoned>.5) col=mix(col,vec3(.17,.15,.12),.35);
-  } else if(mid==15){ float px=length(fwidth(vW.xz)), nk=1.-smoothstep(.010,.034,px), bl=texture2D(tNoise,vec2(vW.x*1.6+vW.z*.4,vW.z*.42)).b; col*=(.75+.5*gn.g)*(1.+(bl-.5)*.8*nk)*(1.+.045*sign(sin((vW.x+vW.z)*17.))*(1.-smoothstep(.02,.07,px))); col=mix(col,vec3(.60,.43,.12),uDry*.35);
+  } else if(mid==15){ float px=length(fwidth(wN.xz)), nk=1.-smoothstep(.010,.034,px), bl=texture2D(tNoise,vec2(wN.x*1.6+wN.z*.4,wN.z*.42)).b; col*=(.75+.5*gn.g)*(1.+(bl-.5)*.8*nk)*(1.+.045*sign(sin((wN.x+wN.z)*17.))*(1.-smoothstep(.02,.07,px))); col=mix(col,vec3(.60,.43,.12),uDry*.35);
   } else if(mid==4){ emi+=col*uNight*1.6*live; col=mix(col,vec3(.8),.3);
   } else if(mid==14){ emi+=col*(.15+1.25*uNight)*live;
   } else if(mid==8){ emi+=col*(step(.5,fract(uTime*.6+seed*3.))*(.3+1.7*uNight))*live;
-  } else if(mid==11){ float n=texture2D(tNoise,vW.xz*.8+vec2(vW.y*.7-uTime*.12,uTime*.05)).g; emi+=col*(.7+1.3*n);
-  } else if(mid==7){ float n=texture2D(tNoise,vW.xz*1.6+uTime*vec2(.03,.02)).g; col=mix(col,uSky,.25)*(.75+.6*n); emi+=col*uNight*powered*.35;
+  } else if(mid==11){ float n=texture2D(tNoise,wN.xz*.8+vec2(wN.y*.7-uTime*.12,uTime*.05)).g; emi+=col*(.7+1.3*n);
+  } else if(mid==7){ float n=texture2D(tNoise,wN.xz*1.6+uTime*vec2(.03,.02)).g; col=mix(col,uSky,.25)*(.75+.6*n); emi+=col*uNight*powered*.35;
   } else { vec3 V=normalize(cameraPosition-vW), R=reflect(-V,N); float sp=max(dot(R,uSun),0.), nv=1.-max(dot(N,V),0.); vec3 sky=mix(uHorizon,uSky,clamp(R.y*.5+.6,0.,1.));
     if(mid==3){ col=mix(col*(.9+.12*grain),sky,.18); emi+=uSunCol*pow(sp,24.)*.5*(1.-uNight); }
     else if(mid==9){ col=mix(mix(col,uSky,.22+.35*nv*nv),vec3(.55,.62,.68),pt.r*.75); emi+=uSunCol*pow(sp,40.)*(1.-uNight); }
     else { col=mix(col*.7,sky,.3+.5*nv*nv*nv); emi+=uSunCol*pow(sp,60.)*.8*(1.-uNight)+vC*vec3(1.2,.86,.45)*uNight*live*(.05+.34*smoothstep(.75,.0,N.y)); } }
   #ifdef CITY_BLD
     col*=mix(.74,1.,smoothstep(0.,.32,vLY)); // contact shading
-    if(vSt.z>.5){ float n=texture2D(tNoise,vec2(vW.x*.8+vW.y*.35,vW.z*.8+vW.y*.6-uTime*.4)).g; float ch=texture2D(tNoise,vec2(vW.x+vW.y*.5,vW.z+vW.y*.4)*.35).g; col*=mix(.22,.75,smoothstep(.35,.65,ch)); emi+=vec3(.95,.19,.012)*smoothstep(.56,.74,n)*smoothstep(.62,.38,ch)*(1.+.3*sin(uTime*11.+vW.x*5.)); }
+    if(vSt.z>.5){ float n=texture2D(tNoise,vec2(wN.x*.8+wN.y*.35,wN.z*.8+wN.y*.6-uTime*.4)).g; float ch=texture2D(tNoise,vec2(wN.x+wN.y*.5,wN.z+wN.y*.4)*.35).g; col*=mix(.22,.75,smoothstep(.35,.65,ch)); emi+=vec3(.95,.19,.012)*smoothstep(.56,.74,n)*smoothstep(.62,.38,ch)*(1.+.3*sin(uTime*11.+wN.x*5.)); }
     if(vInst.b>15.5) emi+=vec3(.25,.18,.04)*(.6+.4*sin(uTime*4.));
   #endif
   // snow settles on whatever faces the sky
@@ -180,12 +185,12 @@ export function cityMaterial(U, mode, extra = {}) {
         #ifdef USE_INSTANCING
           wm=wm*instanceMatrix;
         #endif
-        { if(id==5||id==6){ vec4 o=wm*vec4(position,1.); float a=clamp(vLY,0.,1.4); float g=sin(uTime*(1.2+uWind)+o.x*.9+o.z*.7)+.5*sin(uTime*2.7+o.x*2.1); transformed.x+=g*a*a*.05*uWind; transformed.z+=g*a*a*.03*uWind;
+        { if(id==5||id==6){ vec4 o=wm*vec4(position,1.); o.xz-=uOrg; float a=clamp(vLY,0.,1.4); float g=sin(uTime*(1.2+uWind)+o.x*.9+o.z*.7)+.5*sin(uTime*2.7+o.x*2.1); transformed.x+=g*a*a*.05*uWind; transformed.z+=g*a*a*.03*uWind;
           #if !defined(CITY_BLD) && !defined(CITY_LAND)
           if(id==5) transformed.xz*=1.-.25*uBare*step(.15,position.y);
           #endif
         } }
-        vW=(wm*vec4(transformed,1.)).xyz; { mat3 q=mat3(wm); vWN=normalize(q*(objectNormal/vec3(dot(q[0],q[0]),dot(q[1],q[1]),dot(q[2],q[2])))); } if(id==16) vUv2=vW.xz*.875; ${CLOUD_VERT}`);
+        vW=(wm*vec4(transformed,1.)).xyz; { mat3 q=mat3(wm); vWN=normalize(q*(objectNormal/vec3(dot(q[0],q[0]),dot(q[1],q[1]),dot(q[2],q[2])))); } if(id==16) vUv2=vW.xz*.875; ${CLOUD_VERT}`).replace('#include <project_vertex>', RISE);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS).replace('#include <shadowmap_pars_fragment>', SHADOWS)
       .replace('#include <color_fragment>', FRAG_COLOR).replace(LIGHTS, light('N'));
   };
@@ -197,7 +202,7 @@ export function patched(U, params, key, { vPars = '', vMain, fPars = '', fMain, 
   const m = new MeshLambertMaterial(params);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, uniforms);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + CLOUD_PARS + vPars).replace('#include <begin_vertex>', 'vec3 transformed=position;\n' + vMain + '\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' + CLOUD_VERT);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + CLOUD_PARS + vPars).replace('#include <begin_vertex>', 'vec3 transformed=position;\n' + vMain + '\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' + CLOUD_VERT).replace('#include <project_vertex>', RISE);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;\n' + HEAD + fPars).replace('#include <shadowmap_pars_fragment>', SHADOWS).replace('#include <color_fragment>', fMain).replace(LIGHTS, light(normal)).replace('#include <opaque_fragment>', fEnd + '\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => key;

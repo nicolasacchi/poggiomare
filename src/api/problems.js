@@ -9,7 +9,8 @@ import { greatOf } from '../core/great.js';
 import { fmt, florins, elide } from '../core/sim/util.js';
 import { defOf } from '../core/sim/shared.js';
 import { monthsLeft } from '../core/scenarios.js';
-import { sitesFor, areasFor, distances, centreOf, homesOf } from './sites.js';
+import { sitesFor, areasFor, distances, centreOf, homesOf, beside } from './sites.js';
+import { tagOf } from './names.js';
 import { rehearse } from './running.js';
 import { todayProblems, thirstyMachines } from './today.js';
 
@@ -24,7 +25,7 @@ export const owned = (g, id) => !!TOOLS['b_' + id] && !g.toolLock('b_' + id);
 /** Groups tiles that touch and returns them from the largest. */
 function groups(w, test) {
   const n = w.size, seen = new Uint8Array(n * n), out = [];
-  for (let s = 0; s < n * n; s++) { if (seen[s] || !test(s)) continue; const t = [s]; seen[s] = 1; for (let k = 0; k < t.length; k++) { const i = t[k], x = i % n; for (const j of [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1]) if (j >= 0 && !seen[j] && test(j)) { seen[j] = 1; t.push(j); } } out.push(t); }
+  for (let y = w.y0; y < w.y1; y++) for (let s = y * n + w.x0, to = s + w.w; s < to; s++) { if (seen[s] || !test(s)) continue; const t = [s]; seen[s] = 1; for (let k = 0; k < t.length; k++) for (const j of beside(w, t[k])) if (j >= 0 && !seen[j] && test(j)) { seen[j] = 1; t.push(j); } out.push(t); }
   return out.sort((a, b) => b.length - a.length);
 }
 const box = (t, n) => { let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (const i of t) { const x = i % n, y = (i / n) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return { x0, y0, x1, y1 }; };
@@ -33,28 +34,28 @@ const fine = p => p.ok || /^Fondi insufficienti/.test(p.error || '');
 /** Shortest line from a group of tiles to the nearest tile that already has what is missing, tried in order of distance. */
 function joinLine(game, tool, tiles, isSource) {
   const w = game.world, n = w.size, d = distances(w, isSource), from = [...tiles].filter(i => d[i] > 0).sort((a, b) => d[a] - d[b]).slice(0, 40);
-  for (const s of from) { let i = s; while (d[i] > 0) { const x = i % n; i = [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1].find(j => j >= 0 && d[j] === d[i] - 1); } const cmd = { tool, x0: s % n, y0: (s / n) | 0, x1: i % n, y1: (i / n) | 0 }, p = game.preview(cmd); if (fine(p)) return { cmd, cost: p.cost }; }
+  for (const s of from) { let i = s; while (d[i] > 0) i = beside(w, i).find(j => j >= 0 && d[j] === d[i] - 1); const cmd = { tool, x0: s % n, y0: (s / n) | 0, x1: i % n, y1: (i / n) | 0 }, p = game.preview(cmd); if (fine(p)) return { cmd, cost: p.cost }; }
   return null;
 }
 /** When every straight way is built up: the shortest way around, over free land, drawn through its corners. */
 function wayAround(game, tiles) {
   const w = game.world, n = w.size, isRoad = i => !!(w.net[i] & NET.ROAD), d = distances(w, isRoad, i => !w.bld[i] && !w.water[i] && !(w.net[i] & ~NET.WIRE)), s = tiles.filter(i => d[i] > 0).sort((a, b) => d[a] - d[b])[0]; if (s === undefined) return null;
-  const at = i => [i % n, (i / n) | 0], points = [at(s)]; let i = s, dir = 0; while (d[i] > 0) { const x = i % n, near = [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1].filter(j => j >= 0 && d[j] === d[i] - 1), j = near.includes(i + dir) ? i + dir : near[0]; if (dir && j - i !== dir) points.push(at(i)); dir = j - i; i = j; } points.push(at(i));
+  const at = i => [i % n, (i / n) | 0], points = [at(s)]; let i = s, dir = 0; while (d[i] > 0) { const near = beside(w, i).filter(j => j >= 0 && d[j] === d[i] - 1), j = near.includes(i + dir) ? i + dir : near[0]; if (dir && j - i !== dir) points.push(at(i)); dir = j - i; i = j; } points.push(at(i));
   const cmd = { tool: 'road', points }, p = game.preview(cmd); return fine(p) ? { cmd, cost: p.cost } : null;
 }
 const build = (cmd, why, cost) => ({ command: 'build', input: cmd, ...(cost === undefined ? {} : { cost }), why });
 const clash = (a, b) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
 /** taken: the places already offered in the same answer, so that two remedies do not ask for one plot. within: no farther than so many tiles from near. */
 function placeOf(game, ids, why, { taken = [], within, near, ...extra } = {}) {
-  const box = within && near ? { x0: Math.max(0, near.x - within), y0: Math.max(0, near.y - within), x1: near.x + within, y1: near.y + within } : {};
+  const box = within && near ? { x0: near.x - within, y0: near.y - within, x1: near.x + within, y1: near.y + within } : {};
   for (const id of ids) { if (!owned(game, id)) continue; const spot = q => ({ x0: q.x0, y0: q.y0, x1: q.x0 + q.w - 1, y1: q.y0 + q.h - 1 }), r = sitesFor(game, 'b_' + id, { limit: taken.length ? 4 : 1, near, ...box, ...extra }), s = r.sites.find(q => !taken.some(t => clash(spot(q), t))); if (s) taken.push(spot(s)); if (s) return build({ tool: 'b_' + id, x0: s.x0, y0: s.y0, ...(s.turn ? { turn: true } : {}) }, `${BUILDINGS[id].name}: ${why}`, s.cost); }
   return null;
 }
 /** The cheapest straight way from the network of the town to an edge of the map, where a neighbour begins. sides: 0 north, 1 east, 2 south, 3 west. */
 export function borderLine(game, tool, sides = [0, 1, 2, 3]) {
   const w = game.world, n = w.size, bit = tool === 'rail' ? NET.RAIL : tool === 'highway' ? NET.HIGHWAY : NET.ROAD, from = []; for (let i = 0; i < n * n; i++) if (w.net[i] & bit) from.push(i); let best = null;
-  for (const side of sides) { const far = i => [(i / n) | 0, n - 1 - (i % n), n - 1 - ((i / n) | 0), i % n][side], seen = new Set(); let tries = 0;
-    for (const i of [...from].sort((a, b) => far(a) - far(b))) { const x = i % n, y = (i / n) | 0, lane = side % 2 ? y : x; if (seen.has(lane)) continue; seen.add(lane); if (++tries > 14) break; const cmd = { tool, x0: x, y0: y, x1: [x, n - 1, x, 0][side], y1: [0, y, n - 1, y][side] }, p = game.preview(cmd); if (fine(p) && (!best || p.cost < best.cost)) best = { cmd, cost: p.cost, side }; } }
+  for (const side of sides) { const far = i => [((i / n) | 0) - w.y0, w.x1 - 1 - (i % n), w.y1 - 1 - ((i / n) | 0), i % n - w.x0][side], seen = new Set(); let tries = 0;
+    for (const i of [...from].sort((a, b) => far(a) - far(b))) { const x = i % n, y = (i / n) | 0, lane = side % 2 ? y : x; if (seen.has(lane)) continue; seen.add(lane); if (++tries > 14) break; const cmd = { tool, x0: x, y0: y, x1: [x, w.x1 - 1, x, w.x0][side], y1: [w.y0, y, w.y1 - 1, y][side] }, p = game.preview(cmd); if (fine(p) && (!best || p.cost < best.cost)) best = { cmd, cost: p.cost, side }; } }
   return best;
 }
 /** Banks of cells give back what others made: they are no plant to start with. */
@@ -74,9 +75,9 @@ export function plantChoice(game, need, count = 4) {
 const GOAL = { seaside: ['p_beach', 'p_marina'], tourism: ['p_marina', 's_museum', 'p_zoo', 'p_arena'], cleanPower: ['pp_wind', 'pp_solar', 'pp_geo'], sea: ['w_treat'], eq: ['s_college', 's_school', 's_library'], hospitals: ['s_hospital'], sheltered: ['s_fire', 's_clinic'], leisure: ['p_plaza', 'p_garden'], smoke: ['p_big'], pollution: ['p_big'], crime: ['s_police'] };
 /** One step towards a goal of the scenario, when a single command can make it. */
 function goalFix(game, g, place, roadOut) {
-  const s = game.state, P = s.power, why = `obiettivo «${g.label}»`;
+  const s = game.state, w = game.world, P = s.power, why = `obiettivo «${g.label}»`;
   if (GOAL[g.metric]) return place(g.metric === 'cleanPower' || g.metric === 'tourism' ? GOAL[g.metric].filter(id => BUILDINGS[id].cost <= s.funds) : GOAL[g.metric], why);
-  if (g.metric === 'rubble') { const p = game.preview({ tool: 'rubble', x0: 0, y0: 0 }); return p.ok ? build({ tool: 'rubble', x0: 0, y0: 0 }, why, p.cost) : null; }
+  if (g.metric === 'rubble') { const p = game.preview({ tool: 'rubble', x0: w.x0, y0: w.y0 }); return p.ok ? build({ tool: 'rubble', x0: w.x0, y0: w.y0 }, why, p.cost) : null; }
   if (g.metric === 'debt') { const index = s.loans.reduce((k, l, i) => (l.remaining < s.funds - 3000 && (k < 0 || l.rate > s.loans[k].rate) ? i : k), -1); return index < 0 ? null : { command: 'repay_loan', input: { index }, cost: Math.ceil(s.loans[index].remaining), why }; }
   if (g.metric === 'neighbours') return roadOut();
   if (g.metric === 'dirtyPlants' || g.metric === 'coalPlants') { const old = [...game.world.buildings.values()].filter(b => (g.metric === 'coalPlants' ? /^pp_coal$/ : /^(pp_coal|pp_oil|pp_gas|g_incin)$/).test(b.type)).sort((a, b) => (a.output || 0) - (b.output || 0))[0]; if (!old || P.capacity - (old.output ?? BUILDINGS[old.type].power) < P.demand * 1.1) return place(plantChoice(game, P.demand * 1.1 - P.capacity + (old?.output ?? 0), 4), `${why}: prima di demolire la vecchia serve altra corrente`); return build({ tool: 'bulldoze', x0: old.x, y0: old.y }, `${why}: l'altra corrente basta anche senza`, game.preview({ tool: 'bulldoze', x0: old.x, y0: old.y }).cost); }
@@ -110,13 +111,13 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
     // separate networks: one without a plant, or one short of power while another has some to spare
     const nets = P.capacity > 0 && !(s.totalDays < (s.blackoutUntil || 0)) ? groups(w, i => conducts(w, i)).map(t => ({ t, live: t.some(i => w.powered[i]), dark: t.filter(dark).length })) : [], live = nets.filter(q => q.live);
     const link = (q, to, why) => () => { const goal = new Set(to.flatMap(o => o.t)), j = joinLine(game, 'wire', q.t, i => goal.has(i)); return [j && build(j.cmd, why, j.cost)]; };
-    for (const q of nets.filter(q => !q.live && q.dark).slice(0, 3)) add(`power_gap_${q.t[0]}`, 80 + Math.min(6, q.dark / 6), `${q.dark === 1 ? 'Una casella resta' : `${q.dark} caselle restano`} senza corrente`, 'Non sono collegate a una centrale: la corrente passa per fili, edifici e zone che si toccano, non attraverso una strada senza filo.', link(q, live, 'tirare un filo fino alla rete'), box(q.t, n));
-    const short = live.filter(q => q.dark), rich = live.filter(q => !q.dark); if (short.length && rich.length) add(`power_split_${short[0].t[0]}`, 88, 'Reti elettriche separate', 'Una parte della città è a corto di corrente mentre un\'altra rete, non collegata, ne ha da vendere.', link(short[0], rich, 'unire le due reti con un filo'), box(short[0].t, n));
+    for (const q of nets.filter(q => !q.live && q.dark).slice(0, 3)) add(`power_gap_${tagOf(w, q.t[0])}`, 80 + Math.min(6, q.dark / 6), `${q.dark === 1 ? 'Una casella resta' : `${q.dark} caselle restano`} senza corrente`, 'Non sono collegate a una centrale: la corrente passa per fili, edifici e zone che si toccano, non attraverso una strada senza filo.', link(q, live, 'tirare un filo fino alla rete'), box(q.t, n));
+    const short = live.filter(q => q.dark), rich = live.filter(q => !q.dark); if (short.length && rich.length) add(`power_split_${tagOf(w, short[0].t[0])}`, 88, 'Reti elettriche separate', 'Una parte della città è a corto di corrente mentre un\'altra rete, non collegata, ne ha da vendere.', link(short[0], rich, 'unire le due reti con un filo'), box(short[0].t, n));
   }
   // --- lots without a street
   const access = distances(w, i => w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE) && !(w.net[i] & (NET.BRIDGE | NET.TUNNEL))), cut = groups(w, i => w.zone[i] && w.zone[i] < ZONE.PORT && !w.bld[i] && !(w.net[i] & ~NET.WIRE) && (access[i] < 0 || access[i] > 3));
   for (const b of w.buildings.values()) if (defOf(b.type)?.housing && b.people > 60 && sim.traffic.accessOf(b) < 0) { const near = { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }, tiles = []; for (let y = near.y0; y <= near.y1; y++) for (let x = near.x0; x <= near.x1; x++) tiles.push(y * n + x); add(`apart_${b.id}`, 88, `${defOf(b.type).name}: nessuna strada`, `${fmt(b.people)} persone non possono raggiungere un lavoro. Serve una strada entro tre caselle, sulla terraferma.`, () => { const j = joinLine(game, 'road', tiles, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, tiles); return [j && build(j.cmd, 'una strada fino al quartiere', j.cost)]; }, near); }
-  for (const g of cut.slice(0, 2)) { const b = box(g, n); add(`road_${g[0]}`, Math.min(84, 38 + g.length * 4), `${g.length === 1 ? 'Una casella di zona lontana' : `${g.length} caselle di zona lontane`} da ogni strada`, 'Un lotto si costruisce solo con una strada entro tre caselle.', () => { const j = joinLine(game, 'road', g, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, g), mid = { tool: 'road', x0: b.x0, y0: (b.y0 + b.y1) >> 1, x1: b.x1, y1: (b.y0 + b.y1) >> 1 }, p = j ? null : game.preview(mid); return [j ? build(j.cmd, 'allacciarle alla rete stradale', j.cost) : p?.ok && build(mid, 'una strada in mezzo alla zona', p.cost)]; }, b); }
+  for (const g of cut.slice(0, 2)) { const b = box(g, n); add(`road_${tagOf(w, g[0])}`, Math.min(84, 38 + g.length * 4), `${g.length === 1 ? 'Una casella di zona lontana' : `${g.length} caselle di zona lontane`} da ogni strada`, 'Un lotto si costruisce solo con una strada entro tre caselle.', () => { const j = joinLine(game, 'road', g, i => !!(w.net[i] & NET.ROAD)) || wayAround(game, g), mid = { tool: 'road', x0: b.x0, y0: (b.y0 + b.y1) >> 1, x1: b.x1, y1: (b.y0 + b.y1) >> 1 }, p = j ? null : game.preview(mid); return [j ? build(j.cmd, 'allacciarle alla rete stradale', j.cost) : p?.ok && build(mid, 'una strada in mezzo alla zona', p.cost)]; }, b); }
 
   // --- water
   const W = s.water; if (any && pop + w.buildings.size > 0) {
@@ -130,7 +131,7 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
       const G = groups(w, dry).filter(g => g.length > 3), stray = live.filter(t => t !== main);
       if (G.length && main && !main.some(i => flow[i]) && stray.length) { const goal = new Set(main); add('water_split', 76, 'Le pompe non raggiungono la rete', `Le tubature principali (${size(main)} caselle) non toccano nessuna pompa che lavora.`, () => { const j = joinLine(game, 'pipe', stray[0], i => goal.has(i)); return [j && build(j.cmd, 'collegare la pompa alla rete', j.cost)]; }, box(stray[0], n)); }
       else if (G.length && (W.supply >= W.demand || stray.length)) { if (W.supply >= W.demand && thirsty > 0.04 && stray.length) { const goal = new Set(main); add('water_split', 70, 'Reti idriche separate', 'Una pompa ha acqua da vendere ma non è collegata alla rete principale.', () => { const j = joinLine(game, 'pipe', stray[0], i => goal.has(i)); return [j && build(j.cmd, 'unire le due reti', j.cost)]; }, box(stray[0], n)); }
-        for (const g of G.slice(0, 2)) add(`water_gap_${g[0]}`, 50 + Math.min(14, g.length / 6), `${g.length} caselle edificate senza acqua`, 'Le tubature servono fino a tre caselle di distanza, se arrivano da una pompa che lavora.', () => { const j = joinLine(game, 'pipe', g, i => wet[i] === 1); return [j && build(j.cmd, 'portare la tubatura', j.cost)]; }, box(g, n)); }
+        for (const g of G.slice(0, 2)) add(`water_gap_${tagOf(w, g[0])}`, 50 + Math.min(14, g.length / 6), `${g.length} caselle edificate senza acqua`, 'Le tubature servono fino a tre caselle di distanza, se arrivano da una pompa che lavora.', () => { const j = joinLine(game, 'pipe', g, i => wet[i] === 1); return [j && build(j.cmd, 'portare la tubatura', j.cost)]; }, box(g, n)); }
     }
   }
   // --- money
@@ -163,7 +164,7 @@ export function problemsOf(game, { limit = 10, fixes: withFixes = true } = {}) {
   for (const o of s.offers || []) add(`offer_${o.id}`, o.kind === 'rescue' ? 94 : 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
   for (const p of s.honours?.proposals || []) add(`honour_${p.id}`, 60, 'Una lode da riscuotere', `Tre opere fra cui scegliere: ${p.options.map(id => BUILDINGS[id]?.name || id).join(', ')}.`, () => p.options.map(id => ({ command: 'choose_honour', input: { proposal: p.id, work: id }, why: BUILDINGS[id]?.desc || id })));
   for (const b of w.buildings.values()) { const g = greatOf(b.type); if (g && g.done === 2 && !b.pick) add(`choice_${b.id}`, 62, 'Un cantiere aspetta una decisione', buildingDef(b.type).name, () => [{ command: 'choose_work', input: { building: b.id, choice: 'a' }, why: 'prima proposta' }, { command: 'choose_work', input: { building: b.id, choice: 'b' }, why: 'seconda proposta' }], { x: b.x, y: b.y }); }
-  let rubble = 0, first = -1; for (let i = 0; i < N; i++) if (w.hazard[i] === HAZ.RUBBLE) { rubble++; if (first < 0) first = i; } if (rubble) { add('rubble', rubble > 20 ? 50 : 26, `${rubble} caselle di macerie`, 'Occupano terreno e abbassano il pregio.', () => { const p = game.preview({ tool: 'rubble', x0: 0, y0: 0 }); return [p.ok && build({ tool: 'rubble', x0: 0, y0: 0 }, 'sgomberarle tutte', p.cost)]; }, { x: first % n, y: (first / n) | 0 }); }
+  let rubble = 0, first = -1; for (let i = 0; i < N; i++) if (w.hazard[i] === HAZ.RUBBLE) { rubble++; if (first < 0) first = i; } if (rubble) { add('rubble', rubble > 20 ? 50 : 26, `${rubble} caselle di macerie`, 'Occupano terreno e abbassano il pregio.', () => { const p = game.preview({ tool: 'rubble', x0: w.x0, y0: w.y0 }); return [p.ok && build({ tool: 'rubble', x0: w.x0, y0: w.y0 }, 'sgomberarle tutte', p.cost)]; }, { x: first % n, y: (first / n) | 0 }); }
   if (s.scenario?.status === 'active') { const miss = s.scenario.goals.filter(g => !g.done); if (miss.length) add('scenario', monthsLeft(game) < 24 ? 72 : 44, `Scenario: ${miss.length === 1 ? 'un obiettivo' : `${miss.length} obiettivi`} da raggiungere`, `Mancano ${monthsLeft(game)} mesi. ${miss.map(g => `${g.label}, ora ${fmt(g.current)}`).join('; ')}.`, () => [...miss.map(g => goalFix(game, g, place, roadOut)).filter(Boolean).slice(0, 3), { command: 'scenario', input: {}, why: 'rileggere obiettivi e consigli' }]); }
   const blame = Object.entries(sim.blame || {}).sort((a, b) => b[1] - a[1])[0]; if (sim.abandonRate > 0.03 && blame) add('abandoned', 56, `Il ${Math.round(sim.abandonRate * 100)}% degli edifici è vuoto`, `Motivo principale: ${WHY_TEXT[blame[0]] || blame[0]}.${blame[0] === 'freight' ? ' Le officine devono raggiungere in fretta un confine o un porto: con una sola uscita, e trafficata, non basta.' : ''}`, () => [blame[0] === 'freight' ? roadOut() : EMPTY[blame[0]] && place(EMPTY[blame[0]][0], EMPTY[blame[0]][1]), { command: 'buildings', input: { state: 'abandoned', limit: 10 }, why: 'vedere dove' }]);
 

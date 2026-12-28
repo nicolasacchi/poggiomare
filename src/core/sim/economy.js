@@ -243,7 +243,7 @@ export function potholes(sim) {
   const { state, world, rng, game, n } = sim, f = state.funding.transport;
   if (f >= 45 || state.sandbox) return;
   const tries = Math.ceil((45 - f) / 6);
-  for (let k = 0; k < tries * 25; k++) {
+  for (let k = 0; k < sim.tries(tries * 25); k++) {
     const i = sim.nth(rng.int(sim.lots)), v = world.net[i];
     if (!(v & NET.ROAD) || v & ~NET.ROAD || world.hazard[i] || world.own?.[i] & 1 || !rng.chance((0.02 + world.traffic[i] / 1500))) continue;
     world.net[i] = 0; const x = i % n, y = (i / n) | 0; game.emit('tiles', { x0: x, y0: y, x1: x, y1: y }); sim.report('roadCollapse', { x, y }, 'bad'); return;

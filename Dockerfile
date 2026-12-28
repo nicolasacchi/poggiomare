@@ -7,7 +7,9 @@ COPY public public
 COPY src src
 RUN npm run build
 
-# One Node process serves the game and the region. It has no packages of its own: only the standard library.
+# One Node process serves the game, the cities and the gulf. It has no packages of its own: only the standard library.
+# The cities are simulated here, in worker threads: they need the engine (src/core), its commands (src/api) and the language of the pages (src/net);
+# src/api takes some words from the interface. tests/city-vault.test.js follows every import and fails when a file is missing here.
 FROM node:24-alpine
 ENV NODE_ENV=production PORT=8080 REGION_DATA=/data REGION_DIST=/app/dist
 WORKDIR /app
@@ -15,7 +17,10 @@ RUN mkdir /data && chown node:node /data && printf '{"type":"module"}' > package
 COPY --from=build /app/dist dist
 COPY server server
 COPY bin/lib/ws.mjs bin/lib/ws.mjs
-COPY src/net/protocol.js src/net/protocol.js
+COPY src/core src/core
+COPY src/api src/api
+COPY src/net src/net
+COPY src/ui/modern/words.js src/ui/modern/words.js
 USER node
 VOLUME /data
 EXPOSE 8080

@@ -18,6 +18,8 @@ export class Baked {
   refresh(x0 = this.w.x0, y0 = this.w.y0, x1 = this.w.x1 - 1, y1 = this.w.y1 - 1) {
     const n = this.n, w = this.w, f = v => Math.max(0, Math.min(this.nb - 1, v / BLOCK | 0)); for (let y = Math.max(w.y0, y0 - 1); y <= Math.min(w.y1 - 1, y1 + 1); y++) for (let x = Math.max(w.x0, x0 - 1); x <= Math.min(w.x1 - 1, x1 + 1); x++) { const i = y * n + x, k = this.key(x, y); if (k === this.sig[i]) continue; this.sig[i] = k; for (let b = f(y - REACH); b <= f(y + REACH); b++) for (let a = f(x - REACH); a <= f(x + REACH); a++) this.dirty.add(b * this.nb + a); }
   }
+  /** The whole town, a few rows at a time. */
+  *refreshSteps() { const w = this.w; for (let y = w.y0; y < w.y1; y += 8) { this.refresh(w.x0, y + 1, w.x1 - 1, Math.min(w.y1 - 1, y + 6)); yield; } }
   // current comes and goes without a word: the whole town is looked over a few rows at a time, not in one picture
   look() { const w = this.w; if (!(this.row >= w.y0 && this.row < w.y1)) this.row = w.y0; this.rest = w.h; }
   sweep(rows = 4) { if (!this.rest) return; const y0 = this.row, y1 = Math.min(this.w.y1, y0 + rows) - 1; this.refresh(this.w.x0, y0 + 1, this.w.x1 - 1, Math.max(y0, y1 - 1)); this.rest = Math.max(0, this.rest - rows); this.row = y1 + 1 >= this.w.y1 ? this.w.y0 : y1 + 1; }
@@ -25,7 +27,7 @@ export class Baked {
     const w = this.w, n = this.n, S = BLOCK * RES, F = this.buf.fill(0), X0 = (bi % this.nb) * BLOCK, Y0 = (bi / this.nb | 0) * BLOCK, seen = new Set();
     // splat: fn(distance outside the rectangle) -> amount, accumulated so overlapping shades never exceed one
     const rect = (c, ax, ay, bx, by, reach, amount, inside) => { const i0 = Math.max(0, Math.floor((ax - reach - X0) * RES)), i1 = Math.min(S - 1, Math.ceil((bx + reach - X0) * RES)), j0 = Math.max(0, Math.floor((ay - reach - Y0) * RES)), j1 = Math.min(S - 1, Math.ceil((by + reach - Y0) * RES)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = X0 + (i + .5) / RES, y = Y0 + (j + .5) / RES, dx = Math.max(ax - x, 0, x - bx), dy = Math.max(ay - y, 0, y - by), d = Math.hypot(dx, dy); if (d >= reach) continue; const t = 1 - d / reach, a = d === 0 ? inside : amount * t * t, k = (j * S + i) * 3 + c; F[k] = 1 - (1 - F[k]) * (1 - a); } };
-    for (let y = Math.max(0, Y0 - REACH); y < Math.min(n, Y0 + BLOCK + REACH); y++) for (let x = Math.max(0, X0 - REACH); x < Math.min(n, X0 + BLOCK + REACH); x++) {
+    for (let y = Math.max(w.y0, Y0 - REACH); y < Math.min(w.y1, Y0 + BLOCK + REACH); y++) for (let x = Math.max(w.x0, X0 - REACH); x < Math.min(w.x1, X0 + BLOCK + REACH); x++) {
       const i = y * n + x, q = w.bld[i]; if (q) { if (seen.has(q)) continue; seen.add(q); const o = w.buildings.get(q); if (!o) continue; const h = this.b.items.get(q)?.h || .5, m = .1; rect(0, o.x + m, o.y + m, o.x + o.w - m, o.y + o.h - m, Math.min(1.7, .45 + h * .26), Math.min(.62, .30 + h * .07), .16); if (o.powered !== false && !o.abandoned) { const shop = /^C/.test(o.type) ? .75 : /^R|^s_|^p_|^t_|^r_/.test(o.type) ? .26 : .16; rect(2, o.x + .15, o.y + .15, o.x + o.w - .15, o.y + o.h - .15, .75, shop, shop * .55); } continue; }
       const t = w.trees[i]; if (t) rect(0, x + .35, y + .35, x + .65, y + .65, .85, .10 + .07 * Math.min(4, t), .16 + .07 * Math.min(4, t)); if (this.sig[i] & 256) for (const l of lampSpots(w, x, y)) rect(1, x + l.hx, y + l.hy, x + l.hx, y + l.hy, l.r, l.k, l.k);
     }

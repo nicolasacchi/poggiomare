@@ -7,8 +7,8 @@ import { dealQuote, signDeal, rescueTerms, acceptRescue } from './economy.js';
 import { clamp, florins, fmt } from './util.js';
 import { realSide } from '../region.js';
 
-/** One tile in seven of the known land, counted when it has trees. */
-const woods = ({ world }) => { let t = 0; for (let k = 0, N = world.tiles; k < N; k += 7) if (world.trees[world.nth(k)]) t++; return t; };
+/** One tile in seven of the first land, counted when it has trees: what the country around brings along is nobody's merit. */
+const woods = ({ world: w }) => { let t = 0; const F = w.first; for (let k = 0; k < F * F; k += 7) if (w.trees[(w.oy + (k / F | 0)) * w.size + w.ox + k % F]) t++; return t; };
 const spot = (sim, sector) => { const l = sim.tmpList; l.length = 0; for (const b of sim.world.buildings.values()) if (defOf(b.type)?.sector === sector && !b.abandoned) l.push(b); return l.length ? sim.rng.pick(l) : null; };
 const count = (sim, type) => { let c = 0; for (const b of sim.world.buildings.values()) if (b.type === type) c++; return c; };
 const near = (sim, type, x, y, r) => { for (const b of sim.world.buildings.values()) if (b.type === type && Math.hypot(b.x - x, b.y - y) <= r) return true; return false; };
@@ -88,7 +88,7 @@ const KINDS = {
     yes(sim, o) { promise(sim, o, 's_library', 12); }, no(sim) { sim.goodwill -= 1.5; },
   },
   forest: {
-    weight: 2, make(sim) { const s = sim.state; if (s.population < 800) return null; const t = woods(sim); return t * 7 > sim.world.tiles * 0.08 ? { title: 'Contributo per i boschi', text: `La regione versa ${florins(300 + t * 3)} l'anno per due anni se i boschi attuali restano in piedi.`, data: { trees: t, gain: Math.round(300 + t * 3) } } : null; },
+    weight: 2, make(sim) { const s = sim.state; if (s.population < 800) return null; const t = woods(sim); return t * 7 > sim.world.first ** 2 * 0.08 ? { title: 'Contributo per i boschi', text: `La regione versa ${florins(300 + t * 3)} l'anno per due anni se i boschi attuali restano in piedi.`, data: { trees: t, gain: Math.round(300 + t * 3) } } : null; },
     yes(sim, o) { sim.state.pledges.push({ kind: 'forest', trees: o.data.trees, gain: o.data.gain, due: sim.state.totalDays + 360, left: 2 }); },
   },
 };

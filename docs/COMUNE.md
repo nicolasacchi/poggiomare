@@ -145,7 +145,7 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 |---|---|
 | `hello` | `v, city, tab, epoch?, since?` — first message, within 10 s |
 | `cmd` | `n, name, input, why?` |
-| `ask` | `n, q, …`: `tile council quote person diagnosis honours works` |
+| `ask` | `n, q, …`: `tile council quote person diagnosis honours works digest` |
 | `seen` | `rev` — every second while visible |
 | `away` | — when the page is hidden |
 | `clock` | `speed` or `pause` |
@@ -156,20 +156,22 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 
 | Message | Fields |
 |---|---|
-| `city` | `rev, epoch, land {x0,y0,w,h}, sea, layers, buildings, state, signs, you, people` |
+| `city` | `rev, epoch, land {x0,y0,w,h}, grows, sea, layers, buildings, state, signs, you, people` |
+| `same` | `rev, epoch, you` — answer to a `hello` that can be continued; the page sends nothing else before `city` or `same` |
 | `f` | `rev, day, L, a, c, r, S, signs, e` — changes only |
 | `m` | `layer, d` — a data map, only to who watches it |
-| `done` | `n, ok, data or error, rev` |
+| `done` | `n, ok, data or error, rev, undo?, pending?` |
 | `answer` | `n, …` |
 | `people` | seats, presence, clock, pauses |
 | `props`, `log` | proposals and log lines that changed |
-| `land` | `epoch, land, …` — the land has grown |
+| `land` | `epoch, land, grows, …` — a frame in which the land has grown |
 | `load` | `pace` |
 
-- **Rhythm:** 4 frames a second, one 20 ms after a command, none when nothing changed. Power, water, traffic and all buildings every 2 s.
+- **Rhythm:** 4 frames a second, one 20 ms after a command, none when nothing changed. Power, water, traffic, density, pollution, hazard timers and all buildings every 2 s, because the renderer always needs them.
+- **Exact shapes** are in the comments of `src/net/city-protocol.js`. The layer of building numbers is never sent: the page derives it from the buildings.
 - **Two streams.** Members get everything. Visitors get a stream built from a **list of allowed fields**, never by removing forbidden ones, and never receive funds, loans, budget, offers, proposals, log or gulf books.
 - **`epoch`** is random at every loading and changes when the land grows. Layer changes refer to the rectangle of their epoch.
-- **Coming back:** the server keeps 120 frames. If `since` is too old or `epoch` differs, it sends the whole city.
+- **Coming back:** the server keeps 120 frames. If `since` is too old or `epoch` is not one of this waking, it sends the whole city. An `epoch` from before the land grew is good too: `same` repeats it, and the missed `land` frames bring the page to the present one.
 - **Repeats:** results are kept by `tab` and `n`, the last 200. With the same epoch the page resends what had no answer. With another epoch it does not, and says «Gli ultimi lavori potrebbero non essere arrivati».
 - **Slow line:** above 256 KB waiting, frames stop. When it empties, one whole picture is sent. After 30 s stuck the line closes with 1013.
 - **Coordinates** are always those seen from outside. They may be negative once land grows north or west.
@@ -266,7 +268,7 @@ gulfs/<id>.json                map, contracts, works, messages, ledger
 | Lines | 4 per person per city, 300 in all |
 | Cities | 20 per person, 4 awake per person, 40 awake in all (adjust after measuring) |
 | Land | 512x512 until endless land has been measured with full towns |
-| Import | 20 MB compressed, 64 MB opened, 3 a minute, one at a time |
+| Import | 20 MB compressed, 64 MB opened, 3 a minute, one at a time; at most 1 MB of accounts and 600 bytes per building (plus 1 MB), since the accounts go to every page |
 | Wrong keys | 10 a minute per address |
 | Container | 2 GB, `pids_limit` 128; higher CPU weight, no quota |
 

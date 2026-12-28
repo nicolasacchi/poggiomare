@@ -1,0 +1,95 @@
+// A city that lives on the server, as the page sees it. The renderer and the windows read `world` and `state` and listen with `on()` exactly as they do with a Game;
+// whatever changes the city goes through `do(name, input)`, which waits for the server, and what only the simulation knows is asked with `ask(q)`. Nothing is ever changed in advance.
+// Coordinates here are places, as in `world`: this file is where they become names and back (docs/TERRA.md).
+//
+//   const game = new RemoteGame({ url, city }); await game.ready;      ready resolves with true at the first picture, false when there will not be one (see game.link)
+//   game.on('replaced', ...)   `world` is another object, with other places: the renderer has to be made again
+import { Emitter } from '../core/emitter.js';
+import { planCommand, toolLock } from '../core/commands.js';
+import { Disasters } from '../core/disasters.js';
+import { findRoadAccess } from '../core/networks.js';
+import { NET } from '../core/constants.js';
+import { Mirror } from '../net/city-stream.js';
+import { CityClient } from '../net/city-client.js';
+import { LOCAL_ERRORS } from '../net/city-protocol.js';
+import { shifted, ON_TILES } from '../api/names.js';
+
+const LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
+
+export class RemoteGame {
+  /**
+   * url, city and the rest: see CityClient; client: one already made, in tests. max: the widest frame the renderer can take.
+   * Events: those of Game, and besides  replaced { why, size }  state { keys }  link (see LINES)  slow  people  proposals  log  load  undo  arriving (the list)
+   */
+  constructor({ client, max = 512, ...line }) {
+    this.events = new Emitter(); this.mirror = null; this.max = max; this.disasters = new Disasters(this); this.people = { seats: {}, here: [], clock: { speed: 0, running: false, pauses: [] } }; this.proposals = new Map(); this.log = []; this.pace = 1; this.undos = 0; this.arriving = [];
+    const self = this; this.sim = { modern: { get fields() { return self.mirror?.fields; } }, hasRoad: b => !!findRoadAccess(this.world, b.x, b.y, b.w, b.h, 3, NET.ROAD | NET.TRAM | NET.BIKE) }; // what the renderer and the goals of a scenario read; the simulation itself is on the server
+    this.ready = new Promise(ok => { this.settled = ok; }); this.client = client || new CityClient(line); this.client.onMessage = m => this.hear(m); this.client.probe = () => ({ x: this.mirror.land.x0, y: this.mirror.land.y0 });
+    this.client.subscribe((what, p) => { if (what === 'unsure') { this.clearArriving(); this.toast(LOCAL_ERRORS.unsure.message, 'warn'); } else this.emit(what, p); if (what === 'link' && STAYS.has(p)) this.settled(false); }); this.client.open();
+  }
+  get world() { return this.mirror?.world ?? null; }
+  get state() { return this.mirror?.state ?? null; }
+  get you() { return this.client.you; }
+  get link() { return this.client.link; }
+  get online() { return this.client.online; }
+  get slow() { return this.client.slow; }
+  get visitor() { return !!this.you?.visitor; }
+  on(event, fn) { return this.events.on(event, fn); }
+  once(event, fn) { return this.events.once(event, fn); }
+  emit(event, p) { this.events.emit(event, p); }
+  toast(text, tone = 'neutral') { this.emit('toast', { text, tone }); }
+
+  // ---- what the server says
+  hear(m) {
+    switch (m.t) {
+      case 'city': { const first = !this.mirror; if (first) this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.clearArriving(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
+      case 'same': return this.greet(m);
+      case 'f': case 'land': { const w = this.world; this.mirror.apply(m); if (this.world !== w) this.clearArriving(); else this.arrived(); return; }
+      case 'm': return void this.mirror.map(m);
+      case 'done': { const a = this.arriving.find(q => q.n === m.n); if (a) { if (m.ok && m.rev !== undefined) a.rev = m.rev; else a.rev = 0; this.arrived(); } if (m.undo !== undefined) this.undoable(m.undo); return; }
+      case 'people': { const { t: _, ...p } = m; this.people = { seats: p.seats || {}, here: p.here || [], clock: p.clock || {}, ...(p.back ? { back: p.back } : {}) }; return this.emit('people', this.people); }
+      case 'props': if (m.whole) this.proposals.clear(); for (const id of m.gone || []) this.proposals.delete(id); for (const p of m.list) this.proposals.set(p.id, p); return this.emit('proposals', [...this.proposals.values()]);
+      case 'log': { const last = m.whole ? -1 : this.log.at(-1)?.seq ?? -1; this.log = (m.whole ? m.list : this.log.concat(m.list.filter(e => !(e.seq <= last)))).slice(-LOG); return this.emit('log', this.log); }
+      case 'load': this.pace = m.pace; return this.emit('load', m.pace);
+    }
+  }
+  greet(m) { if (m.you?.undo !== undefined) this.undoable(m.you.undo); if (m.people) this.hear({ ...m.people, t: 'people' }); }
+  undoable(n) { if (n === this.undos) return; this.undos = n; this.emit('undo', n); }
+
+  // ---- what the page works out by itself
+  /** As in Game: what a work would cost and touch, told at once. The last word is the server's. */
+  preview(cmd) { const p = planCommand(this, cmd), r = { ok: p.ok, cost: p.cost, tiles: p.tiles, error: p.ok ? null : p.error }; if (p.warning) r.warning = p.warning; if (p.size) Object.assign(r, p.size); return r; }
+  toolLock(id) { return toolLock(this, id); }
+  /** Is there a work of ours to take back? Whether it still can be is told by the server. */
+  canUndo() { return this.undos > 0 && !this.state.over; }
+
+  // ---- what is asked of the server
+  /** One command of the API layer. Resolves with { ok, data, pending? } or { ok: false, error: { code, message, hint? } }, never fails. When it resolves the change is already in `world`; what `data` says of tiles is in names. */
+  async do(name, input = {}, why) {
+    const w = this.world; if (!w) return { ok: false, error: { ...LOCAL_ERRORS.offline } }; const tiles = this.online && (name === 'build' || name === 'batch' && !input.dry_run) ? this.touched(name, input) : null;
+    const { n, answer } = this.client.command(name, ON_TILES.has(name) ? shifted(input, -w.ox, -w.oy) : input, why); if (n && tiles?.length) { this.arriving.push({ n, tiles, rev: null }); this.emit('arriving', this.arriving); }
+    const r = await answer; if (!r.ok) this.forget(n); else if (!r.pending && name === 'build') this.emit('command', { tool: input.tool, cost: r.data?.cost ?? 0 }); return r;
+  }
+  /** Asks what only the simulation knows: 'tile' and 'diagnosis' { x, y }, 'council', 'quote' { side, kind, dir }, 'person' { id }, 'honours', 'works', 'digest'. Tiles are places, in the question and in the answer. */
+  async ask(q, more = {}) {
+    const w = this.world; if (!w) return { ok: false, error: { ...LOCAL_ERRORS.offline } }; const r = await this.client.ask(q, shifted(more, -w.ox, -w.oy)), d = r.data, { ox, oy } = this.world; if (!r.ok || !d || (!ox && !oy)) return r;
+    const to = o => (o && Number.isFinite(o.x) && Number.isFinite(o.y) ? { ...o, x: o.x + ox, y: o.y + oy } : o);
+    if (q === 'tile' || (q === 'diagnosis' && Number.isFinite(d.x))) { r.data = to(d); if (d.building) r.data.building = to(d.building); } else if (q === 'person') r.data = { ...d, home: to(d.home), work: to(d.work), ...(Array.isArray(d.day) ? { day: d.day.map(to) } : {}) }; return r;
+  }
+  setSpeed(v) { return this.client.speedTo(v); }
+  pause(on = true) { return this.client.pause(on); }
+  watch(layers) { this.client.watch(layers); }
+  look(x, y) { const w = this.world; return !!w && this.client.look(x - w.ox, y - w.oy); }
+  visible(on) { this.client.visible(on); }
+  wake() { this.client.wake(); }
+  reconnect() { this.client.open(); }
+  close() { this.client.close(); this.settled(false); }
+
+  // ---- works confirmed and not yet on the map
+  touched(name, input) {
+    const out = new Map(); for (const c of name === 'batch' ? (input.jobs || []).slice(0, JOBS) : [input]) { let p; try { p = planCommand(this, c); } catch { continue; } if (p.ok) for (const t of p.tiles) { if (out.size >= SHOWN) break; out.set(t.y * 4096 + t.x, { x: t.x, y: t.y }); } } return [...out.values()];
+  }
+  arrived() { const l = this.arriving, left = l.filter(q => q.rev === null || q.rev > this.mirror.rev); if (left.length !== l.length) { this.arriving = left; this.emit('arriving', left); } }
+  forget(n) { const left = this.arriving.filter(q => q.n !== n); if (left.length !== this.arriving.length) { this.arriving = left; this.emit('arriving', left); } }
+  clearArriving() { if (this.arriving.length) { this.arriving = []; this.emit('arriving', this.arriving); } }
+}

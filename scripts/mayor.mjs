@@ -11,8 +11,10 @@ export class Mayor {
    *  noCoal, buffer (how much homes shun works), unsafe(block) (no homes there), reckless (borrows at once, spends to the last coin, services late) */
   constructor(game, opts = {}) {
     this.g = game; this.o = opts; this.w = game.world; this.n = game.world.size; this.cells = new Map(); this.fail = {}; this.note = [];
-    this.survey(); if (!this.town.length) this.found();
+    this.survey(); if (!this.town.length) this.found(); game.on?.('land', () => this.wider());
   }
+  /** Half the side of the known land. */
+  get span() { const { w } = this; return Math.max(w.x1 - w.x0, w.y1 - w.y0) >> 1; }
   get s() { return this.g.state; }
   get cash() { return this.s.sandbox ? 1e9 : this.s.funds - (this.o.thrift || 0) - (this.saved || 0); }
   /** A town with a history: its mayor also looks after what others have built. Scenarios are too short for that. */
@@ -27,22 +29,28 @@ export class Mayor {
     // keep the street grid of an existing town, otherwise the phase that meets the least water
     let roads = 0; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (w.net[y * n + x] & NET.ROAD) { roads++; for (let k = 0; k < L; k++) { score[(y % L) * L + k] += 1; score[k * L + x % L] += 1; } }
     let ox = 1, oy = 1; if (roads) { const k = score.indexOf(Math.max(...score)); ox = k % L; oy = (k / L) | 0; }
-    const m = Math.ceil(n / L);
-    for (let b = 0; b < m; b++) for (let a = 0; a < m; a++) {
-      const X = ox + a * L, Y = oy + b * L; if (X + L >= n || Y + L >= n) continue;
-      let wet = 0, lo = 99, hi = 0, rough = 0, zone = {}, net = 0, bld = 0, coast = 0;
-      for (let y = Y; y <= Y + L; y++) for (let x = X; x <= X + L; x++) {
-        const i = y * n + x; if (w.water[i]) { wet++; if (w.water[i] === WATER.SEA) coast++; continue; } lo = Math.min(lo, w.minH(x, y)); hi = Math.max(hi, w.maxH(x, y)); if (!w.isFlat(x, y)) rough++;
-        if (w.zone[i]) zone[ZK[w.zone[i]]] = (zone[ZK[w.zone[i]]] || 0) + 1; if (w.net[i] & NET.ROAD && (x === X || y === Y)) net++; if (w.bld[i]) bld++;
-      }
-      const c = { a, b, X, Y, wet, rough, relief: hi - lo, coast, kind: null, slots: null, ok: wet <= 3 && hi - lo <= 5 };
-      const z = Object.entries(zone).sort((p, q) => q[1] - p[1])[0];
-      if (z && z[1] >= 5 && net >= 5) { c.kind = z[0]; c.ok = true; } else if (net >= 11 && bld) { c.kind = 'X'; c.ok = true; } else if (bld) c.ok = false;
-      this.cells.set(this.key(a, b), c);
-    }
+    this.phase = [ox, oy]; this.wider();
     this.town = [...this.cells.values()].filter(c => c.kind);
     this.center(); const ind = this.town.filter(c => c.kind === 'I');
     this.side = ind.length ? this.unit(ind.reduce((t, c) => t + c.a, 0) / ind.length - this.home.a, ind.reduce((t, c) => t + c.b, 0) / ind.length - this.home.b) : [1, 0];
+  }
+  /** Blocks of the land that is known now and was not before. */
+  wider() {
+    const m = Math.ceil(this.n / L);
+    for (let b = 0; b < m; b++) for (let a = 0; a < m; a++) if (!this.at(a, b)) { const c = this.block(a, b); if (c) this.cells.set(this.key(a, b), c); }
+  }
+  block(a, b) {
+    const { w, n } = this, [ox, oy] = this.phase;
+    const X = ox + a * L, Y = oy + b * L; if (X < w.x0 || Y < w.y0 || X + L >= w.x1 || Y + L >= w.y1) return null;
+    let wet = 0, lo = 99, hi = 0, rough = 0, zone = {}, net = 0, bld = 0, coast = 0;
+    for (let y = Y; y <= Y + L; y++) for (let x = X; x <= X + L; x++) {
+      const i = y * n + x; if (w.water[i]) { wet++; if (w.water[i] === WATER.SEA) coast++; continue; } lo = Math.min(lo, w.minH(x, y)); hi = Math.max(hi, w.maxH(x, y)); if (!w.isFlat(x, y)) rough++;
+      if (w.zone[i]) zone[ZK[w.zone[i]]] = (zone[ZK[w.zone[i]]] || 0) + 1; if (w.net[i] & NET.ROAD && (x === X || y === Y)) net++; if (w.bld[i]) bld++;
+    }
+    const c = { a, b, X, Y, wet, rough, relief: hi - lo, coast, kind: null, slots: null, ok: wet <= 3 && hi - lo <= 5 };
+    const z = Object.entries(zone).sort((p, q) => q[1] - p[1])[0];
+    if (z && z[1] >= 5 && net >= 5) { c.kind = z[0]; c.ok = true; } else if (net >= 11 && bld) { c.kind = 'X'; c.ok = true; } else if (bld) c.ok = false;
+    return c;
   }
   unit(x, y) { const d = Math.hypot(x, y) || 1; return [x / d, y / d]; }
   center() { const t = this.town.length ? this.town : []; this.home = t.length ? { a: t.reduce((q, c) => q + c.a, 0) / t.length, b: t.reduce((q, c) => q + c.b, 0) / t.length } : { a: 0, b: 0 }; }
@@ -177,7 +185,7 @@ export class Mayor {
   }
   water() {
     const { w, n, g } = this, s = this.s; if (this.cash < 250) return false;
-    if (s.year >= BUILDINGS.w_desal.year && this.cash > 2600 && s.water.demand > 250 && (this.dry || 0) < 3) { const at = placeNear(g, 'w_desal', Math.round(this.home.a * L), Math.round(this.home.b * L), n >> 1, { access: false }); if (at && wireTo(g, at, 40)) { this.join(at); g.refreshUtilities(); if (w.buildingAt(at.x, at.y)?.powered) return true; } if (at) this.ex('bulldoze', at.x, at.y); this.dry = (this.dry || 0) + 1; }
+    if (s.year >= BUILDINGS.w_desal.year && this.cash > 2600 && s.water.demand > 250 && (this.dry || 0) < 3) { const at = placeNear(g, 'w_desal', Math.round(this.home.a * L), Math.round(this.home.b * L), this.span, { access: false }); if (at && wireTo(g, at, 40)) { this.join(at); g.refreshUtilities(); if (w.buildingAt(at.x, at.y)?.powered) return true; } if (at) this.ex('bulldoze', at.x, at.y); this.dry = (this.dry || 0) + 1; }
     // beside a river a pump gives three times as much
     if (!this.noRiver) { let best = null, bd = 1e9; for (const c of this.town) for (let y = c.Y - 12; y <= c.Y + 18; y++) for (let x = c.X - 12; x <= c.X + 18; x++) {
       if (!w.inb(x, y)) continue; const i = y * n + x; if (w.water[i] || w.bld[i] || w.net[i] || w.zone[i]) continue; let f = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (w.inb(x + u, y + v) && w.water[i + v * n + u] === WATER.FRESH) f++; if (f < 2) continue;
@@ -315,7 +323,7 @@ export class Mayor {
   honours() {
     const { g, w } = this, s = this.s, hx = Math.round(this.home.a * L) + 3, hy = Math.round(this.home.b * L) + 3;
     for (const p of [...s.honours.proposals]) { const c = p.options.find(q => this.o.taste?.includes(q)) || p.options[0]; g.chooseHonour(p.id, c); this.note.push(`lode ${p.quality}${p.level} ${s.year}: ${c}`); }
-    for (const u of s.unlocked) if (BUILDINGS[u]?.honour && !this.count(u) && (this.tried ??= {})[u] !== s.year) { this.tried[u] = s.year; const at = BUILDINGS[u].terrain ? placeNear(g, u, hx, hy, this.n >> 1, { access: false }) : this.serve(u, 100) || placeNear(g, u, hx, hy, 30, { access: false }); if (at) { wireTo(g, at, 40); this.join(at); } }
+    for (const u of s.unlocked) if (BUILDINGS[u]?.honour && !this.count(u) && (this.tried ??= {})[u] !== s.year) { this.tried[u] = s.year; const at = BUILDINGS[u].terrain ? placeNear(g, u, hx, hy, this.span, { access: false }) : this.serve(u, 100) || placeNear(g, u, hx, hy, 30, { access: false }); if (at) { wireTo(g, at, 40); this.join(at); } }
   }
   /** One great work at a time: a site, a street, current and water; the pace follows the till. */
   grand(net) {
@@ -324,7 +332,7 @@ export class Mayor {
     if (open.length || s.population < 6000 || !(this.cash > 7000 && net > 1500 || this.cash > 15000) || s.power.unserved > 3) return;
     for (const id of Array.isArray(this.o.works) ? this.o.works : ['gw_laguna', 'gw_gradoni', 'gw_deriva', 'gw_saline']) {
       if (list.some(q => q.id === id) || g.toolLock('b_' + id) || (this.sites ??= {})[id] === s.year) continue; this.sites[id] = s.year;
-      const at = placeNear(g, id, Math.round(this.home.a * L) + 3, Math.round(this.home.b * L) + 3, this.n >> 1, { access: false }); if (!at) continue;
+      const at = placeNear(g, id, Math.round(this.home.a * L) + 3, Math.round(this.home.b * L) + 3, this.span, { access: false }); if (!at) continue;
       this.reach(at.x, at.y, at.w, at.h); this.join(at); this.note.push(`${id} ${s.year}`); if (!g.sim.hasRoad(g.world.buildingAt(at.x, at.y))) { this.ex('bulldoze', at.x, at.y); this.note.push(id + ' senza strada'); continue; } return;
     }
   }
@@ -332,13 +340,13 @@ export class Mayor {
   // Streets out of town on each side, cheapest first.
   links(pop) {
     const s = this.s, open = s.neighbors.map((q, k) => k).filter(k => !s.neighbors[k].links.road), have = 4 - open.length; if (!open.length || pop < [1200, 4000, 9000, 15000][have] || s.month % 2) return;
-    let best = null; for (const c of this.town) for (const k of open) { const [x1, y1] = [[c.X, 0], [this.n - 1, c.Y], [c.X, this.n - 1], [0, c.Y]][k], p = this.g.preview({ tool: 'road', x0: c.X, y0: c.Y, x1, y1 }); if (p.ok && p.cost && (!best || p.cost < best.cost)) best = { cost: p.cost, a: [c.X, c.Y, x1, y1] }; }
+    let best = null; for (const c of this.town) for (const k of open) { const [x1, y1] = [[c.X, this.w.y0], [this.w.x1 - 1, c.Y], [c.X, this.w.y1 - 1], [this.w.x0, c.Y]][k], p = this.g.preview({ tool: 'road', x0: c.X, y0: c.Y, x1, y1 }); if (p.ok && p.cost && (!best || p.cost < best.cost)) best = { cost: p.cost, a: [c.X, c.Y, x1, y1] }; }
     if (best && best.cost < this.cash * 0.6) this.ex('road', ...best.a);
   }
   // Airport: a rectangle of flat land that touches the town, levelled if needed.
   field(wide) {
     const { g, w, n } = this; let best = null, bs = 1e9;
-    for (const [W, H] of [[14, 6], [6, 14], [12, 5], [5, 12], [10, 4], [4, 10]].filter(q => q[0] * q[1] * 250 + 2500 < this.cash)) for (let y = 1; y + H < n; y++) for (let x = 1; x + W < n; x++) {
+    for (const [W, H] of [[14, 6], [6, 14], [12, 5], [5, 12], [10, 4], [4, 10]].filter(q => q[0] * q[1] * 250 + 2500 < this.cash)) for (let y = w.y0 + 1; y + H < w.y1; y++) for (let x = w.x0 + 1; x + W < w.x1; x++) {
       let bad = 0, rough = 0; for (let v = y - 1; v <= y + H && bad < 1; v++) for (let u = x - 1; u <= x + W; u++) { const i = v * n + u; if (w.water[i] || w.bld[i] || w.net[i] || w.zone[i] || w.hazard[i]) { bad++; break; } if (!w.isFlat(u, v)) rough++; }
       if (bad) continue; let d = 1e9; for (const c of this.town) if (c.kind !== 'W') d = Math.min(d, Math.max(0, c.X - x - W, x - c.X - L) + Math.max(0, c.Y - y - H, y - c.Y - L)); const v = rough * 0.6 + d * 2; if (d < 16 && v < bs) { bs = v; best = [x, y, W, H]; } }
     if (!best) { this.airport = 'no'; this.note.push('aeroporto: nessun terreno'); return false; }

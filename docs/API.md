@@ -52,7 +52,7 @@ Persona e programmi usano la stessa cassa, le stesse regole e la stessa lista di
 
 `hint` dice sempre la mossa successiva. I codici: `unknown_command`, `invalid_input` (con l'elenco `problems`), `refused` (il gioco dice no), `limit` (limite di spesa), `not_allowed` (permesso), `not_found`, `unavailable` (qui non c'è, per esempio la fotografia senza pagina), `no_city`, `busy`, `cancelled` (chi chiedeva se n'è andato), `offline`, `timeout`, `not_saved` (fatto, ma il file non si può scrivere), `unauthorized`, `forbidden`, `internal`.
 
-Le chiavi sono in inglese, i testi in italiano. Le coordinate vanno da 0 a `size - 1`: x verso est, y verso sud.
+Le chiavi sono in inglese, i testi in italiano. Le coordinate sono quelle di `status.land`: x verso est, y verso sud. (0,0) è l'angolo nord-ovest della prima terra, per sempre: quando la terra cresce a ovest o a nord ne nascono di negative, e quelle già note non cambiano.
 
 Le risposte hanno una misura contenuta. Gli elenchi hanno `total`, `limit`, `offset` e `next_offset`; le mappe troppo grandi vengono riassunte a blocchi (`step`) o divise (`next`).
 
@@ -254,10 +254,10 @@ Una regione come testo, un segno per casella, con righelli e legenda. Senza regi
 
 | Campo | Che cosa | Valori |
 |---|---|---|
-| `x0` | Colonna più a ovest | intero da 0 a 511 |
-| `y0` | Riga più a nord | intero da 0 a 511 |
-| `x1` | Colonna più a est | intero da 0 a 511 |
-| `y1` | Riga più a sud | intero da 0 a 511 |
+| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
+| `y0` | Riga più a nord | intero da -1024 a 1535 |
+| `x1` | Colonna più a est | intero da -1024 a 1535 |
+| `y1` | Riga più a sud | intero da -1024 a 1535 |
 | `step` | Lato del blocco di caselle riassunto da un segno; se manca lo sceglie il gioco | intero da 1 a 16 |
 | `layers` | Livelli da disegnare | lista, se manca ["base"] |
 
@@ -272,10 +272,10 @@ Trova i posti migliori per un edificio (tool) oppure rettangoli liberi per un nu
 | `tool` | Strumento di un edificio, per esempio b_s_school | nome |
 | `area` | Larghezza e altezza del rettangolo cercato | lista |
 | `near` |  | oggetto |
-| `x0` | Colonna più a ovest | intero da 0 a 511 |
-| `y0` | Riga più a nord | intero da 0 a 511 |
-| `x1` | Colonna più a est | intero da 0 a 511 |
-| `y1` | Riga più a sud | intero da 0 a 511 |
+| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
+| `y0` | Riga più a nord | intero da -1024 a 1535 |
+| `x1` | Colonna più a est | intero da -1024 a 1535 |
+| `y1` | Riga più a sud | intero da -1024 a 1535 |
 | `max_cost` | Costo massimo in fiorini | intero da 0 a 1000000 |
 | `limit` | Quanti posti | intero da 1 a 12, se manca 5 |
 
@@ -287,8 +287,8 @@ Che cosa c'è in una casella, con dati, problemi e consigli.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
-| `x` (serve) | Colonna | intero da 0 a 511 |
-| `y` (serve) | Riga | intero da 0 a 511 |
+| `x` (serve) | Colonna | intero da -1024 a 1535 |
+| `y` (serve) | Riga | intero da -1024 a 1535 |
 
 Esempio: `do tile '{"x":30,"y":30}'`
 
@@ -311,10 +311,10 @@ Edifici filtrati per tipo, categoria, stato o regione, a pagine. Con count=true 
 | `type` | Tipo esatto (s_school) o inizio del tipo (RL) | testo |
 | `group` | Categoria | nome |
 | `state` | Stato | `abandoned` `no_power` `no_water` |
-| `x0` | Colonna più a ovest | intero da 0 a 511 |
-| `y0` | Riga più a nord | intero da 0 a 511 |
-| `x1` | Colonna più a est | intero da 0 a 511 |
-| `y1` | Riga più a sud | intero da 0 a 511 |
+| `x0` | Colonna più a ovest | intero da -1024 a 1535 |
+| `y0` | Riga più a nord | intero da -1024 a 1535 |
+| `x1` | Colonna più a est | intero da -1024 a 1535 |
+| `y1` | Riga più a sud | intero da -1024 a 1535 |
 | `count` | Solo i conteggi | sì o no, se manca false |
 | `offset` | Quanti elementi saltare | intero da 0 a 100000, se manca 0 |
 | `limit` | Quanti elementi restituire | intero da 1 a 100, se manca 30 |
@@ -393,8 +393,8 @@ Persone, imprese e traffico dietro ai numeri. Con building (o x e y) racconta ch
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `building` | Numero dell'edificio | intero |
-| `x` | Colonna | intero da 0 a 511 |
-| `y` | Riga | intero da 0 a 511 |
+| `x` | Colonna | intero da -1024 a 1535 |
+| `y` | Riga | intero da -1024 a 1535 |
 | `citizen` | Codice di un abitante, dato da who | testo |
 | `hour` | Ora del giorno, per seguire la persona | numero da 0 a 24 |
 | `limit` | Quante famiglie, imprese o persone | intero da 1 a 12, se manca 4 |
@@ -474,10 +474,10 @@ Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali case
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `tool` (serve) | Strumento: b_<edificio> per gli edifici, z_<zona> per le zone, road, wire, pipe, bulldoze… (catalog li elenca tutti) | nome |
-| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -512 a 1023 |
-| `y0` | Riga di partenza | intero da -512 a 1023 |
-| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -512 a 1023 |
-| `y1` | Riga d'arrivo | intero da -512 a 1023 |
+| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -1024 a 1535 |
+| `y0` | Riga di partenza | intero da -1024 a 1535 |
+| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -1024 a 1535 |
+| `y1` | Riga d'arrivo | intero da -1024 a 1535 |
 | `points` | Percorso a mano libera: coppie [x,y] | lista |
 | `text` | Testo del cartello (strumento sign); vuoto lo toglie | testo |
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
@@ -522,10 +522,10 @@ Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, car
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `tool` (serve) | Strumento: b_<edificio> per gli edifici, z_<zona> per le zone, road, wire, pipe, bulldoze… (catalog li elenca tutti) | nome |
-| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -512 a 1023 |
-| `y0` | Riga di partenza | intero da -512 a 1023 |
-| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -512 a 1023 |
-| `y1` | Riga d'arrivo | intero da -512 a 1023 |
+| `x0` | Colonna di partenza; per un edificio, l'angolo a nord-ovest | intero da -1024 a 1535 |
+| `y0` | Riga di partenza | intero da -1024 a 1535 |
+| `x1` | Colonna d'arrivo, per linee e rettangoli | intero da -1024 a 1535 |
+| `y1` | Riga d'arrivo | intero da -1024 a 1535 |
 | `points` | Percorso a mano libera: coppie [x,y] | lista |
 | `text` | Testo del cartello (strumento sign); vuoto lo toglie | testo |
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
@@ -563,8 +563,8 @@ Durante un disastro manda polizia, pompieri o protezione civile in una casella.
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `unit` (serve) | Squadra | `police` `fire` `medic` |
-| `x` (serve) | Colonna | intero da 0 a 511 |
-| `y` (serve) | Riga | intero da 0 a 511 |
+| `x` (serve) | Colonna | intero da -1024 a 1535 |
+| `y` (serve) | Riga | intero da -1024 a 1535 |
 
 Esempio: `do dispatch '{"unit":"fire","x":20,"y":20}'`
 
@@ -717,8 +717,8 @@ Fa accadere un disastro, in un punto o dove capita. Nella città di una persona 
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `type` (serve) | Disastro | nome |
-| `x` | Colonna | intero da 0 a 511 |
-| `y` | Riga | intero da 0 a 511 |
+| `x` | Colonna | intero da -1024 a 1535 |
+| `y` | Riga | intero da -1024 a 1535 |
 
 Esempio: `do trigger_disaster '{"type":"storm"}'`
 
@@ -802,8 +802,8 @@ Sposta la telecamera della persona su una casella, per mostrarle qualcosa.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
-| `x` (serve) | Colonna | intero da 0 a 511 |
-| `y` (serve) | Riga | intero da 0 a 511 |
+| `x` (serve) | Colonna | intero da -1024 a 1535 |
+| `y` (serve) | Riga | intero da -1024 a 1535 |
 | `zoom` | Distanza: 10 vicino, 60 lontano | numero da 7 a 120 |
 
 Esempio: `do focus '{"x":30,"y":30}'`
@@ -825,8 +825,8 @@ Scrive una riga nel registro che la persona legge nel pannello: utile per spiega
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `text` (serve) | Messaggio | testo |
-| `x` | Colonna | intero da 0 a 511 |
-| `y` | Riga | intero da 0 a 511 |
+| `x` | Colonna | intero da -1024 a 1535 |
+| `y` | Riga | intero da -1024 a 1535 |
 
 Esempio: `do note '{"text":"Preparo un quartiere a est, poi la scuola."}'`
 

@@ -8,7 +8,7 @@ const EMPTY = new Map();
 export class Draft {
   constructor(world, parent = null) {
     this.world = world; this.parent = parent; this.size = world.size; this.sea = world.seaLevel;
-    this.cells = {}; this.flat = null; this.removed = new Map(); this.added = [];
+    this.cells = {}; this.ground = null; this.removed = new Map(); this.added = [];
   }
   child() { return new Draft(this.world, this); }
   get(layer, i) {
@@ -16,8 +16,8 @@ export class Draft {
     return this.world[layer][i];
   }
   set(layer, i, v) { (this.cells[layer] ??= new Map()).set(i, v); }
-  /** Only a root draft moves corners (see reshape): `flat` is its full height map, missing until something moves. */
-  H(c) { const d = this.parent || this; return (d.flat || this.world.height)[c]; }
+  /** Only a root draft moves corners (see reshape): `ground` holds the heights of those it has moved, whatever the size of the map. */
+  H(c) { const g = (this.parent || this).ground; return (g && g.get(c)) ?? this.world.height[c]; }
   commit() {
     const p = this.parent;
     for (const l in this.cells) { const t = (p.cells[l] ??= new Map()); for (const [i, v] of this.cells[l]) t.set(i, v); }
@@ -80,44 +80,44 @@ export const RESHAPE_ERRORS = {
 /**
  * Moves corners to target heights, cascading to neighbours so that adjacent corners never differ by more than 1.
  * On failure the given draft (always a root draft) is left as it was.
- * targets: Map corner -> height, or for large areas a Uint8Array over all corners where 255 means free.
+ * targets: Map corner -> height.
  * opts: maxChanged (corner count limit), force (destroy what is in the way: used by disasters), keepWater (the shoreline must not move, either way)
  */
 export function reshape(draft, targets, opts = {}) {
-  const n = draft.size, W = draft.world, s = n + 1, F = (draft.flat ??= draft.world.height.slice()), old = new Uint8Array(s * s).fill(255), moved = [], queue = [], max = opts.maxChanged || Infinity;
-  const wide = targets instanceof Uint8Array, pinned = wide ? c => targets[c] !== 255 : c => targets.has(c);
-  const fail = error => { for (const c of moved) F[c] = old[c]; return { ok: false, error }; };
-  const move = (c, h) => { if (old[c] === 255) { old[c] = F[c]; moved.push(c); } F[c] = h; queue.push(c); };
-  if (wide) { for (let c = 0; c < targets.length; c++) if (targets[c] !== 255 && targets[c] !== F[c]) move(c, targets[c]); } else for (const [c, h] of targets) {
+  const n = draft.size, W = draft.world, s = n + 1, G = (draft.ground ??= new Map()), base = W.height, F = c => G.get(c) ?? base[c], old = new Map(), queue = [], max = opts.maxChanged || Infinity;
+  const fail = error => { for (const [c, h] of old) if (h === base[c]) G.delete(c); else G.set(c, h); return { ok: false, error }; };
+  const move = (c, h) => { if (!old.has(c)) old.set(c, F(c)); G.set(c, h); queue.push(c); };
+  for (const [c, h] of targets) {
     if (!(h >= 0 && h <= MAX_HEIGHT)) return fail(RESHAPE_ERRORS.limit);
-    if (F[c] !== h) move(c, h);
+    if (F(c) !== h) move(c, h);
   }
   const relax = (nc, h) => { // false when the neighbour cannot follow
-    const v = F[nc], t = v < h - 1 ? h - 1 : v > h + 1 ? h + 1 : v;
+    const v = F(nc), t = v < h - 1 ? h - 1 : v > h + 1 ? h + 1 : v;
     if (t === v) return true;
-    if (pinned(nc)) return false;
+    if (targets.has(nc)) return false;
     move(nc, t);
-    return moved.length <= max;
+    return old.size <= max;
   };
   for (let q = 0; q < queue.length; q++) {
-    const c = queue[q], h = F[c], x = c % s, y = (c / s) | 0;
+    const c = queue[q], h = F(c), x = c % s, y = (c / s) | 0;
     if ((x > W.x0 && !relax(c - 1, h)) || (x < W.x1 && !relax(c + 1, h)) || (y > W.y0 && !relax(c - s, h)) || (y < W.y1 && !relax(c + s, h))) return fail(RESHAPE_ERRORS.far);
   }
   let steps = 0;
-  const seen = new Uint8Array(n * n), tiles = [], touch = i => { if (!seen[i]) { seen[i] = 1; tiles.push(i); } };
-  for (const c of moved) {
-    if (F[c] === old[c]) continue;
-    steps += Math.abs(old[c] - F[c]);
+  const seen = new Set(), touch = i => seen.add(i);
+  for (const [c, was] of old) {
+    const h = F(c); if (h === was) continue;
+    steps += Math.abs(was - h);
     const x = c % s, y = (c / s) | 0, i = y * n + x;
     if (x < W.x1 && y < W.y1) touch(i);
     if (x > W.x0 && y < W.y1) touch(i - 1);
     if (x < W.x1 && y > W.y0) touch(i - n);
     if (x > W.x0 && y > W.y0) touch(i - n - 1);
   }
+  const tiles = [...seen];
   if (!steps) return { ok: true, steps: 0, tiles };
-  const d = draft.child(), wet = [], sea = d.sea, edgeMoved = (x, y, dx, dy) => { const c = y * s + x, [a, b] = dx === 1 ? [c + 1, c + s + 1] : dx === -1 ? [c, c + s] : dy === 1 ? [c + s, c + s + 1] : [c, c + 1]; return [a, b].some(k => old[k] !== 255 && old[k] !== F[k]); };
+  const d = draft.child(), wet = [], sea = d.sea, edgeMoved = (x, y, dx, dy) => { const c = y * s + x, [a, b] = dx === 1 ? [c + 1, c + s + 1] : dx === -1 ? [c, c + s] : dy === 1 ? [c + s, c + s + 1] : [c, c + 1]; return [a, b].some(k => old.has(k) && old.get(k) !== F(k)); };
   for (const i of tiles) {
-    const x = i % n, y = (i / n) | 0, c = y * s + x, nw = F[c], ne = F[c + 1], sw = F[c + s], se = F[c + s + 1], hi = Math.max(nw, ne, sw, se), lo = Math.min(nw, ne, sw, se);
+    const x = i % n, y = (i / n) | 0, c = y * s + x, nw = F(c), ne = F(c + 1), sw = F(c + s), se = F(c + s + 1), hi = Math.max(nw, ne, sw, se), lo = Math.min(nw, ne, sw, se);
     const id = d.get('bld', i);
     if (id) {
       if (!opts.force) return fail(RESHAPE_ERRORS.building);
@@ -150,7 +150,7 @@ export function reshape(draft, targets, opts = {}) {
     const next = [];
     for (const i of front) {
       const c = i + ((i / n) | 0);
-      if (isSea(i) || Math.max(F[c], F[c + 1], F[c + s], F[c + s + 1]) > sea) continue;
+      if (isSea(i) || Math.max(F(c), F(c + 1), F(c + s), F(c + s + 1)) > sea) continue;
       if (opts.keepWater) return fail('Il mare allagherebbe lo scavo');
       if (d.get('bld', i) || d.get('net', i)) {
         if (!opts.force) return fail(RESHAPE_ERRORS.flood);

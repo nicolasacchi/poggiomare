@@ -60,14 +60,28 @@ export class Sim {
     this.offDisaster?.(); this.offDisaster = this.game.on?.('disaster', e => this.onDisaster(e));
   }
   dispose() { this.offDisaster?.(); }
-  /** Where the map-wide work is done. A land that never grew: all of it, as always. Afterwards the town with what surrounds it, in steps of 8 tiles, so that costs follow what is built. */
+  /**
+   * Where the map-wide work is done. A land that never grew: all of it, as always. Afterwards the first land and the town with what surrounds it, in steps of 8 tiles,
+   * so that costs follow what is built. It only widens. Whatever was worked out on the old rectangle is thrown away: networks, streets, search arrays.
+   */
   settle() {
-    const w = this.world, t = w.grown ? w.town : null; if (!t) { this.area = { x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 }; this.lots = w.tiles; return; }
-    const M = MARGIN, o = w.worked, dn = v => v & ~7, up = v => (v + 7) & ~7;
-    const a = { x0: Math.max(w.x0, dn(t.x0 - M)), y0: Math.max(w.y0, dn(t.y0 - M)), x1: Math.min(w.x1, up(t.x1 + M)), y1: Math.min(w.y1, up(t.y1 + M)), grown: true };
-    if (o) { a.x0 = Math.min(a.x0, o.x0); a.y0 = Math.min(a.y0, o.y0); a.x1 = Math.max(a.x1, o.x1); a.y1 = Math.max(a.y1, o.y1); } // what has been worked on once stays in the round
-    this.area = w.worked = a; this.lots = (a.x1 - a.x0) * (a.y1 - a.y0);
+    const w = this.world, was = this.area; let a = { x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 };
+    if (w.grown) {
+      const M = MARGIN, o = w.worked ?? { x0: w.ox, y0: w.oy, x1: w.ox + w.first, y1: w.oy + w.first }, dn = v => v & ~7, up = v => (v + 7) & ~7;
+      const around = t => (t ? { x0: Math.min(o.x0, Math.max(w.x0, dn(t.x0 - M))), y0: Math.min(o.y0, Math.max(w.y0, dn(t.y0 - M))), x1: Math.max(o.x1, Math.min(w.x1, up(t.x1 + M))), y1: Math.max(o.y1, Math.min(w.y1, up(t.y1 + M))) } : { ...o });
+      a = around(w.town); if (!sameBox(a, o)) a = around(w.settled()); // the rectangle kept during play may still hold what has been pulled down since: a reload would not know of it
+      w.worked = a;
+    }
+    this.area = a; this.lots = (a.x1 - a.x0) * (a.y1 - a.y0);
+    if (!was || !this.grid || sameBox(a, was) && this.tiles === w.tiles) { this.tiles = w.tiles; return; }
+    this.tiles = w.tiles; this.grid.ready = this.mains.ready = false; this.traffic.resize();
   }
+  /** The land is about to change outside midnight: the job in hand is finished on the old one... */
+  pause() { if (this.current) { this.drain(this.current); this.current = null; } }
+  /** ...and a refresh that was under way starts again on the new. */
+  rearrange() { this.settle(); if (this.utilJob) { this.utilJob = null; this.utilWanted = true; } }
+  /** How many draws make the same rate on a wide land as `k` on the first one. */
+  tries(k) { return this.world.grown ? Math.round(k * this.lots / this.world.first ** 2) : k; }
   /** The k-th tile of that area, for the draws of the simulation. */
   nth(k) { const A = this.area, w = A.x1 - A.x0; return (A.y0 + ((k / w) | 0)) * this.n + A.x0 + k % w; }
 
@@ -132,6 +146,7 @@ export class Sim {
     return false;
   }
   *refreshTask() {
+    if (this.world.grown) this.settle();
     this.findLinks(); ordinanceFx(this.state, this.fx, this.world); yield;
     yield* powerTask(this); yield* waterTask(this, false); yield* this.traffic.graph(); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
   }
@@ -271,10 +286,15 @@ export class Sim {
 
   // --- persistence ---------------------------------------------------------------------------------
   serialize() {
+    const it = this.serializeSteps(); for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  /** The same in slices: the town must not change until the last one. */
+  *serializeSteps() {
     // finish the running day first, so that a save is always a clean midnight
-    while (this.inDay) this.step(1e9);
-    const T = this.traffic, keep = {}; for (const k of KEEP) keep[k] = this[k];
-    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, origins: T.origins, cum: T.cum, sink: sparse(T.sink), left: sparse(T.left), jobs: sparse(T.jobs), flow: sparse(T.flow), foot: sparse(T.foot), footfall: sparse(T.footfall) } }));
+    while (this.inDay) { this.step(4); yield; }
+    const T = this.traffic, keep = {}, A = this.area, n = this.n, list = {}; for (const k of KEEP) keep[k] = this[k];
+    for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) { list[k] = sparse(T[k], n, A); yield; }
+    return JSON.parse(JSON.stringify({ v: 1, rng: this.rng.s, know: [...this.know], keep, paper: this.paper.serialize(), traffic: { tripNo: T.tripNo || 0, offset: T.offset || 0, ext: T.ext, stat: { ...T.stat, modes: [...T.stat.modes] }, month: T.month || 0, weight: T.weight || 0, workers: T.workers || 0, jobTotal: T.jobTotal || 0, carShare: T.carShare, carCost: T.carCost, transitK: T.transitK, cj: T.cj ? [...T.cj] : null, cl: T.cl ? [...T.cl] : null, mem: { work: [...T.mem.work], ship: [...T.mem.ship], trip: [...T.mem.trip] }, outlets: T.outlets || 0, origins: T.origins, cum: T.cum, ...list } }));
   }
   /** Lists that start empty have no template to be judged by: what is not a number would turn the accounts into nonsense for ever. */
   figuresOnly() {
@@ -294,9 +314,10 @@ export class Sim {
     this.dirtyUtilities = false; this.modern.restore();
   }
 }
+const sameBox = (a, b) => a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
 const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'leisure', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];
 const r2 = v => Math.round(v * 100) / 100;
 const round = o => { const r = {}; for (const k in o) r[k] = Math.round(o[k]); return r; };
 const total = o => { let t = 0; for (const k in o) t += o[k]; return t; };
-const sparse = a => { const o = []; for (let i = 0; i < a.length; i++) if (a[i]) o.push(i, a[i]); return o; };
+const sparse = (a, n, A) => { const o = []; for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (a[i]) o.push(i, a[i]); return o; };
 const unsparse = (o, a) => { a.fill(0); for (let i = 0; i < o.length; i += 2) a[o[i]] = o[i + 1]; };

@@ -8,15 +8,17 @@ import { P } from './palette.js';
 import { CHUNK } from './terrain.js';
 import { neighborMask, spanAt, isTunnelMouth } from '../core/networks.js';
 import { live } from './panes.js';
+import { Grid, Queue, NOW } from './chunks.js';
 import { lampSpots, inTown } from './lamps.js';
 
-const ROADISH = NET.ROAD | NET.RAMP;
+const ROADISH = NET.ROAD | NET.RAMP, br_ = v => v & NET.BRIDGE;
+const LONG = 26, STAY = 16; // longest crossing with two pylons, and the length of one bridge of a row
 export const cnt = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1) + (m >> 3 & 1);
 
 const ROAD_FRAG = /* glsl */`
   int rm=int(vN0.x+.5),hm=int(vN0.y+.5),lm=int(vN0.z+.5),tm=int(vN0.w+.5),bm=int(vN1.x+.5),fl=int(vN1.y+.5); float urban=vN1.z;
   vec2 p=vUvT; vec2 aw=fwidth(p)*1.1; float a=max(max(aw.x,aw.y),.004); float far=smoothstep(.05,.20,a);
-  vec3 col=vec3(0.); float al=0.; vec3 emi=vec3(0.); vec4 n1=texture2D(tNoise,vW.xz*.7), n2=texture2D(tNoise,vW.xz*.13);
+  vec3 col=vec3(0.); float al=0.; vec3 emi=vec3(0.); vec4 n1=texture2D(tNoise,wN.xz*.7), n2=texture2D(tNoise,wN.xz*.13);
   float grain=.9+.2*n1.b;
   bool ramp=(fl&4)!=0, bridge=(fl&1)!=0;
   if(rm+hm+lm+tm+bm>0){
@@ -28,7 +30,7 @@ const ROAD_FRAG = /* glsl */`
     vec3 q=arms(p,rm); float d=q.x, s=q.y; int n=pc(rm); float hw=.29, sw=.44; if(ramp) hw=.36;
     vec3 pave=lin(vec3(.83,.76,.64))*(.92+.12*n1.b); vec2 g=abs(fract(p*10.)-.5); pave*=1.-.14*(1.-far)*smoothstep(.42,.48,max(g.x,g.y)); if(uEra<1925.) pave=mix(pave,lin(vec3(.72,.62,.46)),.5);
     float m=1.-smoothstep(sw-a,sw+a,d); if(hm==0){ col=mix(col,pave,m); al=max(al,m); }
-    vec3 as; if(uEra<1925.){ vec2 cb=p*vec2(17.,17.); cb.x+=.5*mod(floor(cb.y),2.); vec2 cg=abs(fract(cb)-.5); as=lin(vec3(.60,.55,.48))*(.8+.35*mix(h21(floor(cb)+floor(vW.xz)*17.),.5,far))*(1.-.35*(1.-far)*smoothstep(.36,.48,max(cg.x,cg.y))); } else { as=lin(vec3(.40,.40,.42))*grain*(.93+.14*n2.g); }
+    vec3 as; if(uEra<1925.){ vec2 cb=p*vec2(17.,17.); cb.x+=.5*mod(floor(cb.y),2.); vec2 cg=abs(fract(cb)-.5); as=lin(vec3(.60,.55,.48))*(.8+.35*mix(h21(floor(cb)+floor(wN.xz)*17.),.5,far))*(1.-.35*(1.-far)*smoothstep(.36,.48,max(cg.x,cg.y))); } else { as=lin(vec3(.40,.40,.42))*grain*(.93+.14*n2.g); }
     float r=1.-smoothstep(hw-a,hw+a,d); float kerb=(1.-smoothstep(.014,.014+a,abs(d-hw-.012)))*(1.-far);
     if(hm>0&&!ramp){ r*=smoothstep(.470,.476,arms(p,hm).x); kerb=0.; }
     col=mix(col,vec3(.62,.60,.54),kerb*(hm>0?0.:1.)); col=mix(col,as,r); al=max(al,r);
@@ -77,16 +79,15 @@ export class Networks {
     this.roadMat = patched(U, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, 'road', {
       vPars: 'attribute vec4 aN0; attribute vec4 aN1; varying vec2 vUvT; varying vec4 vN0; varying vec3 vN1;', vMain: 'vUvT=uv; vN0=aN0; vN1=aN1.xyz;', fPars: ROAD_PARS, fMain: ROAD_FRAG });
     this.propMat = cityMaterial(U, 'LAND');
-    this.nc = Math.ceil(world.size / CHUNK); this.roads = []; this.props = []; this.fine = []; this.lamps = []; this.fineAt = 80;
-    for (let i = 0; i < this.nc * this.nc; i++) {
-      const r = new Mesh(blankGeometry(), this.roadMat), p = new Mesh(blankGeometry(), this.propMat); r.renderOrder = 1; p.renderOrder = -1; r.receiveShadow = true; p.castShadow = p.receiveShadow = true; r.matrixAutoUpdate = p.matrixAutoUpdate = false; r.visible = p.visible = false;
-      const f = new Mesh(blankGeometry(), this.propMat); f.castShadow = f.receiveShadow = true; f.renderOrder = -1; f.matrixAutoUpdate = f.visible = false; this.group.add(r, p, f); this.roads.push(r); this.props.push(p); this.fine.push(f); this.lamps.push([]);
-    }
+    this.grid = new Grid(world, CHUNK); this.nc = this.grid.nc; this.roads = []; this.props = []; this.fine = []; this.lamps = []; this.fineAt = 80; this.eye = null; // meshes are made where something stands
+    this.q = new Queue(this.grid, c => this.chunkSteps(c), (c, o) => this.place(c, o));
     this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(live(this.under)); this.underDirty = true;
     const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
-    this.dirty = new Set(this.known()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); if (!lazy) this.flush(Infinity);
+    this.netCopy.set(world.net); for (let y = world.y0; y < world.y1; y++) for (let x = world.x0, i = y * n + x; x < world.x1; x++, i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, x, y) ? 1 : 0; for (const c of this.known()) this.q.add(c); this.computeDecks(); if (!lazy) this.flush(Infinity);
   }
-  known(b = this.world) { const L = [], f = v => v / CHUNK | 0; for (let y = f(b.y0); y <= f(b.y1 - 1); y++) for (let x = f(b.x0); x <= f(b.x1 - 1); x++) L.push(y * this.nc + x); return L; }
+  get dirty() { return this.q.dirty; }
+  known(b) { return this.grid.known(b); }
+  chunkAt(i) { const n = this.world.size; return (i / n / CHUNK | 0) * this.nc + (i % n / CHUNK | 0); }
   // connection mask N1 E2 S4 W8
   mask(x, y, bit) {
     const w = this.world, v = w.net[y * w.size + x]; if (!(v & bit)) return 0; let m = neighborMask(w, x, y, bit);
@@ -100,25 +101,26 @@ export class Networks {
   }
   // open side of a tunnel mouth
   mouthDir(x, y) { const w = this.world, s = spanAt(w, x, y), i = y * w.size + x; return s.tiles[0] === i && (s.tiles.length > 1 || w.minH(x, y) >= 0) ? (s.axis ? 0 : 3) : (s.axis ? 2 : 1); }
-  computeDecks() {
-    const w = this.world, n = w.size, D = this.deck, A = this.axis; A.fill(0);
-    for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) {
-      if (!(w.net[i] & NET.BRIDGE) || A[i]) continue; const sp = spanAt(w, i % n, i / n | 0); if (!sp) continue;
-      const ax = sp.axis ? 2 : 1, len = sp.tiles.length, f0 = sp.tiles[0], f1 = sp.tiles[len - 1], X = f0 % n, Y = f0 / n | 0, X1 = f1 % n, Y1 = f1 / n | 0; let wl = -9;
-      for (const j of sp.tiles) wl = Math.max(wl, w.water[j] === WATER.FRESH ? w.elevation(j % n + .5, (j / n | 0) + .5) : w.water[j] ? w.seaLevel * HS : -9);
+  /** Heights of the bridge decks that touch a piece of the map; returns the pieces of the picture where one has changed. A long crossing is one bridge, however many strips of land it runs over. */
+  computeDecks(b = this.world) {
+    const w = this.world, n = w.size, D = this.deck, A = this.axis, seen = new Set(), ch = new Set(), x0 = Math.max(w.x0, b.x0), y0 = Math.max(w.y0, b.y0), x1 = Math.min(w.x1, b.x1), y1 = Math.min(w.y1, b.y1);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * n + x; if (seen.has(i)) continue; const sp = w.net[i] & NET.BRIDGE ? spanAt(w, x, y) : null; if (!sp) { if (A[i]) { A[i] = 0; ch.add(this.chunkAt(i)); } continue; }
+      const T = sp.tiles, ax = sp.axis ? 2 : 1, len = T.length, f0 = T[0], f1 = T[len - 1], X = f0 % n, Y = f0 / n | 0, X1 = f1 % n, Y1 = f1 / n | 0; let wl = -9;
+      for (const j of T) { seen.add(j); wl = Math.max(wl, w.water[j] === WATER.FRESH ? w.elevation(j % n + .5, (j / n | 0) + .5) : w.water[j] ? w.seaLevel * HS : -9); }
       let h0 = ax === 1 ? w.elevation(X, Y + .5) : w.elevation(X + .5, Y), h1 = ax === 1 ? w.elevation(X1 + 1, Y1 + .5) : w.elevation(X1 + .5, Y1 + 1);
       if (sp.ends[0] < 0) h0 = Math.max(h0, wl + .35); if (sp.ends[1] < 0) h1 = Math.max(h1, wl + .35);
-      const hump = len < 2 ? 0 : Math.min(.80, .16 + .03 * len * len / 3), f = t => h0 + (h1 - h0) * t + hump * Math.pow(Math.sin(Math.PI * t), .8);
-      sp.tiles.forEach((j, k) => { A[j] = ax; D[j * 2] = f(k / len); D[j * 2 + 1] = f((k + 1) / len); });
-    }
+      const hump = len < 2 ? 0 : Math.min(.80, .16 + .03 * len * len / 3), f = t => Math.fround(h0 + (h1 - h0) * t + hump * Math.pow(Math.sin(Math.PI * t), .8));
+      for (let k = 0; k < len; k++) { const j = T[k], p = f(k / len), q = f((k + 1) / len); if (A[j] !== ax || D[j * 2] !== p || D[j * 2 + 1] !== q) { A[j] = ax; D[j * 2] = p; D[j * 2 + 1] = q; ch.add(this.chunkAt(j)); } }
+    } return ch;
   }
   // height of the travelled surface at any point
-  surfaceY(px, py) { const w = this.world, n = w.size, x = Math.max(0, Math.min(n - 1, px | 0)), y = Math.max(0, Math.min(n - 1, py | 0)), i = y * n + x; if (this.axis[i]) { const t = this.axis[i] === 1 ? px - x : py - y; return this.deck[i * 2] * (1 - t) + this.deck[i * 2 + 1] * t; } return w.elevation(px, py); }
-  buildChunk(ci) { const it = this.chunkSteps(ci); while (!it.next().done); }
+  surfaceY(px, py) { const w = this.world, x = Math.max(w.x0, Math.min(w.x1 - 1, px | 0)), y = Math.max(w.y0, Math.min(w.y1 - 1, py | 0)), i = y * w.size + x; if (this.axis[i]) { const t = this.axis[i] === 1 ? px - x : py - y; return this.deck[i * 2] * (1 - t) + this.deck[i * 2 + 1] * t; } return w.elevation(px, py); }
+  buildChunk(ci) { this.q.build(ci); }
   *chunkSteps(ci) {
-    const w = this.world, n = w.size, cx = ci % this.nc, cy = ci / this.nc | 0, pos = [], nor = [], uv = [], N0 = [], N1 = [], idx = [], b = new Builder(0), s = new Builder(0), glow = this.lamps[ci] = []; // b = small street furniture, s = large structures seen from afar
+    const w = this.world, n = w.size, C = this.grid.rect(ci), pos = [], nor = [], uv = [], N0 = [], N1 = [], idx = [], b = new Builder(0), s = new Builder(0), glow = []; // b = small street furniture, s = large structures seen from afar
     let q = 0; const era = this.U.uEra.value;
-    for (let y = cy * CHUNK; y < Math.min(n, (cy + 1) * CHUNK); y++) { if (y % 2) yield; for (let x = cx * CHUNK; x < Math.min(n, (cx + 1) * CHUNK); x++) {
+    for (let y = C.y0; y < C.y1; y++) { yield; for (let x = C.x0; x < C.x1; x++) {
       const i = y * n + x, v = w.net[i]; if (!v) continue; const m = this.masks(x, y);
       const mouth = v & NET.TUNNEL && isTunnelMouth(w, x, y);
       if (mouth) { const o = this.mouthDir(x, y); for (const k of ['road', 'hw', 'rail', 'tram', 'bike']) if (m[k]) m[k] = 1 << o; }
@@ -131,13 +133,20 @@ export class Networks {
         const f = (br ? 1 : 0) | (v & NET.RAMP ? 4 : 0); for (let k = 0; k < 4; k++) { nor.push(...normal); N0.push(lone(ROADISH, m.road), lone(NET.HIGHWAY, m.hw), lone(NET.RAIL, m.rail), lone(NET.TRAM, m.tram)); N1.push(lone(NET.BIKE, m.bike), f, 0, 0); }
         if (!br && Math.abs(c[0] - c[2]) > Math.abs(c[1] - c[3])) idx.push(q, q + 1, q + 3, q + 1, q + 2, q + 3); else idx.push(q, q + 1, q + 2, q, q + 2, q + 3); q += 4;
       }
-      this.tileProps(b, s, x, y, i, v, m, era, glow);
+      this.tileProps(b, s, x, y, i, v, m, era, glow); if (br_(v)) yield;
     } }
-    yield;
-    const r = this.roads[ci], p = this.props[ci], fi = this.fine[ci]; r.geometry.dispose(); p.geometry.dispose(); fi.geometry.dispose(); this.glowDirty = true;
+    yield; if (!q && !s.i.length && !b.i.length) return null;
+    const above = (X, Y, Z) => { const d = this.surfaceY(X, Z); return Y > d - .05 ? Y - d : Y - groundAt(w, X, Z); }, props = yield* s.geometrySteps(above); yield; const fine = yield* b.geometrySteps(above); yield;
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setAttribute('aN0', new BufferAttribute(new Uint8Array(N0), 4)); g.setAttribute('aN1', new BufferAttribute(new Uint8Array(N1), 4)); g.setIndex(new BufferAttribute(new Uint32Array(idx), 1)); if (q) g.computeBoundingSphere(); else g.boundingSphere = new Sphere();
-    r.geometry = g; r.visible = q > 0; const above = (X, Y, Z) => { const d = this.surfaceY(X, Z); return Y > d - .05 ? Y - d : Y - groundAt(w, X, Z); }; p.geometry = s.geometry(above); yield; fi.geometry = b.geometry(above); this.show(ci);
+    return { road: g, props, fine, glow, drop() { g.dispose(); props.dispose(); fine.dispose(); } };
   }
+  /** Shows a finished piece; null: nothing stands there. */
+  place(c, o) {
+    if (!this.roads[c]) { if (!o) return; const make = (mat, order, cast) => { const m = new Mesh(blankGeometry(), mat); m.renderOrder = order; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = m.visible = false; this.group.add(m); return m; }; this.roads[c] = make(this.roadMat, 1, false); this.props[c] = make(this.propMat, -1, true); this.fine[c] = make(this.propMat, -1, true); }
+    for (const [L, k] of [[this.roads, 'road'], [this.props, 'props'], [this.fine, 'fine']]) { L[c].geometry.dispose(); L[c].geometry = o ? o[k] : blankGeometry(); L[c].userData.full = !!o && o[k].index.count > 0; } this.lamps[c] = o ? o.glow : []; this.glowDirty = true; this.show(c);
+  }
+  /** The card has lost everything: see terrain.js. */
+  renew() { for (const L of [this.roads, this.props, this.fine]) L.forEach(m => { m.geometry = blankGeometry(); m.visible = false; m.userData.full = false; }); this.rebuildAll(); this.underDirty = true; }
   tileProps(b, S, x, y, i, v, m, era, glow) {
     const w = this.world, n = w.size, br = this.axis[i], cx = x + .5, cy = y + .5, gy = (a, c) => this.surfaceY(Math.min(x + .9999, x + a), Math.min(y + .9999, y + c)), old = era < 1935;
     if (br) this.bridge(S, x, y, i, br, v, era);
@@ -184,6 +193,7 @@ export class Networks {
   }
   bridge(b, x, y, i, ax, v, era) {
     const w = this.world, D = this.deck, h0 = D[i * 2], h1 = D[i * 2 + 1], n = w.size, st = ax === 1 ? 1 : n, pos = ax === 1 ? x : y; let a = 0, e = 0; while (pos - a - 1 >= 0 && this.axis[i - st * (a + 1)] === ax) a++; while (pos + e + 1 < n && this.axis[i + st * (e + 1)] === ax) e++;
+    const end = e === 0; if (a + e + 1 > LONG) { const o = pos - (ax === 1 ? w.ox : w.oy), from = Math.floor(o / STAY) * STAY; a = Math.min(a, o - from); e = Math.min(e, from + STAY - 1 - o); } // a very long crossing is a row of equal bridges, laid out by name: new land adds others and moves none
     const len = a + e + 1, hw = v & NET.HIGHWAY ? .5 : v & NET.RAIL && !(v & NET.ROAD) ? .3 : .46, wireOnly = !(v & 0x3b); if (wireOnly) return;
     // local frame: s along the bridge, t across
     const Pt = (s, h, t) => ax === 1 ? [x + s, h, y + .5 + t] : [x + .5 + t, h, y + s], q = (A, B, C, E, c, o) => ax === 1 ? b.quad(A, B, C, E, c, o) : b.quad(B, A, E, C, c, o), T = .09, stone = era < 1945, col = stone ? P.stone : 0xc9c2b4, mt = stone ? { mat: M.STONE } : {};
@@ -195,7 +205,7 @@ export class Networks {
       for (const s of [-1, 1]) { const t = s * (hw - .02); for (const [s0, s1] of [[0, 1]]) { const A = Pt(s0, h0, t), B = Pt(s1, h1, t); b.beam([A[0], h0 + .05, A[2]], [B[0], h1 + .05, B[2]], .035, P.stone, mt); } }
       const lo = bed(.0), K = 5; for (const s of [-1, 1]) { const t = s * hw * .98; for (let k = 0; k < K; k++) { const u0 = k / K, u1 = (k + 1) / K, f = u => { const c = (u - .5) / .42; const top = h0 + (h1 - h0) * u - T; const low = wl - .02; return Math.abs(c) >= 1 ? low - .3 : low + (top - .05 - low) * Math.sqrt(1 - c * c); }; const A = Pt(u0, f(u0), t), B = Pt(u1, f(u1), t), C = Pt(u1, h1 * u1 + h0 * (1 - u1) - T, t), E = Pt(u0, h1 * u0 + h0 * (1 - u0) - T, t); s > 0 ? q(A, B, C, E, P.stone, mt) : q(B, A, E, C, P.stone, mt); } }
       const p = Pt(0, 0, 0); b.box(p[0], lo, p[2], ax === 1 ? .16 : hw * 2 + .08, wl + .14 - lo, ax === 1 ? hw * 2 + .08 : .16, P.stoneD, mt);
-      if (e === 0) { const z = Pt(1, 0, 0), l2 = bed(.999); b.box(z[0], l2, z[2], ax === 1 ? .16 : hw * 2 + .08, wl + .14 - l2, ax === 1 ? hw * 2 + .08 : .16, P.stoneD, mt); }
+      if (end) { const z = Pt(1, 0, 0), l2 = bed(.999); b.box(z[0], l2, z[2], ax === 1 ? .16 : hw * 2 + .08, wl + .14 - l2, ax === 1 ? hw * 2 + .08 : .16, P.stoneD, mt); }
     } else {
       for (const s of [-1, 1]) { const t = s * (hw - .015), A = Pt(0, h0 + .14, t), B = Pt(1, h1 + .14, t), A2 = Pt(0, h0 + .07, t), B2 = Pt(1, h1 + .07, t); b.beam(A, B, .011, P.white).beam(A2, B2, .008, P.white); for (const u of [.02, .35, .68]) { const h = h0 + (h1 - h0) * u, p = Pt(u, h, t); b.box(p[0], h, p[2], .018, .14, .018, P.white); } }
       const pyl = longB && (a === Math.floor(len * .25) || a === len - 1 - Math.floor(len * .25));
@@ -210,28 +220,30 @@ export class Networks {
   buildUnder() {
     const w = this.world, n = w.size, pos = [], col = [], idx = [], add = (x0, y0, x1, y1, r, c, h) => { const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, nx = -dy / l * r, ny = dx / l * r, k = pos.length / 3; for (const [a, b] of [[x0 + nx, y0 + ny], [x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + nx, y1 + ny]]) { pos.push(a, w.elevation(a, b) + h, b); col.push(...c); } idx.push(k, k + 2, k + 1, k, k + 3, k + 2, k, k + 1, k + 2, k, k + 2, k + 3); };
     const ring = (x, y, r, c, h) => { const k = pos.length / 3, e = w.elevation(x, y) + h, s = 14; pos.push(x, e, y); col.push(...c); for (let j = 0; j <= s; j++) { const t = j / s * Math.PI * 2; pos.push(x + Math.cos(t) * r, e, y + Math.sin(t) * r); col.push(...c); if (j) idx.push(k, k + j + 1, k + j); } };
-    const layer = (bit, r, c, h) => { for (let y = w.y0; y < w.y1; y++) for (let x = w.x0; x < w.x1; x++) { const i = y * n + x; if (!(w.under[i] & bit)) continue; const f = bit === UNDER.PIPE && !w.watered[i] ? c.map(v => v * .45 + .1) : c; let k = 0; for (let d = 0; d < 4; d++) { const a = x + DIRS[d][0], b = y + DIRS[d][1]; if (w.inb(a, b) && w.under[b * n + a] & bit) { add(x + .5, y + .5, x + .5 + DIRS[d][0] * .5, y + .5 + DIRS[d][1] * .5, r, f, h); k++; } } if (k !== 2 || !(w.under[i - 1] & w.under[i + 1] & bit || w.under[i - n] & w.under[i + n] & bit)) ring(x + .5, y + .5, r * 1.35, f, h); } };
+    const L = []; for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (w.under[i]) L.push(i); const layer = (bit, r, c, h) => { for (const i of L) { if (!(w.under[i] & bit)) continue; const x = i % n, y = i / n | 0; const f = bit === UNDER.PIPE && !w.watered[i] ? c.map(v => v * .45 + .1) : c; let k = 0; for (let d = 0; d < 4; d++) { const a = x + DIRS[d][0], b = y + DIRS[d][1]; if (w.inb(a, b) && w.under[b * n + a] & bit) { add(x + .5, y + .5, x + .5 + DIRS[d][0] * .5, y + .5 + DIRS[d][1] * .5, r, f, h); k++; } } if (k !== 2 || !(w.under[i - 1] & w.under[i + 1] & bit || w.under[i - n] & w.under[i + n] & bit)) ring(x + .5, y + .5, r * 1.35, f, h); } };
     layer(UNDER.PIPE, .15, [.05, .10, .16], .04); layer(UNDER.PIPE, .10, [.16, .55, .82], .05); layer(UNDER.METRO, .24, [.10, .06, .05], .06); layer(UNDER.METRO, .17, [.93, .52, .16], .07); layer(UNDER.METRO, .035, [1, .92, .75], .08);
     for (const b of w.buildings.values()) if (b.type === 't_metro' || b.type === 't_junction') { const x = b.x + b.w / 2, y = b.y + b.h / 2; ring(x, y, .46, [.1, .06, .05], .09); ring(x, y, .40, [1, .95, .85], .1); ring(x, y, .26, b.type === 't_metro' ? [.85, .25, .15] : [.2, .5, .75], .11); } else if (/^w_/.test(b.type)) { const x = b.x + b.w / 2, y = b.y + b.h / 2; ring(x, y, .42 * b.w, [.05, .10, .16], .05); ring(x, y, .34 * b.w, [.30, .75, .95], .06); }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3)); g.setIndex(new BufferAttribute(new Uint32Array(idx), 1)); this.under.geometry.dispose(); this.under.geometry = g; this.under.frustumCulled = false; this.underDirty = false; this.underEmpty = !idx.length;
   }
-  setUnder(on) { this.isUnder = on; if (on) this.buildUnder(); this.under.visible = on && !this.underEmpty; for (const k of this.props.keys()) this.show(k); }
-  show(k) { const p = this.props[k], f = this.fine[k], on = !this.isUnder; p.visible = on && p.geometry.index?.count > 0; f.visible = on && f.geometry.index?.count > 0 && !f.far; }
+  setUnder(on) { this.isUnder = on; if (on) this.buildUnder(); this.under.visible = on && !this.underEmpty; this.roads.forEach((_, k) => this.show(k)); }
+  show(k) { const r = this.roads[k], p = this.props[k], f = this.fine[k], on = !this.isUnder; r.visible = r.userData.full; p.visible = on && p.userData.full; f.visible = on && f.userData.full && !f.far; }
   // street furniture disappears chunk by chunk once it is thinner than a pixel
-  cull(cam) { const e = cam.matrixWorld.elements; for (let k = 0; k < this.fine.length; k++) { const f = this.fine[k], s = f.geometry.boundingSphere; if (!s) continue; const c = s.center, far = -((c.x - e[12]) * e[8] + (c.y - e[13]) * e[9] + (c.z - e[14]) * e[10]) - s.radius > this.fineAt; if (far !== !!f.far) { f.far = far; this.show(k); } } }
+  cull(cam) { const e = cam.matrixWorld.elements; this.fine.forEach((f, k) => { if (!f.userData.full) return; const s = f.geometry.boundingSphere, c = s.center, far = -((c.x - e[12]) * e[8] + (c.y - e[13]) * e[9] + (c.z - e[14]) * e[10]) - s.radius > this.fineAt; if (far !== !!f.far) { f.far = far; this.show(k); } }); }
   // called for any tile change: rebuilds only when the network really changed there
-  update(x0, y0, x1, y1, force) {
+  update(x0, y0, x1, y1, force, why = NOW) {
     const w = this.world, n = w.size; let ch = force, bridge = force; x0 = Math.max(w.x0, x0); y0 = Math.max(w.y0, y0); x1 = Math.min(w.x1 - 1, x1); y1 = Math.min(w.y1 - 1, y1);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * n + x; if (this.netCopy[i] !== w.net[i]) { if ((this.netCopy[i] | w.net[i]) & NET.BRIDGE) bridge = true; this.netCopy[i] = w.net[i]; ch = true; } }
     // houses arriving or leaving turn steel towers into street poles and back
-    let town = false; for (let y = Math.max(0, y0 - 2); y <= Math.min(n - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(n - 1, x1 + 2); x++) { const i = y * n + x; if (!(w.net[i] & NET.WIRE)) continue; const t = inTown(w, x, y) ? 1 : 0; if (t !== this.townCopy[i]) { this.townCopy[i] = t; this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0)); if (x % CHUNK === 0 && x) this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0) - 1); if (y % CHUNK === 0 && y) this.dirty.add(((y / CHUNK | 0) - 1) * this.nc + (x / CHUNK | 0)); town = true; } }
+    let town = false; for (let y = Math.max(w.y0, y0 - 2); y <= Math.min(w.y1 - 1, y1 + 2); y++) for (let x = Math.max(w.x0, x0 - 2); x <= Math.min(w.x1 - 1, x1 + 2); x++) { const i = y * n + x; if (!(w.net[i] & NET.WIRE)) continue; const t = inTown(w, x, y) ? 1 : 0; if (t !== this.townCopy[i]) { this.townCopy[i] = t; for (const c of this.known({ x0: x - 1, y0: y - 1, x1: x + 1, y1: y + 1 })) this.q.add(c, why); town = true; } }
     this.underDirty = true; if (!ch) return town;
-    if (bridge) { this.computeDecks(); for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (this.axis[i]) this.dirty.add((i / n / CHUNK | 0) * this.nc + (i % n / CHUNK | 0)); }
-    const f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / CHUNK))); for (let cy = f(y0 - 2); cy <= f(y1 + 2); cy++) for (let cx = f(x0 - 2); cx <= f(x1 + 2); cx++) this.dirty.add(cy * this.nc + cx); return true;
+    if (bridge) for (const c of this.computeDecks({ x0: x0 - 1, y0: y0 - 1, x1: x1 + 2, y1: y1 + 2 })) this.q.add(c, why);
+    for (const c of this.known({ x0: x0 - 2, y0: y0 - 2, x1: x1 + 3, y1: y1 + 3 })) this.q.add(c, why); return true;
   }
-  rebuildAll() { for (const k of this.known()) this.dirty.add(k); }
+  rebuildAll() { for (const k of this.known()) this.q.add(k); }
+  get busy() { return this.q.busy; }
   /** Like flush, but a chunk may take several frames. */
-  pump(ms) { const t0 = performance.now(); if (!this.dirty.size && !this.work) return false; do { if (!this.work) { const c = this.dirty.values().next().value; if (c === undefined) break; this.dirty.delete(c); this.work = this.chunkSteps(c); } if (this.work.next().done) this.work = null; } while (performance.now() - t0 < ms); return true; }
-  flush(max = 2) { let k = 0; if (this.work) { while (!this.work.next().done); this.work = null; } for (const c of this.dirty) { if (k++ >= max) break; this.buildChunk(c); this.dirty.delete(c); } if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } return k > 0; }
-  dispose() { for (const m of [...this.roads, ...this.props, ...this.fine, this.under]) m.geometry.dispose(); this.roadMat.dispose(); this.propMat.dispose(); this.under.material.dispose(); this.group.removeFromParent(); }
+  pump(ms) { const t0 = performance.now(); if (!this.q.busy) return false; do { if (!this.q.step(this.eye)) break; } while (performance.now() - t0 < ms); return true; }
+  flush(max = 2) { let k = 0; this.q.finish(); while (this.dirty.size && k++ < max) { this.q.step(null); this.q.finish(); } this.refreshUnder(); return k > 0; }
+  refreshUnder() { if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } }
+  dispose() { for (const L of [this.roads, this.props, this.fine, [this.under]]) L.forEach(m => m.geometry.dispose()); this.q.wait.forEach(o => o?.drop()); this.roadMat.dispose(); this.propMat.dispose(); this.under.material.dispose(); this.group.removeFromParent(); }
 }

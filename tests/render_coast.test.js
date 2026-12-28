@@ -93,7 +93,7 @@ describe('streets', () => {
 });
 
 describe('ground program', () => {
-  let t; beforeEach(() => { t = terrain(flat()); });
+  let t; beforeEach(() => { t = terrain(flat()); while (t.flush(9)); });
   it('is the short one until something needs the long one', () => { t.setCalm(true); expect(t.chunks[0].material).toBe(t.calmMat); t.setCalm(false); expect(t.chunks[0].material).toBe(t.mat); });
 });
 

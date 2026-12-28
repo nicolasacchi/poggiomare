@@ -8,7 +8,9 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
+    "start": "node server/index.mjs --build --open",
     "region": "node server/index.mjs",
+    "load": "node scripts/city_load.mjs",
     "test": "vitest run"
   },
   "dependencies": {

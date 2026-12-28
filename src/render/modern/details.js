@@ -18,7 +18,7 @@ float dH(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return
 mat4 dRot(float a,int k){ float c=cos(a),s=sin(a); return k==0?mat4(c,0.,-s,0.,0.,1.,0.,0.,s,0.,c,0.,0.,0.,0.,1.):k==1?mat4(c,s,0.,0.,-s,c,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.):mat4(1.,0.,0.,0.,0.,c,s,0.,0.,-s,c,0.,0.,0.,0.,1.); }
 float dStep=0.;
 mat4 dPose(mat4 m,vec4 k){
-  int an=int(k.a*.001); vec3 o=m[3].xyz; float lim=(k.a-float(an)*1000.)*uReach, h=dH(o.xz*17.), s=1.-smoothstep(lim*.84,lim,distance(cameraPosition,o));
+  int an=int(k.a*.001); vec3 o=m[3].xyz; float lim=(k.a-float(an)*1000.)*uReach, h=dH((o.xz-uOrg)*17.), s=1.-smoothstep(lim*.84,lim,distance(cameraPosition,o));
   if(an==1) m*=dRot(uSpin*k.r+k.g*6.283,0);
   else if(an==2) m*=dRot(uSpin*k.r+k.g*6.283,1);
   else if(an==3){ float t=uSpin*k.r+k.g*6.283; m[3].y+=sin(t*1.5)*.010; m*=dRot(sin(t*1.1)*.07,1)*dRot(sin(t*.9)*.05,2); }
@@ -34,7 +34,7 @@ const POSE = /* glsl */`
 #ifdef USE_BATCHING
   vec4 dK=getBatchingColor(getIndirectIndex(gl_DrawID)); vec3 dO=batchingMatrix[3].xyz; batchingMatrix=dPose(batchingMatrix,dK);
   if(id==14&&st>0&&st<200){ float on=dK.r>0.?step(.34,dH(vec2(float(st),floor(uSpin*(1.+mod(float(st),5.)*.6))))):0.; vC*=mix(.10,1.,on); }
-  if(st>200&&st<204){ float f=mod(uSignal+(floor(dO.x)*7.+floor(dO.z)*13.)*.37,2.), g=fract(f); bool go=(f<1.)==(dK.r<.5); bool on=st==203?go&&g<.84:st==202?go&&g>=.84:!go; vC*=on?1.4:.10; if(!on) vMS.x=0.; }
+  if(st>200&&st<204){ float f=mod(uSignal+(floor(dO.x-uOrg.x)*7.+floor(dO.z-uOrg.y)*13.)*.37,2.), g=fract(f); bool go=(f<1.)==(dK.r<.5); bool on=st==203?go&&g<.84:st==202?go&&g>=.84:!go; vC*=on?1.4:.10; if(!on) vMS.x=0.; }
 #endif
 `;
 export function detailMaterial(U, own) {
@@ -55,7 +55,7 @@ export class Details {
   constructor(U, scene, size) {
     this.own = { uMove: { value: 0 }, uSpin: { value: 0 }, uCrowd: { value: 1 }, uSignal: { value: 0 }, uReach: { value: 1 } }; this.mat = detailMaterial(U, this.own);
     const M = this.mesh = new BatchedMesh(room(1), 24000, 40000, this.mat); M.sortObjects = false; M.perObjectFrustumCulled = false; M.frustumCulled = false; M.castShadow = false; M.receiveShadow = true; M.name = 'details'; M.renderOrder = -1; M._initColorsTexture(); M._multiDrawCount = 0; M._updateDrawParameters = (cam, geo) => this.draw(cam, geo, cam.isOrthographicCamera); M.layers.enable(LIVE); this.part = 0; /* 1: only what stands still, 2: only what moves, 0: both */ scene.add(M);
-    this.kinds = new Map(); this.nc = Math.ceil(size / PATCH); this.chunks = Array.from({ length: this.nc * this.nc }, (_, i) => ({ cx: (i % this.nc + .5) * PATCH, cz: ((i / this.nc | 0) + .5) * PATCH, y: 0, r: PATCH * .72, n: 0, pages: [], kind: new Int16Array(0), d: 0 }));
+    this.kinds = new Map(); this.nc = Math.ceil(size / PATCH); this.chunks = []; this.full = []; // squares that hold, or held, something: by number, and in a row for the walk of the camera
     this.pages = []; this.used = 0; this.list = []; this.ex = this.ey = this.ez = 0; this.near = 20; this.shadows = 0; this.shown = this.triangles = 0; this.kindList = []; this.buf = []; this.prime(); this.fresh();
   }
   /** The first shape fixes the layout, so that the program compiled while loading is the one used later. */
@@ -72,7 +72,8 @@ export class Details {
   put = (name, x, y, z, yaw = 0, size = 1, p = 0, q = 0, r = 0, pitch = 0, roll = 0) => { let o = this.buf[this.fill]; if (!o) this.buf[this.fill] = o = { k: null, a: new Float64Array(11) }; this.fill++; o.k = this.kind(name); const a = o.a; a[0] = x; a[1] = y; a[2] = z; a[3] = yaw; a[4] = size; a[5] = p; a[6] = q; a[7] = r; a[8] = pitch; a[9] = roll; if (y < this.low) this.low = y; if (y > this.high) this.high = y; };
   /** Closes square c: what was put since begin() replaces what stood there. */
   end(c) {
-    const C = this.chunks[c], n = this.fill, B = this.buf, need = Math.ceil(n / PAGE); while (C.pages.length > need) this.pages.push(C.pages.pop()); while (C.pages.length < need) C.pages.push(this.page()); if (C.kind.length < n) C.kind = new Int16Array(Math.ceil(n * 1.3)); C.n = n; C.y = n ? (this.low + this.high) / 2 : 0; C.r = Math.hypot(PATCH * .72, n ? (this.high - this.low) / 2 + .5 : 0);
+    let C = this.chunks[c]; if (!C) { if (!this.fill) return; C = this.chunks[c] = { cx: (c % this.nc + .5) * PATCH, cz: ((c / this.nc | 0) + .5) * PATCH, y: 0, r: PATCH * .72, n: 0, pages: [], kind: new Int16Array(0), d: 0 }; this.full.push(C); }
+    const n = this.fill, B = this.buf, need = Math.ceil(n / PAGE); while (C.pages.length > need) this.pages.push(C.pages.pop()); while (C.pages.length < need) C.pages.push(this.page()); if (C.kind.length < n) C.kind = new Int16Array(Math.ceil(n * 1.3)); C.n = n; C.y = n ? (this.low + this.high) / 2 : 0; C.r = Math.hypot(PATCH * .72, n ? (this.high - this.low) / 2 + .5 : 0);
     // things worth drawing from far come first: the walk over a distant square can stop early
     for (let i = 1; i < n; i++) { const o = B[i]; let j = i - 1; while (j >= 0 && B[j].k.far < o.k.far) { B[j + 1] = B[j]; j--; } B[j + 1] = o; }
     const T = this.mesh._matricesTexture, K = this.mesh._colorsTexture, D = T.image.data, F = K.image.data;
@@ -87,7 +88,7 @@ export class Details {
   eye(cam) { const e = cam.matrixWorld.elements; this.ex = e[12]; this.ey = e[13]; this.ez = e[14]; }
   draw(cam, geometry, shadow) {
     const M = this.mesh; if (!geometry.index) { M._multiDrawCount = 0; return; } planes(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements); const P = _pl, V = this.list, reach = this.own.uReach.value, cut = shadow ? this.shadows : 1e9, part = shadow ? 0 : this.part; let m = 0; /* squares in V: the list itself is never emptied, that would throw its memory away in every frame */
-    for (const C of this.chunks) { if (!C.n) continue; const dx = C.cx - this.ex, dy = C.y - this.ey, dz = C.cz - this.ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - C.r; if (d > cut || d > this.kindList[C.kind[0]].far * reach) continue; let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * C.cx + P[k + 1] * C.y + P[k + 2] * C.cz + P[k + 3] < -C.r - .5) { out = true; break; } if (out) continue; C.d = d; let i = m++; while (i > 0 && V[i - 1].d > d) { V[i] = V[i - 1]; i--; } V[i] = C; }
+    for (const C of this.full) { if (!C.n) continue; const dx = C.cx - this.ex, dy = C.y - this.ey, dz = C.cz - this.ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - C.r; if (d > cut || d > this.kindList[C.kind[0]].far * reach) continue; let out = false; for (let k = 0; k < 24; k += 4) if (P[k] * C.cx + P[k + 1] * C.y + P[k + 2] * C.cz + P[k + 3] < -C.r - .5) { out = true; break; } if (out) continue; C.d = d; let i = m++; while (i > 0 && V[i - 1].d > d) { V[i] = V[i - 1]; i--; } V[i] = C; }
     const info = M._geometryInfo, bytes = geometry.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, N = M._multiDrawCounts, I = M._indirectTexture.image.data, kl = this.kindList; let n = 0, tris = 0;
     const D = M._matricesTexture.image.data, ex = this.ex, ey = this.ey, ez = this.ez, near = this.near * this.near;
     for (let c = 0; c < m; c++) {
@@ -100,6 +101,6 @@ export class Details {
     M._indirectTexture.needsUpdate = true; M._multiDrawCount = n; M._visibilityChanged = false; if (!shadow) { this.shown = part === 2 ? this.shown + n : n; this.triangles = tris / 3 + (part === 2 ? this.triangles : 0); }
   }
   /** Things standing in the town, all squares together. */
-  get total() { let t = 0; for (const c of this.chunks) t += c.n; return t; }
+  get total() { let t = 0; for (const c of this.full) t += c.n; return t; }
   dispose() { this.mesh.removeFromParent(); this.mesh.dispose(); this.mat.dispose(); this.kinds.clear(); }
 }

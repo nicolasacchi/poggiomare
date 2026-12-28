@@ -1,5 +1,5 @@
 // Ways out of town. A street or a line at the border opens trade only if it leads somewhere: a street to buildings, a line to a station.
-import { NET } from '../constants.js';
+import { NET, UNDER } from '../constants.js';
 import { edgeConnections } from '../networks.js';
 import { meetLinks } from '../region.js';
 
@@ -25,15 +25,16 @@ function serves(sim, kind, from) {
   return end(-1);
 }
 /** Where a way really leaves the town: the first border it reached, however far the land has carried it on since. Trade and commuters are counted from there, so growing never makes a neighbour farther. */
-function gate(world, side, at, bit) {
-  const { own, size: n } = world, step = [n, -1, -n, 1][side]; if (!own) return at;
-  while (own[at] & bit) at += step; return at;
+function gate(world, side, at, bit, ways) {
+  const { own, net, under, size: n } = world, step = [n, -1, -n, 1][side]; if (!own) return at;
+  const has = i => (bit === 2 ? under[i] & UNDER.PIPE : net[i] & ways);
+  while (own[at] & bit && has(at + step)) at += step; return at; // a stretch cut off from the town starts where the cut is
 }
 /** Refreshes neighbours' links (`road`, `rail`: something reaches the border; `trade`: it also leads somewhere) and the border tiles the networks use. Returns how many neighbours trade by land. */
 export function findLinks(sim) {
   edgeConnections(sim.world).forEach((e, s) => {
     const L = sim.state.neighbors[s].links;
-    for (const k of ['road', 'rail', 'wire', 'pipe']) { const at = !e[k] ? -1 : WAYS[k] ? serves(sim, k, e.tiles[k]) : e.tiles[k][0]; L[k] = e[k]; sim.linkTile[k][s] = at < 0 ? at : gate(sim.world, s, at, k === 'pipe' ? 2 : 1); }
+    for (const k of ['road', 'rail', 'wire', 'pipe']) { const at = !e[k] ? -1 : WAYS[k] ? serves(sim, k, e.tiles[k]) : e.tiles[k][0]; L[k] = e[k]; sim.linkTile[k][s] = at < 0 ? at : gate(sim.world, s, at, k === 'pipe' ? 2 : 1, WAYS[k] ?? NET.WIRE); }
     L.trade = { road: sim.linkTile.road[s] >= 0, rail: sim.linkTile.rail[s] >= 0 };
   });
   meetLinks(sim); // a real city must have come to the border too

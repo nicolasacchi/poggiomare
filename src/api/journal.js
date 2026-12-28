@@ -4,6 +4,7 @@
 import { TOOLS, ORDINANCES } from '../core/catalog.js';
 import { DEPT_NAMES, SECTOR_NAMES } from '../core/sim/state.js';
 import { cleanText } from '../core/commands.js';
+import { called } from './names.js';
 
 const LIMIT = 1500, SNAPS = 200;
 const books = new WeakMap();
@@ -11,11 +12,13 @@ const books = new WeakMap();
 const ALARMS = new Set(['blackout', 'thirst', 'inTheRed', 'lastCall', 'commissionerIn', 'plantOld', 'plantExplodes', 'landfillSoon', 'landfillFull', 'roadCollapse', 'promiseBroken']), daysOf = d => d.year * 360 + d.month * 30 + d.day;
 /** Things a mayor would stop the clock for. */
 export const TURNING = new Set(['disaster', 'offer', 'honour', 'decision', 'scenario', 'gameover', 'strike']);
-export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato' };
+export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato' };
 export const PERSON = 'persona';
 const TAX = { R: 'case', C: 'botteghe', I: 'officine' };
 
 export function journalOf(game) { let b = books.get(game); if (!b) books.set(game, b = new Journal(game)); return b; }
+/** The same city goes on in another object (Game.widen): so does its book, with its cursors and whoever listens. */
+export function carryBook(from, to) { const b = books.get(from); if (!b || from === to) return; books.delete(from); books.set(to, b); b.game = to; b.tap(); b.listen(); }
 
 export class Journal {
   constructor(game) {
@@ -54,15 +57,15 @@ export class Journal {
   tap() {
     const g = this.game, J = this, wrap = (name, after) => { const orig = g[name]; if (typeof orig !== 'function') return; g[name] = function (...a) { const token = after.before?.(a), r = orig.apply(this, a); after(r, a, token); return r; }; };
     wrap('exec', (r, [cmd]) => {
-      const t = TOOLS[cmd?.tool]; if (!r?.ok || !t || t.id === 'query') return;
+      const w = g.world, t = TOOLS[cmd?.tool]; if (!r?.ok || !t || t.id === 'query') return;
       const pts = Array.isArray(cmd.points) && cmd.points[0], x = cmd.x0 ?? pts?.x ?? pts?.[0], y = cmd.y0 ?? pts?.y ?? pts?.[1], flat = cmd.x1 === undefined || (cmd.x1 === x && (cmd.y1 ?? y) === y);
-      const e = J.write('command', `${t.name}${t.id === 'rubble' ? '' : ` a ${x},${y}${flat ? '' : ` fino a ${cmd.x1},${cmd.y1 ?? y}`}`}`, { actor: J.who, tool: t.id, x, y, cost: r.cost || undefined });
+      const e = J.write('command', `${t.name}${t.id === 'rubble' ? '' : ` a ${called(w, x, y)}${flat ? '' : ` fino a ${called(w, cmd.x1, cmd.y1 ?? y)}`}`}`, { actor: J.who, tool: t.id, x: x - w.ox, y: y - w.oy, cost: r.cost || undefined });
       const top = g.undoStack?.at(-1); if (top && !top.actor && !t.id.startsWith('dispatch_')) { top.actor = J.who; top.seq = e.seq; }
     });
     wrap('undo', Object.assign((ok, _, { top, funds }) => { const back = Math.round(g.state.funds - funds); if (ok && top) top.undone = true; if (ok && top) J.write('undo', `Annullato: ${J.list.find(e => e.seq === top.seq)?.text || 'ultimo lavoro'}`, { actor: J.who, of: top.seq, by: top.actor, cost: back ? -back : undefined }); }, { before: () => ({ top: g.undoStack?.at(-1), funds: g.state.funds }) }));
   }
   listen() {
-    const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x), y: Math.round(o.y) } : {});
+    const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x) - g.world.ox, y: Math.round(o.y) - g.world.oy } : {}); // the book speaks in names: it outlives the frame
     on('building', ({ op, b }) => { if (op === 'add') this.added[b.type] = (this.added[b.type] || 0) + 1; else if (op === 'remove') this.removed[b.type] = (this.removed[b.type] || 0) + 1; });
     on('policy', ({ kind, key, value }) => this.write('policy', kind === 'tax' ? `Tassa ${TAX[key] || SECTOR_NAMES[key] || key} al ${value}%` : kind === 'funding' ? `Fondi ${DEPT_NAMES[key] || key} al ${value}%` : `${ORDINANCES.find(o => o.id === key)?.name || key}: ${value === true ? 'in vigore' : value === false ? 'ritirata' : value}`, { actor: this.who }));
     on('news', n => {
@@ -76,6 +79,7 @@ export class Journal {
     on('work', e => this.write(e.kind === 'choice' ? 'decision' : 'work', e.kind === 'choice' ? 'Un cantiere aspetta una decisione' : `${e.name}: ${e.title}`, { id: e.b?.id, ...at(e.b) }));
     on('achievement', a => this.write('achievement', a.name)); on('unlock', u => this.write('unlock', `Ora si può costruire: ${u.name || u.what}`, { what: u.what }));
     on('scenario', e => { if (e.status === 'won' || e.status === 'lost') this.write('scenario', e.status === 'won' ? 'Scenario vinto' : 'Scenario perso', { status: e.status }); });
+    on('land', p => { const { x0, y0, x1, y1 } = g.world.namedBounds(); this.write('land', `La terra si allarga verso ${['nord', 'est', 'sud', 'ovest'][p.side]}: ora va da x=${x0} a x=${x1} e da y=${y0} a y=${y1}`, { side: 'NESW'[p.side] }); });
     on('link', l => this.write('link', `Collegamento con ${l.name}`, { link: l.kind })); on('gameover', p => this.write('gameover', p?.text || 'Il mandato è finito'));
     on('toast', t => this.write(/^Sciopero/.test(t.text) ? 'strike' : 'toast', t.text, { tone: t.tone, ...at(t) }));
     on('modern', e => this.write('modern', [e?.title, e?.text].filter(Boolean).join('. ') || e?.name || String(e?.kind || 'novità'), { what: e?.kind, tone: e?.tone, ...(e?.tone === 'bad' ? { alarm: true } : {}), ...at(e) }));

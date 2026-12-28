@@ -24,7 +24,7 @@ export function dressStreet(E, x, y) {
   const a = ax === 1 ? [0, 1] : [1, 0], long = flat && straight(w, x - a[0], y - a[1]) === ax && straight(w, x + a[0], y + a[1]) === ax && w.maxH(x - a[0], y - a[1]) === hi && w.minH(x - a[0], y - a[1]) === lo && w.maxH(x + a[0], y + a[1]) === hi && w.minH(x + a[0], y + a[1]) === lo;
   for (const s of [-1, 1]) {
     const bx = ax === 1 ? x + s : x, by = ax === 1 ? y : y + s, b = w.inb(bx, by) ? w.buildingAt(bx, by) : null, k = kindOf(b); if (!b) continue;
-    const H = c => h2(x * 2 + (s > 0 ? 1 : 0), y, c), yaw = ax === 1 ? -s * PI / 2 : s > 0 ? PI : 0, X = (t, o) => ax === 1 ? x + .5 + s * o : x + t, Z = (t, o) => ax === 1 ? y + t : y + .5 + s * o, at = (kind, t, o, size = 1, p = 0, turn = 0) => { const u = X(t, o), z = Z(t, o); put(kind, u, g(u, z) + .013, z, yaw + turn, size, p); };
+    const H = c => h2((x - w.ox) * 2 + (s > 0 ? 1 : 0), y - w.oy, c), yaw = ax === 1 ? -s * PI / 2 : s > 0 ? PI : 0, X = (t, o) => ax === 1 ? x + .5 + s * o : x + t, Z = (t, o) => ax === 1 ? y + t : y + .5 + s * o, at = (kind, t, o, size = 1, p = 0, turn = 0) => { const u = X(t, o), z = Z(t, o); put(kind, u, g(u, z) + .013, z, yaw + turn, size, p); };
     const lampAt = lamp & 1 ? -9 : (lamp === 0) === (ax === 1) ? (s < 0 ? .89 : -9) : s > 0 ? .11 : -9; // the pavement already carries a lamp there
     const stopHere = E.bus && flat && k && k !== 'I' && era > 0 && H(1) < .13 * (.4 + dense) + .03; let bay = !(v & (NET.BIKE | NET.TRAM));
     if (stopHere) { at(era < 2 ? 'stop' : 'shelter', .5, .392); bay = false; }
@@ -58,7 +58,7 @@ function cross(E, x, y, m, era) {
 
 /** Roofs and fronts of the houses that grew by themselves. it: item of the buildings (cx, cz, y, rot, sc); f: shape read by roofs.js. */
 export function dressHouse(E, it, f) {
-  const { S, q, put } = E, b = it.b, era = period(S.year), H = c => h2(b.x + 7, b.y + 3, c), home = b.type[0] === 'R', shop = b.type[0] === 'C', c = Math.cos(it.rot), s = Math.sin(it.rot), sx = it.sc[0], sy = it.sc[1], sz = it.sc[2], on = (kind, x, y, z, yaw, size, p = 0, pitch = 0, roll = 0) => put(kind, it.cx + x * sx * c + z * sz * s, it.y + y * sy, it.cz - x * sx * s + z * sz * c, it.rot + yaw, size, p, 0, 0, pitch, roll);
+  const { S, q, put } = E, b = it.b, era = period(S.year), H = c => h2(b.x - E.w.ox + 7, b.y - E.w.oy + 3, c), home = b.type[0] === 'R', shop = b.type[0] === 'C', c = Math.cos(it.rot), s = Math.sin(it.rot), sx = it.sc[0], sy = it.sc[1], sz = it.sc[2], on = (kind, x, y, z, yaw, size, p = 0, pitch = 0, roll = 0) => put(kind, it.cx + x * sx * c + z * sz * s, it.y + y * sy, it.cz - x * sx * s + z * sz * c, it.rot + yaw, size, p, 0, 0, pitch, roll);
   if (q > .15) {
     const sun = H(1) < S.roofSolar, pump = H(2) < S.heatPumps; let used = 0;
     // panels look south: +z on the map
@@ -79,7 +79,7 @@ export function dressHouse(E, it, f) {
 export function dressModern(E, it) {
   const b = it.b, L = PARTS[b.type], c = Math.cos(it.rot), s = Math.sin(it.rot), sx = it.sc[0], sy = it.sc[1], sz = it.sc[2], live = b.powered !== false && !b.abandoned, put = E.put, X = (x, z) => it.cx + x * sx * c + z * sz * s, Z = (x, z) => it.cz - x * sx * s + z * sz * c;
   if (L) for (const [k, x, y, z, yaw, size, p = 0, q = 0, r = 0] of L) { const tint = k[0] === 'v' || k === 'parkedtaxi' || k === 'plug'; put(k, X(x, z), it.y + y * sy, Z(x, z), it.rot + yaw, size * sy, tint ? p : live && !(k === 'racks' && E.S.outage) ? p : 0, q, r); }
-  if (b.type === 'm_charge') BAYS.forEach(([x, y, z], i) => { if (h2(b.x, b.y, 200 + i) > .25 + .7 * Math.max(.35, E.S.evShare)) return; parkedKind({ year: Math.max(2012, E.S.year), evShare: 1 }, 0, h2(b.x, b.y, 210 + i), h2(b.x, b.y, 220 + i), _c); put('v:' + _c.kind, X(x, z), it.y + y * sy, Z(x, z), it.rot + (h2(b.x, b.y, 230 + i) < .6 ? PI : 0), .95 * sy, _c.tint, 0, 0); put('plug', X(x, -.335), it.y + .02, Z(x, -.335), it.rot, 1.55 * sy, 1); });
+  if (b.type === 'm_charge') BAYS.forEach(([x, y, z], i) => { if (h2(b.x - E.w.ox, b.y - E.w.oy, 200 + i) > .25 + .7 * Math.max(.35, E.S.evShare)) return; parkedKind({ year: Math.max(2012, E.S.year), evShare: 1 }, 0, h2(b.x - E.w.ox, b.y - E.w.oy, 210 + i), h2(b.x - E.w.ox, b.y - E.w.oy, 220 + i), _c); put('v:' + _c.kind, X(x, z), it.y + y * sy, Z(x, z), it.rot + (h2(b.x - E.w.ox, b.y - E.w.oy, 230 + i) < .6 ? PI : 0), .95 * sy, _c.tint, 0, 0); put('plug', X(x, -.335), it.y + .02, Z(x, -.335), it.rot, 1.55 * sy, 1); });
   if (b.type === 'pp_offshore') for (const [x, z, k] of offshore(E.w, b, it.rot)) { const y = E.w.seaLevel * HS - .09; put('seatower', x, y, z, .35, .92, 0); put('searotor', x + Math.sin(.35) * .10, y + 2.34 * .92, z + Math.cos(.35) * .10, .35, .92, live ? .9 + .1 * k : 0, k * .37 % 1, 0); }
   if (b.type === 'm_datasea') { const [x, z] = [X(-.3, 1.15), Z(-.3, 1.15)], w = E.w; if (w.inb(x | 0, z | 0) && w.water[(z | 0) * w.size + (x | 0)] === WATER.SEA) { put('capsule', x, w.seaLevel * HS - .085, z, it.rot + .15, 1, .8, .2, 0); put('float', X(.5, 1.25), w.seaLevel * HS - .09, Z(.5, 1.25), 0, 1, .9, .5, 0); } }
 }
@@ -90,6 +90,6 @@ export function offshore(w, b, rot) {
 }
 /** Small boats at anchor off the built shore, where the ground drawing left the water free. */
 export function dressWater(E, x, y) {
-  const { w, q, put } = E, n = w.size, i = y * n + x; if (q < .3 || w.water[i] !== WATER.SEA || w.net[i] || w.bld[i]) return; const r = h2(x, y, 121); if (r <= .36 || r > .36 + .22 * q) return; let shore = false, town = false; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (w.inb(x + a, y + b)) { const j = (y + b) * n + x + a; if (!w.water[j] && Math.abs(a) + Math.abs(b) < 3) shore = true; if (w.bld[j]) town = true; } if (!shore || !town) return;
-  const Y = w.seaLevel * HS - .088, a = h2(x, y, 122) * 6.283; put(r > .54 ? 'float' : 'gozzo' + (r * 997 % 4 | 0), x + .35 + .3 * h2(x, y, 123), Y, y + .35 + .3 * h2(x, y, 124), a, 1 + .25 * h2(x, y, 125), .8 + .4 * h2(x, y, 126), h2(x, y, 127), 0);
+  const { w, q, put } = E, n = w.size, i = y * n + x; if (q < .3 || w.water[i] !== WATER.SEA || w.net[i] || w.bld[i]) return; const r = h2(x - w.ox, y - w.oy, 121); if (r <= .36 || r > .36 + .22 * q) return; let shore = false, town = false; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (w.inb(x + a, y + b)) { const j = (y + b) * n + x + a; if (!w.water[j] && Math.abs(a) + Math.abs(b) < 3) shore = true; if (w.bld[j]) town = true; } if (!shore || !town) return;
+  const Y = w.seaLevel * HS - .088, a = h2(x - w.ox, y - w.oy, 122) * 6.283; put(r > .54 ? 'float' : 'gozzo' + (r * 997 % 4 | 0), x + .35 + .3 * h2(x - w.ox, y - w.oy, 123), Y, y + .35 + .3 * h2(x - w.ox, y - w.oy, 124), a, 1 + .25 * h2(x - w.ox, y - w.oy, 125), .8 + .4 * h2(x - w.ox, y - w.oy, 126), h2(x - w.ox, y - w.oy, 127), 0);
 }

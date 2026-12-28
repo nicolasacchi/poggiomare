@@ -1,6 +1,6 @@
 // Compact, versioned, validated saves. Layers are run-length encoded and stored as base64; everything else is plain JSON.
 import { World, LAYERS, building } from './world.js';
-import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, WATER, INDUSTRY_SECTORS, NEUTRAL_TAX, MAX_TAX } from './constants.js';
+import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, UNDER, WATER, INDUSTRY_SECTORS, NEUTRAL_TAX, MAX_TAX } from './constants.js';
 import { buildingDef, fitsLot, BUILDINGS } from './catalog.js';
 import { RNG } from './rng.js';
 import { slopesValid } from './terrain.js';
@@ -40,8 +40,10 @@ export function decodeArray(text, target, max, what = 'mappa') {
 
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 /** Deep copy that keeps only plain JSON data and drops anything that could poison objects. */
+const DATA = 600000; // values in a part of a save, on a first land; a wide land may have more
+const dataOf = tiles => ({ n: 0, max: DATA + 4 * Math.max(0, tiles - 16384) });
 export function plain(v, depth = 0, budget = { n: 0 }) {
-  if (++budget.n > 600000) bad('troppi dati');
+  if (++budget.n > (budget.max ?? DATA)) bad('troppi dati');
   if (v === null || typeof v === 'boolean') return v;
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   if (typeof v === 'string') return v.length > 20000 ? v.slice(0, 20000) : v;
@@ -114,10 +116,10 @@ const paste = (o, a, row, x0, y0, w, h) => { for (let y = 0; y < h; y++) a.set(o
  * parts: [columns, first column, first row] of the traffic districts before and after.
  */
 function rename(o, dx, dy, index, parts) {
-  const s = o.state, move = q => { if (q && typeof q === 'object' && Number.isFinite(q.x) && Number.isFinite(q.y)) { q.x += dx; q.y += dy; } return q; }, all = l => { if (Array.isArray(l)) l.forEach(move); };
-  all(o.world.buildings); all(o.world.signs); all(s.news); all(s.offers); all(s.pledges); if (s.offers) for (const q of s.offers) move(q?.data); if (s.scenario) move(s.scenario.spot);
+  const s = o.state, step = (v, by) => { v += by; return Number.isInteger(v) ? v : Math.round(v * 1e6) / 1e6; }, move = q => { if (q && typeof q === 'object' && Number.isFinite(q.x) && Number.isFinite(q.y)) { q.x = step(q.x, dx); q.y = step(q.y, dy); } return q; }, all = l => { if (Array.isArray(l)) l.forEach(move); };
+  all(o.world.buildings); all(o.world.signs); all(s.news); all(s.offers); all(s.pledges); if (s.offers) for (const q of s.offers) move(q?.data); if (s.scenario) move(s.scenario.spot); move(s.camera);
   for (const k in s.units || {}) all(s.units[k]);
-  for (const d of s.disasters || []) { move(d); for (const [a, b] of [['tx', 'ty'], ['sx', 'sy']]) if (Number.isFinite(d[a]) && Number.isFinite(d[b])) { d[a] += dx; d[b] += dy; } for (const k of ['flows', 'path']) if (Array.isArray(d[k])) d[k] = d[k].map(index); if (Array.isArray(d.trail)) d.trail = d.trail.map(([x, y]) => [x + dx, y + dy]); }
+  for (const d of s.disasters || []) { move(d); for (const [a, b] of [['tx', 'ty'], ['sx', 'sy']]) if (Number.isFinite(d[a]) && Number.isFinite(d[b])) { d[a] = step(d[a], dx); d[b] = step(d[b], dy); } for (const k of ['flows', 'path']) if (Array.isArray(d[k])) d[k] = d[k].map(index); if (Array.isArray(d.trail)) d.trail = d.trail.map(q => (Array.isArray(q) ? [step(q[0], dx), step(q[1], dy)] : q)); }
   move(s.modern?.mem?.survey?.dataAt); all(s.edition?.articles); all(s.edition?.briefs); all(o.sim?.paper?.pool); for (const q of o.sim?.paper?.pool || []) move(q?.data);
   const t = o.sim?.traffic; if (!t) return o;
   for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) if (Array.isArray(t[k])) for (let i = 0; i < t[k].length; i += 2) t[k][i] = index(t[k][i]);
@@ -125,25 +127,28 @@ function rename(o, dx, dy, index, parts) {
   t.cj = part(t.cj, 0); t.cl = part(t.cl, 0); if (t.mem) { t.mem.work = part(t.mem.work, 1); t.mem.trip = part(t.mem.trip, .65); t.mem.ship = part(t.mem.ship, .5); }
   return o;
 }
-export function saveGame(game) {
+export function saveGame(game) { const it = saveSteps(game); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+/** The same save made in slices of a few milliseconds, for a server that has other towns to look after. The town must not change between the first slice and the last. */
+export function* saveSteps(game) {
   const { world: w, state: s } = game, layers = {};
   // must come first: the simulation completes the running day before describing itself
-  const sim = plain(game.sim.serialize?.() ?? null);
+  const sim = plain(game.sim.serializeSteps ? yield* game.sim.serializeSteps() : game.sim.serialize?.() ?? null, 0, dataOf(w.tiles)); yield;
   const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
-  for (const k of STORED) layers[k] = encodeArray(crop(w[k], n, x0, y0, W, H)); if (w.grown && w.own) layers.own = encodeArray(crop(w.own, n, x0, y0, W, H));
+  for (const k of STORED) { layers[k] = encodeArray(crop(w[k], n, x0, y0, W, H)); yield; } if (w.grown && w.own) layers.own = encodeArray(crop(w.own, n, x0, y0, W, H));
+  const buildings = []; for (const b of w.buildings.values()) { buildings.push(plain(b)); if (buildings.length % 1000 === 0) yield; }
   const out = {
     format: SAVE_FORMAT, version: w.grown ? 3 : 2,
-    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.grown ? SIZES[s.size] : W, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty },
-    world: { size: w.grown ? SIZES[s.size] : W, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(crop(w.height, n + 1, x0, y0, W + 1, H + 1)), layers, buildings: [...w.buildings.values()].map(b => plain(b)), signs: w.signs.map(q => ({ ...q })) },
+    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.first, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty, ...(w.grown ? { land: [W, H] } : {}) },
+    world: { size: w.first, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null, hills: w.hills } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(crop(w.height, n + 1, x0, y0, W + 1, H + 1)), layers, buildings, signs: w.signs.map(q => ({ ...q })) },
     state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
   };
-  if (n === W && n === H && !w.ox && !w.oy) return out;
+  if (n === W && n === H && !w.ox && !w.oy) return out; yield;
   const m = Math.ceil(n / 8), side = Math.max(W, H);
   return rename(out, -w.ox, -w.oy, i => ((i / n | 0) - y0) * W + i % n - x0, [m, x0 >> 3, y0 >> 3, Math.ceil(side / 8), 0, 0, Math.ceil(W / 8), Math.ceil(H / 8)]);
 }
 
 /** Rebuilds a game from untrusted data; throws SaveError with an Italian message when it cannot be trusted. */
-export function loadGame(obj, Game, { frame = 0 } = {}) {
+export function loadGame(obj, Game, { frame = 0, want = 0 } = {}) {
   if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch { bad('il file non è leggibile'); } }
   if (!obj || typeof obj !== 'object' || obj.format !== SAVE_FORMAT) bad('non è una partita di Poggiomare');
   if (!Number.isInteger(obj.version) || obj.version < 1) bad('versione sconosciuta');
@@ -152,16 +157,21 @@ export function loadGame(obj, Game, { frame = 0 } = {}) {
   const src = obj.world;
   if (!src || typeof src !== 'object' || !Object.values(SIZES).includes(src.size)) bad('dimensione della mappa');
   if (!Number.isInteger(src.seaLevel) || src.seaLevel < 0 || src.seaLevel > 12) bad('livello del mare');
-  const land = src.land ?? { x: 0, y: 0, w: src.size, h: src.size }, W = land.w, H = land.h, big = Math.max(W, H);
+  const grown = obj.version >= 3; if (grown && (!src.land || typeof src.land !== 'object')) bad('dimensione della mappa');
+  const land = grown ? src.land : { x: 0, y: 0, w: src.size, h: src.size }, W = land.w, H = land.h, big = Math.max(W, H);
   if (![land.x, land.y, W, H].every(Number.isInteger) || W < src.size || H < src.size || big > 1024 || land.x > 0 || land.y > 0 || land.x + W < src.size || land.y + H < src.size || (land.x | land.y | W | H) & 7) bad('dimensione della mappa');
-  if (src.land) frame = Math.max(frame, big); if (frame && frame < big) frame = big;
-  const w = frame > big || src.land ? World.framed(frame, W, H, land.x, land.y) : new World(src.size), n = w.size, dx = w.ox, dy = w.oy; w.seaLevel = src.seaLevel; w.grown = !!src.land;
+  if (grown && !(typeof land.hills === 'number' && land.hills >= 0 && land.hills <= 1)) bad('colline');
+  if (grown) frame = Math.max(frame, big); if (frame && frame < big) frame = big;
+  const w = frame > big || grown ? World.framed(frame, W, H, land.x, land.y, want) : new World(src.size), n = w.size, dx = w.ox, dy = w.oy; w.seaLevel = src.seaLevel; w.grown = grown; w.first = src.size; if (grown) w.hills = land.hills;
   if (dx || dy || n !== W || n !== H) { // from the names of the save to the places of this frame
     const m = Math.ceil(n / 8), index = i => (Number.isInteger(i) && i >= 0 && i < W * H ? (w.y0 + (i / W | 0)) * n + w.x0 + i % W : -1);
     obj = { ...obj, world: structuredClone({ ...src, height: null, layers: null }), state: structuredClone(obj.state), sim: structuredClone(obj.sim) };
     if (obj.state && typeof obj.state === 'object') rename(obj, dx, dy, index, [Math.ceil(big / 8), 0, 0, m, w.x0 >> 3, w.y0 >> 3, Math.ceil(W / 8), Math.ceil(H / 8)]);
   }
-  const k = src.land?.worked; if (Array.isArray(k) && k.length === 4 && k.every(v => Number.isInteger(v) && Math.abs(v) < 4096)) w.worked = { x0: Math.max(w.x0, k[0] + dx), y0: Math.max(w.y0, k[1] + dy), x1: Math.min(w.x1, k[2] + dx), y1: Math.min(w.y1, k[3] + dy) };
+  if (grown && (land.worked ?? null) !== null) {
+    const k = land.worked; if (!Array.isArray(k) || k.length !== 4 || !k.every(v => Number.isInteger(v) && !(v & 7)) || k[0] < land.x || k[1] < land.y || k[2] > land.x + W || k[3] > land.y + H || k[0] > 0 || k[1] > 0 || k[2] < src.size || k[3] < src.size) bad('area di lavoro');
+    w.worked = { x0: k[0] + dx, y0: k[1] + dy, x1: k[2] + dx, y1: k[3] + dy };
+  }
   const named = obj.world, whole = n === W && n === H;
   const read = (text, to, row, cols, lines, max, what) => { if (whole) return decodeArray(text, to, max, what); const t = decodeArray(text, new to.constructor(cols * lines), max, what); paste(t, to, row, w.x0, w.y0, cols, lines); return to; };
   read(src.height, w.height, n + 1, W + 1, H + 1, MAX_HEIGHT, 'quote');
@@ -171,7 +181,7 @@ export function loadGame(obj, Game, { frame = 0 } = {}) {
     if (src.layers?.[k] === undefined && !(k in caps)) continue; // a data field added later: the simulation refills it
     read(src.layers?.[k], w[k], n, W, H, caps[k] ?? 255, k);
   }
-  if (src.land) read(src.layers?.own, w.own = new Uint8Array(n * n), n, W, H, 15, 'own');
+  if (grown) { const own = read(src.layers?.own, w.own = new Uint8Array(n * n), n, W, H, 15, 'own'); for (let i = 0; i < n * n; i++) if (own[i]) { if (!w.net[i]) w.disown(i, 1); if (!(w.under[i] & UNDER.PIPE)) w.disown(i, 2); if (!(own[i] & 3)) own[i] = 0; } }
   for (let i = 0; i < n * n; i++) {
     if (!w.water[i]) continue;
     if (w.net[i] && !(w.net[i] & NET.BRIDGE)) bad('strade sull\'acqua');
@@ -215,17 +225,18 @@ export function loadGame(obj, Game, { frame = 0 } = {}) {
   }
 
   if (!obj.state || typeof obj.state !== 'object' || Array.isArray(obj.state)) bad('stato della città');
+  if (obj.state.land !== undefined) { const q = obj.state.land; if (!q || typeof q !== 'object' || !Number.isInteger(q.due) || q.due < 0 || q.due > 4.1e6) bad('arrivo della nuova terra'); }
   const s = plain(obj.state), size = Object.keys(SIZES).find(k => SIZES[k] === src.size), int = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
   s.year = int(s.year, 1900, 9999, 1950); s.month = int(s.month, 0, 11, 0); s.day = int(s.day, 1, 30, 1); s.totalDays = int(s.totalDays, 0, 4e6, 0); s.speed = int(s.speed, 0, 3, 1);
   if (!DIFFICULTY[s.difficulty]) s.difficulty = 'normal';
   s.name = cleanText(s.name, 40) || 'Poggiomare'; s.mayor = cleanText(s.mayor, 40) || 'Sindaco';
   if (typeof s.seed !== 'number' && typeof s.seed !== 'string') s.seed = 1;
-  s.size = size;
+  s.size = size; if (s.land) s.land = { due: s.land.due };
   const fresh = createInitialState({ size, seed: s.seed, year: Number.isInteger(s.startYear) ? s.startYear : s.year, difficulty: s.difficulty, name: s.name, mayor: s.mayor, sandbox: !!s.sandbox });
   tidy(conform(s, fresh), fresh);
   const spot = u => u && typeof u === 'object' && Number.isFinite(u.x) && Number.isFinite(u.y);
   for (const k of ['police', 'fire', 'medic']) s.units[k] = (Array.isArray(s.units[k]) ? s.units[k] : []).filter(spot).slice(0, 200);
-  s.disasters = s.disasters.filter(d => spot(d) && validDisaster(d, n)).slice(0, 12);
+  s.disasters = s.disasters.filter(d => spot(d) && validDisaster(d, w)).slice(0, 12);
 
   let rng;
   try { rng = new RNG(1).setState(obj.rng); } catch { bad('stato casuale'); }
@@ -235,10 +246,10 @@ export function loadGame(obj, Game, { frame = 0 } = {}) {
   try {
     game.sim.monthlyFactors?.(true); // fills the ordinance effects, so that the template below is complete
     const fresh = game.sim.serialize?.();
-    game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(compact(plain(obj.sim)), fresh) : null);
+    game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(compact(plain(obj.sim, 0, dataOf(W * H))), fresh) : null);
   } catch { bad('dati della simulazione'); }
   // Undelivered utility changes are recomputed only when they were pending, so that a round trip is exact.
-  game.utilDirty = obj.utilDirty !== false; game.knowLinks(); game.follow();
+  game.utilDirty = obj.utilDirty !== false; game.knowLinks();
   return game;
 }
 
@@ -246,16 +257,17 @@ const NEEDS = { // numeric fields each evolving disaster relies on
   fire: [], flood: ['base', 'peak', 'until', 'level'], tornado: ['vx', 'vy', 'until', 'radius'], quake: ['until', 'shock'], storm: ['radius', 'until', 'level', 'reach'], riot: ['crowd', 'until', 'radius'],
   toxic: ['vx', 'vy', 'strength', 'until'], meltdown: ['radius', 'until', 'a'], volcano: ['until', 'grow'], landslide: ['until'], blackout: ['until'], sirocco: ['until'], bloom: ['strength', 'first', 'netted'], adrift: ['tx', 'ty', 'sx', 'sy', 'until', 'tow'],
 };
-function validDisaster(d, n) {
+function validDisaster(d, w) {
+  const n = w.size;
   if (!Object.hasOwn(NEEDS, d.type) || !Number.isInteger(d.id) || !Number.isInteger(d.days)) return false;
   if (!NEEDS[d.type].every(k => Number.isFinite(d[k])) || (d.radius !== undefined && !(d.radius >= 0 && d.radius <= 40))) return false;
-  if (Math.abs(d.x) > 4 * n || Math.abs(d.y) > 4 * n) return false;
-  const tile = i => Number.isInteger(i) && i >= 0 && i < n * n, on = Number.isInteger(d.x) && Number.isInteger(d.y) && d.x >= 0 && d.y >= 0 && d.x < n && d.y < n;
+  if (Math.abs(d.x) > 4 * n || Math.abs(d.y) > 4 * n) return false; // it may have left the land
+  const tile = i => Number.isInteger(i) && i >= 0 && w.inb(i % n, (i / n) | 0), on = Number.isInteger(d.x) && Number.isInteger(d.y) && w.inb(d.x, d.y);
   if (d.type === 'volcano') return on && Array.isArray(d.flows) && d.flows.every(tile);
   if (d.type === 'landslide') return Array.isArray(d.path) && d.path.length > 0 && d.path.every(tile);
   if (d.type === 'bloom') return on && d.first > 0;
   if (d.type === 'riot') return on;
-  if (d.type === 'adrift') return d.tx >= 0 && d.ty >= 0 && d.tx < n && d.ty < n && d.until > 0;
+  if (d.type === 'adrift') return w.inb(d.tx, d.ty) && d.until > 0;
   if (d.type === 'flood') return on && d.peak <= 6;
   if (d.type === 'storm') return d.reach <= 12;
   return true;

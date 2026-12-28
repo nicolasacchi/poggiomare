@@ -222,25 +222,23 @@ export class Builder {
   smokeAt(x, y, z, r, kind = 0) { const q = this._x(x, y, z); (this.smoke ??= []).push([q[0], q[1], q[2], r * this.sc, kind]); return this; }
   get tris() { return this.i.length / 3; }
   /** above: for what is drawn in map coordinates, a function (x, y, z) => height above the ground; wind, lamps and shade need it. */
-  geometry(above = null) {
-    const g = new BufferGeometry(), nv = this.p.length / 3;
-    const n8 = new Int8Array(nv * 4), c8 = new Uint8Array(this.c), a8 = new Uint8Array(this.a);
-    for (let i = 0; i < nv; i++) for (let k = 0; k < 3; k++) n8[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, this.n[i * 3 + k])) * 127);
-    const pos = new Float32Array(this.p);
-    g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(n8, 4, true));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.t), 2));
-    g.setAttribute('aCol', new BufferAttribute(c8, 4, true)); g.setAttribute('aAcc', new BufferAttribute(a8, 4, true));
-    g.setIndex(new BufferAttribute(new Uint32Array(this.i), 1));
-    if (above) { const h = new Float32Array(nv); for (let i = 0; i < nv; i++) h[i] = above(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); g.setAttribute('aG', new BufferAttribute(h, 1)); }
-    const bb = new Box3(); for (let i = 0; i < pos.length; i += 3) bb.expandByPoint(_v.set(pos[i], pos[i + 1], pos[i + 2]));
-    if (!nv) bb.set(new Vector3(), new Vector3());
+  geometry(above = null) { const it = this.geometrySteps(above); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+  /** The same a little at a time: a patch of a dense town has a hundred thousand corners. */
+  *geometrySteps(above = null) {
+    const g = new BufferGeometry(), { p, n, c, a, t, i: I } = this, nv = p.length / 3, PART = 12000, pos = new Float32Array(nv * 3), n8 = new Int8Array(nv * 4), c8 = new Uint8Array(c.length), a8 = new Uint8Array(a.length), uv = new Float32Array(t.length), idx = new Uint32Array(I.length), h = above && new Float32Array(nv), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < nv; i++) {
+      for (let k = 0; k < 3; k++) { const v = pos[i * 3 + k] = p[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; n8[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, n[i * 3 + k])) * 127); } if (h) h[i] = above(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); if (i % PART === PART - 1) yield;
+    }
+    for (const [to, from] of [[c8, c], [a8, a], [uv, t], [idx, I]]) for (let i = 0; i < from.length; i++) { to[i] = from[i]; if (i % 60000 === 59999) yield; }
+    g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(n8, 4, true)); g.setAttribute('uv', new BufferAttribute(uv, 2)); g.setAttribute('aCol', new BufferAttribute(c8, 4, true)); g.setAttribute('aAcc', new BufferAttribute(a8, 4, true)); g.setIndex(new BufferAttribute(idx, 1)); if (h) g.setAttribute('aG', new BufferAttribute(h, 1));
+    const bb = nv ? new Box3(new Vector3(...lo), new Vector3(...hi)) : new Box3(new Vector3(), new Vector3());
     g.userData.smoke = this.smoke || null; g.boundingBox = bb; g.boundingSphere = bb.getBoundingSphere(new Sphere());
     return g;
   }
 }
 const _v = new Vector3();
 /** Height of the bare ground at a point of the map, without allocating anything. */
-export function groundAt(w, x, z) { const n = w.size, m = n + 1, H = w.height, X = Math.max(0, Math.min(n - 1, x | 0)), Z = Math.max(0, Math.min(n - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), i = Z * m + X; return ((H[i] * (1 - u) + H[i + 1] * u) * (1 - v) + (H[i + m] * (1 - u) + H[i + m + 1] * u) * v) * HS; }
+export function groundAt(w, x, z) { const m = w.size + 1, H = w.height, X = Math.max(w.x0, Math.min(w.x1 - 1, x | 0)), Z = Math.max(w.y0, Math.min(w.y1 - 1, z | 0)), u = Math.max(0, Math.min(1, x - X)), v = Math.max(0, Math.min(1, z - Z)), i = Z * m + X; return ((H[i] * (1 - u) + H[i + 1] * u) * (1 - v) + (H[i + m] * (1 - u) + H[i + m + 1] * u) * v) * HS; }
 /** Nothing to see, but with the attributes of the real thing: three.js picks a shader by them, and the shaders are compiled before the shapes exist. */
 export function blankGeometry() { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(9), 3)); g.setIndex([0, 1, 2]); g.boundingSphere = new Sphere(); return g; }
 // true when a face is too small to matter from afar

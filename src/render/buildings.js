@@ -20,7 +20,7 @@ const ONE = [1, 1, 1], ALL = [0, 1], _s = new Vector3(), _m = new Matrix4(), _q 
 function planes(e) { for (let k = 0; k < 6; k++) { const r = k >> 1, s = k & 1 ? 1 : -1; let a = e[3] + s * e[r], b = e[7] + s * e[4 + r], c = e[11] + s * e[8 + r], d = e[15] + s * e[12 + r]; const l = Math.hypot(a, b, c); _pl[k * 4] = a / l; _pl[k * 4 + 1] = b / l; _pl[k * 4 + 2] = c / l; _pl[k * 4 + 3] = d / l; } }
 // Tall houses take their form from the place and not from the simulation's dice, which put five equal towers in a row: lots of one size that touch, corners included, never look alike.
 const FORMS = [0, 5, 2, 7, 3, 6, 1, 4];
-export const tallLook = b => FORMS[(b.x / b.w | 0) + (b.y / b.h | 0) * 3 & 7];
+export const tallLook = (b, ox = 0, oy = 0) => FORMS[Math.floor((b.x - ox) / b.w) + Math.floor((b.y - oy) / b.h) * 3 & 7]; // by name: a wide frame must not change the face of a town
 export class Buildings {
   constructor(world, U, scene, startYear, year = startYear, lazy = false) {
     this.world = world; this.U = U; this.startYear = startYear; this.year = year; this.items = new Map(); this.models = new Map(); this.growing = new Set(); this.lodAt = [36, 78]; this.order = []; this.missing = new Map(); this.counts = [0, 0, 0]; this.onDust = null; this.smoke = []; this.apart = new Set(); /* drawn in every frame and left out of the kept pictures: what grows, burns or is chosen, and for a while what did, until a picture has it */ this.pictures = 0; /* how many were finished so far (View) */ this.part = 0; /* 1: a kept picture, 2: what moves, 0: everything */ this.fresh = false; this.share = null; /* [from, to]: only this stretch of what is seen, nearest first (glide.js) */
@@ -48,14 +48,14 @@ export class Buildings {
   used() { return this.mesh._nextVertexStart; }
   prune() { for (const [k, m] of this.models) if (m.refs <= 0) { for (const g of m.g) if (g >= 0) this.mesh.deleteGeometry(g); this.models.delete(k); } this.mesh.optimize(); }
   eraFor(b) { return eraOf(this.startYear + (b.builtDay ?? b.built ?? 0) / 360); }
-  variantOf(b) { if (/^[RC]H_/.test(b.type)) return tallLook(b); if (!isDock(b.type)) return b.variant || 0; return !lowered(this.world, b) ? 0 : this.seaAhead(b) ? 1 | BASIN_OPEN : 1; }
+  variantOf(b) { if (/^[RC]H_/.test(b.type)) return tallLook(b, this.world.ox, this.world.oy); if (!isDock(b.type)) return b.variant || 0; return !lowered(this.world, b) ? 0 : this.seaAhead(b) ? 1 | BASIN_OPEN : 1; }
   /** Does the front of the lot look on water for most of its length? */
   seaAhead(b) { const w = this.world, d = [2, 1, 0, 3][Math.round(this.facing(b) / (Math.PI / 2)) & 3], L = d % 2 ? b.h : b.w; let k = 0; for (let i = 0; i < L; i++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + i, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + i; if (w.inb(x, y) && w.water[y * w.size + x]) k++; } return k * 2 >= L; }
   facing(b) {
     if (FIXED.has(b.type)) return 0; const w = this.world, n = w.size, sc = [0, 0, 0, 0], wat = facesWater(b.type), float = b.type.startsWith('gw_deriva'), D = BUILDINGS[b.type], free = !D || D.w === D.h || b.w === b.h, along = !free && b.w === D.w ? 0 : 1;
     for (let d = 0; d < 4; d++) if (free || d % 2 === along) for (let k = 0; k < (d % 2 ? b.h : b.w); k++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + k, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + k; if (!w.inb(x, y)) continue; const i = y * n + x; if (float ? !w.water[i] : wat ? w.water[i] : w.net[i] & (NET.ROAD | NET.TRAM | NET.BIKE)) sc[d]++; if (b.type === 't_rail' && w.net[i] & NET.RAIL) sc[d] += 4; }
     if (b.type.startsWith('gw_gradoni')) { // terraces look down the slope, whatever side the road is on
-      const out = [0, 0, 0, 0]; for (let d = 0; d < 4; d++) { const L = d % 2 ? b.h : b.w; for (let k = 0; k <= L; k++) for (let e = 1; e <= 3; e++) { const x = d === 1 ? b.x + b.w + e : d === 3 ? b.x - e : b.x + k, y = d === 0 ? b.y - e : d === 2 ? b.y + b.h + e : b.y + k; out[d] += w.corner(Math.max(0, Math.min(n, x)), Math.max(0, Math.min(n, y))) / (L + 1); } }
+      const out = [0, 0, 0, 0]; for (let d = 0; d < 4; d++) { const L = d % 2 ? b.h : b.w; for (let k = 0; k <= L; k++) for (let e = 1; e <= 3; e++) { const x = d === 1 ? b.x + b.w + e : d === 3 ? b.x - e : b.x + k, y = d === 0 ? b.y - e : d === 2 ? b.y + b.h + e : b.y + k; out[d] += w.corner(Math.max(w.x0, Math.min(w.x1, x)), Math.max(w.y0, Math.min(w.y1, y))) / (L + 1); } }
       for (let d = 0; d < 4; d++) sc[d] = free || d % 2 === along ? 100 + (out[(d + 2) % 4] - out[d]) * 4 + Math.min(1, sc[d]) : 0;
     }
     const order = [2, 1, 3, 0]; let best = free || !along ? 2 : 1, bs = 0; for (const d of order) if (sc[d] > bs) { bs = sc[d]; best = d; } return [Math.PI, Math.PI / 2, 0, -Math.PI / 2][best];

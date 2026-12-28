@@ -35,7 +35,7 @@ export class Disasters {
   }
   hasEmergency() {
     if (this.s.disasters.length) return true;
-    for (const h of this.w.hazard) if (h && h !== HAZ.RUBBLE) return true;
+    const { hazard, x0, y0, x1, y1, size: n } = this.w; for (let y = y0; y < y1; y++) for (let i = y * n + x0, to = y * n + x1; i < to; i++) if (hazard[i] && hazard[i] !== HAZ.RUBBLE) return true;
     return false;
   }
   dispatchError(kind) {
@@ -49,12 +49,16 @@ export class Disasters {
     list.push({ x, y });
     this.game.emit('dispatch', { kind, x, y, available: cap - list.length, total: cap });
   }
+  /** In a frame a disaster stands on a millionth of a tile, so that its place and its name say the same whatever the frame adds to them. */
+  settle(d) { const { ox, oy, grown } = this.w; if (ox || oy || grown) { d.x = Math.round(d.x * 1e6) / 1e6; d.y = Math.round(d.y * 1e6) / 1e6; } }
   near(kind, x, y, r) { let c = 0; for (const u of this.s.units[kind]) if (Math.max(Math.abs(u.x - x), Math.abs(u.y - y)) <= r) c++; return c; }
 
   // ---------------------------------------------------------------- map helpers
   touch(i) { const x = i % this.n, y = (i / this.n) | 0, d = (this.dirty ??= { x0: x, y0: y, x1: x, y1: y }); d.x0 = Math.min(d.x0, x); d.y0 = Math.min(d.y0, y); d.x1 = Math.max(d.x1, x); d.y1 = Math.max(d.y1, y); }
   flush() { if (this.dirty) { const d = this.dirty; this.dirty = null; this.game.emit('tiles', d); } }
   setHaz(i, h, t = 0) { const w = this.w; if (w.hazard[i] !== h || w.hazardT[i] !== t) { if (w.hazard[i] !== h) this.touch(i); w.hazard[i] = h; w.hazardT[i] = clamp(Math.round(t), 0, 255); } }
+  /** Takes ways off a tile. Whoever lays them again pays for them, also where the province had. */
+  cut(i, bits = 511) { this.w.net[i] &= ~bits; this.w.disown(i); this.touch(i); }
   avg(i) { const c = this.w.corners(i % this.n, (i / this.n) | 0); return (c[0] + c[1] + c[2] + c[3]) / 4; }
   *disk(cx, cy, r) { const n = this.n; for (let y = Math.max(this.w.y0, Math.floor(cy - r)); y <= Math.min(this.w.y1 - 1, Math.ceil(cy + r)); y++) for (let x = Math.max(this.w.x0, Math.floor(cx - r)); x <= Math.min(this.w.x1 - 1, Math.ceil(cx + r)); x++) { const d = Math.hypot(x - cx, y - cy); if (d <= r) yield [y * n + x, d]; } }
   /** Flattens whatever stands on a tile. Returns the building removed, if any. */
@@ -63,7 +67,7 @@ export class Disasters {
     if (b) this.game.removeBuilding(b.id, { rubble });
     if (nets && w.net[i]) {
       const list = w.net[i] & SOLID ? spanOf(j => w.net[j], this.n, i % this.n, (i / this.n) | 0, w).tiles : [i];
-      for (const t of list) { w.net[t] = 0; this.touch(t); if (rubble && !w.water[t] && !w.hazard[t]) this.setHaz(t, HAZ.RUBBLE); }
+      for (const t of list) { this.cut(t); if (rubble && !w.water[t] && !w.hazard[t]) this.setHaz(t, HAZ.RUBBLE); }
     }
     if (w.trees[i]) { w.trees[i] = 0; this.touch(i); }
     return b || null;
@@ -122,7 +126,7 @@ export class Disasters {
     const d = { id: this.s.disasterSeq, type, name: DISASTERS[type].name, x: 0, y: 0, days: 0, radius: 1 };
     const err = START[type].call(this, d, given ? x : undefined, given ? y : undefined);
     if (typeof err === 'string') { this.flush(); return { ok: false, error: err }; }
-    const text = d.news; delete d.news;
+    const text = d.news; delete d.news; this.settle(d);
     this.s.disasters.push(d);
     this.flush();
     this.game.emit('disaster', { phase: 'start', d });
@@ -144,7 +148,7 @@ export class Disasters {
     this.roll();
     for (const d of [...this.s.disasters]) {
       d.days++;
-      const done = STEP[d.type].call(this, d);
+      const done = STEP[d.type].call(this, d); this.settle(d);
       if (done) this.finish(d); else this.game.emit('disaster', { phase: 'move', d });
     }
     this.hazards();
@@ -162,7 +166,7 @@ export class Disasters {
     if (s.settings?.disasters === false || s.over) return;
     const k = DIFFICULTY[s.difficulty]?.disaster ?? 1;
     // everyday fires start where the risk map says so
-    if (w.buildings.size > 12) for (let t = 0; t < 10; t++) {
+    if (w.buildings.size > 12) for (let t = 0, tries = this.game.sim.tries(10); t < tries; t++) {
       const i = this.somewhere();
       if ((w.bld[i] || w.trees[i]) && rng.next() < (w.fireRisk[i] / 255) ** 2 * 0.004 * k * this.dry() && this.flammable(i)) { this.trigger('fire', i % this.n, (i / this.n) | 0); break; }
     }
@@ -183,7 +187,9 @@ export class Disasters {
   hazards() {
     const w = this.w, n = this.n, rng = this.rng, s = this.s, hz = w.hazard, ht = w.hazardT, fires = [];
     const rain = s.weather?.rain || 0, dry = this.dry(), gust = this.wind();
+    const four = new Uint32Array(hz.buffer, hz.byteOffset, hz.length >> 2); // a wide land is nearly all quiet: four tiles at a glance
     for (let y0 = w.y0; y0 < w.y1; y0++) for (let i = y0 * n + w.x0, to = y0 * n + w.x1; i < to; i++) {
+      if (!(i & 3)) { let k = i >> 2; const end = to >> 2; while (k < end && four[k] === 0) k++; i = Math.max(i, k << 2); if (i >= to) break; }
       switch (hz[i]) {
         case HAZ.NONE: break;
         case HAZ.FIRE: fires.push(i); break;
@@ -222,7 +228,7 @@ export class Disasters {
         if (chem) this.trigger('toxic', x, y);
       } else {
         this.setHaz(i, 0);
-        if (w.net[i] === NET.WIRE) w.net[i] = 0;
+        if (w.net[i] === NET.WIRE) { w.net[i] = 0; w.disown(i); }
       }
       if (w.trees[i]) { w.trees[i] = 0; this.touch(i); }
     }
@@ -253,7 +259,7 @@ export class Disasters {
       const b = w.buildings.get(w.bld[i]);
       const dry = this.near('medic', i % this.n, (i / this.n) | 0, 6) ? 0.4 : 1;
       if (b && rng.next() < (0.03 * k * dry) / (b.w * b.h) * (b.type[1] === 'L' ? 1.4 : 0.7)) this.wreck(i);
-      else if (w.net[i] && !(w.net[i] & SOLID) && rng.next() < 0.012 * k) { w.net[i] = 0; this.touch(i); }
+      else if (w.net[i] && !(w.net[i] & SOLID) && rng.next() < 0.012 * k) this.cut(i);
     }
   }
 }
@@ -412,7 +418,7 @@ const STEP = {
       for (const [i] of this.disk(d.x, d.y, d.radius)) {
         const b = w.buildings.get(w.bld[i]);
         if (b) { if (rng.next() < (shored ? 0.35 : 0.7) / (b.w * b.h) ** 0.55) this.wreck(i, { nets: false }); } else if (w.trees[i] && rng.chance(0.75)) { w.trees[i] = 0; this.touch(i); }
-        if (w.net[i] & NET.WIRE && !(w.net[i] & SOLID)) { w.net[i] &= ~NET.WIRE; this.touch(i); } else if (w.net[i] && !(w.net[i] & SOLID) && rng.chance(0.08)) this.wreck(i);
+        if (w.net[i] & NET.WIRE && !(w.net[i] & SOLID)) this.cut(i, NET.WIRE); else if (w.net[i] && !(w.net[i] & SOLID) && rng.chance(0.08)) this.wreck(i);
         if (w.hazard[i] === HAZ.TOXIC || w.hazard[i] === HAZ.RIOT) this.setHaz(i, 0); // the wind sweeps everything
       }
     }

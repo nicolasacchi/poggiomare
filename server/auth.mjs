@@ -20,7 +20,7 @@ export class Auth {
     if (mode !== 'proxy' && mode !== 'local') throw new Error('REGION_AUTH deve essere proxy o local'); if (mode === 'proxy' && String(secret || '').length < 24) throw new Error('REGION_PROXY_SECRET manca o è più corto di 24 caratteri: con REGION_AUTH=proxy il server non parte');
     Object.assign(this, { mode, secret, data, save, log, now }); this.origins = new Set(origins.map(o => new URL(o).origin)); this.hosts = new Set([...this.origins].map(o => new URL(o).host.toLowerCase()));
     data.key ??= randomBytes(32).toString('base64url'); data.users ??= {}; if (mode === 'local') data.invite ??= newCode();
-    this.passes = new Map(Object.entries(data.users).map(([id, u]) => [u.pass, id])); this.tries = new Buckets(1 / 30, 10); this.allTries = new Buckets(1, 60, 1);
+    this.passes = new Map(Object.entries(data.users).flatMap(([id, u]) => [u.pass, ...(u.also || [])].filter(Boolean).map(p => [p, id]))); this.tries = new Buckets(1 / 30, 10); this.allTries = new Buckets(1, 60, 1);
   }
   inner(user) { return 'm' + createHmac('sha256', this.data.key).update(`${this.mode}:${user}`).digest('hex').slice(0, 20); }
 
@@ -46,10 +46,23 @@ export class Auth {
   }
 
   cookie(req, value, age) { return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${String(req.headers.origin).startsWith('https:') ? '; Secure' : ''}`; }
+  /** For the person at this computer: the address that opens by itself carries a code that works once, for an hour. Asking for another cancels it. */
+  once() { const code = randomBytes(16).toString('base64url'); this.single = { mark: hash(code), until: this.now() + 36e5 }; return code; }
+  /** The person of the house, made the first time. Every browser gets a pass of its own, and none of them has to be written down. */
+  async homeUser() {
+    const { data } = this; let id = data.home; if (!id || !data.users[id]) { const taken = new Set(Object.values(data.users).map(u => u.name.toLowerCase())); let name = 'Sindaco', k = 1; while (taken.has(name.toLowerCase())) name = `Sindaco ${++k}`; id = this.inner(randomBytes(16).toString('hex')); data.users[id] = { name, pass: null, also: [], seen: this.now() }; data.home = id; await this.save(); this.log(`nuovo sindaco ${id}`); }
+    return { id, name: data.users[id].name };
+  }
+  async enterOnce(req, code, wrong) {
+    const s = this.single; if (typeof code !== 'string' || code.length > 60 || !s || s.until < this.now() || !timingSafeEqual(hash(code), s.mark)) return wrong(); this.single = null;
+    const you = await this.homeUser(), u = this.data.users[you.id], pass = newCode(), mark = hash(bare(pass)).toString('base64url'); u.also = [...(u.also || []), mark]; for (const old of u.also.splice(0, u.also.length - 8)) this.passes.delete(old); this.passes.set(mark, you.id);
+    try { await this.save(); } catch { return fail(503, 'disk', 'Il server non riesce a scrivere sul disco'); } return { status: 200, you, cookie: this.cookie(req, pass, YEAR) };
+  }
   /** A first entry makes a mayor; with the return code the same mayor comes back from another browser. */
   async enter(req, m) {
     const from = req.socket.remoteAddress || '?', wrong = () => { this.tries.take(from); this.allTries.take(''); return fail(403, 'code', 'Codice non valido'); }, spent = b => b && b.left + (Date.now() - b.at) / 1000 * b.rate < 1;
     if (spent(this.tries.all.get(from)) || spent(this.allTries.all.get(''))) return fail(429, 'rate', 'Troppi tentativi: aspetta un minuto');
+    if (m?.once !== undefined) return this.enterOnce(req, m.once, wrong);
     if (typeof m?.code !== 'string' || m.code.length > 60 || !same(bare(m.code), bare(this.data.invite))) return wrong();
     if (m.pass !== undefined) { const id = typeof m.pass === 'string' && m.pass.length <= 60 && this.passes.get(hash(bare(m.pass)).toString('base64url')); if (!id) return wrong(); const pass = bare(m.pass).match(/.{4}/g).join('-'); return { status: 200, you: { id, name: this.data.users[id].name }, pass, cookie: this.cookie(req, pass, YEAR) }; }
     const name = cleanName(m.name), key = n => n.normalize('NFKC').toLowerCase(); if (name.length < 2 || name.includes('@')) return fail(400, 'name', 'Scegli un nome di almeno due lettere, senza @');
@@ -60,5 +73,5 @@ export class Auth {
     this.log(`nuovo sindaco ${id}`); return { status: 200, you: { id, name }, pass, cookie: this.cookie(req, pass, YEAR) };
   }
   /** Forgets who has not been seen for half a year and owns nothing. */
-  async prune(owners) { let n = 0; for (const [id, u] of Object.entries(this.data.users)) if (!owners.has(id) && this.now() - u.seen > IDLE) { delete this.data.users[id]; this.passes.delete(u.pass); n++; } if (n) await this.save(); return n; }
+  async prune(owners) { let n = 0; for (const [id, u] of Object.entries(this.data.users)) if (!owners.has(id) && id !== this.data.home && this.now() - u.seen > IDLE) { delete this.data.users[id]; for (const p of [u.pass, ...(u.also || [])]) this.passes.delete(p); n++; } if (n) await this.save(); return n; }
 }

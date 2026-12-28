@@ -9,10 +9,12 @@ import { Draft, generateTerrain, normalizeTerrainOpts, recomputeSea, slopesValid
 import { florins } from './sim/util.js';
 import { planCommand, applyDraft, revertJournal, revertTiles, toolLock, siteError, stageBuilding, turned, SITE_WATER, cleanText } from './commands.js';
 import { Disasters } from './disasters.js';
-import { saveGame, loadGame } from './save.js';
+import { saveGame, saveSteps, loadGame } from './save.js';
+import { STEP } from './land.js';
 import { diagnose } from './inspect.js';
 import { settle, eraOf } from './eras.js';
 import { Horizon } from './horizon.js';
+import { frameFor } from './frame.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
@@ -31,7 +33,7 @@ export class Game {
   /** Internal: use Game.create or Game.load. */
   constructor(world, state, rng) {
     this.world = world; this.state = state; this.rng = rng;
-    this.events = new Emitter(); this.undoStack = []; this.acc = 0; this.utilDirty = false; this.pendingEra = null;
+    this.events = new Emitter(); this.undoStack = []; this.horizon = null; /* the land grows only in a city that Game.open has opened */ this.visit = false; /* somebody else's city, to look at */ this.acc = 0; this.utilDirty = false; this.pendingEra = null;
     this.dayCost = 0; this.spent = 0; // running average of the work of a day, in ms: only paces update(), never saved
     this.utilSince = 0; this.linked = null; // refresh in progress (start time) and the links with the neighbours the player already knows of
     this.disasters = new Disasters(this);
@@ -243,7 +245,7 @@ export class Game {
   update(realMs, budgetMs = 6) {
     const s = this.state, t0 = clock();
     if (s.editor) return;
-    this.horizon?.pump(Math.min(2, budgetMs)); if (!s.speed || s.over) this.horizon?.ready && this.horizon.dawn() && this.sim.settle();
+    if (this.horizon) if (s.speed && !s.over) this.horizon.pump(Math.min(this.horizon.pace, budgetMs)); else if (!s.over) this.horizon.idle(Math.min(2, budgetMs));
     // a slow device or a hidden tab must not accumulate an endless backlog
     if (s.speed && !s.over) this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
     if (!this.pumpUtilities(budgetMs)) return; // before the pause check: what is built while paused lights up at once
@@ -273,7 +275,7 @@ export class Game {
   // ---------------------------------------------------------------- editor
   /** Free terrain editing before the game starts. Leaving it starts the clock. */
   setEditor(on) {
-    if (on && (this.world.buildings.size || this.state.totalDays > 0)) return false;
+    if (on && (this.world.buildings.size || this.state.totalDays > 0 || this.horizon || this.world.grown)) return false;
     this.state.editor = !!on; this.clearUndo(); this.emit('editor', this.state.editor);
     return true;
   }
@@ -389,7 +391,7 @@ export class Game {
       if (b || w.zone[i]) { scale('Rischio incendi', w.fireRisk[i], 50); scale('Polizia', w.police[i], 50, false); scale('Pompieri', w.fire[i], 50, false); scale('Sanità', w.health[i], 50, false); scale('Istruzione', w.education[i], 50, false); }
     }
     if (w.edge(x, y)) {
-      const side = [y === w.y0, x === w.x1 - 1, y === w.y1 - 1, x === w.x0].findIndex((on, k) => on && (!v || !(v & (NET.BRIDGE | NET.TUNNEL)) || k % 2 === spanAt(w, x, y).axis ^ 1)), nb = this.state.neighbors?.[side];
+      const own = w.own?.[i] || 0, borders = [y === w.y0, x === w.x1 - 1, y === w.y1 - 1, x === w.x0], side = own && borders[own >> 2] ? own >> 2 : borders.findIndex((on, k) => on && (!v || !(v & (NET.BRIDGE | NET.TUNNEL)) || k % 2 === spanAt(w, x, y).axis ^ 1)), nb = this.state.neighbors?.[side];
       const lines = [v & (NET.ROAD | NET.HIGHWAY) && 'strada', v & NET.RAIL && 'ferrovia', v & NET.WIRE && 'linea elettrica', u & UNDER.PIPE && 'acquedotto'].filter(Boolean);
       if (nb) row('Confine', lines.length ? `${nb.name}, collegato con ${lines.join(' e ')}` : nb.name, lines.length ? 'good' : 'neutral');
     }
@@ -402,10 +404,35 @@ export class Game {
 
   // ---------------------------------------------------------------- persistence
   save() { return saveGame(this); }
+  /** The same in slices: a generator whose last value is the save. Nothing may touch the game until it is done. */
+  saveSteps() { return saveSteps(this); }
   static load(obj, opts) { return loadGame(obj, Game, opts); }
-  /** Land that follows the town: only in a frame larger than it, never in a challenge (its goals are measured on its map) nor in the editor. */
-  follow() { const w = this.world; this.horizon = !this.state.scenario && !this.state.editor && (w.w < w.size || w.h < w.size) ? new Horizon(this) : null; }
-  /** The same game in a wider frame. Names of tiles do not change; the running objects do. */
-  static widen(game, frame) { return loadGame(saveGame(game), Game, { frame }); }
+  /** Lets the land follow the town: the same city in a frame with room around, and a horizon. The game itself comes back when it must stay as it is (editor, visit). max: the widest land, in tiles. */
+  static open(game, { max = 512 } = {}) {
+    if (game.state.editor || game.visit) return game;
+    const w = game.world, room = Math.min(w.x0, w.y0, w.size - w.x1, w.size - w.y1), frame = frameFor(w.w, w.h, max), g = room >= STEP || w.size === frame && (w.grown || w.size !== w.w) ? game : loadGame(saveGame(game), Game, { frame });
+    if (g !== game) moveIn(game, g); g.horizon = new Horizon(g, { max }); return g;
+  }
+  /** The same game in another frame, with room on the sides that want land. Names do not change, the undo stack comes along; the running objects are new ones. */
+  static widen(game, frame) {
+    const h = game.horizon, g = loadGame(saveGame(game), Game, { frame, want: h?.wanted ?? 0 }); moveIn(game, g);
+    if (h || !g.state.editor && !g.visit) g.horizon = new Horizon(g, { max: h?.max }); return g;
+  }
+  /** Why the land will not grow any more, or null. */
+  boundedWhy() { if (this.state.editor) return 'editor'; if (this.visit) return 'visit'; if (!this.horizon) return 'closed'; return [0, 1, 2, 3].some(s => this.horizon.may(s)) ? null : 'limit'; }
+}
+/** What a save does not hold and a change of frame must keep: the steps that can be undone, with places and buildings of the new frame. A step that cannot be moved takes the older ones with it. */
+function moveIn(from, to) {
+  const a = from.world, b = to.world, n = a.size, N = b.size, dx = b.ox - a.ox, dy = b.oy - a.oy, twins = new Map(), out = [];
+  const grid = side => i => { const x = i % (n + side) + dx, y = ((i / (n + side)) | 0) + dy; if (x < b.x0 || y < b.y0 || x >= b.x1 + side || y >= b.y1 + side) throw new RangeError('fuori dal quadro'); return y * (N + side) + x; }, tile = grid(0), corner = grid(1);
+  const twin = q => { let t = twins.get(q); if (!t) twins.set(q, t = a.buildings.get(q.id) === q && b.buildings.get(q.id) || { ...q, x: q.x + dx, y: q.y + dy }); return t; }, signs = l => l.map(s => ({ ...s, x: s.x + dx, y: s.y + dy }));
+  for (let k = from.undoStack.length - 1; k >= 0; k--) {
+    const e = from.undoStack[k], j = e.journal; let moved; try {
+      moved = { ...e, signs: e.signs && signs(e.signs), journal: j && { ...j, cells: j.cells.map(([l, i, old, v]) => [l, tile(i), old, v]), heights: j.heights.map(([c, old, h]) => [corner(c), old, h]), touched: j.touched.map(tile), removed: j.removed.map(twin), added: j.added.map(twin) } };
+      if (e.signs) moved.signsAfter = JSON.stringify(signs(JSON.parse(e.signsAfter)));
+    } catch { break; }
+    out.unshift(moved);
+  }
+  to.undoStack = out; to.pendingEra = from.pendingEra; to.dayCost = from.dayCost; to.linked = from.linked && from.linked.map(q => ({ ...q })); to.visit = from.visit;
 }
 export { TOOLS, BUILDINGS, DISASTERS, SCENARIOS, slopesValid };

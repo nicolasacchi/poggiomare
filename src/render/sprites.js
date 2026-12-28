@@ -11,7 +11,7 @@ export class Halos {
       fragmentShader: 'varying vec2 v; varying float vK; void main(){ float r=length(v); if(r>1.) discard; float a=pow(1.-r,2.6)*.8+pow(max(1.-r*3.2,0.),2.)*1.2; gl_FragColor=vec4(vec3(1.,.66,.32)*a*vK,1.); }' });
     this.mesh = new Mesh(quad(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.name = 'halos'; scene.add(live(this.mesh)); this.U = U;
   }
-  sync(net) { if (!net.glowDirty) return; net.glowDirty = false; let n = 0; for (const l of net.lamps) n += l.length; const a = new Float32Array(n); let o = 0; for (const l of net.lamps) { a.set(l, o); o += l.length; } const g = quad(); g.setAttribute('iP', new InstancedBufferAttribute(a, 3)); g.instanceCount = n / 3; this.mesh.geometry.dispose(); this.mesh.geometry = g; }
+  sync(net) { if (!net.glowDirty) return; net.glowDirty = false; let n = 0; net.lamps.forEach(l => { n += l.length; }); const a = new Float32Array(n); let o = 0; net.lamps.forEach(l => { a.set(l, o); o += l.length; }); const g = quad(); g.setAttribute('iP', new InstancedBufferAttribute(a, 3)); g.instanceCount = n / 3; this.mesh.geometry.dispose(); this.mesh.geometry = g; }
   update(hide, fog, px) { this.mesh.visible = !hide && this.U.uNight.value > .05 && this.mesh.geometry.instanceCount > 0; this.mat.uniforms.uFogK.value = fog; this.mat.uniforms.uPx.value = px; }
   dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); this.mesh.removeFromParent(); }
 }

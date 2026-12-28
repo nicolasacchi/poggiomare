@@ -1,8 +1,11 @@
 // The city as text: one character per tile, a ruler on two sides, a legend with only the signs that appear.
 import { NET, UNDER, WATER, HAZ, ZONE } from '../core/constants.js';
 import { GROW, buildingDef, OVERLAYS } from '../core/catalog.js';
+import { boundsText } from './names.js';
+import { spanOf } from './sites.js';
 
 export const MAX_CELLS = 6400; // per layer: about six thousand characters
+const AROUND = 8, WIDEST = 128; // the town with its surroundings, when the land has grown and nobody says which part to show
 const BASE = [ // sign, meaning, weight: when several tiles share one sign the heaviest is shown
   ['~', 'mare', 1], ['w', 'acqua dolce', 2], ['.', 'terreno libero in piano', 0], ['/', 'terreno libero in pendio', 0.5], ['t', 'alberi', 1.5],
   ['r', 'zona case, lotto libero', 4], ['c', 'zona botteghe e uffici, lotto libero', 4], ['i', 'zona officine e fabbriche, lotto libero', 4], ['p', 'zona portuale libera', 4], ['a', 'zona aeroportuale libera', 4],
@@ -44,26 +47,32 @@ export function layersOf(game) {
   const out = {}; for (const k in SPECIAL) out[k] = SPECIAL[k].title; for (const k of FIELDS) if (!game || game.world[k]) out[k] = OVERLAYS[k] || k; for (const k in modernFields(game)) out[k] = OVERLAYS[k] || MODERN[k] || k; return out;
 }
 
-/** One layer of a rectangle as text. Blocks of step x step tiles share a sign. */
+/** One layer of a rectangle as text, with the names of columns and rows. Blocks of step x step tiles share a sign. */
 function draw(game, id, r, step) {
   const w = game.world, n = w.size, S = SPECIAL[id], F = S ? null : modernFields(game)[id] || w[id], used = new Set(), rows = [];
   const sign = i => (S ? S.sign(w, i) : w.water[i] === WATER.SEA ? '~' : String(Math.min(9, (F[i] * 10 / 256) | 0))), heavy = S?.heavy || (c => (c === '~' ? -1 : +c));
   const xs = []; for (let x = r.x0; x <= r.x1; x += step) xs.push(x);
-  const pad = String(r.y1).length; for (let y = r.y0; y <= r.y1; y += step) {
+  const pad = Math.max(String(r.y1 - w.oy).length, String(r.y0 - w.oy).length); for (let y = r.y0; y <= r.y1; y += step) {
     let t = ''; for (const x of xs) { let best = null, h = -9; for (let b = y; b < Math.min(y + step, r.y1 + 1); b++) for (let a = x; a < Math.min(x + step, r.x1 + 1); a++) { const c = sign(b * n + a), q = heavy(c); if (best === null || q > h) { best = c; h = q; } } used.add(best); t += best; }
-    rows.push(String(y).padStart(pad) + ' ' + t);
+    rows.push(String(y - w.oy).padStart(pad) + ' ' + t);
   }
-  const ruler = d => ' '.repeat(pad + 1) + xs.map(x => (d === 1 ? x % 10 : (x / d) % 10 | 0)).join(''), head = [r.x1 > 99 && ruler(100), r.x1 > 9 && ruler(10), ruler(1)].filter(Boolean);
+  const names = xs.map(x => x - w.ox), far = Math.max(Math.abs(names[0]), Math.abs(r.x1 - w.ox)), line = f => ' '.repeat(pad + 1) + names.map(f).join(''), ruler = d => line(x => (Math.abs(x) / d) % 10 | 0), head = [names[0] < 0 && line(x => (x < 0 ? '-' : ' ')), far > 99 && ruler(100), far > 9 && ruler(10), ruler(1)].filter(Boolean);
   const legend = {}; if (S?.brief) legend['0-9a-p~'] = S.brief; else if (S) for (const c of BASE.map(q => q[0]).concat([...used])) { if (used.has(c) && !legend[c]) legend[c] = S.legend(c) || '?'; } else { legend['0-9'] = `intensità da 0 a 9${NOTE[id] ? `, ${NOTE[id]}` : ''}`; if (used.has('~')) legend['~'] = 'mare'; }
   return { title: layersOf(game)[id], text: [...head, ...rows].join('\n'), legend };
 }
 
-export function mapOf(game, { x0 = 0, y0 = 0, x1, y1, step, layers = ['base'] }) {
-  const n = game.world.size, r = { x0: Math.min(x0, n - 1), y0: Math.min(y0, n - 1), x1: Math.min(x1 ?? n - 1, n - 1), y1: Math.min(y1 ?? n - 1, n - 1) };
+/** What is shown when nobody says where: the whole land, or once it has grown the town with its surroundings. */
+function viewOf(w) {
+  const L = spanOf(w), t = w.town; if (!w.grown) return L; const cut = (a, b, lo, hi) => { a = Math.max(lo, a - AROUND); b = Math.min(hi, b + AROUND); if (b - a >= WIDEST) { a = ((a + b + 1) >> 1) - WIDEST / 2; b = a + WIDEST - 1; } return [a, b]; };
+  const [x0, x1] = cut(t ? t.x0 : w.ox, t ? t.x1 - 1 : w.ox + w.first - 1, L.x0, L.x1), [y0, y1] = cut(t ? t.y0 : w.oy, t ? t.y1 - 1 : w.oy + w.first - 1, L.y0, L.y1); return { x0, y0, x1, y1 };
+}
+export function mapOf(game, { x0, y0, x1, y1, step, layers = ['base'] }) {
+  const w = game.world, L = spanOf(w), all = [x0, y0, x1, y1].every(v => v === undefined), d = all ? viewOf(w) : L, into = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), r = { x0: into(x0 ?? d.x0, L.x0, L.x1), y0: into(y0 ?? d.y0, L.y0, L.y1), x1: into(x1 ?? d.x1, L.x0, L.x1), y1: into(y1 ?? d.y1, L.y0, L.y1) };
   if (r.x1 < r.x0) [r.x0, r.x1] = [r.x1, r.x0]; if (r.y1 < r.y0) [r.y0, r.y1] = [r.y1, r.y0];
   const cells = (k, q = r) => Math.ceil((q.x1 - q.x0 + 1) / k) * Math.ceil((q.y1 - q.y0 + 1) / k), room = MAX_CELLS / layers.length; let k = step || 1, next = null;
   if (!step) while (cells(k) > room) k++;
   else if (cells(k) > room) { const across = Math.ceil((r.x1 - r.x0 + 1) / k), rows = Math.max(1, Math.floor(room / across)), end = r.y0 + rows * k - 1; if (end < r.y1) { next = { x0: r.x0, y0: end + 1, x1: r.x1, y1: r.y1, step: k, layers }; r.y1 = end; } }
-  return { size: n, region: r, step: k, ...(k > 1 ? { note: `Ogni segno riassume ${k}x${k} caselle e mostra la cosa più importante: per il dettaglio chiedi una regione più piccola.` } : {}), layers: Object.fromEntries(layers.map(id => [id, draw(game, id, r, k)])), ...(next ? { next } : {}) };
+  const note = [k > 1 && `Ogni segno riassume ${k}x${k} caselle e mostra la cosa più importante: per il dettaglio chiedi una regione più piccola.`, all && (d.x0 > L.x0 || d.y0 > L.y0 || d.x1 < L.x1 || d.y1 < L.y1) && `Si vede il paese con i dintorni, non tutto. ${boundsText(w)}`].filter(Boolean).join(' ');
+  return { size: w.first, region: r, step: k, ...(note ? { note } : {}), layers: Object.fromEntries(layers.map(id => [id, draw(game, id, r, k)])), ...(next ? { next } : {}) };
 }
 export const mapText = d => Object.values(d.layers).map(l => `${l.title}\n${l.text}\n${Object.entries(l.legend).map(([c, m]) => `${c} ${m}`).join(' · ')}`).join('\n\n') + (d.note ? `\n${d.note}` : '') + (d.next ? `\nContinua con ${JSON.stringify(d.next)}` : '');

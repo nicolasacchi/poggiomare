@@ -12,22 +12,26 @@ import { fmt } from '../core/sim/util.js';
 import { SERVED, HEAT_REUSE, burdenOf } from './today.js';
 
 const STREETS = NET.ROAD | NET.TRAM | NET.BIKE;
-/** Steps to the nearest tile that passes a test, by breadth over the whole map (4 directions). */
+/** The columns and rows of the known land, both ends included. */
+export const spanOf = w => ({ x0: w.x0, y0: w.y0, x1: w.x1 - 1, y1: w.y1 - 1 });
+/** The tiles beside a tile, inside the land; -1 where it ends. */
+export const beside = (w, i) => { const n = w.size, x = i % n, y = (i / n) | 0; return [x > w.x0 ? i - 1 : -1, x < w.x1 - 1 ? i + 1 : -1, y > w.y0 ? i - n : -1, y < w.y1 - 1 ? i + n : -1]; };
+/** Steps to the nearest tile that passes a test, by breadth over the whole land (4 directions). */
 export function distances(w, test, through = () => true) {
-  const n = w.size, d = new Int16Array(n * n).fill(-1), q = new Int32Array(n * n); let a = 0, b = 0;
-  for (let i = 0; i < n * n; i++) if (test(i)) { d[i] = 0; q[b++] = i; }
-  while (a < b) { const i = q[a++], x = i % n; for (const j of [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n < n * n ? i + n : -1]) if (j >= 0 && d[j] < 0 && through(j)) { d[j] = d[i] + 1; q[b++] = j; } }
+  const n = w.size, d = new Int16Array(n * n).fill(-1), q = new Int32Array(w.tiles); let a = 0, b = 0;
+  for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = i + w.w; i < to; i++) if (test(i)) { d[i] = 0; q[b++] = i; }
+  while (a < b) { const i = q[a++]; for (const j of beside(w, i)) if (j >= 0 && d[j] < 0 && through(j)) { d[j] = d[i] + 1; q[b++] = j; } }
   return d;
 }
-/** Summed table: how many tiles of a rectangle pass a test. */
-function table(n, test) { const S = n + 1, t = new Int32Array(S * S); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) t[(y + 1) * S + x + 1] = (test(y * n + x) ? 1 : 0) + t[y * S + x + 1] + t[(y + 1) * S + x] - t[y * S + x]; return (x, y, w, h) => t[(y + h) * S + x + w] - t[y * S + x + w] - t[(y + h) * S + x] + t[y * S + x]; }
+/** Summed table: how many tiles of a rectangle, which must be inside r (the land, or the part looked at), pass a test. */
+function table(w, test, r = spanOf(w)) { const n = w.size, S = n + 1, t = new Int32Array(S * S); for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) t[(y + 1) * S + x + 1] = (test(y * n + x) ? 1 : 0) + t[y * S + x + 1] + t[(y + 1) * S + x] - t[y * S + x]; return (x, y, w, h) => t[(y + h) * S + x + w] - t[y * S + x + w] - t[(y + h) * S + x] + t[y * S + x]; }
 
 export const homesOf = game => { const out = []; for (const b of game.world.buildings.values()) if (b.people > 0 && !b.abandoned && (defOf(b.type)?.sector === 'R' || defOf(b.type)?.housing)) out.push(b); return out; };
 /** The middle of the town, weighted by people; on an empty map the middle of the widest gentle land. */
 export function centreOf(game) {
   const w = game.world, n = w.size, H = homesOf(game); if (H.length) { let x = 0, y = 0, t = 0; for (const b of H) { x += b.x * b.people; y += b.y * b.people; t += b.people; } return { x: Math.round(x / t), y: Math.round(y / t), of: 'centro abitato' }; }
   if (w.buildings.size) { let x = 0, y = 0; for (const b of w.buildings.values()) { x += b.x; y += b.y; } return { x: Math.round(x / w.buildings.size), y: Math.round(y / w.buildings.size), of: 'primi edifici' }; }
-  const good = table(n, i => !w.water[i] && w.isFlat(i % n, (i / n) | 0)), k = Math.min(24, n >> 1); let best = { x: n >> 1, y: n >> 1 }, bs = -1; for (let y = 0; y + k <= n; y += 2) for (let x = 0; x + k <= n; x += 2) { const v = good(x, y, k, k) - Math.hypot(x + k / 2 - n / 2, y + k / 2 - n / 2) * 0.8; if (v > bs) { bs = v; best = { x: x + (k >> 1), y: y + (k >> 1) }; } } return { ...best, of: 'terra più ampia e dolce' };
+  const good = table(w, i => !w.water[i] && w.isFlat(i % n, (i / n) | 0)), k = Math.min(24, w.w >> 1, w.h >> 1), mx = w.x0 + w.w / 2, my = w.y0 + w.h / 2; let best = { x: mx | 0, y: my | 0 }, bs = -1; for (let y = w.y0; y + k <= w.y1; y += 2) for (let x = w.x0; x + k <= w.x1; x += 2) { const v = good(x, y, k, k) - Math.hypot(x + k / 2 - mx, y + k / 2 - my) * 0.8; if (v > bs) { bs = v; best = { x: x + (k >> 1), y: y + (k >> 1) }; } } return { ...best, of: 'terra più ampia e dolce' };
 }
 /** Contemporary services that work by distance: how far, and the map that tells who already has them. */
 const NEAR = { m_exchange: 'fibre', m_mast: 'mobile', m_charge: 'charge', m_heat: null, m_locker: null, m_mobility: null, t_bus: 'transit', m_ebus: 'transit' };
@@ -42,14 +46,24 @@ export function thirstOf(game, type) {
 
 const nearHomes = (w, H) => { const set = new Set(H.map(b => b.y * w.size + b.x)); return distances(w, i => set.has(i)); };
 
-export function sitesFor(game, tool, { near, limit = 5, max_cost, x0 = 0, y0 = 0, x1, y1 } = {}) {
-  const w = game.world, n = w.size, def = BUILDINGS[TOOLS[tool].building], wet = SITE_WATER[def.terrain] || 0, R = { x1: Math.min(x1 ?? n - 1, n - 1), y1: Math.min(y1 ?? n - 1, n - 1) };
-  const taken = table(n, i => w.bld[i] || w.net[i] & ~NET.WIRE || (wet ? w.water[i] !== wet : w.water[i]) || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE)), slope = table(n, i => !w.isFlat(i % n, (i / n) | 0)), zoned = table(n, i => w.zone[i]);
+/** A rectangle that somebody asked for, cut to the land. */
+const within = (w, { x0, y0, x1, y1 }) => { const L = spanOf(w); return { x0: Math.max(L.x0, x0 ?? L.x0), y0: Math.max(L.y0, y0 ?? L.y0), x1: Math.min(L.x1, x1 ?? L.x1), y1: Math.min(L.y1, y1 ?? L.y1) }; };
+
+/** On a land that has grown, whoever does not say where is shown the places around the town or around `near`; the country beyond is searched only when those give nothing. */
+function around(w, near, { x0, y0, x1, y1 }) {
+  if (!w.grown || [x0, y0, x1, y1].some(v => v !== undefined)) return null; const t = near ? { x0: near.x, y0: near.y, x1: near.x + 1, y1: near.y + 1 } : w.town || { x0: w.ox, y0: w.oy, x1: w.ox + w.first, y1: w.oy + w.first }, far = near ? 40 : 24;
+  return within(w, { x0: t.x0 - far, y0: t.y0 - far, x1: t.x1 - 1 + far, y1: t.y1 - 1 + far });
+}
+
+export function sitesFor(game, tool, { near, limit = 5, max_cost, ...region } = {}) {
+  const box = around(game.world, near, region); if (box) { const r = sitesFor(game, tool, { near, limit, max_cost, ...box }); if (r.sites.length) return r; }
+  const w = game.world, n = w.size, def = BUILDINGS[TOOLS[tool].building], wet = SITE_WATER[def.terrain] || 0, R = within(w, region);
+  const taken = table(w, i => w.bld[i] || w.net[i] & ~NET.WIRE || (wet ? w.water[i] !== wet : w.water[i]) || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE), R), slope = table(w, i => !w.isFlat(i % n, (i / n) | 0), R), zoned = table(w, i => w.zone[i], R);
   const road = distances(w, i => w.net[i] & STREETS), grid = distances(w, i => conducts(w, i)), c = near || centreOf(game), need = thirstOf(game, def.id), pipes = def.water > 0 || def.storage ? distances(w, i => w.under[i] & UNDER.PIPE) : null, dirty = def.pollution > 0 || def.landValue < (def.modern ? -6 : -8), homes = dirty ? nearHomes(w, homesOf(game)) : null, town = w.buildings.size > 0, roads = road.some(v => v === 0);
   // a hall of machines wants cables and a pipe; a house of heat wants a hall of machines not far away
   const M = game.sim.modern, data = !!TRAITS[def.id]?.compute, fibre = data ? M?.fields?.fibre : null, drain = def.water <= -10 ? distances(w, i => w.under[i] & UNDER.PIPE) : null, halls = def.id === 'm_heat' ? [...w.buildings.values()].filter(b => TRAITS[b.type]?.compute) : [], hall = (x, y) => halls.some(b => Math.hypot(b.x + b.w / 2 - x - def.w / 2, b.y + b.h / 2 - y - def.h / 2) <= HEAT_REUSE);
   const fresh = def.cat === 'water' && def.water > 0 && !wet, list = [];
-  for (const d of def.w === def.h ? [def] : [def, turned(def)]) for (let y = y0; y + d.h - 1 <= R.y1; y++) for (let x = x0; x + d.w - 1 <= R.x1; x++) {
+  for (const d of def.w === def.h ? [def] : [def, turned(def)]) for (let y = R.y0; y + d.h - 1 <= R.y1; y++) for (let x = R.x0; x + d.w - 1 <= R.x1; x++) {
     if (taken(x, y, d.w, d.h)) continue; if (def.terrain === 'coast' && !touchesSea(j => w.water[j], n, x, y, d.w, d.h)) continue; if (def.terrain === 'waterfall' && w.isFlat(x, y)) continue;
     let rd = 99, gd = 99; for (let b = y; b < y + d.h; b++) for (let a = x; a < x + d.w; a++) { const i = b * n + a; if (road[i] >= 0) rd = Math.min(rd, road[i]); if (grid[i] >= 0) gd = Math.min(gd, grid[i]); }
     const far = Math.hypot(x + d.w / 2 - c.x, y + d.h / 2 - c.y); let v = -far * (near ? 1.5 : 0.35) - (wet ? 0 : slope(x, y, d.w, d.h) * 2) - zoned(x, y, d.w, d.h) * 1.5;
@@ -73,10 +87,11 @@ export function sitesFor(game, tool, { near, limit = 5, max_cost, x0 = 0, y0 = 0
 }
 
 /** Free rectangles for a new quarter, gentle and close to a street. */
-export function areasFor(game, { w: W, h: H, near, limit = 5, x0 = 0, y0 = 0, x1, y1 }) {
-  const w = game.world, n = w.size, taken = table(n, i => w.bld[i] || w.zone[i] || w.water[i] || w.net[i] & ~NET.WIRE || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE)), steep = table(n, i => { const x = i % n, y = (i / n) | 0; return w.maxH(x, y) - w.minH(x, y) > 1; }), slope = table(n, i => !w.isFlat(i % n, (i / n) | 0));
-  const road = distances(w, i => w.net[i] & STREETS), c = near || centreOf(game), far = table(n, i => road[i] < 0 || road[i] > 3), roads = road.some(v => v === 0), list = [], X1 = Math.min(x1 ?? n - 1, n - 1), Y1 = Math.min(y1 ?? n - 1, n - 1);
-  for (let y = y0; y + H - 1 <= Y1; y++) for (let x = x0; x + W - 1 <= X1; x++) {
+export function areasFor(game, { w: W, h: H, near, limit = 5, ...region }) {
+  const box = around(game.world, near, region); if (box) { const r = areasFor(game, { w: W, h: H, near, limit, ...box }); if (r.sites.length) return r; }
+  const w = game.world, n = w.size, R = within(w, region), taken = table(w, i => w.bld[i] || w.zone[i] || w.water[i] || w.net[i] & ~NET.WIRE || (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE), R), steep = table(w, i => { const x = i % n, y = (i / n) | 0; return w.maxH(x, y) - w.minH(x, y) > 1; }, R), slope = table(w, i => !w.isFlat(i % n, (i / n) | 0), R);
+  const road = distances(w, i => w.net[i] & STREETS), c = near || centreOf(game), far = table(w, i => road[i] < 0 || road[i] > 3, R), roads = road.some(v => v === 0), list = [];
+  for (let y = R.y0; y + H - 1 <= R.y1; y++) for (let x = R.x0; x + W - 1 <= R.x1; x++) {
     if (taken(x, y, W, H)) continue; let rd = 99; for (const [a, b] of [[x, y], [x + W - 1, y], [x, y + H - 1], [x + W - 1, y + H - 1], [x + (W >> 1), y], [x + (W >> 1), y + H - 1], [x, y + (H >> 1)], [x + W - 1, y + (H >> 1)]]) { const v = road[b * n + a]; if (v >= 0) rd = Math.min(rd, v); }
     list.push([-Math.hypot(x + W / 2 - c.x, y + H / 2 - c.y) * (near ? 1.5 : 0.5) - slope(x, y, W, H) * 0.5 - steep(x, y, W, H) * 3 - (roads ? Math.max(0, rd - 1) * 2 : 0), x, y, rd]);
   }

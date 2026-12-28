@@ -52,7 +52,7 @@ export function* coverageTask(sim) {
   wipe(f1, n, A); yield;
   if (E.transport > 0) {
     for (const b of world.buildings.values()) { const d = defOf(b.type); if (d && (d.cat === 'transport' || d.cat === 'great' && !d.service) && d.radius && b.powered) { const [cx, cy] = center(b); stampMax(f1, n, cx, cy, d.radius, 210 * Math.min(1, E.transport), A); if ((++k & 7) === 0) yield; } }
-    for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (world.net[i] & NET.TRAM && world.rank(i) % 3 === 0) { stampMax(f1, n, i % n, (i / n) | 0, 4, 190 * Math.min(1, E.transport), A); if ((++k & 31) === 0) yield; }
+    for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (world.net[i] & NET.TRAM && ((((i / n) | 0) - world.oy) * world.first + i % n - world.ox) % 3 === 0) { stampMax(f1, n, i % n, (i / n) | 0, 4, 190 * Math.min(1, E.transport), A); if ((++k & 31) === 0) yield; }
   }
   yield* store(sim, f1, world.transit, 0.3); V.transit = sim.mean;
 }

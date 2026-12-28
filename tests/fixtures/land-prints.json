@@ -1,0 +1,122 @@
+{
+ "demo small 2025": [
+  "ee4f3c6e0744",
+  "2ccdb741c0f1",
+  "4a3c15176bf0",
+  "86fad368c034"
+ ],
+ "demo small 2025 in trouble": [
+  "c4658f67fe1a",
+  "047c4472f870",
+  "78dbe2298d3e",
+  "b5d5a71f27f6"
+ ],
+ "demo medium 1985": [
+  "1a7b2150f1c9",
+  "436015c1172d",
+  "058c27f7fa58",
+  "cdd74e820895"
+ ],
+ "demo medium 1985 in trouble": [
+  "534e7261b9fe",
+  "cfd2bef21155",
+  "810c21b6c3bb",
+  "c532aa962463"
+ ],
+ "demo large 2030": [
+  "cc27fa99b0ee",
+  "b59d8f4c3553",
+  "36e60fb317d8",
+  "64606387eefb"
+ ],
+ "demo large 2030 in trouble": [
+  "3f2ba3a7901e",
+  "f5f43ef1238e",
+  "21d3a282968c",
+  "3ec93521c4a7"
+ ],
+ "era lampare": [
+  "efc7ed7b48e8",
+  "26e2880c7192",
+  "3472905123c6",
+  "cd7c01acb91e"
+ ],
+ "era mareggiata": [
+  "f98a03a47e3d",
+  "618d16afa54d",
+  "e7d00300f15f",
+  "78e04fddf764"
+ ],
+ "era litoranea": [
+  "b54a8f58a271",
+  "ae543dc6d4ab",
+  "40a1216af386",
+  "5f1d3c1689f6"
+ ],
+ "era riscoperta": [
+  "57799aae4998",
+  "cf0a23cd625b",
+  "3e230a056bf8",
+  "09f1389303fb"
+ ],
+ "era ritorno": [
+  "eae54724fe9a",
+  "647b249fd230",
+  "835afd1c22b5",
+  "16c7ed334a72"
+ ],
+ "era quieto": [
+  "535d5e19219d",
+  "5ff450f796cc",
+  "0825a99f5233",
+  "fdef087821b3"
+ ],
+ "scenario ginestra": [
+  "059e44e47230",
+  "17ced539a1de",
+  "24833aa9a415",
+  "f6ad1d04d612"
+ ],
+ "scenario ciminiere": [
+  "ff60d8bf7a45",
+  "18f6bf4654d1",
+  "2d0c2797d88e",
+  "4a1a31e15ea9"
+ ],
+ "scenario lampara": [
+  "83a5419e5c3c",
+  "0c6c57a96f45",
+  "8995c29ce8ce",
+  "1cff103af96f"
+ ],
+ "scenario cambiali": [
+  "5d7302d8ca30",
+  "1f6fbbdb511d",
+  "9427de0be7c0",
+  "54461e3839ae"
+ ],
+ "scenario brontolona": [
+  "3e63e644ad0f",
+  "b64f164049c1",
+  "119a592f8a76",
+  "797a3eaf7d68"
+ ],
+ "scenario binari": [
+  "a99ec8a6826b",
+  "5cb628ac1dbd",
+  "9adc16267e65",
+  "64fa4baa8280"
+ ],
+ "scenario meduse": [
+  "abc1c43427ea",
+  "88475ffb0523",
+  "f3d401bd9886",
+  "45dbffa88454"
+ ],
+ "scenario orizzonte": [
+  "4128f730f3b2",
+  "5158668e2951",
+  "d3ed13033b47",
+  "4f20189c32b4"
+ ]
+}

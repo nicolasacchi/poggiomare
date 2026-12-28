@@ -4,6 +4,7 @@ import { projectTask } from '../core/sim/economy.js';
 import { planCommand, applyDraft } from '../core/commands.js';
 import { TOOLS } from '../core/catalog.js';
 import { GREAT, PACES, greatOf } from '../core/great.js';
+import { called } from './names.js';
 
 const sum = o => { let t = 0; for (const k in o) t += o[k]; return t; };
 /** Yearly instalments a building site asks for at its pace, with everything it needs at hand. */
@@ -35,14 +36,14 @@ export const sitePatch = (game, id, patch) => { const b = game.world.buildings.g
 export const instalment = (amount, rate) => { const i = rate / 100; return Math.round(amount * i / (1 - (1 + i) ** -20)); };
 export const greatTotal = tool => { const G = GREAT[TOOLS[tool]?.building]; return G ? G.phases.reduce((a, p) => a + p.cost, 0) : 0; };
 /** « (a 53,56)»: where a long job stops, when only a part of it is in the way. */
-export const blockedAt = p => { const t = p.tiles || [], i = t.findIndex(q => !q.ok); return t.length > 1 && i >= 0 && t.some(q => q.ok) ? ` (a ${t[i].x},${t[i].y})` : ''; };
+export const blockedAt = (p, w) => { const t = p.tiles || [], i = t.findIndex(q => !q.ok); return t.length > 1 && i >= 0 && t.some(q => q.ok) ? ` (a ${called(w, t[i].x, t[i].y)})` : ''; };
 /** Plays a list of jobs on a copy of the map, each on top of the previous ones. Nothing of the real city moves. */
 export function rehearse(game, jobs, { stop = true } = {}) {
   const w = game.world, world = Object.create(Object.getPrototypeOf(w)); for (const k of Object.keys(w)) world[k] = ArrayBuffer.isView(w[k]) ? w[k].slice() : w[k];
   world.buildings = new Map([...w.buildings].map(([id, b]) => [id, { ...b }])); world.signs = w.signs.map(s => ({ ...s }));
   const copy = { world, state: { ...game.state }, disasters: game.disasters, sim: game.sim, emit() {} }, results = []; let cost = 0;
   for (const [index, j] of jobs.entries()) {
-    const p = planCommand(copy, j); if (!p.ok) { results.push({ index, ok: false, error: p.error + blockedAt(p) }); if (stop) break; continue; }
+    const p = planCommand(copy, j); if (!p.ok) { results.push({ index, ok: false, error: p.error + blockedAt(p, w) }); if (stop) break; continue; }
     if (p.action && 'sign' in p.action) { const { sign, x, y } = p.action, k = world.signs.findIndex(s => s.x === x && s.y === y); if (k >= 0) world.signs.splice(k, 1); if (sign) world.signs.push({ x, y, text: sign }); } else applyDraft(copy, p.draft, { now: {} });
     copy.state.funds -= p.cost; cost += p.cost; results.push({ index, ok: true, cost: p.cost, ...(p.warning ? { warning: p.warning } : {}) });
   }

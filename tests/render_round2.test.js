@@ -34,7 +34,7 @@ describe('ground built lazily', () => {
   let w, eager, lazy;
   beforeAll(() => { w = flat(); for (let y = 0; y < 32; y++) w.water[y * 32 + 10] = WATER.FRESH; eager = new Terrain(w, createUniforms(), new Scene()); lazy = new Terrain(w, createUniforms(), new Scene(), true); });
   it('has nothing to show at first and ends up the same as when built at once', () => {
-    expect(lazy.chunks[0].geometry.getAttribute('position').count).toBeLessThan(10); while (lazy.flush(1));
+    expect(lazy.chunks.filter(Boolean)).toEqual([]); expect(lazy.busy).toBe(true); while (lazy.flush(1));
     expect(lazy.chunks.map(c => c.geometry.getAttribute('position').array)).toEqual(eager.chunks.map(c => c.geometry.getAttribute('position').array)); expect(lazy.water.geometry.getAttribute('position').array).toEqual(eager.water.geometry.getAttribute('position').array);
   });
   it('leaves the water alone when the change is far from it', () => { eager.waterDirty = false; eager.mark(25, 25, 26, 26); expect(eager.waterDirty).toBe(false); eager.mark(12, 5, 12, 5); expect(eager.waterDirty).toBe(true); });

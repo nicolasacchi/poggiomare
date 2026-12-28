@@ -44,6 +44,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
     Game.widen(game, frame)           -> the same city in another frame, land centred again; carries the undo stack over
     game.horizon                      Horizon or null; null = bounded
     game.boundedWhy()                 null | 'editor' | 'visit' | 'closed' | 'limit'
+    game.visit = true                 set by whoever opens somebody else's city: `open` and `widen` then leave it bounded
 - Era settling and demo towns are built on the bare world, BEFORE `Game.open`.
 - Whoever creates or loads a city to play calls `Game.open`: the app, the API hosts, the headless CLI.
 - Frames: 256, 384, 512. `open` picks the smallest that leaves at least 64 tiles on each side, up to `max`. When even `max` leaves less, it uses `max`.
@@ -61,7 +62,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 - A building or zone within NEAR tiles of a side asks for land there. A way asks only when it reaches the very border: its link opens first, then the land takes it along.
 - Carried ways never ask. Commands that only remove never ask.
 - The first request sets `state.land = { due: totalDays + NOTICE }`. The strip joins at the first midnight on or after `due`, one strip a day. When no side is wanted any more, `state.land` is deleted. The key is absent in a town that asks for nothing.
-- While paused, or at speed 0, the strip joins as soon as it is ready.
+- While paused, or at speed 0, the strip joins as soon as it is ready: a host that does not call `game.update` calls `horizon.idle(ms)` for this, never `dawn()`. `horizon.grow(side)` adds one strip at once, for tests and benches.
 - Budget: 2 ms a frame, 5 ms when fewer than 5 days are left. If it is still not ready on the day, it is finished at once, so the day of arrival never depends on the machine.
 - Whatever calls `sim.step` directly (API `advance`, `runDays`, tests) gets the same arrival day as the page.
 - If the border changed since the drawing (`sameBorder`), the strip is drawn again.
@@ -91,8 +92,8 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
     sim.area   { x0, y0, x1, y1 }     sim.lots   tiles in it     sim.nth(k)
     sim.settle()                      recomputes the area
 - Until the first strip the area is the whole land and every loop, order and draw is as before.
-- Then: `town` plus 24 tiles, rounded to 8. It only grows, and is saved.
-- Every loop over the map walks `sim.area`. The only exceptions are loading, saving and `look()`.
+- Then: the first land together with `town` plus 24 tiles, rounded to 8. It only grows, and is saved.
+- Every loop over the map walks `sim.area`. The only exceptions are loading, saving, `look()` and the search for fires and rubble, which walk the land.
 - **When the area or the land changes, `settle()` invalidates the cached networks**: power, water mains, traffic graph and the caches of the modern layer.
 - Rates follow the first land. Everyday fires and potholes make `round(tries * lots / firstTiles)` draws, which is the old number until the land grows, so a wide town is not safer than a small one.
 - Traffic search arrays should be sized to the worked area (81 bytes per tile of frame today).
@@ -107,6 +108,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 - Tile indexes in a save count by rows of the land. `rename()` is the only place that lists what names a tile: buildings, signs, news, offers, pledges, units, disasters (flows, path, trail, tx/ty, sx/sy), scenario spot, survey, newspaper pool and edition, traffic, districts, **camera**.
 - A new field that names a tile MUST be added to `rename()`.
 - Input is untrusted: land made of multiples of 8, at least the first land, at most 1024 a side; `hills` a finite number between 0 and 1; `due` a whole number.
+- `game.saveSteps()` is a generator that returns the same object as `save()`; between its steps the town must not change.
 - Versions 1 and 2 load as today and may then be opened to growth. An older game refuses version 3 with its present message.
 
 ## 9. Undo
@@ -119,7 +121,7 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 - Ground, water and nets are 32x32 chunks built by generators. Water is computed on a window 12 tiles wider. Every builder yields; none may hold a frame more than 6 ms on the reference desktop.
 - New land rises or fades in for about 0.6 s, at once with reduced motion.
 - No loop over the frame: use the land, or known chunks. Includes traffic, events, modern layer, `surfaceY` and the decks of bridges.
-- **Memory**: drop the JS copy of ground and water geometry after upload; pack normals and colours; draw flat open sea as one quad per chunk. When the graphics context is lost, rebuild from the world, not from the dropped copies.
+- **Memory**: drop the JS copy of ground and water geometry after upload; pack normals and colours; draw flat open sea in fans of 8 by 8 tiles (not one quad per chunk: the depth that colours the water changes near the coast). When the graphics context is lost, rebuild from the world, not from the dropped copies.
   Targets with the reference town: JS heap at most 180 MB with land 256, 280 MB with land 448.
 - Camera: `rig.setBounds(world)`. The farthest distance is capped, not proportional to the land.
 - `pick`, `getViewQuad` and overlays use places and stay inside the land.
@@ -133,12 +135,13 @@ Any hash of a position takes names: `hash2(x - ox, y - oy, k)`. So does any othe
 
 ## 12. API, CLI and language models (`src/api/`, `bin/`)
 - **Everything that goes in or comes out is a name.** Coordinates may be negative. They never change under a client.
-- One conversion at the edge: `src/api/names.js` with `placeIn(ctx, input)` and `nameOut(ctx, data)`. Texts containing coordinates are built from names.
+- One conversion at the edge: `src/api/names.js` with `placeIn(world, command, input)` and `nameOut(world, command, data)`; which commands name tiles depends on the command, and the gulf's coordinates are not tiles. Texts containing coordinates are built from names.
 - Schemas accept -1024..1535. Outside the land: "Fuori dalla mappa", with the current bounds as the hint.
 - `status` keeps `size` (side of the first land) and adds `land: { x0, y0, x1, y1 }`, bounds included, and `growing: true|false`.
 - `map` without a rectangle: the whole land while it is ungrown, as today; afterwards the town with its surroundings, at most 128x128, and it says what was left out.
 - Each strip writes a journal line: side and new bounds.
-- After a frame change the journal of the room goes on; cursors stay valid.
+- After a frame change the journal of the room goes on; cursors stay valid. The host calls `carryBook(old, new)` right after `Game.widen`.
+- `sites` without a rectangle looks around the town or `near` once the land has grown, and further out only when that gives nothing.
 
 ## 13. Region and visits
 - The protocol does not change. Limits stay 1.5 MB sent and 24 MB unpacked.

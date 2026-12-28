@@ -8,7 +8,7 @@ const KEYS = [
   K(7.4, 0xffd09a, 2.6, 0xb9d2ea, 0x9a8468, 1.35, 0x7fb4dc, 0xf6e2c4, 0xd8d3c6, .04), K(10, 0xfff0d2, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf0f1e2, 0xd5e4e0, 0), K(15, 0xffeccb, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf4efdb, 0xdae3d9, 0),
   K(17.8, 0xffc27c, 2.8, 0xc9c8dc, 0xa07c60, 1.30, 0x7da3cf, 0xfbd6a4, 0xdccbb4, .05), K(19.3, 0xffb07c, 2.7, 0xcfc4e0, 0xa08a86, 1.95, 0x4f5f9f, 0xf6a07c, 0xb49aa0, .48), K(20.6, 0x9db4ea, .58, 0x5a68a4, 0x28263e, .72, 0x172350, 0x4a4a7a, 0x222b4e, 1), K(24, 0x9db4ea, .55, 0x5064a6, 0x1e2238, .62, 0x0b1430, 0x22305a, 0x141d3a, 1),
 ];
-const STEP = 1.12;
+const STEP = 1.12, SPAN = 192; // SPAN: the land that thirteen clouds are enough for
 export class Sky {
   constructor(scene, U, land) {
     const b = typeof land === 'number' ? { x0: 0, y0: 0, x1: land, y1: land } : land, size = Math.max(b.x1 - b.x0, b.y1 - b.y0);
@@ -70,17 +70,18 @@ export class Sky {
     // clouds only from afar, always translucent so they never hide the town
     const vis = Math.max(0, Math.min(1, (D - 52) / 40)) * (.40 + .34 * ov), C = this.cloudU; C.uA.value = vis; this.clouds.visible = vis > .02 && U.uUnder.value < .5 && U.uOver.value < .5;
     if (this.clouds.visible) {
-      C.uLight.value.copy(o.sun).lerp(_d.setRGB(1, 1, 1), .72).multiplyScalar((1 - night * .90) * (1 - ov * .18)); C.uShade.value.copy(o.sky).lerp(o.hor, .5).lerp(grey, ov * .5).multiplyScalar(.92 - night * .66); const n = this.size, k = .6 + n / 150, A = this.pA.array, B = this.pB.array;
+      C.uLight.value.copy(o.sun).lerp(_d.setRGB(1, 1, 1), .72).multiplyScalar((1 - night * .90) * (1 - ov * .18)); C.uShade.value.copy(o.sky).lerp(o.hor, .5).lerp(grey, ov * .5).multiplyScalar(.92 - night * .66); const n = Math.min(this.size, SPAN), wide = this.size > SPAN, k = .6 + n / 150, A = this.pA.array, B = this.pB.array;
       for (const q of this.cl) { q.x += dt * .0016 * (.6 + w.wind * 2); if (q.x > 1.4) q.x = -.4; q.ed = Math.min(1, Math.min(q.x + .4, 1.4 - q.x) * 6) * (.55 + .6 * ov) * q.s * k; q.c = Math.cos(q.r); q.n = Math.sin(q.r); }
-      this.puffs.forEach((p, i) => { const q = this.cl[p.c], e = q.ed; A[i * 4] = this.from[0] + q.x * n + (p.x * q.c + p.z * q.n) * e; A[i * 4 + 1] = q.y + n * .02 + p.y * e; A[i * 4 + 2] = this.from[1] + q.z * n + (p.z * q.c - p.x * q.n) * e; A[i * 4 + 3] = p.s * e; B[i * 2] = p.seed; B[i * 2 + 1] = p.y; }); this.pA.needsUpdate = this.pB.needsUpdate = true;
+      for (const q of this.cl) { q.X = this.from[0] + q.x * n; q.Z = this.from[1] + q.z * n; if (wide) { const L = 1.8 * n, u = q.X - rig.tx, v = q.Z - rig.tz; q.X -= Math.round(u / L) * L; q.Z -= Math.round(v / L) * L; q.ed *= Math.max(0, Math.min(1, (L / 2 - Math.max(Math.abs(q.X - rig.tx), Math.abs(q.Z - rig.tz))) / n * 6)); } } /* over a wide land the same few clouds follow the look, each fading before it changes side */
+      this.puffs.forEach((p, i) => { const q = this.cl[p.c], e = q.ed; A[i * 4] = q.X + (p.x * q.c + p.z * q.n) * e; A[i * 4 + 1] = q.y + n * .02 + p.y * e; A[i * 4 + 2] = q.Z + (p.z * q.c - p.x * q.n) * e; A[i * 4 + 3] = p.s * e; B[i * 2] = p.seed; B[i * 2 + 1] = p.y; }); this.pA.needsUpdate = this.pB.needsUpdate = true;
     }
     const pr = Math.max(w.rain, w.snow); this.rain.visible = pr > .04 && U.uUnder.value < .5 && U.uOver.value < .5; if (this.rain.visible) { const R = this.rainU; R.uC.value.set(rig.tx, rig.ty, rig.tz); R.uBox.value = Math.min(110, D * 1.5 + 6); R.uSnowy.value = w.snow > w.rain ? 1 : 0; R.uA.value = pr; this.rain.geometry.instanceCount = this.rainMax * pr * (this.density ?? 1) | 0; }
   }
   // keeps the shadow box tight around what is visible, snapped to texels to avoid shimmer. It moves and grows in steps, with a margin that covers them:
   // a camera on its way then draws the shadows of the town now and then, not in every frame
   fitShadow(rig, res) {
-    const R = Math.min(this.size * .74, Math.pow(STEP, Math.ceil(Math.log((rig.dist * .72 + 5) * 1.07) / Math.log(STEP)))), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 240; c.updateProjectionMatrix(); }
-    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.mid[0], 1, this.mid[1]); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
+    const R = Math.min(this.size * .74, Math.pow(STEP, Math.ceil(Math.log((rig.dist * .72 + 5) * 1.07) / Math.log(STEP)))), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; this.away = Math.max(110, R * 1.16); c.far = this.away * 2 + 20; this.sun.shadow.bias = -.0006 * 240 / c.far; c.updateProjectionMatrix(); }
+    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.mid[0], 1, this.mid[1]); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, this.away); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
   }
   /** Remembers the box of the shadows drawn now. */
   drawn(rig) { this.box = [rig.tx, rig.tz, this.sun.shadow.camera.right]; }

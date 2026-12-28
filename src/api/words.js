@@ -7,6 +7,7 @@ import { GREAT, PACES, greatOf } from '../core/great.js';
 import { florins } from '../core/sim/util.js';
 import { cleanText } from '../core/commands.js';
 import { greatTotal } from './running.js';
+import { placeIn } from './names.js';
 import { REGION_SAY } from './region.js';
 
 const TAX = { R: 'sulle case', C: 'sulle botteghe', I: 'su tutte le officine' }, GOODS = { power: 'corrente', water: 'acqua', waste: 'smaltimento dei rifiuti' }, OPTIONS = { autoBudget: 'approvazione automatica del bilancio', autoReplace: 'sostituzione automatica delle centrali a fine vita', disasters: 'disastri casuali' }, UNITS = { police: 'la polizia', fire: 'i pompieri', medic: 'la protezione civile' };
@@ -16,7 +17,7 @@ function job(j) {
   return `${jobName(j)}${where}${to}${j.layer === 'under' ? ', nel sottosuolo' : ''}${j.radius ? `, raggio ${j.radius}` : ''}${j.tool === 'sign' ? (j.text ? `: «${j.text}»` : ': toglie il cartello') : ''}${total ? `. Tutte le fasi insieme costano circa ${florins(total)}` : ''}`;
 }
 /** What a demolition would really take away, since the coordinates alone do not say it. */
-const lost = (ctx, jobs) => { const names = {}; let k = 0; for (const j of jobs) if (j.tool === 'bulldoze' && j.layer !== 'under') { const p = ctx.game.preview(j), seen = new Set(); for (const t of p.tiles) { const b = ctx.w.buildingAt(t.x, t.y); if (b && !seen.has(b.id)) { seen.add(b.id); k++; const n = ctx.nameOf(b); names[n] = (names[n] || 0) + 1; } } } return k ? `. Toglie ${k === 1 ? 'un edificio' : `${k} edifici`}: ${Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => (c > 1 ? `${c} ${n}` : n)).join(', ')}` : ''; };
+const lost = (ctx, jobs) => { const names = {}; let k = 0; for (const j of jobs) if (j.tool === 'bulldoze' && j.layer !== 'under') { const p = ctx.game.preview(placeIn(ctx.w, 'build', j)), seen = new Set(); for (const t of p.tiles) { const b = ctx.w.buildingAt(t.x, t.y); if (b && !seen.has(b.id)) { seen.add(b.id); k++; const n = ctx.nameOf(b); names[n] = (names[n] || 0) + 1; } } } return k ? `. Toglie ${k === 1 ? 'un edificio' : `${k} edifici`}: ${Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([n, c]) => (c > 1 ? `${c} ${n}` : n)).join(', ')}` : ''; };
 
 const SAY = {
   build: (i, ctx) => job(i) + lost(ctx, [i]),

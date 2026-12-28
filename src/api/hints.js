@@ -2,7 +2,7 @@
 const HINTS = [
   [/Fondi insufficienti|Servono ƒ|Non ci sono fondi/, 'Controlla finances: puoi aspettare con advance, ritoccare le tasse con set_tax o chiedere un prestito con take_loan.'],
   [/Disponibile dal/, 'Quella tecnica non esiste ancora: catalog con available=true mostra solo ciò che si può costruire oggi.'],
-  [/Fuori dalla mappa/, 'Le coordinate vanno da 0 a size-1: size è in status.'], [/editor del terreno/, 'La persona sta ancora modellando il terreno: riprova quando la città è fondata.'],
+  [/Fuori dalla mappa/, 'I confini della terra conosciuta sono in status.land.'], [/editor del terreno/, 'La persona sta ancora modellando il terreno: riprova quando la città è fondata.'],
   [/riva al mare|sul mare|accanto alla riva/, 'Chiedi a sites i luoghi adatti: considera già la costa.'], [/cascata/, 'Chiedi a sites: se non trova nulla, su questa mappa non ci sono cascate.'],
   [/binari/, 'Posa prima la ferrovia con lo strumento rail, poi la stazione accanto.'], [/metropolitana qui sotto/, 'Scava prima la linea con lo strumento metro, poi la stazione sopra.'],
   [/troppo irregolare|Pendenza|dislivello/, 'Livella con lo strumento level oppure cerca un posto piano con sites.'], [/edificio/, 'Guarda che cosa c\'è con tile; per liberare il posto usa bulldoze, oppure cerca altrove con sites.'],

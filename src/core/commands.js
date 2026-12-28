@@ -1,6 +1,6 @@
 // Every player command. planCommand() validates and computes the complete effect on a Draft without touching the world;
 // preview returns that plan, exec applies the very same plan. There is no second validation path.
-import { NET, UNDER, WATER, HAZ, ZONE, DIRS } from './constants.js';
+import { NET, UNDER, WATER, HAZ, ZONE, DIRS, MAX_HEIGHT } from './constants.js';
 import { TOOLS, BUILDINGS, BRIDGE_MULT, buildingDef, earthwork, kindOf } from './catalog.js';
 import { Draft, reshape, RESHAPE_ERRORS, tileCorners, touchesSea, neighbours, spanOf } from './terrain.js';
 import { FAMILIES, STREET, familyOf } from './networks.js';
@@ -24,12 +24,12 @@ const hazardError = h => (h && h !== HAZ.RUBBLE ? HAZ_ERROR[h] || 'Emergenza in 
 export class Plan {
   constructor(game, cmd) {
     this.game = game; this.cmd = cmd; this.draft = new Draft(game.world);
-    this.tiles = []; this.cost = 0; this.error = null; this.warning = null; this.ok = false; this.action = null; this.seen = new Int32Array(game.world.size ** 2); // tile -> position in tiles + 1
+    this.tiles = []; this.cost = 0; this.error = null; this.warning = null; this.ok = false; this.action = null; this.seen = new Map(); // tile -> position in tiles + 1
   }
   /** Marks a tile for the cursor. The first failure on a tile wins. */
   mark(x, y, ok = true, error = null) {
-    const k = y * this.game.world.size + x, at = this.seen[k];
-    if (at) { if (!ok) this.tiles[at - 1].ok = false; } else this.seen[k] = this.tiles.push({ x, y, ok });
+    const k = y * this.game.world.size + x, at = this.seen.get(k);
+    if (at) { if (!ok) this.tiles[at - 1].ok = false; } else this.seen.set(k, this.tiles.push({ x, y, ok }));
     if (error && !this.firstError) this.firstError = error;
     return ok;
   }
@@ -93,8 +93,8 @@ function planPoint(p, c) {
   p.mark(x, y);
   switch (c.id) {
     case 'rubble': { // wherever the click falls: every heap in town, in one step
-      p.tiles = []; p.seen.fill(0);
-      for (let k = 0, n = w.size; k < n * n; k++) if (d.get('hazard', k) === HAZ.RUBBLE) { d.set('hazard', k, 0); d.set('hazardT', k, 0); p.mark(k % n, (k / n) | 0); p.cost += c.tool.cost; p.ok = true; }
+      p.tiles = []; p.seen.clear(); const n = w.size, { hazard } = w; // a new draft: the map itself says what there is
+      for (let y = w.y0; y < w.y1; y++) for (let k = y * n + w.x0, to = y * n + w.x1; k < to; k++) if (hazard[k] === HAZ.RUBBLE) { d.set('hazard', k, 0); d.set('hazardT', k, 0); p.mark(k % n, (k / n) | 0); p.cost += c.tool.cost; p.ok = true; }
       if (!p.ok) p.mark(x, y, false, 'In città non ci sono macerie'); return;
     }
     case 'query': p.ok = true; p.action = { query: true }; return;
@@ -217,8 +217,8 @@ function planLevel(p, c, r) {
   const sx = Math.max(r.x0, Math.min(r.x1, c.x0)), sy = Math.max(r.y0, Math.min(r.y1, c.y0));
   // Height of the starting tile. Dragging out of the sea fills up to dry land.
   const sh = d.shape(sx, sy), h = Math.max(Math.round((sh.nw + sh.ne + sh.se + sh.sw) / 4), d.get('water', sy * n + sx) === WATER.SEA ? 0 : d.sea + 1);
-  const want = new Uint8Array((n + 1) ** 2).fill(255);
-  for (let y = r.y0; y <= r.y1 + 1; y++) want.fill(h, y * (n + 1) + r.x0, y * (n + 1) + r.x1 + 2);
+  const want = new Map();
+  for (let y = r.y0; y <= r.y1 + 1; y++) for (let x = r.x0; x <= r.x1 + 1; x++) want.set(y * (n + 1) + x, h);
   const wide = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 1600;
   let fixed = false; // no point in trying the plain way through a building
   for (let y = r.y0; y <= r.y1 && !fixed; y++) for (let x = r.x0; x <= r.x1 && !fixed; x++) { const i = y * n + x; if (d.get('bld', i)) fixed = !d.world.isFlat(x, y) || d.world.maxH(x, y) !== h; }
@@ -259,18 +259,19 @@ function planLevel(p, c, r) {
 
 /** Target heights that bring a rectangle as close to h as fixed ground allows (one step per tile away from it). */
 function levelAround(d, r, h, nets) {
-  const n = d.size, s = n + 1, H = d.flat || d.world.height, lo = new Int16Array(s * s).fill(-999), hi = new Int16Array(s * s).fill(999);
-  for (let i = 0; i < n * n; i++) {
-    const v = d.get('net', i);
+  const n = d.size, W = d.world, M = MAX_HEIGHT + 1; // what stands farther away than the highest hill has no say
+  const x0 = Math.max(W.x0, r.x0 - M), y0 = Math.max(W.y0, r.y0 - M), x1 = Math.min(W.x1, r.x1 + 1 + M), y1 = Math.min(W.y1, r.y1 + 1 + M), s = x1 - x0 + 1, S = s * (y1 - y0 + 1), lo = new Int16Array(S).fill(-999), hi = new Int16Array(S).fill(999);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = y * n + x, v = d.get('net', i);
     if (!d.get('bld', i) && !(v & SPECIAL) && !(nets && v & ~NET.WIRE)) continue;
-    const c = i + ((i / n) | 0);
-    lo[c] = hi[c] = H[c]; lo[c + 1] = hi[c + 1] = H[c + 1]; lo[c + s] = hi[c + s] = H[c + s]; lo[c + s + 1] = hi[c + s + 1] = H[c + s + 1];
+    const c = (y - y0) * s + x - x0, C = i + y;
+    lo[c] = hi[c] = d.H(C); lo[c + 1] = hi[c + 1] = d.H(C + 1); lo[c + s] = hi[c + s] = d.H(C + n + 1); lo[c + s + 1] = hi[c + s + 1] = d.H(C + n + 2);
   }
   const from = (c, o) => { if (lo[o] - 1 > lo[c]) lo[c] = lo[o] - 1; if (hi[o] + 1 < hi[c]) hi[c] = hi[o] + 1; };
-  for (let c = 0; c < s * s; c++) { if (c % s) from(c, c - 1); if (c >= s) from(c, c - s); }
-  for (let c = s * s - 1; c >= 0; c--) { if (c % s < n) from(c, c + 1); if (c < s * n) from(c, c + s); }
-  const want = new Uint8Array(s * s).fill(255);
-  for (let y = r.y0; y <= r.y1 + 1; y++) for (let x = r.x0; x <= r.x1 + 1; x++) { const c = y * s + x; want[c] = Math.max(lo[c], Math.min(hi[c], h)); }
+  for (let c = 0; c < S; c++) { if (c % s) from(c, c - 1); if (c >= s) from(c, c - s); }
+  for (let c = S - 1; c >= 0; c--) { if (c % s < s - 1) from(c, c + 1); if (c < S - s) from(c, c + s); }
+  const want = new Map();
+  for (let y = r.y0; y <= r.y1 + 1; y++) for (let x = r.x0; x <= r.x1 + 1; x++) { const c = (y - y0) * s + x - x0; want.set(y * (n + 1) + x, Math.max(lo[c], Math.min(hi[c], h))); }
   return want;
 }
 
@@ -585,7 +586,7 @@ function planTunnel(p, c) {
   let walk = Math.max(Math.abs(dx0), Math.abs(dy0));
   while (!rises(sh) && walk-- > 0 && d.inb(x + dir[0], y + dir[1])) { x += dir[0]; y += dir[1]; sh = d.shape(x, y); }
   if (!rises(sh)) return nope(FOOT);
-  p.tiles = []; p.seen.fill(0);
+  p.tiles = []; p.seen.clear();
   // Mouths need a clean slope: cut one when the hill is ragged. rise = +1 along the axis, -1 against it.
   const cut = (X, Y, rise, lows) => {
     if (d.get('water', Y * n + X) || d.get('bld', Y * n + X)) return null;
@@ -773,17 +774,20 @@ export function applyDraft(game, draft, { now } = {}) {
   const w = game.world, n = w.size, s = n + 1, j = { cells: [], heights: [], removed: [], added: [], nextId: w.nextId };
   for (const b of draft.removed.values()) { w.buildings.delete(b.id); j.removed.push(b); }
   for (const l in draft.cells) for (const [i, v] of draft.cells[l]) { const old = w[l][i]; if (old !== v) { w[l][i] = v; j.cells.push([l, i, old, v]); } }
-  if (draft.flat) for (let c = 0; c < s * s; c++) { const old = w.height[c], h = draft.flat[c]; if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
+  if (w.own) for (let k = 0, K = j.cells.length; k < K; k++) { const [l, i] = j.cells[k], bit = l === 'net' ? 1 : l === 'under' ? 2 : 0, old = w.own[i]; if (old & bit) { w.disown(i, bit); j.cells.push(['own', i, old, w.own[i]]); } } // whoever changes a carried way takes it over
+  if (draft.ground) for (const c of Float64Array.from(draft.ground.keys()).sort()) { const old = w.height[c], h = draft.ground.get(c); if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
   for (const b of draft.added) { Object.assign(b, now); w.buildings.set(b.id, b); w.nextId = Math.max(w.nextId, b.id + 1); j.added.push(b); }
   j.nextIdAfter = w.nextId;
-  const seen = new Uint8Array(n * n), touched = [], touch = i => { if (!seen[i]) { seen[i] = 1; touched.push(i); } };
+  const seen = new Set(), touch = i => seen.add(i);
   for (const c of j.cells) touch(c[1]);
   for (const [c] of j.heights) { const x = c % s, y = (c / s) | 0, i = y * n + x; if (w.inb(x, y)) touch(i); if (w.inb(x - 1, y)) touch(i - 1); if (w.inb(x, y - 1)) touch(i - n); if (w.inb(x - 1, y - 1)) touch(i - n - 1); }
-  j.touched = touched; j.check = Float64Array.from(touched, i => signature(w, i));
+  const touched = j.touched = [...seen]; j.check = Float64Array.from(touched, i => signature(w, i));
   j.count = touched.length;
-  notify(game, j, j.removed, j.added); game.horizon?.built(j);
+  notify(game, j, j.removed, j.added); widened(game, j.cells);
   return j;
 }
+/** The rectangle of the town and the land it asks for follow what has been laid. */
+function widened(game, cells) { if (game.horizon || game.world.grown) game.world.cover(cells); game.horizon?.built({ cells }); }
 function notify(game, j, removed, added) {
   const n = game.world.size, s = n + 1, ter = new Box(), til = new Box();
   for (const [l, i] of j.cells) (l === 'water' ? ter : til).add(i % n, (i / n) | 0);
@@ -793,6 +797,7 @@ function notify(game, j, removed, added) {
   for (const b of added) game.emit('building', { op: 'add', b });
   if (til.any) game.emit('tiles', til.out(game.world));
 }
+const back = cells => cells.map(([l, i, old, v]) => [l, i, v, old]);
 /** Reverts a journal. Refuses (returns false) when anything it touched has changed since. */
 export function revertJournal(game, j) {
   const w = game.world;
@@ -801,8 +806,8 @@ export function revertJournal(game, j) {
   for (const [c, , h] of j.heights) if (w.height[c] !== h) return false;
   for (const b of j.added) if (w.buildings.get(b.id) !== b) return false;
   if (j.heights.length) { // a quake or a landslide next door may have moved the ground around: putting ours back must not open a cliff
-    const s = w.size + 1, back = new Map(j.heights.map(([c, old]) => [c, old]));
-    const W = { x0: w.x0, y0: w.y0, x1: w.x1 + 1, y1: w.y1 + 1 }; for (const [c, h] of back) for (const q of neighbours(c, s, W)) if (Math.abs(h - (back.get(q) ?? w.height[q])) > 1) return false;
+    const s = w.size + 1, was = new Map(j.heights.map(([c, old]) => [c, old]));
+    const W = { x0: w.x0, y0: w.y0, x1: w.x1 + 1, y1: w.y1 + 1 }; for (const [c, h] of was) for (const q of neighbours(c, s, W)) if (Math.abs(h - (was.get(q) ?? w.height[q])) > 1) return false;
   }
   for (const [l, i, old] of j.cells) w[l][i] = old;
   for (const [c, old] of j.heights) w.height[c] = old;
@@ -814,7 +819,7 @@ export function revertJournal(game, j) {
     for (const b of sorted) w.buildings.set(b.id, b);
   }
   if (w.nextId === j.nextIdAfter) w.nextId = j.nextId;
-  notify(game, j, j.added, j.removed);
+  notify(game, j, j.added, j.removed); widened(game, back(j.cells));
   return true;
 }
 /** For steps that only paint tiles (zones, clearing): takes back the tiles nobody has touched since. Returns how many of them out of how many. */
@@ -823,6 +828,6 @@ export function revertTiles(game, j) {
   j.touched.forEach((i, k) => { if (signature(w, i) !== j.check[k]) changed.add(i); });
   for (const [l, i, , v] of j.cells) if (w[l][i] !== v) changed.add(i);
   const cells = j.cells.filter(c => !changed.has(c[1])); for (const [l, i, old] of cells) w[l][i] = old;
-  some = j.touched.length - changed.size; if (some) notify(game, { cells, heights: [] }, [], []);
+  some = j.touched.length - changed.size; if (some) { notify(game, { cells, heights: [] }, [], []); widened(game, back(cells)); }
   return [some, j.touched.length];
 }

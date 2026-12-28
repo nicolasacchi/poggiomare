@@ -1,7 +1,7 @@
 // Per-tile data textures: tTile (nearest: zone, hazard, hazardT, flags), tSoft (linear: occupancy, street light, dirt, traffic), tOver (overlay colour).
 import { DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, NearestFilter } from 'three';
 import { HAZ, NET } from '../core/constants.js';
-import { overlayColor, isFieldOverlay } from './overlay.js';
+import { overlayColor, isFieldOverlay, fieldPainter } from './overlay.js';
 
 const make = (n, f) => { const t = new DataTexture(new Uint8Array(n * n * 4), n, n, RGBAFormat, UnsignedByteType); t.magFilter = t.minFilter = f; t.needsUpdate = true; return t; };
 /** Sends a rectangle of texels to the card: with a wide frame the rest is the same, or not known yet. The first time, or when it is most of it, everything goes. */
@@ -16,7 +16,7 @@ export class TileMaps {
     U.tTile.value = this.tile; U.tSoft.value = this.soft; U.tOver.value = this.over; U.uSize.value = n;
     this.refresh();
   }
-  refresh(x0 = this.world.x0, y0 = this.world.y0, x1 = this.world.x1 - 1, y1 = this.world.y1 - 1) {
+  refresh(x0 = this.world.x0, y0 = this.world.y0, x1 = this.world.x1 - 1, y1 = this.world.y1 - 1, last = true) {
     const w = this.world, n = w.size, a = this.tile.image.data, b = this.soft.image.data;
     x0 = Math.max(w.x0, x0 - 1); y0 = Math.max(w.y0, y0 - 1); x1 = Math.min(w.x1 - 1, x1 + 1); y1 = Math.min(w.y1 - 1, y1 + 1);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -27,14 +27,19 @@ export class TileMaps {
       b[k + 1] = (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP)) && !(net & NET.TUNNEL) ? 235 : bd ? (bd.powered !== false && !bd.abandoned && w.powered[i] ? 120 : 0) : 0;
       b[k + 2] = w.hazard[i] === HAZ.RUBBLE || w.hazard[i] === HAZ.FIRE ? 255 : w.pollution[i] >> 1; b[k + 3] = w.traffic[i];
     }
-    const all = this.U.uHaz.value; let q = (all ? w.y0 : y0) * n; const end = (all ? w.y1 : y1 + 1) * n; while (q < end && !w.hazard[q]) q++; this.U.uHaz.value = q < end ? 1 : 0; send(this.tile, x0, y0, x1, y1); send(this.soft, x0, y0, x1, y1);
+    if (!last) return; const all = this.U.uHaz.value; let q = (all ? w.y0 : y0) * n; const end = (all ? w.y1 : y1 + 1) * n; while (q < end && !w.hazard[q]) q++; this.U.uHaz.value = q < end ? 1 : 0; send(this.tile, x0, y0, x1, y1); send(this.soft, x0, y0, x1, y1);
+  }
+  /** The whole land again, and the data map that is open, a few rows at a time; the card gets each table when it is complete. */
+  *renewSteps() {
+    const w = this.world, X = w.x1 - 1, Y = w.y1 - 1; for (let y = w.y0; y <= Y; y += 8) { this.refresh(w.x0, y + 1, X, Math.min(Y, y + 6), false); yield; } this.refresh(w.x0, Y, X, Y); send(this.tile, w.x0, w.y0, X, Y); send(this.soft, w.x0, w.y0, X, Y); yield; yield* this.paintSteps();
   }
   setOverlay(id) { this.overlay = id; const f = isFieldOverlay(id) ? LinearFilter : NearestFilter; if (this.over.magFilter !== f) { this.over.dispose(); this.over.magFilter = this.over.minFilter = f; } this.paint(); }
-  paint() {
+  paint() { for (const _ of this.paintSteps()); }
+  *paintSteps() {
     if (this.overlay === 'none') return;
-    const w = this.world, d = this.over.image.data, c = [0, 0, 0, 0];
-    for (let y = w.y0; y < w.y1; y++) for (let i = y * w.size + w.x0, k = i * 4, to = y * w.size + w.x1; i < to; i++, k += 4) { overlayColor(w, this.overlay, i, c); d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = c[3]; }
-    this.over.needsUpdate = true;
+    const w = this.world, id = this.overlay, d = this.over.image.data, c = [0, 0, 0, 0], f = fieldPainter(w, id), x0 = w.x0, y0 = w.y0, x1 = w.x1, y1 = w.y1;
+    for (let y = y0; y < y1; y++) { for (let i = y * w.size + x0, k = i * 4, to = y * w.size + x1; i < to; i++, k += 4) { if (f) { const v = f(i) * 3, t = f.table; d[k] = t[v]; d[k + 1] = t[v + 1]; d[k + 2] = t[v + 2]; d[k + 3] = 225; } else { overlayColor(w, id, i, c); d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = c[3]; } } if (y % 8 === 7) { yield; if (this.overlay !== id) return; } }
+    send(this.over, x0, y0, x1 - 1, y1 - 1);
   }
   dispose() { this.tile.dispose(); this.soft.dispose(); this.over.dispose(); }
 }

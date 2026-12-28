@@ -1,4 +1,5 @@
 // Colours of the contemporary data maps. Coverage goes from bare sand to a clear hue; what weighs on people goes from teal to brick, as in the older maps.
+import { fieldsOf } from './state.js';
 const hex = h => [h >> 16 & 255, h >> 8 & 255, h & 255];
 const ramp = (...cs) => { const s = cs.map(hex); return v => { const t = Math.max(0, Math.min(1, v)) * (s.length - 1), i = Math.min(s.length - 2, t | 0), f = t - i; return [0, 1, 2].map(k => s[i][k] + (s[i + 1][k] - s[i][k]) * f); }; };
 export const MODERN_LEGENDS = {
@@ -10,4 +11,4 @@ export const MODERN_LEGENDS = {
 };
 const games = new WeakMap(); // world -> game: the fields live with the simulation, the painter only knows the world
 export const bindFields = (world, game) => { games.set(world, game); };
-export const modernField = (world, id) => games.get(world)?.sim?.modern?.fields?.[id] || null;
+export const modernField = (world, id) => fieldsOf(games.get(world))?.[id] || null;

@@ -12,6 +12,10 @@ export const LEGENDS = { ...MODERN_LEGENDS,
 export const isFieldOverlay = id => id in LEGENDS && id !== 'traffic';
 // UI helper: css colour stops for a legend bar
 export function legendStops(id, n = 6) { const l = LEGENDS[id]; return l ? Array.from({ length: n }, (_, i) => `rgb(${l.ramp(i / (n - 1)).map(Math.round).join(',')})`) : null; }
+/** For the data maps that are one field through one scale: tile -> value 0..255, with the colours of all values in `table`. Null for the others. */
+export function fieldPainter(w, id) {
+  const l = LEGENDS[id]; if (!l || id === 'traffic') return null; const a = l.modern ? modernField(w, id) : w[l.field], f = a ? i => a[i] ?? 0 : () => 0; f.table = l.table ??= Uint8Array.from({ length: 768 }, (_, k) => l.ramp((k / 3 | 0) / 255)[k % 3]); return f;
+}
 export function overlayColor(w, id, i, out) {
   let c, a = 225;
   if (id === 'zones') { const z = w.zone[i]; if (z) c = hex(ZONE_COLORS[z] || 0x999999); else if (w.bld[i]) c = [196, 176, 150]; else { c = [214, 206, 186]; a = 90; } }

@@ -3,10 +3,10 @@ import { h2 } from './state.js';
 import { PADS } from './parts.js';
 const ease = v => v * v * (3 - 2 * v);
 export class Air {
-  constructor(world, movers, items) { this.w = world; this.m = movers; this.items = items; this.pads = []; this.drops = []; this.fly = []; this.t = 0; this.turn = 0; this.out = { x: 0, y: 0, z: 0 }; }
+  constructor(world, movers, items) {  this.w = world; this.m = movers; this.items = items; this.pads = []; this.drops = []; this.fly = []; this.t = 0; this.turn = 0; this.out = { x: 0, y: 0, z: 0 }; }
   /** Pads and doorsteps, looked up again now and then. */
   scan() {
-    this.pads.length = 0; this.drops.length = 0; for (const it of this.items.values()) { const b = it.b; if (b.abandoned || it.cut < 900) continue; const P = PADS[b.type]; if (P && b.powered !== false) { const c = Math.cos(it.rot), s = Math.sin(it.rot), x = P[0] * it.sc[0], z = P[2] * it.sc[2]; this.pads.push({ x: it.cx + x * c + z * s, y: it.y + P[1] * it.sc[1], z: it.cz - x * s + z * c, taxi: b.type === 'm_droneport' }); } else if ((b.type === 'm_locker' || b.type === 's_hospital' || /^[RC][LH]_/.test(b.type) && h2(b.x, b.y, 300) < .07) && this.drops.length < 160) this.drops.push({ x: it.cx, y: it.y + it.h, z: it.cz }); }
+    this.pads.length = 0; this.drops.length = 0; for (const it of this.items.values()) { const b = it.b; if (b.abandoned || it.cut < 900) continue; const P = PADS[b.type]; if (P && b.powered !== false) { const c = Math.cos(it.rot), s = Math.sin(it.rot), x = P[0] * it.sc[0], z = P[2] * it.sc[2]; this.pads.push({ x: it.cx + x * c + z * s, y: it.y + P[1] * it.sc[1], z: it.cz - x * s + z * c, taxi: b.type === 'm_droneport' }); } else if ((b.type === 'm_locker' || b.type === 's_hospital' || /^[RC][LH]_/.test(b.type) && h2(b.x - this.w.ox, b.y - this.w.oy, 300) < .07) && this.drops.length < 160) this.drops.push({ x: it.cx, y: it.y + it.h, z: it.cz }); }
     this.ports = this.pads.filter(p => p.taxi);
   }
   start(f) { const A = this.pads[this.turn % this.pads.length], taxi = f.taxi, L = taxi ? this.ports : this.drops; f.a = taxi ? this.ports[this.turn % this.ports.length] : A; let b = null, best = 1e9; for (let k = 0; k < 5; k++) { const q = L[h2(this.turn, k, taxi ? 11 : 7) * L.length | 0], d = q === f.a ? 1e9 : Math.hypot(q.x - f.a.x, q.z - f.a.z); if (d < best) { best = d; b = q; } } this.turn++; f.b = best < 1e8 ? b : null; if (!f.b) return; f.h = Math.max(f.a.y, f.b.y) + (taxi ? 2.6 : 1.3) + h2(this.turn, 1, 3) * .8; f.len = Math.max(.5, best); f.v = taxi ? 2.1 : 1.35; f.t = -h2(this.turn, 2, 5) * 6; f.back = false; }

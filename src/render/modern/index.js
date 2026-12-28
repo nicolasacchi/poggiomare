@@ -1,5 +1,6 @@
 // The contemporary town as one thing for the View: new Modern(view) when a town opens, update() every frame, dispose() at the end.
 import { NET } from '../../core/constants.js';
+import { Grid } from '../chunks.js';
 import { TIERS_MODERN } from './tiers.js';
 import { Details, PATCH } from './details.js';
 import { Roofs } from './roofs.js';
@@ -18,28 +19,30 @@ export class Modern {
   /** v: the View, with world, game, U, scene, net, buildings, movers already made. */
   constructor(v) {
     this.v = v; this.w = v.world; this.S = readState(v.game, createState()); this.details = new Details(v.U, v.scene, v.world.size); this.roofs = new Roofs(); this.air = new Air(v.world, v.movers, v.buildings.items); bindFields(v.world, v.game);
-    const n = this.details.chunks.length; this.keys = new Float64Array(n).fill(NaN); this.next = 0; this.stamp = 0; this.wait = 0; this.tier = ''; this.tierOf = TIERS_MODERN.high; this.todo = n; this.ground = (x, z) => v.net.surfaceY(x, z); this.E = { w: v.world, S: this.S, q: 1, ground: this.ground, put: this.details.put, bus: false }; this.spot = { bus: false, works: false, farm: false }; this.car = { kind: 'car', tint: 0, L: .3, v: 1 }; this.setTier(v.tier || 'high'); this.look(); this.back = () => this.details.fresh(); v.canvas?.addEventListener('webglcontextrestored', this.back);
+    this.grid = new Grid(v.world, PATCH); this.known = this.grid.known(); this.keys = new Float64Array(this.grid.nc ** 2).fill(NaN); this.next = 0; this.stamp = 0; this.wait = 0; this.tier = ''; this.tierOf = TIERS_MODERN.high; this.todo = this.known.length; this.ground = (x, z) => v.net.surfaceY(x, z); this.E = { w: v.world, S: this.S, q: 1, ground: this.ground, put: this.details.put, bus: false }; this.spot = { bus: false, works: false, farm: false }; this.car = { kind: 'car', tint: 0, L: .3, v: 1 }; this.setTier(v.tier || 'high'); this.look(); this.back = () => this.details.fresh(); v.canvas?.addEventListener('webglcontextrestored', this.back);
   }
-  setTier(t) { if (t === this.tier) return; this.tier = t; const T = this.tierOf = TIERS_MODERN[t] || TIERS_MODERN.high; this.E.q = T.density; this.details.own.uReach.value = T.reach; this.details.near = T.near; this.keys.fill(NaN); this.todo = this.keys.length; }
+  setTier(t) { if (t === this.tier) return; this.tier = t; const T = this.tierOf = TIERS_MODERN[t] || TIERS_MODERN.high; this.E.q = T.density; this.details.own.uReach.value = T.reach; this.details.near = T.near; this.keys.fill(NaN); this.all(); }
+  /** Every known square has to be looked at, the nearest to the eye first. */
+  all() { const s = this.details.nc, e = this.v.rig, X = (e?.tx ?? 0) / PATCH - .5, Y = (e?.tz ?? 0) / PATCH - .5, d = c => (c % s - X) ** 2 + ((c / s | 0) - Y) ** 2; this.known = this.grid.known().map(c => [d(c), c]).sort((a, b) => a[0] - b[0]).map(q => q[1]); this.next = 0; this.todo = this.known.length; }
   /** Reads the state of the town; a change that shows makes the squares be drawn again, a few per frame. */
   look() { readState(this.v.game, this.S); let bus = false; for (const b of this.w.buildings.values()) if (b.type === 't_bus' || b.type === 'm_ebus') { bus = true; break; } this.E.bus = bus; this.stamp = stateKey(this.S) * 2 + (bus ? 1 : 0); }
   /** Everything the drawing of a square depends on. */
   key(c) {
     const v = this.v, w = this.w, n = w.size, d = this.details, x0 = c % d.nc * PATCH, y0 = (c / d.nc | 0) * PATCH, items = this.v.buildings.items; let any = false; H[0] = 7 + this.stamp;
-    for (let y = Math.max(0, y0 - 1); y < Math.min(n, y0 + PATCH + 1); y++) for (let x = Math.max(0, x0 - 1); x < Math.min(n, x0 + PATCH + 1); x++) { const i = y * n + x, q = w.bld[i], e = w.net[i]; if (q || e) any = true; mix(q + 1); mix(e << 3 | (w.hazard[i] ? 4 : 0) | w.water[i]); if (e & NET.ROAD) mix(w.density[i] >> 5 | (this.S.fields?.charge ? this.S.fields.charge[i] >> 6 << 4 : 0)); if (q) { const it = items.get(q); if (it && it.b.x === x && it.b.y === y) mix(it.m ? (it.cut >= 900 ? 1 : 0) | it.level << 1 | (it.b.powered === false ? 32 : 0) | (it.b.abandoned ? 64 : 0) | (v.buildings.variantOf(it.b) & 7) << 7 | Math.round(it.rot * 4) << 11 | Math.round(it.y * 50) << 15 : 0); } }
+    for (let y = Math.max(w.y0, y0 - 1); y < Math.min(w.y1, y0 + PATCH + 1); y++) for (let x = Math.max(w.x0, x0 - 1); x < Math.min(w.x1, x0 + PATCH + 1); x++) { const i = y * n + x, q = w.bld[i], e = w.net[i]; if (q || e) any = true; mix(q + 1); mix(e << 3 | (w.hazard[i] ? 4 : 0) | w.water[i]); if (e & NET.ROAD) mix(w.density[i] >> 5 | (this.S.fields?.charge ? this.S.fields.charge[i] >> 6 << 4 : 0)); if (q) { const it = items.get(q); if (it && it.b.x === x && it.b.y === y) mix(it.m ? (it.cut >= 900 ? 1 : 0) | it.level << 1 | (it.b.powered === false ? 32 : 0) | (it.b.abandoned ? 64 : 0) | (v.buildings.variantOf(it.b) & 7) << 7 | Math.round(it.rot * 4) << 11 | Math.round(it.y * 50) << 15 : 0); } }
     return any ? H[0] : 0;
   }
   build(c) {
-    const { details: d, w, E, v } = this, n = w.size, x0 = c % d.nc * PATCH, y0 = (c / d.nc | 0) * PATCH, x1 = Math.min(n, x0 + PATCH), y1 = Math.min(n, y0 + PATCH); d.begin();
+    const { details: d, w, E, v } = this, n = w.size, { x0, y0, x1, y1 } = this.grid.rect(c); d.begin();
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * n + x, q = w.bld[i]; if (q) { const it = v.buildings.items.get(q); if (!it || it.b.x !== x || it.b.y !== y || it.cut < 900 || it.b.abandoned) continue; const t = it.b.type; if (MODERN_MODELS[t]) dressModern(E, it); else if (GROWN.test(t)) dressHouse(E, it, this.roofs.get(it.key, t, it.b.level, v.buildings.variantOf(it.b), it.era)); } else if (w.net[i] & NET.ROAD) dressStreet(E, x, y); else if (w.water[i]) dressWater(E, x, y); }
     d.end(c);
   }
   /** Looks at one square, draws it again if it changed. */
-  check(c) { const k = this.key(c); if (k === this.keys[c]) return false; const empty = Number.isNaN(this.keys[c]) && k === 0; this.keys[c] = k; if (empty && !this.details.chunks[c].n) return true; this.build(c); return true; }
+  check(c) { const k = this.key(c); if (k === this.keys[c]) return false; const empty = Number.isNaN(this.keys[c]) && k === 0; this.keys[c] = k; if (empty && !this.details.chunks[c]?.n) return true; this.build(c); return true; }
   /** For the loading screen: draws every square, one per step. */
-  *steps() { const n = this.keys.length; for (let c = 0; c < n; c++) { this.check(c); if (c % 4 === 3) yield c / n; } this.todo = 0; }
+  *steps() { const n = this.known.length; for (let c = 0; c < n; c++) { this.check(this.known[c]); if (c % 4 === 3) yield c / n; } this.todo = 0; }
   /** Works for at most `ms`; squares are visited in turn, so nothing has to tell this class what changed. */
-  pump(ms = 1.2) { const t = performance.now(), n = this.keys.length; let k = 0; do { if (this.check(this.next)) this.v.shadowDirty = this.v.shadowDirty || this.details.shadows > 0; this.next = (this.next + 1) % n; if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 40 : 4) && performance.now() - t < ms); }
+  pump(ms = 1.2) { const t = performance.now(), n = this.known.length; let k = 0; do { if (this.check(this.known[this.next])) this.v.shadowDirty = this.v.shadowDirty || this.details.shadows > 0; this.next = (this.next + 1) % n; if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 40 : 4) && performance.now() - t < ms); }
   /** st: the state handed to Traffic (speed, year, night, rain, hide). */
   update(dt, rig, st) {
     if (st.year !== this.S.year || (this.wait -= dt) <= 0) { this.wait = 1.5; this.look(); } if (this.v.tier !== this.tier) this.setTier(this.v.tier); if (this.todo || this.v.hot > 0 || (this.turn = !this.turn)) this.pump(); /* every other frame when nobody is building */

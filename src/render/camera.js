@@ -4,7 +4,7 @@ const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 export class Rig {
   constructor(size, heightAt) { this.cam = new PerspectiveCamera(30, 1, .5, 900); this.heightAt = heightAt; this.w = this.h = 1; this.vx = this.vz = 0; this.lastPan = 0; this.now = 0; this.calm = false; this.reset(size); }
   /** The known land has grown: the camera stays where it is, it may only go farther. */
-  setBounds({ x0, y0, x1, y1 }) { this.b = { x0, y0, x1, y1 }; this.size = Math.max(x1 - x0, y1 - y0); }
+  setBounds({ x0, y0, x1, y1 }) { this.b = { x0, y0, x1, y1 }; this.size = Math.min(WIDEST, Math.max(x1 - x0, y1 - y0)); }
   reset(size) { const b = typeof size === 'number' ? { x0: 0, y0: 0, x1: size, y1: size } : size; this.setBounds(b); size = this.size; const mx = (b.x0 + b.x1) / 2, mz = (b.y0 + b.y1) / 2; this.minD = 7; this.goal = { x: mx, z: mz, d: size * .62, yaw: Math.PI / 4, pitch: .86 }; this.cur = { ...this.goal }; this.ty = this.heightAt(mx, mz); this.shake = 0; this.vx = this.vz = 0; this.was = { ...this.goal }; this.speed = { x: 0, z: 0, d: 0, yaw: 0, pitch: 0 }; this.apply(); }
   /** Is the camera gliding, turning or shaking? */
   get busy() { const g = this.goal, c = this.cur; return !!(this.vx || this.vz || this.shake) || g.x !== c.x || g.z !== c.z || g.d !== c.d || g.yaw !== c.yaw || g.pitch !== c.pitch; }
@@ -52,4 +52,6 @@ export class Rig {
     this._stand(k, c, x, y, z);
   }
 }
+/** The farthest look takes in a land of this side; of a wider one it shows a part, or houses would be dust and every picture would have to draw all there is. */
+export const WIDEST = 192;
 const _t = new Vector3(), _o = [0, 0], SIDE = 2, AXES = ['x', 'z', 'd', 'yaw', 'pitch'], PACE = { x: 15, z: 15, d: 10, yaw: 10, pitch: 10 };

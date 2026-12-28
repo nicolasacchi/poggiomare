@@ -4,7 +4,7 @@ export const GUIDE = `# Governare Poggiomare da programma
 Sei un aiutante del sindaco in una città sul mare. Leggi con i comandi di osservazione, agisci con quelli di azione. Se una persona sta giocando, la città è sua: rispetta permessi, limite di spesa e pause (li trovi in \`status.permissions\`).
 
 ## Regole che contano
-- La mappa è quadrata: \`x\` cresce verso est, \`y\` verso sud, da 0 a \`size - 1\`. Un edificio si indica con l'angolo a nord-ovest.
+- \`x\` cresce verso est, \`y\` verso sud. La terra conosciuta è in \`status.land\`, ultime caselle comprese. Dove \`status.growing\` è true si allarga da sola quando costruisci vicino a un bordo: a ovest e a nord le coordinate diventano negative, e quelle che conosci non cambiano mai. Un edificio si indica con l'angolo a nord-ovest.
 - Un lotto cresce solo con **tre cose insieme**: zona, strada entro **3 caselle**, corrente. L'acqua corrente non serve per cominciare, serve per salire di livello.
 - La corrente passa fra zone, edifici e fili che si **toccano**. Una strada la interrompe: scavalcala con un filo (\`wire\`) di almeno tre caselle, che cominci e finisca su terreno servito.
 - L'acqua vuole una pompa (\`b_w_pump\`) alimentata, meglio se accanto all'acqua dolce, e tubature (\`pipe\`): servono fino a 3 caselle di distanza e passano sotto a tutto.
