@@ -6,7 +6,7 @@ import { defOf, isPlant, capacityOf } from '../sim/shared.js';
 import { powerNeed } from '../sim/power.js';
 import { waterNeed } from '../sim/water.js';
 import { BUILDINGS, ORDINANCES } from '../catalog.js';
-import { SimRng, hashSeed, blur, clamp, clamp01, curve, dec, elide, florins, fmt } from '../sim/util.js';
+import { SimRng, hashSeed, blur, wipe, clamp, clamp01, curve, dec, elide, florins, fmt } from '../sim/util.js';
 import { TRAITS, MODERN_IDS, MODERN_ORDINANCES } from './definitions.js';
 import { dayBalance, hourRows, dayOfRows, typicalOutput, windOut, SEASON, MW_PER_MWH } from './energy.js';
 import { mobilityMonth, evAppeal, share } from './mobility.js';
@@ -133,25 +133,24 @@ export class Modern {
   drain(gen) { while (!gen.next().done); }
 
   *paint() {
-    const { world, state } = this.game, { fields: F, n, f, tmp } = this, N = n * n;
-    for (const k of ['charge', 'fibre', 'mobile']) F[k].fill(0); f.fill(0); yield; let k = 0;
+    const { world, state } = this.game, { fields: F, n, f, tmp } = this, A = this.game.sim?.area || { x0: world.x0, y0: world.y0, x1: world.x1, y1: world.y1 };
+    for (const k of ['charge', 'fibre', 'mobile']) wipe(F[k], n, A); wipe(f, n, A); yield; let k = 0;
     for (const b of world.buildings.values()) {
       const d = defOf(b.type); if (!d || b.abandoned) continue;
-      if (d.modern && (b.powered || d.power >= 0)) { if (b.type === 'm_exchange') spot(F.fibre, n, b, d.reach); else if (b.type === 'm_mast') spot(F.mobile, n, b, d.reach); else if (b.type === 'm_charge') spot(F.charge, n, b, d.reach); yield; }
+      if (d.modern && (b.powered || d.power >= 0)) { if (b.type === 'm_exchange') spot(F.fibre, n, b, d.reach, A); else if (b.type === 'm_mast') spot(F.mobile, n, b, d.reach, A); else if (b.type === 'm_charge') spot(F.charge, n, b, d.reach, A); yield; }
       else if (d.grow === 'RL' && state.year >= 2008) { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (F.charge[y * n + x] < 130) F.charge[y * n + x] = 130; }  // a socket in the yard
       if (d.cat === 'leisure' || d.cat === 'honour') for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) f[y * n + x] = 190;
       if ((++k & 255) === 0) yield;
     }
-    for (let i = 0; i < N; i++) { if (world.water[i]) f[i] = 230; else if (world.trees[i]) f[i] = Math.max(f[i], 120 + 40 * Math.min(3, world.trees[i])); if ((i & 4095) === 4095) yield; }
-    yield* blur(f, tmp, n, 2);
+    for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { if (world.water[i]) f[i] = 230; else if (world.trees[i]) f[i] = Math.max(f[i], 120 + 40 * Math.min(3, world.trees[i])); } if ((y & 15) === 15) yield; }
+    yield* blur(f, tmp, n, 2, A);
     const tight = tightness(this), paved = state.ordinances.viali_ombra ? 18 : 34;
-    for (let i = 0; i < N; i++) {
+    for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) {
       if (world.water[i] === WATER.SEA) { F.heat[i] = 0; F.rent[i] = 0; } else {
         F.heat[i] = clamp(58 + world.density[i] * .62 + (world.net[i] & (NET.ROAD | NET.HIGHWAY) ? paved : 0) + world.traffic[i] * .1 - f[i] * .42, 0, 255);
         F.rent[i] = world.bld[i] || world.zone[i] ? clamp(rentFor(world.value[i], tight) * 100, 0, 255) : 0;
       }
-      if ((i & 4095) === 4095) yield;
-    }
+    } if ((y & 15) === 15) yield; }
   }
 
   *survey() {
@@ -178,7 +177,7 @@ export class Modern {
       if (b.type === 't_bus' && on) S.buses++; if (d.modern && on) this.count(S, b, d, F);
       if ((++k & 127) === 0) yield;
     }
-    yield; let trees = 0; for (let i = 0; i < n * n; i++) { trees += Math.min(3, world.trees[i]); if ((i & 8191) === 8191) yield; }
+    yield; let trees = 0; const A = sim.area; for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { trees += Math.min(3, world.trees[i]); } if ((y & 15) === 15) yield; }
     const pop = Math.max(1, homes), st = this.st; S.trees = trees; S.dock = sim.portPower || 0; S.heat = homes ? heat / pop : 90; S.value = homes ? value / pop : 90; S.shade = homes ? shade / pop : 0; S.yards = homes ? yards / pop : 0;
     S.control = clamp01(S.controls * TRAITS.m_control.people / Math.max(TRAITS.m_control.people, homes)); S.sharedCover = served.m_mobility / pop; S.lockerCover = served.m_locker / pop;
     // a plaza serves so many cars and no more; a yard serves its own
@@ -269,8 +268,8 @@ export const HEAVY = { power: 'la corrente delle centrali a fiamma', cars: 'il t
 const CURE = { power: { building: 'pp_offshore' }, cars: { ordinance: 'bonus_spina' }, heating: { ordinance: 'addio_caldaie' }, works: { ordinance: 'conto_carbonio' }, waste: { building: 'g_recycle' } };
 export const heaviest = parts => Object.keys(HEAVY).reduce((a, k) => ((parts[k] || 0) > (parts[a] || 0) ? k : a), 'power');
 const wearOf = (sim, b, d) => { const a = sim.ageYears(b) / d.life; return a > .75 ? 1 - .35 * clamp01((a - .75) / .25) : 1; };
-function spot(f, n, b, r) {
+function spot(f, n, b, r, A) {
   const cx = b.x + (b.w - 1) / 2, cy = b.y + (b.h - 1) / 2;
-  for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(n - 1, cy + r); y++) for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(n - 1, cx + r); x++) { const d = Math.hypot(x - cx, y - cy); if (d > r) continue; const v = Math.round(255 * Math.min(1, .3 + 1.3 * (1 - d / (r + 1)))), i = y * n + x; if (f[i] < v) f[i] = v; }
+  for (let y = Math.max(A.y0, Math.ceil(cy - r)); y <= Math.min(A.y1 - 1, cy + r); y++) for (let x = Math.max(A.x0, Math.ceil(cx - r)); x <= Math.min(A.x1 - 1, cx + r); x++) { const d = Math.hypot(x - cx, y - cy); if (d > r) continue; const v = Math.round(255 * Math.min(1, .3 + 1.3 * (1 - d / (r + 1)))), i = y * n + x; if (f[i] < v) f[i] = v; }
 }
 export { MODERN_IDS, MODERN_ORDINANCES, TRAITS, startOutage, carbonTarget };

@@ -39,14 +39,15 @@ export class Growth {
   }
 
   *tick(day) {
-    const { sim } = this, { world } = sim, n = sim.n, N = n * n, phase = day % PASSES;
+    const { sim } = this, { world } = sim, n = sim.n, A = sim.area, W = A.x1 - A.x0, N = W * (A.y1 - A.y0), phase = day % PASSES;
     let work = 0;
     // a scattered but complete walk: every tile is visited once per cycle
-    for (let i = phase; i < N; i += PASSES) {
+    for (let k = phase, x = A.x0 + phase, row = A.y0 * n; k < N; k += PASSES, x += PASSES) {
+      while (x >= A.x1) { x -= W; row += n; } const i = row + x;
       const id = world.bld[i];
       if (id) { const b = world.buildings.get(id); if (b && b.y * n + b.x === i) { const d = defOf(b.type); if (d.g) { this.lot(b, d, i); work += 3; } else if (d.housing) this.habitat(b, d); } }
       else { const z = world.zone[i]; if (z && z < ZONE.PORT) { if (world.hazard[i] === HAZ.RUBBLE) this.clear(i, z); else this.sprout(i, z); work++; } }
-      if (work > 60) { work = 0; yield; } else if ((i & 4095) < PASSES) yield;
+      if (work > 60) { work = 0; yield; } else if ((k & 4095) < PASSES) yield;
     }
   }
   buildable(x, y, w, zone, own) {

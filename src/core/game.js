@@ -12,6 +12,7 @@ import { Disasters } from './disasters.js';
 import { saveGame, loadGame } from './save.js';
 import { diagnose } from './inspect.js';
 import { settle, eraOf } from './eras.js';
+import { Horizon } from './horizon.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 
@@ -69,7 +70,7 @@ export class Game {
     const s = this.state, list = (s.news ??= []);
     s.newsSeq = Math.max(s.newsSeq || 0, 0) + 1;
     const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone };
-    if (Number.isFinite(x) && Number.isFinite(y)) { n.x = Math.max(0, Math.min(this.world.size - 1, x)); n.y = Math.max(0, Math.min(this.world.size - 1, y)); }
+    if (Number.isFinite(x) && Number.isFinite(y)) { const w = this.world; n.x = Math.max(w.x0, Math.min(w.x1 - 1, x)); n.y = Math.max(w.y0, Math.min(w.y1 - 1, y)); }
     list.push(n); // newest last, like the newspaper
     if (list.length > 200) list.splice(0, list.length - 200);
     this.emit('news', n);
@@ -242,6 +243,7 @@ export class Game {
   update(realMs, budgetMs = 6) {
     const s = this.state, t0 = clock();
     if (s.editor) return;
+    this.horizon?.pump(Math.min(2, budgetMs)); if (!s.speed || s.over) this.horizon?.ready && this.horizon.dawn() && this.sim.settle();
     // a slow device or a hidden tab must not accumulate an endless backlog
     if (s.speed && !s.over) this.acc = Math.min(this.acc + Math.max(0, Math.min(1000, Number(realMs) || 0)) * SPEEDS[s.speed], DAY_MS * 4);
     if (!this.pumpUtilities(budgetMs)) return; // before the pause check: what is built while paused lights up at once
@@ -386,8 +388,8 @@ export class Game {
       scale('Inquinamento', w.pollution[i], 40); scale('Criminalità', w.crime[i], 40);
       if (b || w.zone[i]) { scale('Rischio incendi', w.fireRisk[i], 50); scale('Polizia', w.police[i], 50, false); scale('Pompieri', w.fire[i], 50, false); scale('Sanità', w.health[i], 50, false); scale('Istruzione', w.education[i], 50, false); }
     }
-    if (x === 0 || y === 0 || x === w.size - 1 || y === w.size - 1) {
-      const side = [y === 0, x === w.size - 1, y === w.size - 1, x === 0].findIndex((on, k) => on && (!v || !(v & (NET.BRIDGE | NET.TUNNEL)) || k % 2 === spanAt(w, x, y).axis ^ 1)), nb = this.state.neighbors?.[side];
+    if (w.edge(x, y)) {
+      const side = [y === w.y0, x === w.x1 - 1, y === w.y1 - 1, x === w.x0].findIndex((on, k) => on && (!v || !(v & (NET.BRIDGE | NET.TUNNEL)) || k % 2 === spanAt(w, x, y).axis ^ 1)), nb = this.state.neighbors?.[side];
       const lines = [v & (NET.ROAD | NET.HIGHWAY) && 'strada', v & NET.RAIL && 'ferrovia', v & NET.WIRE && 'linea elettrica', u & UNDER.PIPE && 'acquedotto'].filter(Boolean);
       if (nb) row('Confine', lines.length ? `${nb.name}, collegato con ${lines.join(' e ')}` : nb.name, lines.length ? 'good' : 'neutral');
     }
@@ -400,6 +402,10 @@ export class Game {
 
   // ---------------------------------------------------------------- persistence
   save() { return saveGame(this); }
-  static load(obj) { return loadGame(obj, Game); }
+  static load(obj, opts) { return loadGame(obj, Game, opts); }
+  /** Land that follows the town: only in a frame larger than it, never in a challenge (its goals are measured on its map) nor in the editor. */
+  follow() { const w = this.world; this.horizon = !this.state.scenario && !this.state.editor && (w.w < w.size || w.h < w.size) ? new Horizon(this) : null; }
+  /** The same game in a wider frame. Names of tiles do not change; the running objects do. */
+  static widen(game, frame) { return loadGame(saveGame(game), Game, { frame }); }
 }
 export { TOOLS, BUILDINGS, DISASTERS, SCENARIOS, slopesValid };

@@ -24,7 +24,7 @@ export class Draft {
     for (const [id, o] of this.removed) p.removed.set(id, o);
     p.added.push(...this.added);
   }
-  inb(x, y) { return x >= 0 && y >= 0 && x < this.size && y < this.size; }
+  inb(x, y) { return this.world.inb(x, y); }
   /** Corner heights NW NE SE SW plus a classification of the tile surface. */
   shape(x, y) {
     const s = this.size + 1, c = y * s + x;
@@ -84,7 +84,7 @@ export const RESHAPE_ERRORS = {
  * opts: maxChanged (corner count limit), force (destroy what is in the way: used by disasters), keepWater (the shoreline must not move, either way)
  */
 export function reshape(draft, targets, opts = {}) {
-  const n = draft.size, s = n + 1, F = (draft.flat ??= draft.world.height.slice()), old = new Uint8Array(s * s).fill(255), moved = [], queue = [], max = opts.maxChanged || Infinity;
+  const n = draft.size, W = draft.world, s = n + 1, F = (draft.flat ??= draft.world.height.slice()), old = new Uint8Array(s * s).fill(255), moved = [], queue = [], max = opts.maxChanged || Infinity;
   const wide = targets instanceof Uint8Array, pinned = wide ? c => targets[c] !== 255 : c => targets.has(c);
   const fail = error => { for (const c of moved) F[c] = old[c]; return { ok: false, error }; };
   const move = (c, h) => { if (old[c] === 255) { old[c] = F[c]; moved.push(c); } F[c] = h; queue.push(c); };
@@ -100,8 +100,8 @@ export function reshape(draft, targets, opts = {}) {
     return moved.length <= max;
   };
   for (let q = 0; q < queue.length; q++) {
-    const c = queue[q], h = F[c], x = c % s;
-    if ((x > 0 && !relax(c - 1, h)) || (x < n && !relax(c + 1, h)) || (c >= s && !relax(c - s, h)) || (c < s * n && !relax(c + s, h))) return fail(RESHAPE_ERRORS.far);
+    const c = queue[q], h = F[c], x = c % s, y = (c / s) | 0;
+    if ((x > W.x0 && !relax(c - 1, h)) || (x < W.x1 && !relax(c + 1, h)) || (y > W.y0 && !relax(c - s, h)) || (y < W.y1 && !relax(c + s, h))) return fail(RESHAPE_ERRORS.far);
   }
   let steps = 0;
   const seen = new Uint8Array(n * n), tiles = [], touch = i => { if (!seen[i]) { seen[i] = 1; tiles.push(i); } };
@@ -109,10 +109,10 @@ export function reshape(draft, targets, opts = {}) {
     if (F[c] === old[c]) continue;
     steps += Math.abs(old[c] - F[c]);
     const x = c % s, y = (c / s) | 0, i = y * n + x;
-    if (x < n && y < n) touch(i);
-    if (x > 0 && y < n) touch(i - 1);
-    if (x < n && y > 0) touch(i - n);
-    if (x > 0 && y > 0) touch(i - n - 1);
+    if (x < W.x1 && y < W.y1) touch(i);
+    if (x > W.x0 && y < W.y1) touch(i - 1);
+    if (x < W.x1 && y > W.y0) touch(i - n);
+    if (x > W.x0 && y > W.y0) touch(i - n - 1);
   }
   if (!steps) return { ok: true, steps: 0, tiles };
   const d = draft.child(), wet = [], sea = d.sea, edgeMoved = (x, y, dx, dy) => { const c = y * s + x, [a, b] = dx === 1 ? [c + 1, c + s + 1] : dx === -1 ? [c, c + s] : dy === 1 ? [c + s, c + s + 1] : [c, c + 1]; return [a, b].some(k => old[k] !== 255 && old[k] !== F[k]); };
@@ -133,7 +133,7 @@ export function reshape(draft, targets, opts = {}) {
       else if (hi !== lo && crossing(net)) bad = 'crossing';
       if (bad) {
         if (!opts.force) return fail(RESHAPE_ERRORS[bad]);
-        for (const t of net & (NET.BRIDGE | NET.TUNNEL) ? spanOf(j => d.get('net', j), n, x, y).tiles : [i]) d.set('net', t, 0);
+        for (const t of net & (NET.BRIDGE | NET.TUNNEL) ? spanOf(j => d.get('net', j), n, x, y, W).tiles : [i]) d.set('net', t, 0);
         if (!d.get('water', i)) { d.set('hazard', i, HAZ.RUBBLE); d.set('hazardT', i, 0); }
       }
     }
@@ -145,7 +145,7 @@ export function reshape(draft, targets, opts = {}) {
   }
   // Sunken land next to the sea fills with sea water, and so does whatever low ground is connected to it.
   const isSea = i => d.get('water', i) === WATER.SEA;
-  let front = wet.filter(i => neighbours(i, n).some(isSea));
+  let front = wet.filter(i => neighbours(i, n, W).some(isSea));
   while (front.length) {
     const next = [];
     for (const i of front) {
@@ -158,19 +158,20 @@ export function reshape(draft, targets, opts = {}) {
         d.set('net', i, 0);
       }
       d.set('water', i, WATER.SEA); d.set('trees', i, 0); d.set('zone', i, 0); d.set('hazard', i, 0); d.set('hazardT', i, 0);
-      next.push(...neighbours(i, n));
+      next.push(...neighbours(i, n, W));
     }
     front = next;
   }
   d.commit();
   return { ok: true, steps, tiles };
 }
-export function neighbours(i, n) {
-  const x = i % n, r = [];
-  if (i >= n) r.push(i - n);
-  if (x < n - 1) r.push(i + 1);
-  if (i < n * (n - 1)) r.push(i + n);
-  if (x > 0) r.push(i - 1);
+/** N, E, S, W of a tile; W: the known land they must lie in (a World), left out when the map is a whole square. */
+export function neighbours(i, n, W = null) {
+  const x = i % n, y = (i / n) | 0, r = [], a = W ? W.x0 : 0, b = W ? W.y0 : 0, c = W ? W.x1 : n, d = W ? W.y1 : n;
+  if (y > b) r.push(i - n);
+  if (x < c - 1) r.push(i + 1);
+  if (y < d - 1) r.push(i + n);
+  if (x > a) r.push(i - 1);
   return r;
 }
 export function tileCorners(x, y, n) { const s = n + 1, c = y * s + x; return [c, c + 1, c + s + 1, c + s]; }
@@ -179,7 +180,7 @@ export function tileCorners(x, y, n) { const s = n + 1, c = y * s + x; return [c
  * Finds the straight run of BRIDGE or TUNNEL tiles that (x,y) belongs to.
  * get(i) returns the net mask. Result: {axis (0 = x, 1 = y), flag, tiles[], ends[2] (tile index just outside each end, or -1 at the map border)}.
  */
-export function spanOf(get, n, x, y) {
+export function spanOf(get, n, x, y, W = null) {
   const here = get(y * n + x), flag = here & NET.BRIDGE ? NET.BRIDGE : here & NET.TUNNEL ? NET.TUNNEL : 0;
   if (!flag) return null;
   const kinds = NET.ROAD | NET.RAIL | NET.TRAM | NET.HIGHWAY | NET.WIRE, main = here & kinds;
@@ -190,7 +191,7 @@ export function spanOf(get, n, x, y) {
       let p = axis ? y : x, i = y * n + x;
       for (;;) {
         p += dir; i += dir * step;
-        if (p < 0 || p >= n) { ends.push(-1); if (flag === NET.BRIDGE) score += 0.5; break; }
+        if (W ? p < (axis ? W.y0 : W.x0) || p >= (axis ? W.y1 : W.x1) : p < 0 || p >= n) { ends.push(-1); if (flag === NET.BRIDGE) score += 0.5; break; }
         const v = get(i);
         if (!(v & flag) || (flag === NET.BRIDGE && !(v & main))) { ends.push(i); if (flag === NET.BRIDGE ? v & main && !(v & NET.BRIDGE) : 0) score++; break; }
         if (dir < 0) tiles.unshift(i); else tiles.push(i);
@@ -251,9 +252,9 @@ export function enforceSlopes(height, n) {
 }
 export function slopesValid(world) {
   const n = world.size, s = n + 1, h = world.height;
-  for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {
+  for (let y = world.y0; y <= world.y1; y++) for (let x = world.x0; x <= world.x1; x++) {
     const c = y * s + x;
-    if (h[c] > MAX_HEIGHT || (x < n && Math.abs(h[c] - h[c + 1]) > 1) || (y < n && Math.abs(h[c] - h[c + s]) > 1)) return false;
+    if (h[c] > MAX_HEIGHT || (x < world.x1 && Math.abs(h[c] - h[c + 1]) > 1) || (y < world.y1 && Math.abs(h[c] - h[c + s]) > 1)) return false;
   }
   return true;
 }
@@ -289,42 +290,38 @@ export function generateTerrain(world, options = {}, seed = 1) {
     if (k === 6 || flatShare(world) >= 0.56 - 0.2 * o.hills) return { ...r, hills: o.hills };
   }
 }
-function shapeTerrain(world, o, seed) {
-  const n = world.size, s = n + 1, sea = world.seaLevel;
-  const rng = seed instanceof RNG ? seed : new RNG('terreno:' + seed);
-  const fbm = noiseField(rng), H = world.height;
-  const side = o.coast === 'auto' ? rng.int(4) : 'NESW'.indexOf(o.coast);
+/** The two fields a land is drawn from: how far inland a point is and how high it stands above the beach. They have no border: the known land is a window on them (see land.js). */
+export function lieOfTheLand(n, o, rng) {
+  const fbm = noiseField(rng), side = o.coast === 'auto' ? rng.int(4) : 'NESW'.indexOf(o.coast);
   const island = o.coast === 'island', hasSea = island || o.coast !== 'none';
   const ox = rng.range(0, 90), oy = rng.range(0, 90);
   const shore = n * (0.12 + 0.2 * o.water), gulf = n * (0.1 + 0.12 * o.water), centre = rng.range(0.32, 0.68);
   const islet = hasSea && !island && o.water > 0.25 && rng.chance(0.7) ? { t: centre + rng.range(-0.1, 0.1), d: rng.range(0.35, 0.6), r: n * rng.range(0.035, 0.06) } : null;
+  const inlandOf = (x, y) => {
+    if (!hasSea) return n;
+    const wob = (fbm(ox + x * 0.05, oy + y * 0.05, 3) - 0.5) * n * 0.16;
+    if (island) return n * (0.44 - 0.1 * o.water) - Math.hypot(x - n / 2, y - n / 2) + wob;
+    const a = side === 0 ? y : side === 1 ? n - x : side === 2 ? n - y : x, t = (side % 2 ? y : x) / n; // a: distance from the sea border
+    const line = shore * 0.55 + gulf * 1.35 * Math.exp(-(((t - centre) / 0.2) ** 2)), d = a - line + wob;
+    return islet ? Math.max(d, islet.r - Math.hypot((t - islet.t) * n, a - line * islet.d) + wob * 0.2) : d;
+  };
+  const reliefOf = (x, y, d, hills) => {
+    const inland = hasSea ? sm(n * 0.08, n * 0.6, d) : 0.6;
+    const wx = (fbm(ox + 40 + x * 0.03, oy + y * 0.03, 2) - 0.5) * 14, wy = (fbm(ox + x * 0.03, oy + 40 + y * 0.03, 2) - 0.5) * 14;
+    const big = fbm(ox + 7 + (x + wx) * 0.034, oy + 3 + (y + wy) * 0.034, 3), ridge = 1 - Math.abs(2 * fbm(ox + 70 + (x + wx) * 0.026, oy + 70 + (y + wy) * 0.026, 3) - 1);
+    const bump = sm(0.5, 0.78, big) * 9 + sm(0.86, 1, ridge) * 5 * inland;
+    return hills * 2 * (bump * (0.35 + 0.65 * inland) + inland * 1.6) * sm(0, n * 0.07, d);
+  };
+  return { fbm, side, island, hasSea, ox, oy, inlandOf, reliefOf };
+}
+function shapeTerrain(world, o, seed) {
+  const n = world.size, s = n + 1, sea = world.seaLevel;
+  const rng = seed instanceof RNG ? seed : new RNG('terreno:' + seed);
+  const { fbm, side, island, hasSea, ox, oy, inlandOf, reliefOf } = lieOfTheLand(n, o, rng), H = world.height;
   const land = new Float32Array(s * s); // signed distance inland, in tiles
+  for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) land[y * s + x] = inlandOf(x, y);
   for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {
-    let d = n;
-    if (hasSea) {
-      const wob = (fbm(ox + x * 0.05, oy + y * 0.05, 3) - 0.5) * n * 0.16;
-      if (island) d = n * (0.44 - 0.1 * o.water) - Math.hypot(x - n / 2, y - n / 2) + wob;
-      else {
-        const a = side === 0 ? y : side === 1 ? n - x : side === 2 ? n - y : x, t = (side % 2 ? y : x) / n; // a: distance from the sea border
-        const bay = Math.exp(-(((t - centre) / 0.2) ** 2));
-        const line = shore * 0.55 + gulf * 1.35 * bay;
-        d = a - line + wob;
-        if (islet) d = Math.max(d, islet.r - Math.hypot((t - islet.t) * n, a - line * islet.d) + wob * 0.2);
-      }
-    }
-    land[y * s + x] = d;
-  }
-  for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) {
-    const c = y * s + x, d = land[c];
-    let h;
-    if (d < 0) h = sea + Math.max(-sea, Math.floor(d * 0.34));
-    else {
-      const inland = hasSea ? sm(n * 0.08, n * 0.6, d) : 0.6;
-      const wx = (fbm(ox + 40 + x * 0.03, oy + y * 0.03, 2) - 0.5) * 14, wy = (fbm(ox + x * 0.03, oy + 40 + y * 0.03, 2) - 0.5) * 14;
-      const big = fbm(ox + 7 + (x + wx) * 0.034, oy + 3 + (y + wy) * 0.034, 3), ridge = 1 - Math.abs(2 * fbm(ox + 70 + (x + wx) * 0.026, oy + 70 + (y + wy) * 0.026, 3) - 1);
-      const bump = sm(0.5, 0.78, big) * 9 + sm(0.86, 1, ridge) * 5 * inland;
-      h = sea + 1 + Math.round(o.hills * 2 * (bump * (0.35 + 0.65 * inland) + inland * 1.6) * sm(0, n * 0.07, d));
-    }
+    const c = y * s + x, d = land[c], h = d < 0 ? sea + Math.max(-sea, Math.floor(d * 0.34)) : sea + 1 + Math.round(reliefOf(x, y, d, o.hills));
     H[c] = Math.max(0, Math.min(MAX_HEIGHT, h));
   }
   despeckle(H, n);

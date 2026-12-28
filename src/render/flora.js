@@ -17,11 +17,12 @@ export class Flora {
   constructor(world, U, scene) {
     this.world = world; this.scene = scene; this.mat = cityMaterial(U, 'INST'); this.nc = Math.ceil(world.size / C); this.density = 1; this.lodAt = [30, 90]; this.draws = []; this.meshes = []; this.vis = '';
     for (const s of SPECIES) { this.meshes.push([0, 1, 2].map(l => { const b = new Builder(l); (l === 2 && FAR[s] || l === 1 && MID[s] || SP[s])(b); const m = new InstancedMesh(b.geometry(), this.mat, 16); m.setColorAt(0, _w); m.count = 0; m.visible = false; m.frustumCulled = false; m.renderOrder = -1; m.castShadow = true; m.receiveShadow = l < 2; m.name = 'flora_' + s; scene.add(m); this.draws.push(m); return m; })); }
-    this.chunks = Array.from({ length: this.nc * this.nc }, () => null); this.dirty = new Set(this.chunks.keys()); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
+    this.chunks = Array.from({ length: this.nc * this.nc }, () => null); this.dirty = new Set(this.known()); this.copy = new Uint8Array(world.size * world.size).fill(255); this.frustum = new Frustum(); this.repack = true;
   }
+  known(b = this.world) { const L = [], f = v => v / C | 0; for (let y = f(b.y0); y <= f(b.y1 - 1); y++) for (let x = f(b.x0); x <= f(b.x1 - 1); x++) L.push(y * this.nc + x); return L; }
   build(ci) {
     const w = this.world, n = w.size, cx = ci % this.nc, cy = ci / this.nc | 0, L = SPECIES.map(() => ({ m: [], c: [] })); let top = 0, low = 99;
-    for (let y = cy * C; y < Math.min(n, cy * C + C); y++) for (let x = cx * C; x < Math.min(n, cx * C + C); x++) {
+    for (let y = Math.max(w.y0, cy * C); y < Math.min(w.y1, cy * C + C); y++) for (let x = Math.max(w.x0, cx * C); x < Math.min(w.x1, cx * C + C); x++) {
       const i = y * n + x; this.copy[i] = this.sig(i); const e0 = w.minH(x, y) * HS; top = Math.max(top, w.maxH(x, y) * HS); low = Math.min(low, e0); if (w.bld[i] || w.water[i] || w.net[i] & ~NET.WIRE || w.hazard[i] === HAZ.LAVA || w.hazard[i] === HAZ.RUBBLE) continue;
       const t = w.trees[i], alt = (w.minH(x, y) - w.seaLevel), coast = alt <= 1, slope = w.maxH(x, y) - w.minH(x, y); let k = 0; const put = (s, u, v, sc, tint) => { if (alt <= 0) { u = .3 + u * .4; v = .3 + v * .4; } const px = x + u, pz = y + v, py = w.elevation(px, pz), a = h2(x, y, 60 + k) * 6.283, c = Math.cos(a) * sc, q = Math.sin(a) * sc, hh = sc * (.88 + .26 * h2(x, y, 80 + k)); L[s].m.push(c, 0, -q, 0, 0, hh, 0, 0, q, 0, c, 0, px, py - .01, pz, 1); const g = .84 + .28 * h2(x, y, 100 + k); L[s].c.push(Math.min(1, g * (tint ? 1.05 : 1)), Math.min(1, g), Math.min(1, g * .95)); k++; };
       if (t) { const cnt = Math.max(1, Math.round((t + 1 + (h2(x, y, 1) < .4 ? 1 : 0)) * this.density)), zone = h2(x >> 2, y >> 2, 5); for (let j = 0; j < cnt; j++) { const g = Math.ceil(Math.sqrt(cnt)), u = ((j % g) + .25 + .5 * h2(x, y, 10 + j)) / g, v = ((j / g | 0) + .25 + .5 * h2(x, y, 30 + j)) / g, r = h2(x, y, 50 + j); let s; if (coast) s = r < .45 ? 5 : r < .8 ? 1 : 4; else if (alt > 9) s = r < .5 ? 0 : r < .85 ? 1 : 4; else if (zone < .3) s = r < .7 ? 2 : r < .85 ? 0 : 4; else if (zone < .62) s = r < .62 ? 1 : r < .8 ? 0 : 4; else s = r < .62 ? 3 : r < .8 ? 0 : r < .92 ? 1 : 4; if (r > .97 && slope) s = 6; put(s, u, v, (.74 + .42 * h2(x, y, 70 + j)) * (cnt === 1 ? 1.1 : 1), r > .5); } }
@@ -30,8 +31,8 @@ export class Flora {
     this.chunks[ci] = { d: L.map(l => ({ m: new Float32Array(l.m), c: new Float32Array(l.c), n: l.m.length / 16 })), s: new Sphere(new Vector3(cx * C + C / 2, (top + low) / 2, cy * C + C / 2), Math.hypot(C * .72, (top - low) / 2 + 1)) }; this.repack = true;
   }
   sig(i) { const w = this.world, n = w.size, z = w.hazard[i]; return (w.trees[i] & 7) | (w.bld[i] || w.net[i] & ~NET.WIRE || w.water[i] || z === HAZ.LAVA || z === HAZ.RUBBLE ? 8 : 0) | (w.zone[i] ? 16 : 0) | (w.net[i] ? 32 : 0); }
-  update(x0, y0, x1, y1, force) { const n = this.world.size; for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n - 1, x1); x++) { const i = y * n + x; if (force || this.copy[i] !== this.sig(i)) this.dirty.add((y / C | 0) * this.nc + (x / C | 0)); } }
-  setDensity(d) { if (d !== this.density) { this.density = d; for (const k of this.chunks.keys()) this.dirty.add(k); } }
+  update(x0, y0, x1, y1, force) { const w = this.world, n = w.size; for (let y = Math.max(w.y0, y0); y <= Math.min(w.y1 - 1, y1); y++) for (let x = Math.max(w.x0, x0); x <= Math.min(w.x1 - 1, x1); x++) { const i = y * n + x; if (force || this.copy[i] !== this.sig(i)) this.dirty.add((y / C | 0) * this.nc + (x / C | 0)); } }
+  setDensity(d) { if (d !== this.density) { this.density = d; for (const k of this.known()) this.dirty.add(k); } }
   setLod(near, mid) { if (this.lodAt[0] !== near || this.lodAt[1] !== mid) { this.lodAt = [near, mid]; this.repack = true; } }
   setShadow(on) { for (const m of this.draws) m.castShadow = on; }
   frame(cam, max = 6) {

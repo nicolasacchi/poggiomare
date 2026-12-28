@@ -3,7 +3,9 @@ import { PerspectiveCamera, Vector3 } from 'three';
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 export class Rig {
   constructor(size, heightAt) { this.cam = new PerspectiveCamera(30, 1, .5, 900); this.heightAt = heightAt; this.w = this.h = 1; this.vx = this.vz = 0; this.lastPan = 0; this.now = 0; this.calm = false; this.reset(size); }
-  reset(size) { this.size = size; this.minD = 7; this.goal = { x: size / 2, z: size / 2, d: size * .62, yaw: Math.PI / 4, pitch: .86 }; this.cur = { ...this.goal }; this.ty = this.heightAt(size / 2, size / 2); this.shake = 0; this.vx = this.vz = 0; this.was = { ...this.goal }; this.speed = { x: 0, z: 0, d: 0, yaw: 0, pitch: 0 }; this.apply(); }
+  /** The known land has grown: the camera stays where it is, it may only go farther. */
+  setBounds({ x0, y0, x1, y1 }) { this.b = { x0, y0, x1, y1 }; this.size = Math.max(x1 - x0, y1 - y0); }
+  reset(size) { const b = typeof size === 'number' ? { x0: 0, y0: 0, x1: size, y1: size } : size; this.setBounds(b); size = this.size; const mx = (b.x0 + b.x1) / 2, mz = (b.y0 + b.y1) / 2; this.minD = 7; this.goal = { x: mx, z: mz, d: size * .62, yaw: Math.PI / 4, pitch: .86 }; this.cur = { ...this.goal }; this.ty = this.heightAt(mx, mz); this.shake = 0; this.vx = this.vz = 0; this.was = { ...this.goal }; this.speed = { x: 0, z: 0, d: 0, yaw: 0, pitch: 0 }; this.apply(); }
   /** Is the camera gliding, turning or shaking? */
   get busy() { const g = this.goal, c = this.cur; return !!(this.vx || this.vz || this.shake) || g.x !== c.x || g.z !== c.z || g.d !== c.d || g.yaw !== c.yaw || g.pitch !== c.pitch; }
   // the farthest look still has the map as its subject, on a tall screen as on a wide one
@@ -13,10 +15,10 @@ export class Rig {
   /** How far a point may not go: [x, z] past the border, for the place on the outer side of the screen when the camera looks at x, z. The farther one is from the
    * middle of the map, sideways or upwards on the screen, the more that side counts: so a tall screen reaches the left and right corners of a turned map, and still never fills with table. */
   _over(x, z, R) {
-    const n = this.size, c = Math.cos(this.goal.yaw), s = Math.sin(this.goal.yaw), X = x - n / 2, Z = z - n / 2, u = X * c - Z * s, v = X * s + Z * c, a = cl(u * SIDE, -R[0], R[0]), b = cl(v * SIDE, -R[1], R[1]), p = x + a * c + b * s, q = z - a * s + b * c; _o[0] = p < 0 ? p : p > n ? p - n : 0; _o[1] = q < 0 ? q : q > n ? q - n : 0; return _o;
+    const B = this.b, c = Math.cos(this.goal.yaw), s = Math.sin(this.goal.yaw), X = x - (B.x0 + B.x1) / 2, Z = z - (B.y0 + B.y1) / 2, u = X * c - Z * s, v = X * s + Z * c, a = cl(u * SIDE, -R[0], R[0]), b = cl(v * SIDE, -R[1], R[1]), p = x + a * c + b * s, q = z - a * s + b * c; _o[0] = p < B.x0 ? p - B.x0 : p > B.x1 ? p - B.x1 : 0; _o[1] = q < B.y0 ? q - B.y0 : q > B.y1 ? q - B.y1 : 0; return _o;
   }
   /** Brings the goal back over the map; what it was allowed before (ox, oz) it keeps. */
-  _keep(ox = 0, oz = 0) { const g = this.goal, R = this.reach(); for (let k = 0; k < 24; k++) { const o = this._over(g.x, g.z, R), x = Math.sign(o[0]) * Math.max(0, Math.abs(o[0]) - ox), z = Math.sign(o[1]) * Math.max(0, Math.abs(o[1]) - oz); if (Math.abs(x) + Math.abs(z) < 1e-4) break; g.x -= x / (1 + SIDE); g.z -= z / (1 + SIDE); } g.x = cl(g.x, 0, this.size); g.z = cl(g.z, 0, this.size); }
+  _keep(ox = 0, oz = 0) { const g = this.goal, R = this.reach(); for (let k = 0; k < 24; k++) { const o = this._over(g.x, g.z, R), x = Math.sign(o[0]) * Math.max(0, Math.abs(o[0]) - ox), z = Math.sign(o[1]) * Math.max(0, Math.abs(o[1]) - oz); if (Math.abs(x) + Math.abs(z) < 1e-4) break; g.x -= x / (1 + SIDE); g.z -= z / (1 + SIDE); } g.x = cl(g.x, this.b.x0, this.b.x1); g.z = cl(g.z, this.b.y0, this.b.y1); }
   get dist() { return this.cur.d; } get tx() { return this.cur.x; } get tz() { return this.cur.z; }
   resize(w, h) { this.w = w; this.h = h; this.cam.aspect = w / h; this.cam.fov = w < h ? 38 : 30; this.cam.updateProjectionMatrix(); if (this.goal.d > this.maxD) this._hold(); this.apply(); }
   perPx() { return 2 * this.cur.d * Math.tan(this.cam.fov * Math.PI / 360) / this.h; }
@@ -30,7 +32,7 @@ export class Rig {
   rotateBy(r) { this.goal.yaw += r; }
   tiltBy(r) { this.goal.pitch = cl(this.goal.pitch + r, .42, 1.45); }
   rotateStep(s) { const q = Math.PI / 2; this.goal.yaw = (Math.round((this.goal.yaw - Math.PI / 4) / q) + s) * q + Math.PI / 4; this.was.yaw = this.goal.yaw; /* a step is no speed: see ahead() */ }
-  focus(x, z, { animate = true, dist } = {}) { this.goal.x = cl(x, 0, this.size); this.goal.z = cl(z, 0, this.size); if (dist) this.goal.d = cl(dist, this.minD, this.maxD); else if (this.goal.d > this.size * .6) this.goal.d = this.size * .4; this.vx = this.vz = 0; if (!animate) { Object.assign(this.cur, this.goal); Object.assign(this.was, this.goal); for (const k of AXES) this.speed[k] = 0; this.ty = this.heightAt(x, z); this.apply(); } }
+  focus(x, z, { animate = true, dist } = {}) { this.goal.x = cl(x, this.b.x0, this.b.x1); this.goal.z = cl(z, this.b.y0, this.b.y1); if (dist) this.goal.d = cl(dist, this.minD, this.maxD); else if (this.goal.d > this.size * .6) this.goal.d = this.size * .4; this.vx = this.vz = 0; if (!animate) { Object.assign(this.cur, this.goal); Object.assign(this.was, this.goal); for (const k of AXES) this.speed[k] = 0; this.ty = this.heightAt(x, z); this.apply(); } }
   kick(a) { this.shake = Math.max(this.shake, a); }
   update(dt) {
     const ms = dt * 1000; this.now += ms; const g = this.goal, c = this.cur; if (!this.calm && this.now - this.lastPan > 24 && (this.vx || this.vz)) { const k = Math.exp(-dt * 6.5); this._move(this.vx * ms * k, this.vz * ms * k); this.vx *= k; this.vz *= k; if (Math.hypot(this.vx, this.vz) < 1e-5 * c.d) this.vx = this.vz = 0; }

@@ -5,7 +5,7 @@ import { outletOf } from '../region.js';
 import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
-import { clamp, clamp01, curve } from './util.js';
+import { clamp, clamp01, curve, wipe, copy } from './util.js';
 
 const WALK = 0, ROAD = 1, HWY = 2, BUS = 3, TRAM = 4, RAIL = 5, METRO = 6, BIKE = 7, FERRY = 8, MODES = 9;
 export const MODE_NAMES = ['walk', 'car', 'car', 'bus', 'tram', 'rail', 'metro', 'bike', 'ferry'];
@@ -17,9 +17,9 @@ const TRIPS_PER_DAY = 20, WORK_DAYS = 26;
 const CAP_ROAD = 950, CAP_HWY = 4200;
 
 // One number per tile for everything that opens or closes a way; false when any has changed since the last look.
-function sameWays(sign, net, under, water, hazard) {
+function sameWays(sign, net, under, water, hazard, n, A) {
   let same = true;
-  for (let i = 0; i < sign.length; i++) { const h = hazard[i], c = net[i] | (under[i] & UNDER.METRO ? 1024 : 0) | (water[i] ? 2048 : 0) | (h && h !== 6 ? 4096 : 0); if (sign[i] !== c) { sign[i] = c; same = false; } }
+  for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { const h = hazard[i], c = net[i] | (under[i] & UNDER.METRO ? 1024 : 0) | (water[i] ? 2048 : 0) | (h && h !== 6 ? 4096 : 0); if (sign[i] !== c) { sign[i] = c; same = false; } }
   return same;
 }
 export class Traffic {
@@ -50,16 +50,16 @@ export class Traffic {
   // Streets, tracks, tunnels, stops and the nearest door of every lot. Checked daily, rebuilt only when something changed,
   // so that a new street opens its lots the next morning.
   *graph() {
-    const { sim, n, N, mask, board, access, q, sign, stops } = this, { world, state } = sim, { net, under, water } = world;
+    const A = this.sim.area, { sim, n, N, mask, board, access, q, sign, stops } = this, { world, state } = sim, { net, under, water } = world;
     const T = sim.eff.transport, era = (T > 0 ? 1 : 0) + (state.year >= 1970 ? 2 : 0);
     let same = this.era === era, k = 0; this.era = era;
-    if (!sameWays(sign, net, under, water, world.hazard)) same = false;
+    if (!sameWays(sign, net, under, water, world.hazard, n, A)) same = false;
     for (const b of world.buildings.values()) if (defOf(b.type)?.cat === 'transport' && b.powered && !b.abandoned) { if (stops[k] !== b.id) { stops[k] = b.id; same = false; } k++; }
     if (stops.length !== k) { stops.length = k; same = false; }
     if (same) return;
     this.era = -1; yield;                                          // an interrupted rebuild must not pass for a finished one
-    mask.fill(0); board.fill(0); this.link.fill(0); this.axis.fill(0); access.fill(-1);
-    for (let i = 0; i < N; i++) {
+    for (const a of [mask, board, this.link, this.axis]) wipe(a, n, A); wipe(access, n, A, -1);
+    for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) {
       const v = net[i]; let m = 0;
       if (v & DOORS) m |= 1 << WALK;
       if (v & (NET.ROAD | NET.RAMP)) m |= 1 << ROAD;
@@ -73,8 +73,7 @@ export class Traffic {
       if (h && h !== 6) m = 0;                       // fires, floods and rubble close the way
       mask[i] = m;
       if (v & (NET.BRIDGE | NET.TUNNEL)) { const sp = spanAt(world, i % n, (i / n) | 0); if (sp) this.axis[i] = sp.axis ? 2 : 1; }
-      if ((i & 2047) === 2047) yield;
-    }
+    } if ((y & 15) === 15) yield; }
     this.stations = 0;
     for (const b of world.buildings.values()) {
       const d = defOf(b.type);
@@ -103,13 +102,13 @@ export class Traffic {
     yield;
     // nearest door tile for every lot, up to three tiles away
     let from = 0, to = 0;
-    for (let i = 0; i < N; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
+    for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, z = y * n + A.x1; i < z; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
     let tail = to;
     for (let r = 0; r < REACH; r++) {
       for (let k = from; k < to; k++) {
         const i = q[k], x = i % n, y = (i / n) | 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+          const xx = x + dx, yy = y + dy; if (xx < A.x0 || yy < A.y0 || xx >= A.x1 || yy >= A.y1) continue;
           const j = yy * n + xx;
           if (access[j] < 0 && !water[j]) { access[j] = access[i]; q[tail++] = j; }
         }
@@ -117,7 +116,7 @@ export class Traffic {
       }
       from = to; to = tail;
     }
-    for (let i = 0; i < N; i += 4096) { yield; this.lanes(i, Math.min(N, i + 4096)); }
+    for (let y = A.y0; y < A.y1; y++) { if ((y & 31) === 0) yield; this.lanes(y * n + A.x0, y * n + A.x1); }
     this.era = era;
   }
   // The moves open at every tile of every layer in one byte: the searches settle thousands of nodes for each trip and would
@@ -140,8 +139,8 @@ export class Traffic {
   // This month's workforce and job offers.
   *begin() {
     yield* this.graph();
-    const { sim, N } = this, { world, state } = sim, T = sim.eff.transport;
-    this.jobs.fill(0); this.sink.fill(0); yield; this.flow.fill(0); this.foot.fill(0); yield;
+    const { sim, n } = this, A = sim.area, { world, state } = sim, T = sim.eff.transport;
+    wipe(this.jobs, n, A); wipe(this.sink, n, A); yield; wipe(this.flow, n, A); wipe(this.foot, n, A); yield;
     this.origins.length = this.cum.length = 0;
     let workers = 0, jobs = 0, k = 0; const share = sim.workShare;
     for (const b of world.buildings.values()) {
@@ -152,7 +151,7 @@ export class Traffic {
       if (d.cat === 'port' || (b.type === 't_rail' && b.powered)) { const a = this.accessOf(b); if (a >= 0) this.sink[a] = 1; }
       if ((++k & 127) === 0) yield;
     }
-    yield; this.left.set(this.jobs);
+    yield; copy(this.left, this.jobs, n, A);
     for (let s = 0; s < 4; s++) {
       let e = 0;
       if (sim.linkTile.road[s] >= 0) { e += outletOf(state, s, 1500); this.sink[sim.linkTile.road[s]] = 1; }
@@ -261,8 +260,8 @@ export class Traffic {
   *gateways() {
     if (++this.g > 2e6) { this.g = 1; this.key.fill(0); }
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
-    const { N, mask, sink, head } = this; this.top = 0; head.fill(-1);
-    for (let t = 0; t < N; t++) if (sink[t]) for (const m of [WALK, ROAD, HWY, RAIL]) if (mask[t] & (1 << m)) this.push(m * N + t, 0, -1);
+    const { n, N, mask, sink, head } = this, A = this.sim.area; this.top = 0; head.fill(-1);
+    for (let y = A.y0; y < A.y1; y++) for (let t = y * n + A.x0, to = y * n + A.x1; t < to; t++) if (sink[t]) for (const m of [WALK, ROAD, HWY, RAIL]) if (mask[t] & (1 << m)) this.push(m * N + t, 0, -1);
     for (let c = 0; c <= MAXC;) { c = this.spread(c, 3000); yield; }
   }
   // Settles about `count` nodes from cost c on; returns the cost to go on from. Every edge is crossed against its direction.
@@ -356,14 +355,14 @@ export class Traffic {
   // An emptied district keeps its bad name for a while, instead of luring the next builder into the same mistake. It fades
   // with time, and faster when homes now stand within reach or a new way out of town has opened.
   *learn(homes, trips, tripN, ships, shipN) {
-    const { m, mem, cj, sim } = this, outlets = sim.linkCount + (sim.portPower > 0 ? 1 : 0) + (this.stations || 0) * 0.01, opened = outlets > this.outlets; this.outlets = outlets;
-    for (let c = 0; c < m * m; c++) {
-      const cx = c % m, cy = (c / m) | 0; let j = 0, near = 0, all = 0;
+    const { m, mem, cj, sim } = this, A = sim.area, outlets = sim.linkCount + (sim.portPower > 0 ? 1 : 0) + (this.stations || 0) * 0.01, opened = outlets > this.outlets; this.outlets = outlets;
+    for (let cy = A.y0 >> 3; cy << 3 < A.y1; cy++) for (let cx = A.x0 >> 3; cx << 3 < A.x1; cx++) {
+      const c = cy * m + cx; let j = 0, near = 0, all = 0;
       for (let y = Math.max(0, cy - 2); y <= Math.min(m - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(m - 1, cx + 2); x++) { const k = y * m + x; near += homes[k]; all += cj[k]; if (Math.abs(x - cx) < 2 && Math.abs(y - cy) < 2) j += cj[k]; }
       if (j > 60) mem.work[c] += (this.district((cy * 8) * this.n + cx * 8, m, 8, 0) - mem.work[c]) * 0.5; else mem.work[c] += (1 - mem.work[c]) * (0.012 + 0.05 * clamp01((near - all) / (near + all + 60)));
       if (tripN[c]) mem.trip[c] += (trips[c] / tripN[c] - mem.trip[c]) * 0.5; else mem.trip[c] += (0.65 - mem.trip[c]) * (0.02 + 0.12 * clamp01((all - near) / (near + all + 60)));
       if (shipN[c]) mem.ship[c] += (ships[c] / shipN[c] - mem.ship[c]) * 0.5; else mem.ship[c] = opened ? Math.max(0.5, mem.ship[c]) : mem.ship[c] + (0.5 - mem.ship[c]) * 0.01;
-      if ((c & 63) === 63) yield;
+      if ((cx & 63) === 63) yield;
     }
   }
   /** Share of the positions around a tile that were taken; `none` when there are too few to tell. */
@@ -373,10 +372,10 @@ export class Traffic {
     return j > 60 || (j > 0 && !none) ? clamp01(1 - l / j) : none;
   }
   *commit() {
-    const { sim, N, flow, stat } = this, { world, state } = sim, { traffic, net } = world;
+    const { sim, n, flow, stat } = this, A = sim.area, { world, state } = sim, { traffic, net } = world;
     const cond = clamp(0.55 + 0.45 * sim.eff.transport, 0.5, 1.05), scale = this.tripNo ? 1 : 0;
     let sum = 0, cnt = 0;
-    for (let i = 0; i < N; i++) {
+    for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) {
       const v = net[i];
       if (v & (NET.ROAD | NET.HIGHWAY | NET.RAMP)) {
         const cap = (v & NET.HIGHWAY ? CAP_HWY : v & NET.RAMP ? CAP_ROAD * 2 : CAP_ROAD) * cond;
@@ -384,14 +383,13 @@ export class Traffic {
         traffic[i] = Math.round(traffic[i] * 0.45 + now * 0.55); sum += traffic[i]; cnt++;
       } else traffic[i] = 0;
       this.footfall[i] = this.footfall[i] * 0.5 + this.foot[i] * 0.5;
-      if ((i & 2047) === 2047) yield;
-    }
+    } if ((y & 15) === 15) yield; }
     const ok = stat.trips - stat.isolated - stat.jobless, T = state.transport;
     // Positions filled, read on overlapping 24x24 districts: a sampled trip stands for many commuters who spread over
     // neighbouring workplaces, so single tiles would be noise.
-    const n = this.n, S = 8, m = Math.ceil(n / S), cj = this.cj || (this.cj = new Float32Array(m * m)), cl = this.cl || (this.cl = new Float32Array(m * m));
+    const S = 8, m = Math.ceil(n / S), cj = this.cj || (this.cj = new Float32Array(m * m)), cl = this.cl || (this.cl = new Float32Array(m * m));
     cj.fill(0); cl.fill(0); const [homes, trips, tripN, ships, shipN] = [0, 0, 0, 0, 0].map(() => new Float32Array(m * m));
-    for (let i = 0; i < N; i++) { if (this.jobs[i]) { const c = ((i / n / S) | 0) * m + ((i % n) / S | 0); cj[c] += this.jobs[i]; cl[c] += this.left[i]; } if ((i & 4095) === 4095) yield; }
+    for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { if (this.jobs[i]) { const c = ((i / n / S) | 0) * m + ((i % n) / S | 0); cj[c] += this.jobs[i]; cl[c] += this.left[i]; } } if ((y & 15) === 15) yield; }
     yield; let seen = 0;
     for (const b of world.buildings.values()) {
       if ((++seen & 127) === 0) yield;

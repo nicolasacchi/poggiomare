@@ -12,11 +12,11 @@ const CLEAN = new Set(['pp_hydro', 'pp_wind', 'pp_solar', 'pp_tidal', 'pp_geo', 
 export function* seaTask(sim) {
   const { world, state, n } = sim; if (sim.coastShare <= 0) { state.averages.sea = 0; return; }
   let dirt = 0, k = 0;
-  for (let i = 0; i < n * n; i++) {
-    if ((i & 4095) === 4095) yield;
-    if (world.water[i] || !(world.pollution[i] || world.bld[i])) continue; const x = i % n;
-    if ((x && world.water[i - 1] === WATER.SEA) || (x < n - 1 && world.water[i + 1] === WATER.SEA) || (i >= n && world.water[i - n] === WATER.SEA) || (i < n * (n - 1) && world.water[i + n] === WATER.SEA)) { dirt += world.pollution[i]; k++; }
-  }
+  const A = sim.area, sea = (x, y) => world.inb(x, y) && world.water[y * n + x] === WATER.SEA;
+  for (let y = A.y0; y < A.y1; y++) { for (let x = A.x0; x < A.x1; x++) {
+    const i = y * n + x; if (world.water[i] || !(world.pollution[i] || world.bld[i])) continue;
+    if (sea(x - 1, y) || sea(x + 1, y) || sea(x, y - 1) || sea(x, y + 1)) { dirt += world.pollution[i]; k++; }
+  } if ((y & 15) === 15) yield; }
   const sewage = (1 - treatmentLevel(sim)) * clamp01(state.population / 12000) * .5, smoke = k ? clamp01(dirt / k / 110) * .55 : 0;
   state.averages.sea = Math.round(clamp01(.94 - sewage - smoke - Math.min(.4, (state.spill || 0) * .03) + (sim.fx.sea || 0)) * 1000) / 1000;
 }

@@ -1,7 +1,7 @@
 // Electricity: flood through wires, buildings and zoned land; brownouts when a grid is short; plant ageing.
 import { NET } from '../constants.js';
 import { defOf, isPlant, occupancy } from './shared.js';
-import { clamp, clamp01, florins, inTurns } from './util.js';
+import { clamp, clamp01, florins, inTurns, wipe, copy } from './util.js';
 
 const LIFE_WARN = 0.9;
 
@@ -37,7 +37,7 @@ export function powerNeed(sim, b, d, k = powerClimate(sim, now)) {
 }
 
 // Heavy loops live in plain functions: engines compile those while they run, generators only between calls.
-function sameWires(cond, bld, zone, net) { let same = true; for (let i = 0; i < cond.length; i++) { const c = bld[i] || zone[i] || net[i] & NET.WIRE ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
+function sameWires(cond, bld, zone, net, n, A) { let same = true; for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { const c = bld[i] || zone[i] || net[i] & NET.WIRE ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
 function* sumNeeds(sim, comp, cDemand) { const n = sim.n, k = powerClimate(sim); yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d, k); }); }
 function* switchLights(sim) {
   const { world, game, n } = sim, { powered } = world;
@@ -86,8 +86,8 @@ function* powerGrid(sim, seeds) {
   let same = G.ready && from.length === seeds.length / 2;
   for (let s = 0; s < seeds.length; s += 2) if (from[s / 2] !== seeds[s]) { same = false; from[s / 2] = seeds[s]; }
   from.length = seeds.length / 2;
-  if (!sameWires(cond, bld, zone, net) || !same) { G.ready = false; } else return;
-  comp.fill(0); yield;
+  if (!sameWires(cond, bld, zone, net, n, sim.area) || !same) { G.ready = false; } else return;
+  wipe(comp, n, sim.area); yield;
   [G.nc] = yield* floodAll(n, from, G); G.ready = true;
 }
 
@@ -121,7 +121,7 @@ export function* powerTask(sim) {
     sim.dealStatus('power', 'sell', s, ok);
   }
   yield;
-  const on = sim.mark; on.fill(0);
+  const on = sim.mark; wipe(on, n, sim.area);
   let served = 0, unserved = cDemand[0];
   for (let c = 1; c <= nc; c++) {
     const left = cSupply[c], live = left > 0, end = G.start[c + 1];
@@ -132,7 +132,7 @@ export function* powerTask(sim) {
     const [yes, no] = ration(sim, on, q, G.start[c], end, left); served += yes; unserved += no;
     yield;
   }
-  powered.set(on);
+  copy(powered, on, n, sim.area);
   yield;
   yield* switchLights(sim);
   const P = state.power, demand = served + unserved;

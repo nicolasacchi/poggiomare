@@ -42,12 +42,12 @@ export function* projectTask(sim) {
     if ((++k & 511) === 0) yield;
   }
   let road = 0, hwy = 0, rail = 0, tram = 0, bike = 0, wire = 0, pipe = 0, metro = 0;
-  for (let i = 0; i < n * n; i++) {
+  const A = sim.area, own = world.own; for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) {
     const v = world.net[i], u = world.under[i];
+    if (own && own[i]) { if (own[i] & 1) continue; if (v === 0 && own[i] & 2 && !(u & UNDER.METRO)) continue; } // carried on beyond the first border: the region pays
     if (v) { const m = v & NET.BRIDGE ? 3 : v & NET.TUNNEL ? 2 : 1; if (v & NET.ROAD) road += m; if (v & (NET.HIGHWAY | NET.RAMP)) hwy += m; if (v & NET.RAIL) rail += m; if (v & NET.TRAM) tram += m; if (v & NET.BIKE) bike += m; if (v & NET.WIRE) wire++; }
     if (u) { if (u & UNDER.PIPE) pipe++; if (u & UNDER.METRO) metro++; }
-    if ((i & 8191) === 8191) yield;
-  }
+  } if ((y & 15) === 15) yield; }
   value += road * 8 + hwy * 40 + rail * 20 + tram * 16 + metro * 80 + pipe * 2;
   exp.transport += (road * K.road + hwy * K.highway + rail * K.rail + tram * K.tram + bike * K.bike + metro * K.metro) * state.funding.transport / 100;
   exp.energy += wire * K.wire; exp.water += pipe * K.pipe;
@@ -244,8 +244,8 @@ export function potholes(sim) {
   if (f >= 45 || state.sandbox) return;
   const tries = Math.ceil((45 - f) / 6);
   for (let k = 0; k < tries * 25; k++) {
-    const i = rng.int(n * n), v = world.net[i];
-    if (!(v & NET.ROAD) || v & ~NET.ROAD || world.hazard[i] || !rng.chance((0.02 + world.traffic[i] / 1500))) continue;
+    const i = sim.nth(rng.int(sim.lots)), v = world.net[i];
+    if (!(v & NET.ROAD) || v & ~NET.ROAD || world.hazard[i] || world.own?.[i] & 1 || !rng.chance((0.02 + world.traffic[i] / 1500))) continue;
     world.net[i] = 0; const x = i % n, y = (i / n) | 0; game.emit('tiles', { x0: x, y0: y, x1: x, y1: y }); sim.report('roadCollapse', { x, y }, 'bad'); return;
   }
 }

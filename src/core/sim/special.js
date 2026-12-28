@@ -1,3 +1,4 @@
+import { wipe } from './util.js';
 // Port and airport zones: facilities appear in useful clusters once a minimum area and access exist.
 import { ZONE, WATER, NET } from '../constants.js';
 import { defOf } from './shared.js';
@@ -6,8 +7,8 @@ export class SpecialZones {
   constructor(sim) { this.sim = sim; this.seen = new Uint8Array(sim.n * sim.n); this.clusters = []; }
   // Connected areas of the same special zone with their usefulness.
   scan() {
-    const { sim, seen } = this, { world, n } = sim, N = n * n, q = sim.queue; seen.fill(0); this.clusters.length = 0;
-    for (let s = 0; s < N; s++) {
+    const { sim, seen } = this, { world, n } = sim, N = n * n, q = sim.queue; wipe(seen, n, sim.area); this.clusters.length = 0;
+    const A = sim.area; for (let y = A.y0; y < A.y1; y++) for (let s = y * n + A.x0, to = y * n + A.x1; s < to; s++) {
       const z = world.zone[s]; if (seen[s] || (z !== ZONE.PORT && z !== ZONE.AIRPORT)) continue;
       let head = 0, tail = 0; q[tail++] = s; seen[s] = 1;
       const tiles = []; let coast = 0, powered = 0, road = false, x0 = n, y0 = n, x1 = 0, y1 = 0;

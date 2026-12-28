@@ -7,6 +7,8 @@ import { dealQuote, signDeal, rescueTerms, acceptRescue } from './economy.js';
 import { clamp, florins, fmt } from './util.js';
 import { realSide } from '../region.js';
 
+/** One tile in seven of the known land, counted when it has trees. */
+const woods = ({ world }) => { let t = 0; for (let k = 0, N = world.tiles; k < N; k += 7) if (world.trees[world.nth(k)]) t++; return t; };
 const spot = (sim, sector) => { const l = sim.tmpList; l.length = 0; for (const b of sim.world.buildings.values()) if (defOf(b.type)?.sector === sector && !b.abandoned) l.push(b); return l.length ? sim.rng.pick(l) : null; };
 const count = (sim, type) => { let c = 0; for (const b of sim.world.buildings.values()) if (b.type === type) c++; return c; };
 const near = (sim, type, x, y, r) => { for (const b of sim.world.buildings.values()) if (b.type === type && Math.hypot(b.x - x, b.y - y) <= r) return true; return false; };
@@ -86,7 +88,7 @@ const KINDS = {
     yes(sim, o) { promise(sim, o, 's_library', 12); }, no(sim) { sim.goodwill -= 1.5; },
   },
   forest: {
-    weight: 2, make(sim) { const s = sim.state; if (s.population < 800) return null; let t = 0; for (let i = 0; i < sim.world.trees.length; i += 7) if (sim.world.trees[i]) t++; return t * 7 > sim.n * sim.n * 0.08 ? { title: 'Contributo per i boschi', text: `La regione versa ${florins(300 + t * 3)} l'anno per due anni se i boschi attuali restano in piedi.`, data: { trees: t, gain: Math.round(300 + t * 3) } } : null; },
+    weight: 2, make(sim) { const s = sim.state; if (s.population < 800) return null; const t = woods(sim); return t * 7 > sim.world.tiles * 0.08 ? { title: 'Contributo per i boschi', text: `La regione versa ${florins(300 + t * 3)} l'anno per due anni se i boschi attuali restano in piedi.`, data: { trees: t, gain: Math.round(300 + t * 3) } } : null; },
     yes(sim, o) { sim.state.pledges.push({ kind: 'forest', trees: o.data.trees, gain: o.data.gain, due: sim.state.totalDays + 360, left: 2 }); },
   },
 };
@@ -108,7 +110,7 @@ export function offersMonth(sim) {
       if (near(sim, p.type, p.x, p.y, p.r) || count(sim, p.type) > p.had && near(sim, p.type, p.x, p.y, p.r + 3)) { state.pledges.splice(i, 1); sim.goodwill += 7; sim.report('promiseKept', { x: p.x, y: p.y, name: defOf(p.type).name }, 'good'); }
       else if (state.totalDays >= p.due) { state.pledges.splice(i, 1); sim.goodwill -= 10; sim.report('promiseBroken', { x: p.x, y: p.y, name: defOf(p.type).name }, 'bad'); }
     } else if (state.totalDays >= p.due) {
-      let t = 0; for (let k = 0; k < sim.world.trees.length; k += 7) if (sim.world.trees[k]) t++;
+      const t = woods(sim);
       if (t >= p.trees * 0.95) { sim.earn('grants', p.gain); p.due += 360; if (--p.left <= 0) state.pledges.splice(i, 1); } else { state.pledges.splice(i, 1); sim.report('forestLost', {}, 'bad'); }
     }
   }

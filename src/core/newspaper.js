@@ -76,7 +76,7 @@ export class Newspaper {
   }
   event(type, data = {}, tone = 'neutral', silent = false) {
     const set = TEMPLATES[type]; if (!set) return null;
-    const s = this.sim.state, key = type + (ECHO[type] ? '' : data.x ?? '') + (data.sector ?? data.dept ?? data.name ?? '');
+    const s = this.sim.state, key = type + (ECHO[type] ? '' : (data.x === undefined || data.x === null ? '' : data.x - this.sim.world.ox)) + (data.sector ?? data.dept ?? data.name ?? '');
     if (s.totalDays - (this.last[key] ?? -999) < (ECHO[type] || 25)) return null;       // no echo of the same story
     this.last[key] = s.totalDays;
     const [h, b] = this.sim.rng.pick(set), d = this.expand(data);

@@ -30,7 +30,7 @@ export class Grounds {
   constructor(world, U, scene, terrain) {
     this.world = world; this.terrain = terrain; this.nc = Math.ceil(world.size / PATCH); this.mat = cityMaterial(U, 'LAND'); this.group = new Group(); this.group.name = 'grounds'; scene.add(this.group); this.sets = KINDS.map(() => []); this.show = { main: true, summer: false, feast: false }; this.far = 60; this.off = false; this.year = 2000;
     for (let c = 0; c < this.nc * this.nc; c++) KINDS.forEach((k, j) => { const m = new Mesh(blankGeometry(), this.mat); m.name = 'grounds_' + k; m.castShadow = k !== 'feast'; m.receiveShadow = true; m.renderOrder = -1; m.matrixAutoUpdate = m.visible = false; this.group.add(m); this.sets[j].push(m); });
-    this.dirty = new Set(this.sets[0].keys()); this.keys = new Array(this.sets[0].length).fill(NaN);
+    this.dirty = new Set(); this.keys = new Array(this.sets[0].length).fill(NaN); this.mark(world.x0 + 3, world.y0 + 3, world.x1 - 4, world.y1 - 4);
   }
   /** Nothing built, zoned or dangerous here: ground that a town can plant. */
   free(x, y) { const w = this.world; if (!w.inb(x, y)) return false; const i = y * w.size + x; return !w.bld[i] && !w.water[i] && !w.zone[i] && !(w.net[i] & ~NET.WIRE) && !w.hazard[i] && !w.trees[i]; }
@@ -117,7 +117,7 @@ export class Grounds {
     // the pier starts on the shore (local -z) and reaches out over the water
     b.box(0, .05, -.22, .13, .02, .86, P.wood); for (const [u, v] of [[-.06, .18], [.06, .18], [-.06, -.15], [.06, -.15]]) b.box(u, -.12, v, .02, .22, .02, P.woodD); const k = h2(x, y, 122); boat(b, -.22, .0, .02, Math.PI + .06, 1, [P.white, 0x3f7fa8, P.red][k * 3 | 0], k < .5); if (k < .8) boat(b, .23, .0, -.02, Math.PI - .05, .85, [P.teal, P.white, P.yellow][k * 7 % 3 | 0], k > .4); b.pop();
   }
-  mark(x0, y0, x1, y1, force = false) { const m = 3, f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / PATCH))); for (let cy = f(y0 - m); cy <= f(y1 + m); cy++) for (let cx = f(x0 - m); cx <= f(x1 + m); cx++) { const c = cy * this.nc + cx; this.dirty.add(c); if (force) this.keys[c] = NaN; } }
+  mark(x0, y0, x1, y1, force = false) { const m = 3, w = this.world, f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / PATCH))); x0 = Math.max(x0, w.x0 + m); y0 = Math.max(y0, w.y0 + m); x1 = Math.min(x1, w.x1 - 1 - m); y1 = Math.min(y1, w.y1 - 1 - m); for (let cy = f(y0 - m); cy <= f(y1 + m); cy++) for (let cx = f(x0 - m); cx <= f(x1 + m); cx++) { const c = cy * this.nc + cx; this.dirty.add(c); if (force) this.keys[c] = NaN; } }
 /** Works for about `ms` and goes on at the next call; returns true when a patch has been completed. A patch changed again meanwhile is redone. */
   flush(ms = 3) {
     const t = performance.now(); let done = false; do {

@@ -1,7 +1,7 @@
 // Drinking water: pumps, desalination, towers with real storage, pipes with a three-tile reach, seasons.
 import { UNDER, WATER } from '../constants.js';
 import { defOf, occupancy } from './shared.js';
-import { clamp, clamp01, inTurns } from './util.js';
+import { clamp, clamp01, inTurns, wipe, copy } from './util.js';
 import { floodAll } from './power.js';
 
 const REACH = 3;
@@ -29,11 +29,11 @@ export function waterNeed(sim, b, d, k = thirst(sim)) {
   return -d.water * load * k;
 }
 
-function samePipes(cond, under, own) { let same = true; for (let i = 0; i < cond.length; i++) { const c = under[i] & UNDER.PIPE || own[i] ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
-function widen(n, comp, q, k, to, tail) {
+function samePipes(cond, under, own, n, A) { let same = true; for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { const c = under[i] & UNDER.PIPE || own[i] ? 1 : 0; if (cond[i] !== c) { cond[i] = c; same = false; } } return same; }
+function widen(n, comp, q, k, to, tail, A) {
   for (; k < to; k++) {
     const i = q[k], x = i % n, y = (i / n) | 0, c = comp[i];
-    for (let yy = Math.max(0, y - 1); yy <= Math.min(n - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(n - 1, x + 1); xx++) { const j = yy * n + xx; if (!comp[j]) { comp[j] = c; q[tail++] = j; } }
+    for (let yy = Math.max(A.y0, y - 1); yy <= Math.min(A.y1 - 1, y + 1); yy++) for (let xx = Math.max(A.x0, x - 1); xx <= Math.min(A.x1 - 1, x + 1); xx++) { const j = yy * n + xx; if (!comp[j]) { comp[j] = c; q[tail++] = j; } }
   }
   return tail;
 }
@@ -46,7 +46,7 @@ function* openTaps(sim, comp, ratio, out) {
   const { world, game, n } = sim, k = thirst(sim); let unserved = 0;
   yield* inTurns(world.buildings.values(), 400, b => {
     const d = defOf(b.type); if (!d) return;
-    const c = mainOf(b, comp, n), ok = c > 0 && (ratio[c] >= 0.999 || (d.cat === 'service' ? ratio[c] > 0.15 : ((b.x * 73 + b.y * 151) % 97) / 97 < ratio[c] - 0.02));
+    const c = mainOf(b, comp, n), ok = c > 0 && (ratio[c] >= 0.999 || (d.cat === 'service' ? ratio[c] > 0.15 : (((b.x - world.ox) * 73 + (b.y - world.oy) * 151) % 97 + 97) % 97 / 97 < ratio[c] - 0.02));
     if (!ok && d.water < 0) unserved += waterNeed(sim, b, d, k);
     if (!!b.watered !== ok) { b.watered = ok; game.changeBuilding(b, { watered: ok }); }
     const v = ok ? 1 : 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) out[y * n + x] = v;
@@ -56,22 +56,22 @@ function* openTaps(sim, comp, ratio, out) {
 function markWet(comp, wet, out, from, to) { for (let i = from; i < to; i++) out[i] = wet[comp[i]]; }
 // Pipes, pumps and towers that touch, plus the land they serve. Rebuilt only when one of them has changed.
 function* waterGrid(sim, seeds) {
-  const { under } = sim.world, n = sim.n, G = sim.mains, { comp, q, cond, from } = G, own = sim.mark;
-  own.fill(0);                                                     // footprint tiles of pumps and towers conduct
+  const { under } = sim.world, n = sim.n, G = sim.mains, { comp, q, cond, from } = G, own = sim.mark, A = sim.area;
+  wipe(own, n, A);                                                     // footprint tiles of pumps and towers conduct
   let same = G.ready && from.length === seeds.length / 3;
   for (let s = 0; s < seeds.length; s += 3) {
     if (from[s / 3] !== seeds[s]) { same = false; from[s / 3] = seeds[s]; }
     const b = seeds[s + 2]; if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) own[y * n + x] = 1;
   }
   from.length = seeds.length / 3;
-  if (samePipes(cond, under, own) && same) return;
-  G.ready = false; comp.fill(0); yield;
+  if (samePipes(cond, under, own, n, sim.area) && same) return;
+  G.ready = false; wipe(comp, n, A); yield;
   let [nc, tail] = yield* floodAll(n, from, G);
   yield;
   // grow the served area three tiles around every wet tile, nearest network wins
   let first = 0, to = tail;
   for (let r = 1; r <= REACH; r++) {
-    for (let k = first; k < to; k += 4000) { tail = widen(n, comp, q, k, Math.min(to, k + 4000), tail); yield; }
+    for (let k = first; k < to; k += 4000) { tail = widen(n, comp, q, k, Math.min(to, k + 4000), tail, A); yield; }
     first = to; to = tail;
   }
   G.nc = nc; G.ready = true;
@@ -127,9 +127,9 @@ export function* waterTask(sim, move = true) {
   }
   yield;
   const wet = sim.cC, out = sim.mark; wet.length = 0; for (let c = 0; c <= nc; c++) wet.push(c && ratio[c] > 0 && (sup[c] > 0 || stored[c] > 0) ? 1 : 0);
-  for (let i = 0; i < n * n; i += 16384) { markWet(comp, wet, out, i, Math.min(n * n, i + 16384)); yield; }
+  const A = sim.area; for (let y = A.y0; y < A.y1; y++) { markWet(comp, wet, out, y * n + A.x0, y * n + A.x1); if ((y & 63) === 63) yield; }
   const unserved = yield* openTaps(sim, comp, ratio, out);
-  world.watered.set(out); yield;
+  copy(world.watered, out, n, A); yield;
   const W = state.water;
   W.supply = supply; W.demand = demand; W.stored = total; W.storage = cap; W.unserved = unserved; W.shortage = demand > 0 ? unserved / demand : 0;
 }

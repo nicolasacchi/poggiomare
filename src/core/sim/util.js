@@ -42,33 +42,38 @@ export function hashSeed(v) { let h = 2166136261; for (const c of String(v)) h =
 export function* inTurns(items, size, each) { const it = items[Symbol.iterator](); while (some(it, size, each)) yield; }
 function some(it, left, each) { while (left-- > 0) { const r = it.next(); if (r.done) return false; each(r.value); } return true; }
 
-// In-place box blur (separable) of a Float32Array n*n using scratch of same length. Generator: yields between row blocks.
-export function* blur(src, tmp, n, r) {
-  const w = 1 / (2 * r + 1);
-  for (let y = 0; y < n; y++) {
+// Everything map-wide works on an area A = {x0,y0,x1,y1}: the known land, or just the town and its surroundings once the land has grown (see Sim.settle).
+/** Clears an area of an n*n array. */
+export function wipe(a, n, A, v = 0) { if (A.x0 === 0 && A.x1 === n) { a.fill(v, A.y0 * n, A.y1 * n); return; } for (let y = A.y0; y < A.y1; y++) a.fill(v, y * n + A.x0, y * n + A.x1); }
+export function copy(to, from, n, A) { for (let y = A.y0; y < A.y1; y++) to.set(from.subarray(y * n + A.x0, y * n + A.x1), y * n + A.x0); }
+
+// In-place box blur (separable) of an area of a Float32Array n*n using scratch of same length. Generator: yields between row blocks.
+export function* blur(src, tmp, n, r, A) {
+  const w = 1 / (2 * r + 1), { x0, y0 } = A, X = A.x1 - 1, Y = A.y1 - 1;
+  for (let y = y0; y <= Y; y++) {
     const o = y * n; let s = 0;
-    for (let k = -r; k <= r; k++) s += src[o + (k < 0 ? 0 : k > n - 1 ? n - 1 : k)];
-    for (let x = 0; x < n; x++) { tmp[o + x] = s * w; const a = x + r + 1, b = x - r; s += src[o + (a > n - 1 ? n - 1 : a)] - src[o + (b < 0 ? 0 : b)]; }
+    for (let k = x0 - r; k <= x0 + r; k++) s += src[o + (k < x0 ? x0 : k > X ? X : k)];
+    for (let x = x0; x <= X; x++) { tmp[o + x] = s * w; const a = x + r + 1, b = x - r; s += src[o + (a > X ? X : a)] - src[o + (b < x0 ? x0 : b)]; }
     if ((y & 15) === 15) yield;
   }
-  for (let x = 0; x < n; x++) {
+  for (let x = x0; x <= X; x++) {
     let s = 0;
-    for (let k = -r; k <= r; k++) s += tmp[(k < 0 ? 0 : k > n - 1 ? n - 1 : k) * n + x];
-    for (let y = 0; y < n; y++) { src[y * n + x] = s * w; const a = y + r + 1, b = y - r; s += tmp[(a > n - 1 ? n - 1 : a) * n + x] - tmp[(b < 0 ? 0 : b) * n + x]; }
+    for (let k = y0 - r; k <= y0 + r; k++) s += tmp[(k < y0 ? y0 : k > Y ? Y : k) * n + x];
+    for (let y = y0; y <= Y; y++) { src[y * n + x] = s * w; const a = y + r + 1, b = y - r; s += tmp[(a > Y ? Y : a) * n + x] - tmp[(b < y0 ? y0 : b) * n + x]; }
     if ((x & 15) === 15) yield;
   }
 }
 // Adds a radial bump (linear falloff) to a float field.
-export function stamp(f, n, cx, cy, r, v) {
-  const x0 = Math.max(0, Math.ceil(cx - r)), x1 = Math.min(n - 1, Math.floor(cx + r)), y0 = Math.max(0, Math.ceil(cy - r)), y1 = Math.min(n - 1, Math.floor(cy + r)), r2 = r * r;
+export function stamp(f, n, cx, cy, r, v, A) {
+  const x0 = Math.max(A.x0, Math.ceil(cx - r)), x1 = Math.min(A.x1 - 1, Math.floor(cx + r)), y0 = Math.max(A.y0, Math.ceil(cy - r)), y1 = Math.min(A.y1 - 1, Math.floor(cy + r)), r2 = r * r;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
     if (d2 <= r2) f[y * n + x] += v * (1 - Math.sqrt(d2) / (r + 1));
   }
 }
 // Like stamp, but keeps the strongest value and has a plateau: full strength in the inner half.
-export function stampMax(f, n, cx, cy, r, v) {
-  const x0 = Math.max(0, Math.ceil(cx - r)), x1 = Math.min(n - 1, Math.floor(cx + r)), y0 = Math.max(0, Math.ceil(cy - r)), y1 = Math.min(n - 1, Math.floor(cy + r)), r2 = r * r;
+export function stampMax(f, n, cx, cy, r, v, A) {
+  const x0 = Math.max(A.x0, Math.ceil(cx - r)), x1 = Math.min(A.x1 - 1, Math.floor(cx + r)), y0 = Math.max(A.y0, Math.ceil(cy - r)), y1 = Math.min(A.y1 - 1, Math.floor(cy + r)), r2 = r * r;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
     if (d2 > r2) continue;

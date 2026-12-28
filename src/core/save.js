@@ -12,7 +12,7 @@ import { createInitialState } from './sim/index.js';
 import { METRICS } from './scenarios.js';
 import { cleanRegionState, cleanDeal } from './region.js';
 
-export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 2;
+export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 3; // 3: land that has grown. A town on its first land is still written as 2, byte for byte.
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
 export class SaveError extends Error { constructor(m) { super('Salvataggio non valido: ' + m); this.name = 'SaveError'; } }
 const bad = m => { throw new SaveError(m); };
@@ -106,21 +106,44 @@ function tidy(s, fresh) {
   return s;
 }
 
+/** The rectangle w x h at (x0, y0) of an array with rows of `row`. */
+const crop = (a, row, x0, y0, w, h) => { if (!x0 && !y0 && w === row && a.length === w * h) return a; const o = new a.constructor(w * h); for (let y = 0; y < h; y++) o.set(a.subarray((y0 + y) * row + x0, (y0 + y) * row + x0 + w), y * w); return o; };
+const paste = (o, a, row, x0, y0, w, h) => { for (let y = 0; y < h; y++) a.set(o.subarray(y * w, y * w + w), (y0 + y) * row + x0); };
+/**
+ * The only place that knows everything in a save which names a tile. d: shift of the coordinates; index(i): new number of a tile.
+ * parts: [columns, first column, first row] of the traffic districts before and after.
+ */
+function rename(o, dx, dy, index, parts) {
+  const s = o.state, move = q => { if (q && typeof q === 'object' && Number.isFinite(q.x) && Number.isFinite(q.y)) { q.x += dx; q.y += dy; } return q; }, all = l => { if (Array.isArray(l)) l.forEach(move); };
+  all(o.world.buildings); all(o.world.signs); all(s.news); all(s.offers); all(s.pledges); if (s.offers) for (const q of s.offers) move(q?.data); if (s.scenario) move(s.scenario.spot);
+  for (const k in s.units || {}) all(s.units[k]);
+  for (const d of s.disasters || []) { move(d); for (const [a, b] of [['tx', 'ty'], ['sx', 'sy']]) if (Number.isFinite(d[a]) && Number.isFinite(d[b])) { d[a] += dx; d[b] += dy; } for (const k of ['flows', 'path']) if (Array.isArray(d[k])) d[k] = d[k].map(index); if (Array.isArray(d.trail)) d.trail = d.trail.map(([x, y]) => [x + dx, y + dy]); }
+  move(s.modern?.mem?.survey?.dataAt); all(s.edition?.articles); all(s.edition?.briefs); all(o.sim?.paper?.pool); for (const q of o.sim?.paper?.pool || []) move(q?.data);
+  const t = o.sim?.traffic; if (!t) return o;
+  for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) if (Array.isArray(t[k])) for (let i = 0; i < t[k].length; i += 2) t[k][i] = index(t[k][i]);
+  const [a, ax, ay, b, bx, by, w, h] = parts, part = (l, v) => { if (!Array.isArray(l)) return l; const r = new Array(b * b).fill(v); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = l[(ay + y) * a + ax + x]; if (q !== undefined) r[(by + y) * b + bx + x] = q; } return r; };
+  t.cj = part(t.cj, 0); t.cl = part(t.cl, 0); if (t.mem) { t.mem.work = part(t.mem.work, 1); t.mem.trip = part(t.mem.trip, .65); t.mem.ship = part(t.mem.ship, .5); }
+  return o;
+}
 export function saveGame(game) {
   const { world: w, state: s } = game, layers = {};
   // must come first: the simulation completes the running day before describing itself
   const sim = plain(game.sim.serialize?.() ?? null);
-  for (const k of STORED) layers[k] = encodeArray(w[k]);
-  return {
-    format: SAVE_FORMAT, version: SAVE_VERSION,
-    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.size, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty },
-    world: { size: w.size, seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(w.height), layers, buildings: [...w.buildings.values()].map(b => plain(b)), signs: w.signs.map(q => ({ ...q })) },
+  const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
+  for (const k of STORED) layers[k] = encodeArray(crop(w[k], n, x0, y0, W, H)); if (w.grown && w.own) layers.own = encodeArray(crop(w.own, n, x0, y0, W, H));
+  const out = {
+    format: SAVE_FORMAT, version: w.grown ? 3 : 2,
+    meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.grown ? SIZES[s.size] : W, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty },
+    world: { size: w.grown ? SIZES[s.size] : W, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height: encodeArray(crop(w.height, n + 1, x0, y0, W + 1, H + 1)), layers, buildings: [...w.buildings.values()].map(b => plain(b)), signs: w.signs.map(q => ({ ...q })) },
     state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
   };
+  if (n === W && n === H && !w.ox && !w.oy) return out;
+  const m = Math.ceil(n / 8), side = Math.max(W, H);
+  return rename(out, -w.ox, -w.oy, i => ((i / n | 0) - y0) * W + i % n - x0, [m, x0 >> 3, y0 >> 3, Math.ceil(side / 8), 0, 0, Math.ceil(W / 8), Math.ceil(H / 8)]);
 }
 
 /** Rebuilds a game from untrusted data; throws SaveError with an Italian message when it cannot be trusted. */
-export function loadGame(obj, Game) {
+export function loadGame(obj, Game, { frame = 0 } = {}) {
   if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch { bad('il file non è leggibile'); } }
   if (!obj || typeof obj !== 'object' || obj.format !== SAVE_FORMAT) bad('non è una partita di Poggiomare');
   if (!Number.isInteger(obj.version) || obj.version < 1) bad('versione sconosciuta');
@@ -129,15 +152,26 @@ export function loadGame(obj, Game) {
   const src = obj.world;
   if (!src || typeof src !== 'object' || !Object.values(SIZES).includes(src.size)) bad('dimensione della mappa');
   if (!Number.isInteger(src.seaLevel) || src.seaLevel < 0 || src.seaLevel > 12) bad('livello del mare');
-  const w = new World(src.size), n = w.size;
-  w.seaLevel = src.seaLevel;
-  decodeArray(src.height, w.height, MAX_HEIGHT, 'quote');
+  const land = src.land ?? { x: 0, y: 0, w: src.size, h: src.size }, W = land.w, H = land.h, big = Math.max(W, H);
+  if (![land.x, land.y, W, H].every(Number.isInteger) || W < src.size || H < src.size || big > 1024 || land.x > 0 || land.y > 0 || land.x + W < src.size || land.y + H < src.size || (land.x | land.y | W | H) & 7) bad('dimensione della mappa');
+  if (src.land) frame = Math.max(frame, big); if (frame && frame < big) frame = big;
+  const w = frame > big || src.land ? World.framed(frame, W, H, land.x, land.y) : new World(src.size), n = w.size, dx = w.ox, dy = w.oy; w.seaLevel = src.seaLevel; w.grown = !!src.land;
+  if (dx || dy || n !== W || n !== H) { // from the names of the save to the places of this frame
+    const m = Math.ceil(n / 8), index = i => (Number.isInteger(i) && i >= 0 && i < W * H ? (w.y0 + (i / W | 0)) * n + w.x0 + i % W : -1);
+    obj = { ...obj, world: structuredClone({ ...src, height: null, layers: null }), state: structuredClone(obj.state), sim: structuredClone(obj.sim) };
+    if (obj.state && typeof obj.state === 'object') rename(obj, dx, dy, index, [Math.ceil(big / 8), 0, 0, m, w.x0 >> 3, w.y0 >> 3, Math.ceil(W / 8), Math.ceil(H / 8)]);
+  }
+  const k = src.land?.worked; if (Array.isArray(k) && k.length === 4 && k.every(v => Number.isInteger(v) && Math.abs(v) < 4096)) w.worked = { x0: Math.max(w.x0, k[0] + dx), y0: Math.max(w.y0, k[1] + dy), x1: Math.min(w.x1, k[2] + dx), y1: Math.min(w.y1, k[3] + dy) };
+  const named = obj.world, whole = n === W && n === H;
+  const read = (text, to, row, cols, lines, max, what) => { if (whole) return decodeArray(text, to, max, what); const t = decodeArray(text, new to.constructor(cols * lines), max, what); paste(t, to, row, w.x0, w.y0, cols, lines); return to; };
+  read(src.height, w.height, n + 1, W + 1, H + 1, MAX_HEIGHT, 'quote');
   if (!slopesValid(w)) bad('terreno impossibile');
   const caps = { water: 2, trees: MAX_TREES, zone: 8, net: 511, under: 3, hazard: 7, powered: 1, watered: 1 };
   for (const k of STORED) {
     if (src.layers?.[k] === undefined && !(k in caps)) continue; // a data field added later: the simulation refills it
-    decodeArray(src.layers?.[k], w[k], caps[k] ?? 255, k);
+    read(src.layers?.[k], w[k], n, W, H, caps[k] ?? 255, k);
   }
+  if (src.land) read(src.layers?.own, w.own = new Uint8Array(n * n), n, W, H, 15, 'own');
   for (let i = 0; i < n * n; i++) {
     if (!w.water[i]) continue;
     if (w.net[i] && !(w.net[i] & NET.BRIDGE)) bad('strade sull\'acqua');
@@ -145,15 +179,15 @@ export function loadGame(obj, Game) {
     w.trees[i] = 0; w.zone[i] = 0;
   }
 
-  if (!Array.isArray(src.buildings) || src.buildings.length > n * n) bad('elenco degli edifici');
+  if (!Array.isArray(named.buildings) || named.buildings.length > n * n) bad('elenco degli edifici');
   let top = 0;
-  for (const raw of src.buildings) {
+  for (const raw of named.buildings) {
     const def = raw && typeof raw === 'object' && typeof raw.type === 'string' && raw.type.length < 24 ? buildingDef(raw.type) : null;
     if (!def || !def.w) bad('edificio sconosciuto');
     const b = plain(raw), { id, x, y } = b;
     if (!Number.isInteger(id) || id < 1 || id > 2e9 || w.buildings.has(id)) bad('identificativo di un edificio');
     if (id < top) bad('ordine degli edifici');
-    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || !fitsLot(def, b.w, b.h) || x + b.w > n || y + b.h > n) bad('posizione di un edificio');
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !fitsLot(def, b.w, b.h) || !w.inb(x, y) || !w.inb(x + b.w - 1, y + b.h - 1)) bad('posizione di un edificio');
     if (!Number.isFinite(b.level) || b.level < 1 || b.level > 5) b.level = 1;
     if (!Number.isInteger(b.variant) || b.variant < 0) b.variant = 0;
     for (const k of ['people', 'built', 'builtDay']) if (!Number.isFinite(b[k]) || Math.abs(b[k]) > 1e9) b[k] = 0;
@@ -175,13 +209,13 @@ export function loadGame(obj, Game) {
   }
   w.nextId = Number.isInteger(src.nextId) && src.nextId > top && src.nextId < 2e9 ? src.nextId : top + 1;
   const spots = new Set();
-  for (const q of Array.isArray(src.signs) ? src.signs.slice(0, MAX_SIGNS) : []) {
+  for (const q of Array.isArray(named.signs) ? named.signs.slice(0, MAX_SIGNS) : []) {
     const text = cleanText(q?.text);
     if (text && Number.isInteger(q.x) && Number.isInteger(q.y) && w.inb(q.x, q.y) && !spots.has(q.y * n + q.x)) { spots.add(q.y * n + q.x); w.signs.push({ x: q.x, y: q.y, text }); }
   }
 
   if (!obj.state || typeof obj.state !== 'object' || Array.isArray(obj.state)) bad('stato della città');
-  const s = plain(obj.state), size = Object.keys(SIZES).find(k => SIZES[k] === n), int = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
+  const s = plain(obj.state), size = Object.keys(SIZES).find(k => SIZES[k] === src.size), int = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
   s.year = int(s.year, 1900, 9999, 1950); s.month = int(s.month, 0, 11, 0); s.day = int(s.day, 1, 30, 1); s.totalDays = int(s.totalDays, 0, 4e6, 0); s.speed = int(s.speed, 0, 3, 1);
   if (!DIFFICULTY[s.difficulty]) s.difficulty = 'normal';
   s.name = cleanText(s.name, 40) || 'Poggiomare'; s.mayor = cleanText(s.mayor, 40) || 'Sindaco';
@@ -195,6 +229,7 @@ export function loadGame(obj, Game) {
 
   let rng;
   try { rng = new RNG(1).setState(obj.rng); } catch { bad('stato casuale'); }
+  if (w.grown) w.settled();
   const game = new Game(w, s, rng);
   game.acc = Number.isFinite(obj.acc) ? Math.max(0, Math.min(1e4, obj.acc)) : 0;
   try {
@@ -203,7 +238,7 @@ export function loadGame(obj, Game) {
     game.sim.restore?.(obj.sim && typeof obj.sim === 'object' && fresh ? conform(compact(plain(obj.sim)), fresh) : null);
   } catch { bad('dati della simulazione'); }
   // Undelivered utility changes are recomputed only when they were pending, so that a round trip is exact.
-  game.utilDirty = obj.utilDirty !== false; game.knowLinks();
+  game.utilDirty = obj.utilDirty !== false; game.knowLinks(); game.follow();
   return game;
 }
 

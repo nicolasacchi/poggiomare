@@ -10,7 +10,8 @@ const KEYS = [
 ];
 const STEP = 1.12;
 export class Sky {
-  constructor(scene, U, size) {
+  constructor(scene, U, land) {
+    const b = typeof land === 'number' ? { x0: 0, y0: 0, x1: land, y1: land } : land, size = Math.max(b.x1 - b.x0, b.y1 - b.y0);
     this.scene = scene; this.U = U; this.size = size; this.hour = 10; this.wx = { cloud: .2, rain: 0, snow: 0, fog: 0, wind: .3 }; this.flash = 0; this.nextBolt = 4; this.out = { sun: new Color(), sky: new Color(), gr: new Color(), top: new Color(), hor: new Color(), low: new Color() };
     this.sun = new DirectionalLight(0xffffff, 3); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .035; this.sun.shadow.radius = 2.2; this.sun.layers.enableAll(); this.sun.shadow.camera.layers.enableAll(); /* whatever part of the town a pass draws, all of it casts shadows */ scene.add(this.sun, this.sun.target);
     this.hemi = new HemisphereLight(0xffffff, 0x888888, 1.3); this.hemi.layers.enableAll(); scene.add(this.hemi); scene.fog = new Fog(0xffffff, 1000, 2000); this.dir = new Vector3(.5, .8, .3); this.stormDark = 0;
@@ -25,12 +26,12 @@ export class Sky {
         c=mix(c,vec3(.055,.042,.038),uUnd); gl_FragColor=vec4(c*(1.+uFlash*.6),1.); #include <colorspace_fragment>
         }`.replace('; #include', ';\n#include') })); this.back.frustumCulled = false; this.back.renderOrder = 90; /* last of the solid things, at the far plane: only where nothing else is */ this.back.name = 'sky_back'; scene.add(this.back);
     // the model rests on a chart table: contact shadow, faint soundings around the coast, a graticule that melts into the haze
-    const s = size * 6; this.base = new Mesh(new PlaneGeometry(s, s), new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uN: U.uNight, uK: { value: size / 2 }, uH: { value: s / 2 }, uLow: { value: this.out.low }, tNoise: U.tNoise, uUnd: U.uUnder }, vertexShader: 'varying vec2 v; uniform float uH; void main(){ v=(uv*2.-1.)*uH; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 v; uniform float uN,uK,uH,uUnd; uniform vec3 uLow; uniform sampler2D tNoise; float ln(float x,float w){ float a=fwidth(x); return (1.-smoothstep(w,w+a*1.5,abs(fract(x-.5)-.5)))*(1.-smoothstep(.12,.45,a)); }
-        void main(){ vec2 q=max(abs(v)-uK,0.); float d=length(q)/uK; vec2 e=v/uK; float n=texture2D(tNoise,v*.006).r; float fade=1.-smoothstep(.35,1.7,d); float rings=ln((d+(n-.5)*.16)*9.,.006)*(1.-smoothstep(.1,.75,d)); float grid=max(ln(e.x*2.,.003),ln(e.y*2.,.003)); vec3 ink=mix(vec3(.30,.40,.45),vec3(.35,.45,.70),uN); float line=max(rings*.15,grid*.10)*fade*(1.-uUnd);
+    const s = size * 6; this.base = new Mesh(new PlaneGeometry(s, s), new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uN: U.uNight, uK: { value: [size / 2, size / 2] }, uH: { value: s / 2 }, uLow: { value: this.out.low }, tNoise: U.tNoise, uUnd: U.uUnder }, vertexShader: 'varying vec2 v; uniform float uH; void main(){ v=(uv*2.-1.)*uH; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 v; uniform float uN,uH,uUnd; uniform vec2 uK; uniform vec3 uLow; uniform sampler2D tNoise; float ln(float x,float w){ float a=fwidth(x); return (1.-smoothstep(w,w+a*1.5,abs(fract(x-.5)-.5)))*(1.-smoothstep(.12,.45,a)); }
+        void main(){ vec2 q=max(abs(v)-uK,0.); float d=length(q)/max(uK.x,uK.y); vec2 e=v/uK; float n=texture2D(tNoise,v*.006).r; float fade=1.-smoothstep(.35,1.7,d); float rings=ln((d+(n-.5)*.16)*9.,.006)*(1.-smoothstep(.1,.75,d)); float grid=max(ln(e.x*2.,.003),ln(e.y*2.,.003)); vec3 ink=mix(vec3(.30,.40,.45),vec3(.35,.45,.70),uN); float line=max(rings*.15,grid*.10)*fade*(1.-uUnd);
         float sh=.40*pow(max(1.-d*2.1,0.),2.4); vec3 c=mix(ink*(1.-uN*.55),vec3(.09,.08,.11)*(1.-uN*.6),sh/(sh+line+.001)); gl_FragColor=vec4(c,1.-(1.-sh)*(1.-line)); }` }));
-    this.base.rotation.x = -Math.PI / 2; this.base.position.set(size / 2, -1.72, size / 2); this.base.renderOrder = -50; this.base.name = 'sky_base'; scene.add(this.base);
-    this.buildClouds(); this.buildRain();
+    this.base.rotation.x = -Math.PI / 2; this.base.position.set(size / 2, -1.72, size / 2); this.side0 = s; this.base.renderOrder = -50; this.base.name = 'sky_base'; scene.add(this.base);
+    this.buildClouds(); this.buildRain(); this.setBounds(b);
   }
   // clouds: clusters of soft noisy sprites, lit from above and thinned out over whatever the player is looking at
   buildClouds() {
@@ -49,7 +50,8 @@ export class Sky {
       void main(){ float sp=mix(1.5+aS.w*.5,.10+aS.w*.06,uSnowy); vec3 p; float f=fract(aS.y-uTime*sp*.62); vec2 dr=vec2(uWind*.5+.05,uWind*.2)*(1.-f)*mix(.35,.8,uSnowy); vec2 sw=vec2(sin(uTime*1.3+aS.w*40.),cos(uTime*1.1+aS.x*40.))*.02*uSnowy; vec2 b=fract(aS.xz+dr+sw-uC.xz/uBox); p.xz=uC.xz+(b-.5)*uBox; p.y=uC.y+(f-.12)*uBox*.62; float w=uBox*mix(.00055,.00125,uSnowy)*(.7+.6*aS.w), l=uBox*mix(.026,.0025,uSnowy); vec4 mv=viewMatrix*vec4(p,1.); float zk=clamp(-mv.z/(uBox*.62),.12,1.6); w*=zk; l*=zk; vec3 up=mat3(viewMatrix)*normalize(vec3(-uWind*.35,1.,-uWind*.14)); vec3 rt=normalize(cross(up,vec3(0.,0.,1.))); if(uSnowy>.5){ up=vec3(0.,1.,0.); rt=vec3(1.,0.,0.); } mv.xyz+=rt*position.x*w+up*(position.y-.5)*l; vA=smoothstep(0.,.08,f)*(1.-smoothstep(.8,1.,f)); vP=vec2(position.x,position.y*2.-1.); gl_Position=projectionMatrix*mv; }`,
       fragmentShader: 'uniform float uSnowy,uA,uNight; varying float vA; varying vec2 vP; void main(){ float a=uSnowy>.5?.85*(1.-smoothstep(.25,1.,length(vP))):.62*(1.-abs(vP.y)); gl_FragColor=vec4(mix(vec3(.80,.88,.96),vec3(1.),uSnowy)*(1.-uNight*.45),a*vA*uA); }' })); this.rain.frustumCulled = false; this.rain.renderOrder = 12; this.rain.visible = false; this.scene.add(live(this.rain));
   }
-  setSize(size) { this.size = size; }
+  /** The table and its shadow follow the land. */
+  setBounds(b) { const w = b.x1 - b.x0, h = b.y1 - b.y0, n = this.size = Math.max(w, h), u = this.base.material.uniforms; this.mid = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; this.from = [b.x0, b.y0]; u.uK.value = [w / 2, h / 2]; u.uH.value = n * 3; this.base.scale.setScalar(n * 6 / this.side0); this.base.position.set(this.mid[0], -1.72, this.mid[1]); this.base.updateMatrix(); this.base.updateMatrixWorld(true); }
   update(dt, cam, rig, weather, calm) {
     const U = this.U, o = this.out, h = (this.hour % 24 + 24) % 24; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].h <= h) i++; const a = KEYS[i], b = KEYS[i + 1], t = (h - a.h) / (b.h - a.h), L = (x, y) => x + (y - x) * t;
     for (const k of ['sun', 'sky', 'gr', 'top', 'hor', 'low']) o[k].copy(a[k]).lerp(b[k], t);
@@ -70,7 +72,7 @@ export class Sky {
     if (this.clouds.visible) {
       C.uLight.value.copy(o.sun).lerp(_d.setRGB(1, 1, 1), .72).multiplyScalar((1 - night * .90) * (1 - ov * .18)); C.uShade.value.copy(o.sky).lerp(o.hor, .5).lerp(grey, ov * .5).multiplyScalar(.92 - night * .66); const n = this.size, k = .6 + n / 150, A = this.pA.array, B = this.pB.array;
       for (const q of this.cl) { q.x += dt * .0016 * (.6 + w.wind * 2); if (q.x > 1.4) q.x = -.4; q.ed = Math.min(1, Math.min(q.x + .4, 1.4 - q.x) * 6) * (.55 + .6 * ov) * q.s * k; q.c = Math.cos(q.r); q.n = Math.sin(q.r); }
-      this.puffs.forEach((p, i) => { const q = this.cl[p.c], e = q.ed; A[i * 4] = q.x * n + (p.x * q.c + p.z * q.n) * e; A[i * 4 + 1] = q.y + n * .02 + p.y * e; A[i * 4 + 2] = q.z * n + (p.z * q.c - p.x * q.n) * e; A[i * 4 + 3] = p.s * e; B[i * 2] = p.seed; B[i * 2 + 1] = p.y; }); this.pA.needsUpdate = this.pB.needsUpdate = true;
+      this.puffs.forEach((p, i) => { const q = this.cl[p.c], e = q.ed; A[i * 4] = this.from[0] + q.x * n + (p.x * q.c + p.z * q.n) * e; A[i * 4 + 1] = q.y + n * .02 + p.y * e; A[i * 4 + 2] = this.from[1] + q.z * n + (p.z * q.c - p.x * q.n) * e; A[i * 4 + 3] = p.s * e; B[i * 2] = p.seed; B[i * 2 + 1] = p.y; }); this.pA.needsUpdate = this.pB.needsUpdate = true;
     }
     const pr = Math.max(w.rain, w.snow); this.rain.visible = pr > .04 && U.uUnder.value < .5 && U.uOver.value < .5; if (this.rain.visible) { const R = this.rainU; R.uC.value.set(rig.tx, rig.ty, rig.tz); R.uBox.value = Math.min(110, D * 1.5 + 6); R.uSnowy.value = w.snow > w.rain ? 1 : 0; R.uA.value = pr; this.rain.geometry.instanceCount = this.rainMax * pr * (this.density ?? 1) | 0; }
   }
@@ -78,7 +80,7 @@ export class Sky {
   // a camera on its way then draws the shadows of the town now and then, not in every frame
   fitShadow(rig, res) {
     const R = Math.min(this.size * .74, Math.pow(STEP, Math.ceil(Math.log((rig.dist * .72 + 5) * 1.07) / Math.log(STEP)))), c = this.sun.shadow.camera; if (c.right !== R) { c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 240; c.updateProjectionMatrix(); }
-    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.size / 2, 1, this.size / 2); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
+    const k = Math.min(1, R / (this.size * .74)), cx = rig.tx * (1 - 0) + 0, q = 2 * R / res * (res >> 4); /* a sixteenth of the box, whole texels */ _v.set(cx, rig.ty * .5, rig.tz); if (k >= 1) _v.set(this.mid[0], 1, this.mid[1]); _v.x = Math.round(_v.x / q) * q; _v.z = Math.round(_v.z / q) * q; _v.y = Math.round(_v.y / q) * q; this.sun.target.position.copy(_v); this.sun.position.copy(_v).addScaledVector(this.dir, 110); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld(); return `${_v.x.toFixed(2)},${_v.z.toFixed(2)},${R.toFixed(2)},${this.dir.x.toFixed(2)},${this.dir.z.toFixed(2)}`;
   }
   /** Remembers the box of the shadows drawn now. */
   drawn(rig) { this.box = [rig.tx, rig.tz, this.sun.shadow.camera.right]; }

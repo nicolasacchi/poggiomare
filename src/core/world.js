@@ -17,8 +17,27 @@ export class World {
     this.buildings = new Map(); // id -> {id,type,x,y,w,h,level,variant,built,abandoned,powered,watered,people,...}
     this.nextId = 1;
     this.signs = []; // {x,y,text}
+    // `size` is the side of the frame, the stride of every index. The known land is x0 <= x < x1, y0 <= y < y1 inside it: it only ever grows, and what is
+    // outside is empty and never read. (ox, oy) is the tile that saves, players and programs call (0, 0): names never change, wherever the frame puts them.
+    this.x0 = this.y0 = this.ox = this.oy = 0; this.x1 = this.y1 = size; this.grown = false; this.own = null; this.worked = null; this.town = null;
   }
-  inb(x, y) { return x >= 0 && y >= 0 && x < this.size && y < this.size; }
+  /** A frame of side F with an empty land of w x h, whose first tile is called (lx, ly), in the middle of it. */
+  static framed(F, w, h = w, lx = 0, ly = 0) {
+    const o = new World(F), mid = (len) => ((F - len) >> 6) << 5; // multiples of 32: the districts of the traffic and the blocks of the renderer keep their grid
+    o.x0 = mid(w); o.y0 = mid(h); o.x1 = o.x0 + w; o.y1 = o.y0 + h; o.ox = o.x0 - lx; o.oy = o.y0 - ly; return o;
+  }
+  get w() { return this.x1 - this.x0; } get h() { return this.y1 - this.y0; } get tiles() { return this.w * this.h; }
+  /** The k-th tile of the known land, row by row: the order every walk and every draw of the simulation goes by, whatever the frame. */
+  nth(k) { const w = this.x1 - this.x0; return (this.y0 + ((k / w) | 0)) * this.size + this.x0 + k % w; }
+  rank(i) { return (((i / this.size) | 0) - this.y0) * (this.x1 - this.x0) + i % this.size - this.x0; }
+  edge(x, y) { return x === this.x0 || y === this.y0 || x === this.x1 - 1 || y === this.y1 - 1; }
+  /** The smallest rectangle with everything that has been laid down, or null. */
+  settled() {
+    const n = this.size, own = this.own; let a = n, b = n, c = -1, d = -1;
+    for (let y = this.y0; y < this.y1; y++) for (let x = this.x0, i = y * n + x; x < this.x1; x++, i++) if (this.bld[i] || this.zone[i] || this.net[i] && !(own?.[i] & 1) || this.under[i] && !(own?.[i] & 2)) { if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; d = y; }
+    return this.town = c < 0 ? null : { x0: a, y0: b, x1: c + 1, y1: d + 1 };
+  }
+  inb(x, y) { return x >= this.x0 && y >= this.y0 && x < this.x1 && y < this.y1; }
   idx(x, y) { return y * this.size + x; }
   corner(x, y) { return this.height[y * (this.size + 1) + x]; }
   corners(x, y) { return [this.corner(x, y), this.corner(x + 1, y), this.corner(x + 1, y + 1), this.corner(x, y + 1)]; } // NW NE SE SW
@@ -28,7 +47,7 @@ export class World {
   buildingAt(x, y) { return this.inb(x, y) ? this.buildings.get(this.bld[this.idx(x, y)]) || null : null; }
   // Bilinear ground elevation in world units; fx,fy are tile-space coordinates.
   elevation(fx, fy) {
-    const n = this.size, x = Math.max(0, Math.min(n - 1e-4, fx)), y = Math.max(0, Math.min(n - 1e-4, fy));
+    const x = Math.max(this.x0, Math.min(this.x1 - 1e-4, fx)), y = Math.max(this.y0, Math.min(this.y1 - 1e-4, fy));
     const ix = x | 0, iy = y | 0, u = x - ix, v = y - iy, [a, b, c, d] = this.corners(ix, iy);
     return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v) * HEIGHT_SCALE;
   }

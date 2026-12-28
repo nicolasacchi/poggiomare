@@ -28,6 +28,7 @@ import { weatherDay } from './weather.js';
 import { Modern } from '../modern/index.js';
 
 export { createInitialState };
+const MARGIN = 24;                 // tiles worked on around a town in a wide land: more than any fume or station carries with force
 const CITY_SIZE = 700;            // buildings
 export const HISTORY_MAX = 1200; // months kept at full detail (a century)
 
@@ -37,7 +38,7 @@ export class Sim {
   get world() { return this.game.world; }
 
   alloc() {
-    const n = this.n = this.game.world.size, N = n * n;
+    const n = this.n = this.game.world.size, N = n * n; this.settle();
     for (const k of ['f1', 'f2', 'f3', 'f4', 'tmp']) this[k] = new Float32Array(N);
     this.queue = new Int32Array(N); this.mark = new Uint8Array(N);
     const grid = () => ({ ready: false, nc: 0, start: [], from: [], comp: new Int32Array(N), q: new Int32Array(N), cond: new Uint8Array(N) });
@@ -59,6 +60,16 @@ export class Sim {
     this.offDisaster?.(); this.offDisaster = this.game.on?.('disaster', e => this.onDisaster(e));
   }
   dispose() { this.offDisaster?.(); }
+  /** Where the map-wide work is done. A land that never grew: all of it, as always. Afterwards the town with what surrounds it, in steps of 8 tiles, so that costs follow what is built. */
+  settle() {
+    const w = this.world, t = w.grown ? w.town : null; if (!t) { this.area = { x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 }; this.lots = w.tiles; return; }
+    const M = MARGIN, o = w.worked, dn = v => v & ~7, up = v => (v + 7) & ~7;
+    const a = { x0: Math.max(w.x0, dn(t.x0 - M)), y0: Math.max(w.y0, dn(t.y0 - M)), x1: Math.min(w.x1, up(t.x1 + M)), y1: Math.min(w.y1, up(t.y1 + M)), grown: true };
+    if (o) { a.x0 = Math.min(a.x0, o.x0); a.y0 = Math.min(a.y0, o.y0); a.x1 = Math.max(a.x1, o.x1); a.y1 = Math.max(a.y1, o.y1); } // what has been worked on once stays in the round
+    this.area = w.worked = a; this.lots = (a.x1 - a.x0) * (a.y1 - a.y0);
+  }
+  /** The k-th tile of that area, for the draws of the simulation. */
+  nth(k) { const A = this.area, w = A.x1 - A.x0; return (A.y0 + ((k / w) | 0)) * this.n + A.x0 + k % w; }
 
   // --- small services used by every subsystem ------------------------------------------------------
   report(type, data, tone) { return this.paper.event(type, data, tone); }
@@ -89,7 +100,7 @@ export class Sim {
     this.alloc(); this.scars = 0; const s = this.state;
     s.lifeExpectancy = eraLife(s.year); s.eq = eraEq(s.year) * 0.92; for (let a = 0; a < 20; a++) this.know[a] = a < 4 ? s.eq * a / 4 : s.eq;
     for (const t of INDUSTRY_SECTORS) s.industries[t].tax = s.taxes.industries[t];
-    const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / water.length * 2);
+    const { water } = this.world; let sea = 0; for (let i = 0; i < water.length; i++) if (water[i] === WATER.SEA) sea++; this.coastShare = clamp01(sea / this.world.tiles * 2);
     this.monthlyFactors(); updateMarkets(this); this.recomputeUtilities();
     this.drain(this.traffic.begin()); this.drain(valueTask(this)); this.drain(valueTask(this)); this.drain(coverageTask(this)); this.drain(demandTask(this)); this.modern.settle(); this.drain(eco.projectTask(this)); eco.publishBudget(this); eco.rateCredit(this); this.census();
     for (const b of this.world.buildings.values()) if (defOf(b.type)?.g) { this.prime(); break; }
@@ -153,7 +164,7 @@ export class Sim {
   runDays(n) { for (let k = 0; k < n; k++) while (!this.step(1e9)); }
 
   beginDay() {
-    const s = this.state; this.inDay = true; s.day++;
+    const s = this.state; this.inDay = true; this.game.horizon?.dawn(); if (this.world.grown) this.settle(); s.day++;
     let newMonth = false, newYear = false;
     if (s.day > DAYS_PER_MONTH) { s.day = 1; s.month++; newMonth = true; if (s.month >= MONTHS_PER_YEAR) { s.month = 0; s.year++; newYear = true; } }
     // a city takes turns: power one day, water and streets the next; a disaster, or a build order (game.js), refreshes them all at once
@@ -193,7 +204,7 @@ export class Sim {
   // Free lots per sector, ageing plants, rubble: numbers advisors and the poll rely on.
   *census() {
     const { world, n } = this, F = { R: 0, C: 0, I: 0 }; let scars = 0, zones = false, old = 0;
-    for (let i = 0; i < n * n; i++) { const z = world.zone[i]; if (z) { zones = true; if (z < 7 && !world.bld[i] && !(world.net[i] & ~NET.WIRE)) F[ZONE_SECTOR[z]]++; } if (world.hazard[i]) scars++; if ((i & 2047) === 2047) yield; }
+    const A = this.area; for (let y = A.y0; y < A.y1; y++) { for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) { const z = world.zone[i]; if (z) { zones = true; if (z < 7 && !world.bld[i] && !(world.net[i] & ~NET.WIRE)) F[ZONE_SECTOR[z]]++; } if (world.hazard[i]) scars++; } if ((y & 15) === 15) yield; }
     yield* inTurns(world.buildings.values(), 500, b => { const d = defOf(b.type); if (d && isPlant(d) && d.life && this.ageYears(b) > d.life * 0.9) old++; });
     Object.assign(this.freeLots, F); this.hasZones = zones; this.scars = scars; this.oldPlants = old;
     for (const k in this.blame) if ((this.blame[k] *= 0.8) < 0.3) delete this.blame[k];

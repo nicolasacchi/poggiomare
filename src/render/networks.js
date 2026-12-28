@@ -84,8 +84,9 @@ export class Networks {
     }
     this.under = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); this.under.renderOrder = 8; this.under.visible = false; this.group.add(live(this.under)); this.underDirty = true;
     const n = world.size; this.netCopy = new Uint16Array(n * n); this.deck = new Float32Array(n * n * 2); this.axis = new Uint8Array(n * n); this.townCopy = new Uint8Array(n * n); // axis: 0 none, 1 E-W, 2 N-S
-    this.dirty = new Set(this.roads.keys()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); if (!lazy) this.flush(Infinity);
+    this.dirty = new Set(this.known()); this.netCopy.set(world.net); for (let i = 0; i < n * n; i++) if (world.net[i] & NET.WIRE) this.townCopy[i] = inTown(world, i % n, i / n | 0) ? 1 : 0; this.computeDecks(); if (!lazy) this.flush(Infinity);
   }
+  known(b = this.world) { const L = [], f = v => v / CHUNK | 0; for (let y = f(b.y0); y <= f(b.y1 - 1); y++) for (let x = f(b.x0); x <= f(b.x1 - 1); x++) L.push(y * this.nc + x); return L; }
   // connection mask N1 E2 S4 W8
   mask(x, y, bit) {
     const w = this.world, v = w.net[y * w.size + x]; if (!(v & bit)) return 0; let m = neighborMask(w, x, y, bit);
@@ -101,7 +102,7 @@ export class Networks {
   mouthDir(x, y) { const w = this.world, s = spanAt(w, x, y), i = y * w.size + x; return s.tiles[0] === i && (s.tiles.length > 1 || w.minH(x, y) >= 0) ? (s.axis ? 0 : 3) : (s.axis ? 2 : 1); }
   computeDecks() {
     const w = this.world, n = w.size, D = this.deck, A = this.axis; A.fill(0);
-    for (let i = 0; i < n * n; i++) {
+    for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) {
       if (!(w.net[i] & NET.BRIDGE) || A[i]) continue; const sp = spanAt(w, i % n, i / n | 0); if (!sp) continue;
       const ax = sp.axis ? 2 : 1, len = sp.tiles.length, f0 = sp.tiles[0], f1 = sp.tiles[len - 1], X = f0 % n, Y = f0 / n | 0, X1 = f1 % n, Y1 = f1 / n | 0; let wl = -9;
       for (const j of sp.tiles) wl = Math.max(wl, w.water[j] === WATER.FRESH ? w.elevation(j % n + .5, (j / n | 0) + .5) : w.water[j] ? w.seaLevel * HS : -9);
@@ -209,7 +210,7 @@ export class Networks {
   buildUnder() {
     const w = this.world, n = w.size, pos = [], col = [], idx = [], add = (x0, y0, x1, y1, r, c, h) => { const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, nx = -dy / l * r, ny = dx / l * r, k = pos.length / 3; for (const [a, b] of [[x0 + nx, y0 + ny], [x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + nx, y1 + ny]]) { pos.push(a, w.elevation(a, b) + h, b); col.push(...c); } idx.push(k, k + 2, k + 1, k, k + 3, k + 2, k, k + 1, k + 2, k, k + 2, k + 3); };
     const ring = (x, y, r, c, h) => { const k = pos.length / 3, e = w.elevation(x, y) + h, s = 14; pos.push(x, e, y); col.push(...c); for (let j = 0; j <= s; j++) { const t = j / s * Math.PI * 2; pos.push(x + Math.cos(t) * r, e, y + Math.sin(t) * r); col.push(...c); if (j) idx.push(k, k + j + 1, k + j); } };
-    const layer = (bit, r, c, h) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; if (!(w.under[i] & bit)) continue; const f = bit === UNDER.PIPE && !w.watered[i] ? c.map(v => v * .45 + .1) : c; let k = 0; for (let d = 0; d < 4; d++) { const a = x + DIRS[d][0], b = y + DIRS[d][1]; if (w.inb(a, b) && w.under[b * n + a] & bit) { add(x + .5, y + .5, x + .5 + DIRS[d][0] * .5, y + .5 + DIRS[d][1] * .5, r, f, h); k++; } } if (k !== 2 || !(w.under[i - 1] & w.under[i + 1] & bit || w.under[i - n] & w.under[i + n] & bit)) ring(x + .5, y + .5, r * 1.35, f, h); } };
+    const layer = (bit, r, c, h) => { for (let y = w.y0; y < w.y1; y++) for (let x = w.x0; x < w.x1; x++) { const i = y * n + x; if (!(w.under[i] & bit)) continue; const f = bit === UNDER.PIPE && !w.watered[i] ? c.map(v => v * .45 + .1) : c; let k = 0; for (let d = 0; d < 4; d++) { const a = x + DIRS[d][0], b = y + DIRS[d][1]; if (w.inb(a, b) && w.under[b * n + a] & bit) { add(x + .5, y + .5, x + .5 + DIRS[d][0] * .5, y + .5 + DIRS[d][1] * .5, r, f, h); k++; } } if (k !== 2 || !(w.under[i - 1] & w.under[i + 1] & bit || w.under[i - n] & w.under[i + n] & bit)) ring(x + .5, y + .5, r * 1.35, f, h); } };
     layer(UNDER.PIPE, .15, [.05, .10, .16], .04); layer(UNDER.PIPE, .10, [.16, .55, .82], .05); layer(UNDER.METRO, .24, [.10, .06, .05], .06); layer(UNDER.METRO, .17, [.93, .52, .16], .07); layer(UNDER.METRO, .035, [1, .92, .75], .08);
     for (const b of w.buildings.values()) if (b.type === 't_metro' || b.type === 't_junction') { const x = b.x + b.w / 2, y = b.y + b.h / 2; ring(x, y, .46, [.1, .06, .05], .09); ring(x, y, .40, [1, .95, .85], .1); ring(x, y, .26, b.type === 't_metro' ? [.85, .25, .15] : [.2, .5, .75], .11); } else if (/^w_/.test(b.type)) { const x = b.x + b.w / 2, y = b.y + b.h / 2; ring(x, y, .42 * b.w, [.05, .10, .16], .05); ring(x, y, .34 * b.w, [.30, .75, .95], .06); }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3)); g.setIndex(new BufferAttribute(new Uint32Array(idx), 1)); this.under.geometry.dispose(); this.under.geometry = g; this.under.frustumCulled = false; this.underDirty = false; this.underEmpty = !idx.length;
@@ -220,15 +221,17 @@ export class Networks {
   cull(cam) { const e = cam.matrixWorld.elements; for (let k = 0; k < this.fine.length; k++) { const f = this.fine[k], s = f.geometry.boundingSphere; if (!s) continue; const c = s.center, far = -((c.x - e[12]) * e[8] + (c.y - e[13]) * e[9] + (c.z - e[14]) * e[10]) - s.radius > this.fineAt; if (far !== !!f.far) { f.far = far; this.show(k); } } }
   // called for any tile change: rebuilds only when the network really changed there
   update(x0, y0, x1, y1, force) {
-    const w = this.world, n = w.size; let ch = force, bridge = force; x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(n - 1, x1); y1 = Math.min(n - 1, y1);
+    const w = this.world, n = w.size; let ch = force, bridge = force; x0 = Math.max(w.x0, x0); y0 = Math.max(w.y0, y0); x1 = Math.min(w.x1 - 1, x1); y1 = Math.min(w.y1 - 1, y1);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * n + x; if (this.netCopy[i] !== w.net[i]) { if ((this.netCopy[i] | w.net[i]) & NET.BRIDGE) bridge = true; this.netCopy[i] = w.net[i]; ch = true; } }
     // houses arriving or leaving turn steel towers into street poles and back
     let town = false; for (let y = Math.max(0, y0 - 2); y <= Math.min(n - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(n - 1, x1 + 2); x++) { const i = y * n + x; if (!(w.net[i] & NET.WIRE)) continue; const t = inTown(w, x, y) ? 1 : 0; if (t !== this.townCopy[i]) { this.townCopy[i] = t; this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0)); if (x % CHUNK === 0 && x) this.dirty.add((y / CHUNK | 0) * this.nc + (x / CHUNK | 0) - 1); if (y % CHUNK === 0 && y) this.dirty.add(((y / CHUNK | 0) - 1) * this.nc + (x / CHUNK | 0)); town = true; } }
     this.underDirty = true; if (!ch) return town;
-    if (bridge) { this.computeDecks(); for (let i = 0; i < n * n; i++) if (this.axis[i]) this.dirty.add((i / n / CHUNK | 0) * this.nc + (i % n / CHUNK | 0)); }
+    if (bridge) { this.computeDecks(); for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (this.axis[i]) this.dirty.add((i / n / CHUNK | 0) * this.nc + (i % n / CHUNK | 0)); }
     const f = v => Math.max(0, Math.min(this.nc - 1, Math.floor(v / CHUNK))); for (let cy = f(y0 - 2); cy <= f(y1 + 2); cy++) for (let cx = f(x0 - 2); cx <= f(x1 + 2); cx++) this.dirty.add(cy * this.nc + cx); return true;
   }
-  rebuildAll() { for (const k of this.roads.keys()) this.dirty.add(k); }
-  flush(max = 2) { let k = 0; for (const c of this.dirty) { if (k++ >= max) break; this.buildChunk(c); this.dirty.delete(c); } if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } return k > 0; }
+  rebuildAll() { for (const k of this.known()) this.dirty.add(k); }
+  /** Like flush, but a chunk may take several frames. */
+  pump(ms) { const t0 = performance.now(); if (!this.dirty.size && !this.work) return false; do { if (!this.work) { const c = this.dirty.values().next().value; if (c === undefined) break; this.dirty.delete(c); this.work = this.chunkSteps(c); } if (this.work.next().done) this.work = null; } while (performance.now() - t0 < ms); return true; }
+  flush(max = 2) { let k = 0; if (this.work) { while (!this.work.next().done); this.work = null; } for (const c of this.dirty) { if (k++ >= max) break; this.buildChunk(c); this.dirty.delete(c); } if (this.underDirty && this.isUnder) { this.buildUnder(); this.under.visible = !this.underEmpty; } return k > 0; }
   dispose() { for (const m of [...this.roads, ...this.props, ...this.fine, this.under]) m.geometry.dispose(); this.roadMat.dispose(); this.propMat.dispose(); this.under.material.dispose(); this.group.removeFromParent(); }
 }

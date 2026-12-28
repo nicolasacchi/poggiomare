@@ -20,7 +20,7 @@ export function partners(bit) {
 }
 
 /** {axis, flag, tiles, ends} of the bridge or tunnel on (x,y), or null. */
-export const spanAt = (world, x, y) => spanOf(i => world.net[i], world.size, x, y);
+export const spanAt = (world, x, y) => spanOf(i => world.net[i], world.size, x, y, world);
 
 /** True when the tunnel tile is one of the two mouths (road on the surface); inner tiles are buried. */
 export function isTunnelMouth(world, x, y) {
@@ -154,18 +154,18 @@ export function roadNeighbors(world, node, out = []) {
 
 /** Links with the four neighbours: networks that reach the map border. [{road,rail,wire,pipe,tiles:{road:[i..],...}} x4] */
 export function edgeConnections(world) {
-  const n = world.size;
+  const n = world.size, { x0, y0, x1, y1 } = world;
   return DIRS.map((_, side) => {
     const r = { road: false, rail: false, wire: false, pipe: false, tiles: { road: [], rail: [], wire: [], pipe: [] } };
-    for (let k = 0; k < n; k++) {
-      const x = side === 1 ? n - 1 : side === 3 ? 0 : k, y = side === 0 ? 0 : side === 2 ? n - 1 : k, i = y * n + x, v = world.net[i];
+    for (let k = side % 2 ? y0 : x0, to = side % 2 ? y1 : x1; k < to; k++) {
+      const x = side === 1 ? x1 - 1 : side === 3 ? x0 : k, y = side === 0 ? y0 : side === 2 ? y1 - 1 : k, i = y * n + x, o = world.own?.[i] || 0, away = o && o >> 2 !== side, v = away && o & 1 ? 0 : world.net[i]; // what we carried on towards another neighbour is not a way to this one
       const add = key => { r[key] = true; r.tiles[key].push(i); };
       if (v && !(v & (NET.BRIDGE | NET.TUNNEL)) || (v && spanAt(world, x, y).axis === (side % 2 ? 0 : 1))) {
         if (v & (NET.ROAD | NET.HIGHWAY)) add('road');
         if (v & NET.RAIL) add('rail');
         if (v & NET.WIRE) add('wire');
       }
-      if (world.under[i] & UNDER.PIPE) add('pipe');
+      if (world.under[i] & UNDER.PIPE && !(away && o & 2)) add('pipe');
     }
     return r;
   });
