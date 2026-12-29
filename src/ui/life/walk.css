@@ -1,6 +1,6 @@
 /* Scendere in strada: few things over the picture, always reachable by a thumb. */
 .walk{position:absolute;inset:0;pointer-events:none;overflow:hidden;container:walk/inline-size}
-.walk-look{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab;outline:0}.walk-look:active{cursor:grabbing}.kbd .walk-look:focus-visible{outline:3px solid var(--sun,#f3c64b);outline-offset:-4px}
+.walk-look{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab;outline:0}.walk-look:active{cursor:grabbing}.kbd .walk-look:focus-visible{outline:3px solid var(--sun,#f3c64b);outline-offset:-4px;animation:walk-seen 3s forwards}@keyframes walk-seen{0%,70%{outline-color:var(--sun,#f3c64b)}100%{outline-color:#f3c64b00}}
 .walk-tag{position:absolute;left:calc(14px + var(--sal));top:calc(14px + var(--sat));padding:8px 14px;border-radius:9px;max-width:min(340px,calc(100% - 250px));line-height:1.25}.walk-tag b{display:block;font:700 19px/1.2 var(--display);overflow-wrap:anywhere}.walk-tag span{font-size:15px;font-variant-numeric:tabular-nums}
 .walk-top{position:absolute;right:calc(14px + var(--sar));top:calc(14px + var(--sat));display:flex;gap:8px;align-items:center}.walk-top>*,.walk-do>*,.walk-run,.walk-card{pointer-events:auto}.walk-q{border-radius:10px;padding:2px}
 .walk-b{display:inline-flex;align-items:center;gap:9px;min-height:48px;padding:0 16px;font-size:17px;box-shadow:0 2px 0 #0002,0 6px 18px #0b1c2d40}.walk-b[hidden]{display:none}.walk-b svg,.walk-run svg,.walk-card svg{flex:none}
