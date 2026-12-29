@@ -1,7 +1,8 @@
 # G. People at the margins (Le persone ai margini)
 
 Design. Nothing of this is built. Prototype of G and H together, on the real simulation in a closed loop: `scripts/proto-gh-modello.mjs` (the step), `scripts/proto-gh.mjs` (four mayors), `scripts/proto-gh-misura.mjs` (what towns have today).
-Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6: [docs/VITA.md](../VITA.md). The desk of decisions and the hook `effects`: [E-usura.md](E-usura.md), section 2. **[c]** = starting value to calibrate, **[n]** = not in the prototype. Slot `state.margins`, files `src/core/life/margins.js`, `src/api/life/margins.js`, `src/ui/life/margins.js`. All constants in one table at the head of the first.
+Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6: [docs/VITA.md](../VITA.md). The desk of decisions and the hooks: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** = starting value to calibrate, **[n]** = not in the prototype. Slot `state.margins`, files `src/core/life/margins.js`, `src/api/life/margins.js`, `src/ui/life/margins.js`. All constants in one table at the head of the first.
+**What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 
 # 1. In one page
 - Rents and lost jobs push some families out of their home. Few in a town that looks after it (about 0.7 in 1000), 2 to 3 in 1000 where nobody does.
@@ -38,7 +39,7 @@ SQUARE = /^-?\d{1,4}_-?\d{1,4}$/       the same squares of names as E, side 16
 - Undo covers `aid`. `turn`, `winter`, pacts are answers and do not come back.
 - Visitors: everything but `asked`. Money is in the budget, which they do not see.
 - Switched on in an existing city: `street = 0.0006 * population`, `was` = values of today, `tombs = 0`; no question in the first 24 months; the poll reason `cemetery` starts after 5 years.
-- Off: the slot goes, municipal buildings stay and work as ordinary homes at full taxes; the others keep upkeep and jobs without effect. Their tools are hidden and `techYear` (`milestones.js`) does not announce them: rule `system: 'margins'` on the building, read by `toolLock` («Fa parte di "Le persone ai margini", spento in questa città»).
+- Off: the slot goes, municipal buildings stay and work as ordinary homes at full taxes; the others keep upkeep and jobs without effect. Their tools are hidden and `techYear` (`milestones.js`) does not announce them: rule `system: 'margins'` on the building (the same field for all the systems, INSIEME.md 6), read by `toolLock` («Fa parte di "Le persone ai margini", spento in questa città»).
 
 # 3. The monthly step
 Generator in `month(sim)`, after `modern.month`; `yield` every 500 buildings. One pass, shared with H (`src/core/life/squares.js`): whoever of the two is on asks for it, once a month.
@@ -68,9 +69,10 @@ Measured `strain` (strained/population): 5-6.5% in growth years, 0-3% later.
 | Aid | Cost, florins a year for 1000 people | `stop` | `out` a month |
 |---|---|---|---|
 | Minimo | 3 | 0 | .03 |
-| Normale | 12 | .35 | .045 |
-| Largo | 30 **[c 22..30]** | .65 | .07 |
+| Normale | 10 | .35 | .045 |
+| Largo | 22 **[c 18..30]** | .65 | .07 |
 
+The measures of section 9 were taken with 12 and 30. Put together with the other systems the careful mayor spent a quarter of the income of the century on them, more than half of it on G and H: hence 10 and 22.
 ```
 street += evicted*.3 + population*.00008 - street*(out + .05*desk)          0 .. 2.5% of the population
 desk    = clamp01(150 * open s_desk / street)         beds = min(street, 80 * open s_hostel)         out of doors = street - beds
@@ -100,10 +102,10 @@ nursery = clamp01(3600 * open s_nursery / population)       elders = clamp01((12
 sim.workShare *= 1 + .035*nursery*era + .012*elders*clamp01(elderly/.06)          era: 1900 .3, 1960 .6, 1990 1
 fx.health += .010*elders - .02*clamp01(out of doors per 1000/15)
 ```
-`workShare` is set anew each month by `population.js`: the hook `effects` multiplies the new value. Measured +0 to +4.7%.
+`workShare` is set anew each month by `populationMonth`, which runs **after** `monthlyFactors`: the factor goes in the hook `people(sim)`, called there just before `state.workforce` is worked out. In `effects` it would be lost. Measured +0 to +4.7%.
 
 ## 3.7 The cemetery
-A cemetery has 10,325 places (4x4 tiles, 55% of the ground in graves of 3 m2, 2.2 for each: ground and walls). Burials of a year: `state.deaths * (1 - .83*ashes)`, `ashes` 1960 0, 1980 .05, 2005 .15, 2025 .4, 2060 .65. After `turn` years the place is free again. No room, or no cemetery: burials go to the neighbour towns at 0.12 florins each, and over 3,000 people the reason `cemetery` weighs .12.
+A cemetery has 10,325 places (4x4 tiles, 55% of the ground in graves of 3 m2, 2.2 for each: ground and walls). Burials of a year: `state.deaths * (1 - .83*ashes)`, `ashes` 1960 0, 1980 .05, 2005 .15, 2025 .4, 2060 .65. After `turn` years the place is free again. No room, or no cemetery: burials go to the neighbour towns at 0.12 florins each, and over 3,000 people the reason `cemetery` weighs .08 (.12 in the prototype: the only voice that every town of the paired runs had, always at its top).
 One takes 344 burials a year at 30 years: about 31,000 people before 1980, 47,000 in 2025. `sum.left` = years left at the present pace, shown from 15 down.
 
 # 4. Money
@@ -126,7 +128,7 @@ Measured share of the income (30 games, section 9): careful 6-9% with the buildi
 | work | `sim.workShare` | set anew monthly |
 | health, schooling | `fx.health`, `fx.education` | through `effects`; `elderly` in `society.js` has its own term only over 16% of old people |
 | crime | **nothing**, by design | |
-| mood | `worries.margins = .5*clamp01((out per 1000 - 1)/7)`, `worries.cemetery` .12; goodwill of the answers | out of doors only, so that a hostel is seen at once |
+| mood | `worries.margins = .5*clamp01((out per 1000 - 1)/7)`, `worries.cemetery` .08; goodwill of the answers | out of doors only, so that a hostel is seen at once |
 | approval | through the poll | elections read `state.poll.issues` and need nothing else |
 
 `LIFE_ISSUES`: `margins` «Persone senza casa», `cemetery` «Cimitero senza posto» (a reason without a label breaks `newspaper.js`: a test holds the two lists together).
@@ -156,7 +158,7 @@ Departments: `h_*`, `c_market` piano; `s_*`, `c_meeting` servizi; `c_hall` sinda
 Buying a municipal home is never done tenant by tenant; nobody is chosen, moved or named by the player.
 
 # 7. Decisions
-All urgency 1 of the desk. G puts at most **one** matter at a time in the queue: of those whose rest is over, the one that has waited longest in proportion to its rest. If the same default is applied twice in a row, the rest of that kind doubles until a person answers once **[n]**.
+All urgency 1 of the desk. G puts at most **one** matter at a time in the queue, and none in the first 24 months or while a blow of F is on: of those whose rest is over, the one that has waited longest in proportion to its rest. On easy every rest is half as long again. If the same default is applied twice in a row, the rest of that kind doubles until a person answers once **[n]**.
 
 | Kind | When | Choices: price, consequence | If nobody answers | Rest | Department |
 |---|---|---|---|---|---|
@@ -183,9 +185,9 @@ Measured in 100 years, mean of six towns:
 | `matters`, `answer_matter` | of the desk | by kind |
 
 Buildings through `build` as always. The switch of the system is the common one of the city options, owner only.
-- **Where**: a section «Casa e cura» in the window of the people, not a new window: three buttons with the price a year, four lines (senza casa, case comunali, nido e anziani, camposanto), each with the building that helps.
-- **Words**: «41 persone senza casa: 28 dormono alla Locanda, 13 fuori.» «Una famiglia su dodici spende più di metà di quello che ha per l'affitto.» «Case comunali: 640 persone, 38 posti liberi, 120 in attesa.» «Posti al nido per un bambino su due.» «Al camposanto restano 9 anni.» «Normale: 480 ƒ l'anno. Ferma uno sfratto su tre.»
-- **Maps**: `incomes` («Redditi»: share of low, middle, high in each square; colour by the largest with one, two or three dots, never a ranking; legend «Chi può spendere quanto»), `rents` («Affitti»: strained share in five steps, dear squares with an arrow up, emptying ones with an arrow down, pacts with a border), `care` (reach of nursery, elders, desk). Text versions in `src/api/life/maps.js`.
+- **Where**: the row «Casa e cura» of the window «La cura della città» (INSIEME.md 7): three buttons with the price a year, four lines (senza casa, case comunali, nido e anziani, camposanto), each with the building that helps.
+- **Words**: «41 persone senza casa: 28 dormono alla Locanda, 13 fuori.» «Una famiglia su dodici spende più di metà di quello che ha per l'affitto.» «Case comunali: 640 persone, 38 posti liberi, 120 in attesa.» «Posti al nido per un bambino su due.» «Al camposanto restano 9 anni.» «Normale: 400 ƒ l'anno. Ferma uno sfratto su tre.»
+- **Maps**: `incomes` («Redditi»: share of low, middle, high in each square; colour by the largest with one, two or three dots, never a ranking; legend «Chi può spendere quanto»; a dear square has an arrow up, an emptying one an arrow down, a pact a border; the figure under the pointer adds how many spend too much on rent), `care` (reach of nursery, elders, desk and of the shelters of F). The map of rents alone was cut: it said the same thing as the arrows. Text versions in `src/api/life/maps.js`.
 - **On the map**: people at the door of the Locanda in the evening, prams near a nursery; no figures lying in the street.
 - **Inspect**: a home building shows the three shares and «affitto 0,31 di quello che guadagna»; a municipal one, places and waiting list.
 - **Newspaper**: a home for the hundredth family, the market opens, a dear quarter («In via del Molo gli affitti corrono»); at most two a year.
@@ -225,6 +227,6 @@ G and H together: 0.29 s of 61 s of simulation in a profiled game of 36 years to
 
 # 12. Open risks
 - Concentration (3.5), `hard`, the pact's effect on sprouting and the doubled rest are not in the prototype.
-- `+4%` of work and the municipal homes help growth: the careful mayor is rewarded in approval but pays 6-9%. If the five systems together ask too much of a young town, lower Largo to 22 before anything else.
+- `+4%` of work and the municipal homes help growth: the careful mayor is rewarded in approval but pays 6-9%. The five together did ask too much: Largo is now 22 and Fitti (H) 14, see INSIEME.md 5.
 - The step for `h_tower` of 907 people arriving in 9 months is visible in demand: check the preview of schools and water.
 - `s_desk` and the law `sportello` (`departments.js`) are different things with near names: rename in the window if testers mix them up.

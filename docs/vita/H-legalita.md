@@ -1,7 +1,8 @@
 # H. Rules kept and broken (Legalità)
 
 Design. Nothing of this is built. Prototype and measures: those of [G-margini.md](G-margini.md) (`scripts/proto-gh*.mjs`).
-Common ground: [docs/VITA.md](../VITA.md); desk of decisions and `effects`: [E-usura.md](E-usura.md), section 2. **[c]** to calibrate, **[n]** not in the prototype. Slot `state.legality`, files `src/core/life/legality.js`, `src/api/life/legality.js`, `src/ui/life/legality.js`.
+Common ground: [docs/VITA.md](../VITA.md); desk of decisions, hooks and the mark `dark`: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** to calibrate, **[n]** not in the prototype. Slot `state.legality`, files `src/core/life/legality.js`, `src/api/life/legality.js`, `src/ui/life/legality.js`.
+**What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 
 # 1. In one page
 - **Controls** have three levels: **Leggeri / Normali / Fitti**. One choice; the offices do the rest.
@@ -11,7 +12,7 @@ Common ground: [docs/VITA.md](../VITA.md); desk of decisions and `effects`: [E-u
 - Now and then a firm offers the city money for a favour. It is tempting, it leaves a trace, and traces come out, more so before a vote.
 
 # 2. State
-A new mark of `src/core/life/shape.js` is needed: **`dark(shape)`** = saved, moved, cleaned, kept through undo like `figure`, but never sent to anyone: neither stream of `src/net/city-stream.js` carries it, `open()` and `reserved()` both leave it out, API answers never print it. F needs it for `next`, `nextGuests`. What a person may see of it is told by the command `legality`, which knows who asks.
+A new mark of `src/core/life/shape.js` is needed: **`dark(shape)`** = saved, moved, cleaned, kept through undo like `figure`, but never sent to anyone: neither stream of `src/net/city-stream.js` carries it, `open()` and `reserved()` both leave it out, API answers never print it. F needs it for `next`, `nextGuests`, and all for their `rng`. What a person may see of it is told by the command `legality`, which knows who asks.
 ```
 legality: {
   controls: word /^(leggeri|normali|fitti)$/ default normali       tender: word /^(ribasso|equa|rapida)$/ default equa
@@ -24,6 +25,7 @@ legality: {
   traces: dark(figure(list({ day, gain: int, by: text(40), bound?: flag }, 24)))              by: id of who said yes
   trust?: figure({ from: day, until: day, big: real 0..1 })      boost?: figure(int day)
   asked: closed(figure(dict(int day, 8)))
+  rng:   dark(figure(int 0..2^32-1))      state of its own SimRng, seed hashSeed(seed + ':regole')
   sum:   closed(figure({ k, grip, leak, houses, slopes, waiting }))
 }
 ```
@@ -31,7 +33,7 @@ legality: {
 - `works` and `known` go with the building: `check` drops an entry if there is no building with that `id`, `type` and `builtDay` (undo gives an id back). Over 120 the oldest fixed or sound ones go first.
 - About 80 bytes a work: 10 kB at most; whole slot under 25 kB. Bad records are dropped one by one, wrong words become the default.
 - Undo covers `controls`, `tender`, `safe`, `books`. The outcome of a tender is drawn in the first monthly step after the work, so undoing and building again tells nothing.
-- Chance: `sim.rng`, only with the slot. Order: works by id, houses, slope, blackmail, traces, offer.
+- Chance: only its own generator, as every system of the group: with `sim.rng` turning H on would change the weather and the disasters of the same city. Order: works by id, houses, slope, blackmail, traces, offer.
 - Switched on in an existing city: works built before are not looked at; `grip` 0; no question for 24 months. Off: `illegal` is cleared and the land under those houses becomes a zone of low homes, `shut` buildings open at once, traces are forgotten.
 
 # 3. The monthly step
@@ -39,10 +41,10 @@ legality: {
 | | Cost, florins a year for 1000 people | `c` |
 |---|---|---|
 | Leggeri | 2 | .2 |
-| Normali | 8 | .45 |
-| Fitti | 20 **[c 15..20]** | .7 |
+| Normali | 7 | .45 |
+| Fitti | 14 **[c 12..20]** | .7 |
 
-`k = clamp01(c*(.75 + .15 open c_hall + .10 open c_law) + .1 safe + .05 books + .1 boost)`. `safe` costs 3 and `books` 2 for 1000 people. k is .15 / .34 / .45 / .85-.95 for the worst, the one who ignores it, the average with hall and court, the careful mayor.
+`k = clamp01(c*(.75 + .15 open c_hall + .10 open c_law) + .1 safe + .05 books + .1 boost)`. `safe` costs 2 and `books` 1 for 1000 people (measured in section 9 with 8, 20, 3 and 2; lowered for the reasons of INSIEME.md 5). k is .15 / .34 / .45 / .85-.95 for the worst, the one who ignores it, the average with hall and court, the careful mayor.
 
 ## 3.2 Tenders
 For a building (not grown, not an honour or great work of the gulf, not in ruins being replaced after a disaster: `emergency` of 180 days) or a single bridge or tunnel whose price is 700 or more, from 3,000 people on. Measured: 0.4 to 2.7 works a year.
@@ -55,8 +57,14 @@ For a building (not grown, not an honour or great work of the gulf, not in ruins
 
 `w = clamp(20 + cost/30, 30, 150)` days. Sound works have a flaw under 8, which does nothing.
 - **The price is the price of the plan**: `planCommand` (`src/core/commands.js`) takes `tender` and multiplies `p.cost`, so preview, ceilings of the departments, journal and refund of undo all see the same number. Never settled afterwards.
-- **Not open yet**: `b.shut = day` and `b.abandoned = true` together. Coverage, upkeep, jobs, power and water needs already skip `abandoned` everywhere. Four places take it for ruin and must ask `&& !b.shut`: `fields.js:103` (value), `fields.js:132` (crime +45), the texts of `inspect.js`, `game.js:355` and `ui/why.js:53`, and the look (`render/buildings.js` `stateOf`: scaffolding and net instead of broken glass). On the day, `changeBuilding(b, { abandoned: false })`, `touchUtilities()`, news.
-- Waiting applies to `service`, `leisure`, `transport`, municipal homes. **Power, water, waste, bridges and tunnels never wait**: nobody is left in the dark by a form; for these only price and quality change.
+- **Not open yet**: the building carries `shut` (the day it opens) and **has no current**, instead of being `abandoned` as this document first had it: `abandoned` means a ruin in some twenty files (value -14, crime +45, broken glass, «Abbandonato») and is not looked at where jobs and upkeep are counted. Without current a public building already gives no coverage, no stop, no water need, no effect of its own (`fields.js`, `traffic.js`, `water.js`, `ordinanceFx`). What has to change is:
+  1. `sim/power.js`: `switchLights` gives `powered && !b.shut`; `powerNeed` is 0 with `shut`.
+  2. `sim/demand.js`, branch of what is not grown: `if (b.shut) continue` before jobs, leisure and homes (without current they would count at 30%).
+  3. `sim/economy.js`: no upkeep while `shut`. `sim/growth.js` `habitat`: nobody moves in.
+  4. The words «senza corrente» become «non ancora aperto: a marzo» in `game.js`, `sim/index.js`, `api/problems.js`, `api/look.js`, `ui/why.js`, `modern/detail.js`.
+  5. `render/buildings.js` `stateOf`: scaffolding and net.
+  On its day `changeBuilding(b, { shut: undefined })`, `touchUtilities()`, news. Without the field nothing changes for anybody (R1).
+- Waiting applies to `service`, `leisure`, `transport`, municipal homes, and only to buildings that ask for current (`d.power < 0`): a park is open at once. **Power, water, waste, bridges and tunnels never wait**: nobody is left in the dark by a form; for these only price and quality change.
 - **A bad work** is unknown at first. Each month: found with chance `.012 + .02k`; breaks with chance `.004*flaw/40`: `1.4 * repair`, taken from the row `legality`, shut 30 days if it can wait.
   `repair = cost*(.15 + flaw/120)`; until repaired it costs `.0004*flaw*cost` a year more.
 - **With E on**, a bad work calls `wear.shoddy(sim, tiles, min(30, flaw/2))` at opening and the extra upkeep above is **not** charged: E bills it as wear. Bridges and tunnels only have this effect.
@@ -82,7 +90,7 @@ target = 100*clamp01((population - 2500)/5000) * clamp01(.18 + .55 weak + .45 al
 grip  += (target - grip)*.035
 G      = mean of grip weighted by workers / 100
 ```
-`taxC *= 1 - .25G` in `book`; `pull` C `-.05G`; `field(sim, 'crime')` +`.22*grip` on the shops of the square, before police **[n]**.
+`taxC *= 1 - .25G` in `book`; `fx.demandC -= .05G` in `effects`; `field(sim, 'crime')` +`.22*grip` on the shops of the square, before police **[n]**.
 Measured G: careful 0-10%, 27% in the town founded in 2012 where shops stay poor; average 14-43%; ignores 4-34%; worst 28-56%. It is always possible to bring it down: value, police, market, controls.
 
 ## 3.5 Favours
@@ -115,7 +123,7 @@ Elections (politics): only through the poll reasons and `trust`; the programme o
 Department sindaco. `c_hall` (G-margini 6) gives +.15. Auditors are the level of the controls, not a building.
 
 # 6. Decisions
-Same rule as G: one matter at a time from H, the one longest overdue for its rest; doubled rest after two defaults **[n]**. The words in bold are the buttons.
+Same rule as G (none in the first 24 months, none during a blow of F, rests half as long again on easy): one matter at a time from H, the one longest overdue for its rest; doubled rest after two defaults **[n]**. The words in bold are the buttons.
 
 | Kind | When | Choices: price, consequence | If nobody answers | Rest | Department, urgency |
 |---|---|---|---|---|---|
@@ -156,7 +164,7 @@ The streams of the page go to groups (visitors, members), not to single persons:
 | `build` | new optional `tender: ribasso\|equa\|rapida`, only for works of 3.2; otherwise the standing one. Refused with `not_allowed` when H is off | that of the tool |
 | `matters`, `answer_matter` | of the desk | by kind |
 
-- **Where**: section «Regole e controlli» in the window of the accounts: three buttons with the price, standing tender, two switches, four lines (lavori in corso, lavori fatti male, case senza licenza, botteghe sotto ricatto).
+- **Where**: the row «Regole e controlli» of the window «La cura della città» (INSIEME.md 7): three buttons with the price, standing tender, two switches, four lines (lavori in corso, lavori fatti male, case senza licenza, botteghe sotto ricatto).
 - **The tool of a large work** shows three small choices under the price, the standing one already chosen: «Al ribasso 1.080 ƒ, apre a giugno, rischio alto» / «Equa 1.200 ƒ, aprile» / «Rapida 1.416 ƒ, subito». No dialog. Keys 1, 2, 3 while the tool is held.
 - **Words**: «Lo stadio apre a marzo: due mesi di ritardo.» «Nella biblioteca piove dentro: il tetto è stato fatto male.» «23 case senza licenza, 14 su un pendio.» «In tre vie le botteghe pagano chi le ricatta: perdi 210 ƒ l'anno di tasse.» «Una ditta offre 640 ƒ alla città e vorrebbe il prossimo cantiere.» Never the name of a real organisation, never a word for a people or a region; "chi le ricatta" is always who does it, not where they are from.
 - **Maps**: `legality` («Regole»): grip by square in five steps with hatching over 50, houses without a licence as small open squares (with a line under those on a slope), works in progress as cranes. For who may not see the grip only the last two.
@@ -181,7 +189,7 @@ Six towns, 73-87 years, G and H together (the other columns are in G-margini 9):
 In the 0.5% of G and H together. `site()` is at most 1,600 cheap looks a month. Ceiling: 1.5% for the two.
 
 # 11. Acceptance
-1. A save without `legality` is byte for byte as today over 20 years; `build` without `tender` plans the same price; no draw of `sim.rng` added.
+1. A save without `legality` is byte for byte as today over 20 years; `build` without `tender` plans the same price; no draw of `sim.rng` added, with or without the slot.
 2. Same seed and commands, same slot after 30 years, through save, growth of the land and another frame.
 3. Price: preview = taken from the cash = refund of undo, for the three tenders, with the ceiling of a department in between.
 4. A work with `shut` gives no coverage, jobs or crime and no fall of value; on its day it gives all of them; power, water and waste works are open at once.
@@ -198,7 +206,7 @@ In the 0.5% of G and H together. `site()` is at most 1,600 cheap looks a month. 
 
 # 12. Open risks
 - Not in the prototype: crime from the grip, `bound`, the triple chance before a vote, E and F together with this, doubled rest, tenders of bridges.
-- `abandoned` with `shut` is the smallest change, but every new place that reads `abandoned` must know it: a helper `ruined(b)` = `b.abandoned && !b.shut` in `sim/shared.js` and a test that looks for bare uses in `render` and `ui`.
+- `shut` touches ten files, one line each. If testers find the wait only a nuisance, drop it: «Rapida» and «Equa» then differ by price and quality.
 - The town founded in 2012 keeps a grip of 27% even with a careful mayor: its shops stay under 110 of value. Watch it when J gives shops a trade.
 - At k .85 the careful mayor sees very little of H: right as a reward, but `favour` is then half of what is asked. If it feels like a quiz, rest 5 years.
 - Opening after 50 to 150 days changes the rhythm of the first large works. In a town under 3,000 people nothing changes; the tutorial and the first school are outside.

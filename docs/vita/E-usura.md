@@ -2,51 +2,17 @@
 
 Design. Nothing of this is built. The prototypes are `scripts/proto-wear.mjs` (the step), `scripts/proto-ef-frozen.mjs` (a hundred years on a real town that stands still), `scripts/proto-ef-run.mjs` (inside long games), `scripts/proto-ef-felt.mjs` (slower streets), `scripts/proto-ef-assets.mjs` (what towns own).
 Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6 are those of [docs/VITA.md](../VITA.md) of the first group. **[c]** = starting value, to calibrate inside the range beside it. Slot: `state.wear`. Feature file `src/core/life/wear.js`, commands `src/api/life/wear.js`. Every constant below sits in one table at the head of `wear.js`.
+**What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 
 # 1. In one page
 - Streets, rails, pipes, drains and public buildings have a **condition** from 100 (new) to 0, kept for squares of 16 tiles, not for each tile. Bridges and tunnels have their own, one by one.
 - The mayor makes one choice: **Rimanda / Normale / Previeni**. The works department does the rest, in order of need, with a fund that fills every month.
 - Putting off costs less for the first ten to fifteen years, then about 1.4 times as much for ever, with worse streets, more water lost and more floods in between.
-- The player is asked only about a tired bridge, repeated floods, a bill put off for too long, a dangerous junction. About once in 30 years with Normale, once in 6 with Rimanda.
+- The player is asked only about a tired bridge, repeated floods, a bill put off for too long. About once in 30 years with Normale, once in 6 with Rimanda.
 - Rain falls into drains. A square whose drains cannot swallow a storm floods in its low streets for one or two days.
 
-# 2. The desk of decisions (common to E, F, G, H, I, J)
-Not part of E: it belongs to the common ground of the second group and must exist before any of the systems. E and F need exactly this; if the common ground settles another form, only this section changes.
-
-**Slot `desk`** (made when the first of the systems is on)
-```
-{ next: int, last: figure(int day),
-  open:  figure(one matter) or absent,
-  queue: figure(list(matter, 6, { key: 'id' })),
-  past:  figure(list({ id, kind, day, choice, by: 'person'|'default' }, 24)) }
-matter = { id, kind: word, of: slot, day, until, urgency: 1..3, at?: spot, data: rec of ints and one text of 80 }
-```
-Texts, choices, price and consequence are never saved: `kinds[kind].card(game, matter) -> { title, text, choices: [{ id, label, price, yearly, then, allowed, why }], def }` works them out each time, in the file of the system.
-
-**Rules**
-1. `put(sim, matter)` puts it in the queue. One of the same kind and place is never queued twice.
-2. Once a day `desk.step`: if nothing is open and `day - last >= 30`, the most urgent opens (urgency, then day, then id). Urgency 3 does not wait the 30 days, but never opens beside another.
-3. No answer by `until` (urgency 1: 90 days, 2: 60, 3: 20) applies `def`. A matter still in the queue after 90 days applies its default without being shown; it is written in the logbook.
-4. A default never costs money that was not already in the budget, never pulls anything down, never makes the city lose. It is always written on the card: «Se non rispondi: ...».
-5. While a matter is open `offersMonth` (`src/core/sim/offers.js`) makes no new proposal, and a matter does not open in the 10 days after a new proposal. The old proposals keep their rules.
-6. `desk.free(sim)` tells a system whether it may start something that will ask.
-7. In a city left alone only urgency 2 and 3 count as «una scelta da fare» for the emergency brake (`COMUNE.md` 2.4). Without the brake the default applies.
-
-**Commands**: `matters {}` read; `answer_matter { id, choice }`, department by kind (`matterRule(kind)`, as `answer_offer` does), `undo: false`. `answer_matter` with `preview: true` is a `peek`.
-**Page**: one card in the place where proposals are now, same keys, sheet from below on a phone; the bar shows one sign, never two. **Return summary**: every default applied while away: «Nessuna risposta sul ponte del Vallone: chiuso ai mezzi pesanti».
-
-**Hooks the skeleton must add or widen** (`src/core/life/index.js`)
-
-| Hook | Called | Used by |
-|---|---|---|
-| `effects(sim, fx, eff)` | end of `Sim.monthlyFactors`, after `ordinanceFx` and `sim.eff` | E, F: monthly terms, worked out again from the slot each time, never summed on the old ones |
-| `felt(sim)` | as today, but the answer is the **maximum** of the arrays of all systems | E, districts |
-| `ways(T, sim)` | as today, for every live slot | E: closed bridges |
-| `rain(sim)` | after `weatherDay` in the task of the day | E: storms; F: drought and snow |
-| `market(sim, s, d)` | in `updateMarkets`, before `clamp` | F |
-| `quiet(sim)` | in `disasters.roll()`, after the everyday fires | F |
-| `losses(sim)` | in `populationMonth`, after the deaths of the month | F |
-| `potholes` off | `eco.potholes` returns at once when `state.wear` exists | E |
+# 2. The desk of decisions and the hooks
+Moved to [INSIEME.md](INSIEME.md), sections 2 and 3: one queue for all the systems, for the old proposals and for the committees of politics. E uses the hooks `effects`, `factors`, `felt`, `ways`, `rain`, `field`, `book`, `worries`, `month`, and `eco.potholes` returns at once when `state.wear` exists.
 
 # 3. State
 ```
@@ -55,10 +21,11 @@ wear: {
   when:    word /^(subito|estate|notte)$/                                       default subito
   streets: word /^(scorre|normale|calma)$/                                      default normale
   kerbs:   word /^(libera|pagamento|residenti)$/                                default libera
-  separate: flag                    true once the drains are doubled (the conversion lasts, see 6)
+  separate: flag                    chosen: the drains are being doubled, or are (it does not go back)
   convert:  figure(int 0..100)      share of the squares already doubled, absent when 0
+  over:     figure(int 0..400)      squares whose combined drains overflowed last month (for the sea)
   grain:   figure(int 16|32|64)     side of a square
-  cells:   figure(dict(list(int 0..1000, 5), 4096, /^-?\d{1,4}_-?\d{1,4}$/))    condition x10: strade, tubi, fogne, binari, edifici; -1 where there is nothing
+  cells:   figure(dict(list(int -1..1000, 5), 4096, /^-?\d{1,4}_-?\d{1,4}$/))    condition x10: strade, tubi, fogne, binari, edifici; -1 where there is nothing (the shape must allow it: `clean` drops a number out of range and the others would shift)
   spans:   figure(list({ id, at: spot, c: int 0..1000, state?: word /^(limit|shut|risk)$/, day?: int }, 200, { key: 'id' }))
   works:   figure(list({ cell, kind: 0..4, left: int, tiles: path(12) }, 40))
   purse:   closed(figure(int))      the fund of the works
@@ -76,7 +43,7 @@ wear: {
 - Visitors: condition, floods, works, closed bridges. Not the purse nor what is spent.
 
 # 4. The monthly step
-Runs in `month(sim)`, a generator (yield every 4000 tiles), after `modern.month`. Four parts.
+Runs in `month(sim)`, a generator (yield every 4000 tiles), after `modern.month`. Four parts. It ends with `sim.traffic.feel()`, and with `stale()` if a bridge has opened or closed: `felt` and `ways` read only the slot, so a city saved and opened again finds the same streets.
 
 ## 4.1 Survey
 One pass over the worked area and one over the buildings. For each square: value of each kind, street tiles, crossings, mean of `world.traffic`, built share (`net` streets or `bld`), share of green, low streets (`minH - seaLevel <= 1.5`), residents, jobs, sea tiles.
@@ -133,7 +100,7 @@ A square enters the list when `c < floor + spread`, floor 25 / 52 / 72 by policy
 | under 14, `risk` | open against advice | after at least 360 days of `risk`, 1 in 60 each month **[c 40..90]** it falls |
 
 - Price of the repair as in 4.3, times 1.2.
-- A bridge only falls if a person has **chosen** to keep it open. Before it falls there have been: the limit, the closure refused, a warning every six months in the newspaper and in «Oggi». It never falls by default, by negligence of a beginner or while nobody is there (a city alone closes it).
+- A bridge only falls if a person has **chosen** to keep it open. Before it falls there have been: the limit, the closure refused, a warning every six months in the newspaper and in «Oggi». It never falls by default, by negligence of a beginner or while nobody is there (a city alone closes it). With F on, `risk` waits while a great blow is on.
 - Falling: the tiles of the bridge become `HAZ.RUBBLE` on land and go on water; news with place; `goodwill -8`; medics sent as for other disasters; F counts it as a great blow (no other within 180 days). Injured by the traffic of that moment, told soberly; no number of dead in a headline.
 - Tunnels follow the same table but never fall: under 14 they close by themselves.
 
@@ -146,10 +113,10 @@ run-off = heavy * (0.46 + 0.58*built share - 0.12*share of trees and parks **[c]
 room    = (0.38 + 0.72*c/100) * (separate 1.22) * (1 - leaves) * (1 - 0.4*wasteRatio) + 0.3*basins
 leaves  = 0.1 in October and November, 0.03 with Previeni
 ```
-`basins` = tiles of basins and rain gardens in the square and in the eight around, over 4, to 1. Squares with `run-off > room`, the worst four: their lowest 3 to 10 street tiles take `HAZ.FLOOD` for 1 day, 2 if the excess is over 0.15. Traffic goes round by itself (a hazard closes a tile). Buildings under water lose nothing; homes beside it lose 3 points of value for a year; the square goes `clogged` until cleaned, -5 condition of the drains.
+`basins` = sum of the basins in the square (1 each) and in the eight around (0.5 each), to 1. Squares with `run-off > room`, the worst four: their lowest 3 to 10 street tiles take `HAZ.FLOOD` for 1 day, 2 if the excess is over 0.15. Traffic goes round by itself (a hazard closes a tile). Buildings under water lose nothing; homes beside it lose 3 points of value for a year; the square goes `clogged` until cleaned, -5 condition of the drains.
 - **It is not the disaster `flood`** of `disasters.js`, which is the river or the sea coming out: that keeps its frequency, does not touch `floods`, and is not lowered by drains.
-- Combined drains that overflow go to the sea: `state.averages.sea -= 1.5` for each such day through the term already used by `seaTask`; separate ones 0.
-- **Doubling the drains** costs 0.7 of their value (2.8 florins for each pipe tile), 5% of the squares a month; `separate` counts by `convert`.
+- Combined drains that overflow go to the sea: `fx.sea -= 0.06*clamp01(over/4)` in the month that follows, by the hook `effects` (`averages.sea` goes from 0 to 1 and `seaTask` writes it anew every month: it must not be touched); separate ones 0.
+- **Doubling the drains** costs 0.7 of their value (2.8 florins for each pipe tile), 5% of the squares a month; `separate` counts by `convert`. It is chosen in the window, any day, or from the card `drains`.
 - Ordinance `acqua_piovana` and roofs `tetti_vivi`: -0.03 each on the built share.
 
 # 7. Streets: accidents, speed, kerbs
@@ -168,7 +135,7 @@ cars at the kerb = (residents - those of villas) * cars per head * (1 - own gara
 own garage: 1950 5%, 1970 20%, 2000 45%, 2050 60%;  stalls = 14 per street tile - 6 per crossing + 400 per autosilo
 tight = mean over residents of clamp01((cars/stalls - 1)/3)      cars per head = state.modern.cars.total / population
 ```
-`fx.traffic += 0.10*tight` (cars going round looking for a place) and worry `parking` up to 0.10. **A pagamento**: cars x0.8, `0.1` florins a year for each stall of full squares (about 1% of the income), shops there `score -2`. **Residenti**: cars of those who come from outside x0.5, nothing earned, visitors -1%. Before 1950 `tight` is 0 and the choice is not shown.
+`fx.traffic += 0.10*tight` (cars going round looking for a place) and worry `parking` up to 0.08. **A pagamento**: cars x0.8, `0.1` florins a year for each stall of full squares (about 1% of the income), shops there `score -2`. **Residenti**: cars of those who come from outside x0.5, nothing earned, visitors -1%. Before 1950 `tight` is 0 and the choice is not shown.
 
 # 8. What it does to the figures that exist
 | Figure | How | Not counted twice because |
@@ -188,17 +155,16 @@ tight = mean over residents of clamp01((cars/stalls - 1)/3)      cars per head =
 **H feeds E**: a bad work of a tender calls `wear.shoddy(sim, tiles, points)`, which takes 5 to 30 points from the square, or from the span.
 
 # 9. Decisions
-Bridges of a town cannot ask more than one every 24 months; all kinds of E together one every 6 months at most.
+Bridges of a town cannot ask more than one every 24 months, but for `bridge_shut`; all kinds of E together one every 6 months at most.
 
 | Kind | When | Choices: price, consequence | If nobody answers | Department, urgency |
 |---|---|---|---|---|
-| `bridge_tired` | bridge under 45 and not mended by the fund | **Ripara**: price of 5; closed 3 months. **Limita**: free; no heavy vehicles, tired in about 8 years. **Rifai più largo**: x1.8, new, life +20% | Limita | strade, 2 |
+| `bridge_tired` | bridge under 45, not mended by the fund, with traffic over 20 | **Ripara**: price of 5; closed 3 months. **Limita**: free; no heavy vehicles, tired in about 8 years. **Rifai più largo**: x1.8, new, life +20% | Limita | strade, 2 |
 | `bridge_shut` | under 25 | **Ripara** (now 1.6 times dearer than at 45). **Chiudi**. **Tienilo aperto**: free; from there on it may fall, said in full | Chiudi | strade, 3 |
-| `drains` | two floods in the same square in three years; at most every 10 years; never again once separate or with full basins | **Raddoppia le fogne**: 2.8 florins a pipe tile over 20 months. **Vasche e giardini di pioggia** in the squares that flood: 3 x 150. **Pulizia straordinaria**: 0.4 florins a pipe tile, +15 condition | Pulizia, inside the fund if there is one; otherwise nothing | acqua, 1 |
+| `drains` | two floods in the same square in three years; at most every 10 years; never again once separate or with full basins | **Raddoppia le fogne**: 2.8 florins a pipe tile over 20 months. **Vasche di pioggia** beside the streets that flood: the city places up to three `e_basin` on free ground 2x2 of the square, lowest first, by the ordinary command of building (150 each; the card says how many fit, and the choice is off when none does). **Pulizia straordinaria**: 0.4 florins a pipe tile, +15 condition | Pulizia, inside the fund if there is one; otherwise nothing | acqua, 1 |
 | `bill` | backlog over 60% of the income for 12 months | **Un piano di dieci anni**: policy Normale and a tenth of the backlog each year. **Un prestito**: a loan by the present rules, everything within 4 years. **Avanti così**: the card shows the bill of today and that of five years from now, by 4.3 | Avanti così | sindaco, 1 |
-| `junction` | a square with more than 4 times the mean of injured per street, for 24 months; at most every 8 years | **Rotatoria e attraversamenti**: 45; injured there -45%. **Semafori**: 15; -25%, slower. **Niente** | Niente | strade, 1 |
 
-Measured: careful and average mayor 1 to 3 questions in a century, mostly drains; who puts everything off, 12 to 20.
+Measured: careful and average mayor 1 to 3 questions in a century, mostly drains; who puts everything off, 12 to 20. A question about a dangerous junction was cut: `calma` is the answer, it is always in the window, and nobody learns anything from being asked.
 
 # 10. Buildings and tools
 In the way of `INPUTS`; prices are those `derive` gives.
@@ -207,27 +173,24 @@ In the way of `INPUTS`; prices are those `derive` gives.
 |---|---|---|---|---|---|
 | `e_yard` | Magazzino comunale | `size [2,2], cover .35, floors 1, finish capanno, kit 70, staff 12` | 150, 30 a year | 3 more squares at work, works 6% cheaper; two at most count, one for each 25,000 people | shed with ribbed roof, heaps of gravel and sand, a small steamroller, stacked pipes |
 | `e_basin` | Vasca di pioggia | `size [2,2], green 1, kit 95, supplies 2, places 60, leaves 1.5` | 150, 4 | `basins` +1 in its square, +0.5 in the eight around | sunken lawn with stone steps, water in it for some days after a storm |
-| `e_rain` | Giardino di pioggia | `size [1,1], green 1, kit 14, supplies 1, places 90, leaves 2` | 28, 1 | `basins` +0.25 | reeds and irises in a hollow beside the pavement |
 | `e_silo` | Autosilo | `size [2,2], cover .7, floors 5, finish corrente, kit 40, staff 4, since [1934, 24]` | 790, 19, from 1958 | 400 stalls for its square and those that touch it | open floors with a spiral ramp and a tiled front |
 
-Departments: `e_yard`, `e_silo` strade; `e_basin`, `e_rain` acqua. Goods needed: light and street as every building; basins nothing. All wear as kind 4.
+Departments: `e_yard`, `e_silo` strade; `e_basin` acqua. All carry `system: 'wear'`. Goods needed: light and street as every building; basins nothing. All wear as kind 4. A smaller garden of rain was cut: parks and trees already count in the run-off.
 
 # 11. Commands
 | Command | Input | Department |
 |---|---|---|
-| `works` | `{ cell? }`: conditions by kind, backlog, cost now and later, bridges, works open, floods | read |
-| `set_works` | `{ kind?: strade\|binari\|acqua\|edifici\|ponti, policy }`, without `kind` all; `{ when }` | strade; `acqua` for acqua; `edifici` servizi; all together sindaco |
+| `upkeep` | `{ cell? }`: conditions by kind, backlog, cost now and later, bridges, works open, floods | read |
+| `set_upkeep` | `{ kind?: strade\|binari\|acqua\|edifici\|ponti, policy }`, without `kind` all; `{ when }`; `{ drains: 'separate' }`, which has a price and no way back | strade; `acqua` for acqua and drains; `edifici` servizi; all together sindaco |
 | `set_streets` | `{ streets?, kerbs? }` | strade |
-| `fix_now` | `{ x, y, kind?, preview? }`: brings one square, or one bridge, to 95 now, for its price x 1.15, from the cash | by kind |
-| `convert_drains` | `{ preview? }` | acqua |
 
-`fix_now` is the only per-place action, and nothing ever requires it. All go through `ctx.live`; ceilings of departments count `cost` and `yearly`.
+The name `works` was taken (great works, a command and a window). There is no action by place: a single square to mend at once was a chore in disguise. All go through `ctx.live`; ceilings of departments count `cost` and `yearly`.
 
 # 12. Interface
-- **Where**: a section «Manutenzione» in the window of the accounts, not a new window. Three buttons Rimanda / Normale / Previeni (one row; «per tipo» opens five); below, two bars: «Quest'anno» and «Fra vent'anni», worked out with the formulas of 4.3 on the city of today; then streets and kerbs in one row each.
+- **Where**: the row «Manutenzione» of the window «La cura della città» (INSIEME.md 7). Three buttons Rimanda / Normale / Previeni (one row; «per tipo» opens five); below, two bars: «Quest'anno» and «Fra vent'anni», worked out with the formulas of 4.3 on the city of today; then streets and kerbs in one row each.
 - **Main words**: «Normale: 2.140 ƒ l'anno. Strade 76, tubi 71, fogne 75, edifici 72.» «Rimandando risparmi 1.900 ƒ l'anno per circa dodici anni; poi ne spendi 1.200 in più ogni anno.» «Perdi il 10% dell'acqua: i tubi hanno in media 48 anni.» «Lavori in via dei Lampari fino a marzo: il traffico gira intorno.»
-- **Maps** (overlay group «La città che si consuma»): `wear` (worst of the kinds that are there; five steps, with hatching under 45), `drains` (room left in a storm: sì / al limite / si allaga, and the last floods), `danger` (injured by square). No smoothing: squares are shown as squares.
-- **On the map**: patches and cracks on streets under 45 (one more variant of the street material, no new geometry), barriers, a small excavator at works, a bar with stripes on closed bridges, puddles that shine on flooded streets. Seen from the usual height, within the drawing calls of today.
+- **Maps** (overlay group «La città che si consuma»): `wear` (worst of the kinds that are there; five steps, with hatching under 45), `drains` (room left in a storm: sì / al limite / si allaga, and the last floods). The injured by square are a line of the inspection and of `upkeep`, not a map of their own. No smoothing: squares are shown as squares.
+- **On the map**: patches and cracks on streets under 45 (one more variant of the street material, no new geometry), barriers at works, a bar with stripes on closed bridges, puddles that shine on flooded streets. Seen from the usual height, within the drawing calls of today.
 - **Inspect**: a street or a bridge shows condition, when it was last done, what it would cost.
 - **Newspaper**: works finished in a district (at most one a year), floods, bridge limited or closed, best streets of the gulf after ten years over 80.
 - **Return summary**: «Allagamenti: 2, l'ultimo in via del Molo»; «Il ponte del Vallone è chiuso ai mezzi pesanti»; «Lavori: 1.240 ƒ, 6 tratti rifatti».
@@ -275,7 +238,7 @@ One pass over the worked area, one over the buildings, then arithmetic over 10 t
 4. A square of new streets built in one year does not fall due all in the same year.
 5. Works never cut a home from the net: number of trips that fail as without works, within 0.5 points.
 6. A bridge under 25 with no answer closes. In 200 centuries of default answers no bridge ever falls. With «Tienilo aperto» it falls no earlier than 360 days and three warnings later.
-7. Doubling the drains or full basins lowers floods in those squares by at least 60% over 50 years. The disaster `flood` is untouched.
+7. `cells` with a kind missing keeps its five places through save and cleaning. Doubling the drains or full basins lowers floods in those squares by at least 60% over 50 years. The disaster `flood` is untouched.
 8. `calma` lowers the injured by 30% or more and adds at most 5% to the mean trip. With the rule `calm` of a district the result is that of the greater one.
 9. The row `wear` is what is taken from the cash, florin for florin; upkeep rows of the others do not move when E is on with Normale.
 10. A beginner on easy who never opens the section: 50 years, no bankruptcy more than without E over 8 seeds, approval within 4 points on average.

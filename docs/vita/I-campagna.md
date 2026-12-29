@@ -1,8 +1,9 @@
 # I. Countryside and city life (Campagna e vita cittadina)
 
 Design. Nothing of this is built. Prototype: `scripts/proto-i-model.mjs` (the step), run by `proto-i-run.mjs` (whole histories), `proto-i-pair.mjs` (same town with and without), `proto-i-stress.mjs` (drought, great event), `proto-i-league.mjs` (the team alone), `proto-i-trace.mjs`, `proto-i-tables.mjs` (prices).
-Common ground and words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks): [docs/VITA.md](../VITA.md). The desk of decisions and the new hooks are those of [E-usura.md](E-usura.md), section 2. **[c]** = starting value, to calibrate. Slot `state.country`, one switch for the whole system.
+Common ground and words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks): [docs/VITA.md](../VITA.md). The desk of decisions and the new hooks: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** = starting value, to calibrate. Slot `state.country`, one switch for the whole system.
 Files: `src/core/life/country.js` (hooks, entry), `country-land.js` (fields, sea), `country-town.js` (feasts, team, events), `src/api/life/country.js`, `src/ui/life/country.js`, `src/render/life/country.js`. Every constant below sits in one table at the head of the file that uses it.
+**What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 
 # 1. In one page
 - The empty land near the streets is **worked**: wheat, vegetables, vines, olives, lemons, greenhouses, pasture. Farmers choose by themselves, by ground, water, sea and town. The land changes with the seasons.
@@ -21,7 +22,7 @@ country: {
   feasts: int 0..150                        fund of the feasts, default 100
   team:   int 0..150                        fund of the team, default 60
   since:  int day
-  rng:    figure(int)                       state of its own SimRng, seed hashSeed(seed + ':campagna')
+  rng:    dark(figure(int 0..2^32-1))       state of its own SimRng, seed hashSeed(seed + ':campagna')
   vigour: figure(real 0..1)                 how the country is doing, starts 0.6
   crops:  figure(list(rec({ n: COUNT, y: real 0..1.2, wet: real 0..12, k: int 0..12 }), 7))     tiles, last harvest, wetness gathered, months gathered
   blight?: figure({ crop: int 1..7, k: real 0..1, until: day })
@@ -29,7 +30,7 @@ country: {
   sea:    figure({ stock: real 0..1, boats: real 0..500, rest?: day, quota?: flag })
   mean:   figure({ tiles, idle, table: 0..1, product, water, dry: 0..1, stays, sight: 0..1, old })      what windows and effects read
   novelty: figure(real 0..1), crowd: figure(int)
-  league: figure({ div: int 1..3, played: int 0..14, table: list({ p: int 0..42, s: real 0..150 }, 8), rank?, boost?: real, ups, downs, titles })
+  league: figure({ div: int 1..3, played: int 0..14, table: list({ p: int 0..42, s: real 0..150 }, 8), rank?, ups, downs, titles })
   event?: figure({ kind: word, big: flag, phase: word /^(bid|prep|on|after)$/, answer?: day, start?: day, until?: day, ready: 0..1, done: 0..1, good?: real, visitors: int, cost: closed(real) })
   last:   closed(figure(dict(int day, 12)))     when each question was asked
   glow:   figure(real 0..0.1)
@@ -38,10 +39,10 @@ country: {
 ```
 About 3 kB. No place inside: the venue is found again each month (section 6).
 
-**Layer `world.farm`**: `Uint8Array(size*size)` or `null`, treated in every point as `world.district` (save `world.layers.farm`, growth of the land, `MAP_LAYERS` and `MAY_LACK` in `city-protocol.js`, picture of the page, visitors). Bits 0-3 the crop (0 none, 1 grano, 2 orto, 3 vigna, 4 ulivi, 5 agrumi, 6 serra, 7 pascolo, 8 incolto), bits 4-6 the age class (0, 4, 10, 25, 50, 90 years), bit 7 chosen by the mayor.
+**Layer `world.farm`**: `Uint8Array(size*size)` or `null`, treated in every point as `world.district` (save `world.layers.farm`, growth of the land, `MAP_LAYERS` and `MAY_LACK` in `city-protocol.js`, picture of the page, visitors). Bits 0-3 the crop (0 none, 1 grano, 2 orto, 3 vigna, 4 ulivi, 5 agrumi, 6 serra, 7 pascolo, 8 incolto), bits 4-6 the age class (0, 4, 10, 25, 50, 90 years), bit 7 always 0.
 Measured with `packSteps`: 1.2 kB on 64x64, 2.5 kB on 96x96, in saves of 355 and 579 kB, with the age **by square** as below. By tile it is 1.6 and 2.9.
 - `load`: values over 8 in the low bits become 0; a tile that is no longer free is cleared by `check`.
-- **Undo**: `edit.farm(i, v)` for the brush, and undo gives a tile back only if it still has the value written then. A building or a zone clears `farm` in the same command, and undo puts it back with the rest of the tile.
+- **Undo**: there is no command that writes the layer. A building or a zone clears `farm` in the same command, and undo puts it back with the rest of the tile.
 - Chance: only `country.rng` and `hash2`. `sim.rng` is never touched, so with the system on the old draws stay the same ones.
 - Visitors see everything but `closed`. Money of the league and of feasts is only in the budget, which they do not see.
 
@@ -82,7 +83,7 @@ Each month of growth (grano, pascolo autumn to spring; vigna, orto March or Apri
 base  = clamp01((weather.wetness - lo)/(hi - lo))
 cover = [0, 0.6, 1][water]      0 while state.water.shortage > 0.02: houses drink first
 hose  = (1 - base) * cover * 0.9
-asked = sum(tiles * .16 * m3 * season[month] * (1 - base) * cover)/1000 * 1.05 - 45 for each cistern      season: .05 .03 .02 .04 .08 .13 .17 .16 .12 .08 .06 .06
+asked = sum(tiles * .16 * m3 * season[month] * (1 - base) * cover)/1000 * 1.05      season: .05 .03 .02 .04 .08 .13 .17 .16 .12 .08 .06 .06
 fx.water += min(0.25, asked/state.water.demand)
 ```
 `fx.water` multiplies what the city asks, so shortage, pumps and bills follow by the present formulas. Measured: 0 to 2.5% in a usual year, 5% in a drought with everything irrigated.
@@ -97,7 +98,7 @@ Moves by a thirtieth of the way each month to `0.12 + 0.55*(0.3 grano + 0.4 orto
 
 ## 3.6 Losing the land
 Zoning or building on a tilled tile adds to the **price of the plan**: `3 years of worth + plants (greenhouses at half) + old olives [0, 0, .5, 1.5, 3, 6] by age`, x3 with the land `tutelata`, x `clamp01((day - since - 720)/2160)`: two free years, then full in six more. One place for it: where `planCommand` in `src/core/commands.js` counts the trees to clear, for zones, places and lines alike. The preview says «Campi: 14 caselle, 31 ƒ ai contadini». It stands in the row `construction`; nothing is charged again when houses grow on the zone.
-`tutelata` also: `pull` R -0.012, 0.05 florins a year for each tilled tile, value +30% beside the fields. It is a price, not a prohibition.
+`tutelata` also: `fx.demandR` -0.012, 0.05 florins a year for each tilled tile, value +30% beside the fields. It is a price, not a prohibition.
 
 # 4. The sea
 Only with 45 tiles of sea or more in the worked area. `grounds = sea tiles/45`.
@@ -159,7 +160,7 @@ With `festa_lampare` in force the three effects are x0.6: the ordinance has its 
 From 900 people. **The city team**, with a colour of the city and a name made from the town's: «Lampara di <città>», «Vogatori di <città>», «Polisportiva <città>», by the seed. Sport is never named: they play, at home and away. Three leagues of eight: **Girone dei Moli**, **Serie del Golfo**, **Lega delle Coste**. Rivals are neighbours of the gulf, then invented towns of the list the game has.
 Fourteen rounds, September to May: `[2,1,2,2,1,0,0,0,2,2,1,1]` by month from January.
 ```
-strength = 24 + 15*place + 16*(team/100)^0.7 + 7*log10(people/900) + 5*clamp((approval - 60)/25, -1, 1) + 4*schoolRatio + boost
+strength = 24 + 15*place + 16*(team/100)^0.7 + 7*log10(people/900) + 5*clamp((approval - 60)/25, -1, 1) + 4*schoolRatio
 place    = arena 1, pitch .55, nothing .15           rivals 38 / 54 / 68, +-9 each season
 result   d = (home - away + 3)/8:  won .76/(1 + e^-d), drawn .24, lost the rest;  3, 1, 0
 goodwill +.06 won, -.05 lost;  first: up, +2.5 (in the top league a title, +3.5);  last: down, -1.5
@@ -191,7 +192,7 @@ good over .7: goodwill 4*good, fx.tourism .05*good (x1.4 grande), x.985 a month;
 Chance and what is missing are on the card before the bid: «Probabilità 64%. Manca un'arena.» An event in preparation waits, if a great blow of F is on, up to 180 days; the parts wait with it. The old proposal `regatta` stays; it is not made while an event is open.
 
 # 7. Ceilings, purse, voices
-- `fx.tourism` from I at most **.40**, `fx.approval` at most **.035**, `fx.water` at most .25. They go through the hook `effects`, worked out again each month, never summed on the last ones.
+- `fx.tourism` from I at most **.40**, `fx.approval` at most **.035**, `fx.water` at most .25. They go through the hook `effects`, worked out again each month, never summed on the last ones, and through the ceilings of all the systems together (INSIEME.md 4).
 - Rows (`LIFE_LINES`): income `country` «Campagna e pesca», `civic` «Biglietti e feste»; expense `civic` «Feste, squadra ed eventi», `country` «Tutela dei campi». `book` writes them after `living`. Payments made once: `construction` (fields, answers), `tourism` and `grants` (events).
 - Worries (`LIFE_ISSUES`): `campagna` up to .12 when more than 30% of the highest number of fields is gone, from the fifth year (x.4 if tutelata); `feste` up to .10 with the fund under 60; `folla` up to .12, `crowd/population * .06`.
 - «Perché non cresce?»: `farmland` «Qui è campagna: serve una zona» on tilled tiles; nothing else, I never stops growth.
@@ -209,22 +210,22 @@ Chance and what is missing are on the card before the bid: «Probabilità 64%. M
 | G: `c_market` | x1.2 on small dates; its trade is of G |
 
 # 8. Decisions
-On the common desk, all of urgency 1 but the blight (2). At least 240 days between two of I, none during a great blow of F, no `bid` while `times.season(sim).phase` is `down`. Money in the default: never.
+On the common desk, all of urgency 1 but the blight (2). None in the first 24 months. At least 240 days between two of I, none during a great blow of F, no `bid` while `times.season(sim).phase` is `down`. Money in the default: never.
 
 | Kind | When | Choices: price, consequence | If nobody answers | Dept. | At most |
 |---|---|---|---|---|---|
 | `fields_law` | after 5 years, 120 fields, over 30% gone, 60 in five years | **Tutela i campi**: `tutelata`, goodwill +2, building there costs x3, demand for homes a little lower. **Lascia costruire**: goodwill -1 | Lascia costruire | piano | 15 years |
 | `blight` | more than 60 tiles of olives, vines or lemons; chance .008 x `disaster` a month | **Taglia e ripianta**: .25 a tile, harvest .8 for 2 years. **Cura pianta per pianta**: .6 a tile, .9 for 1 year. **Aspetta**: free, .45 for 5 years | Aspetta | verde | 15 years |
 | `nets` | stock under .42, more than 3 boats, no quota yet | **Fermo lungo**: 9 a boat, eighteen months at a quarter. **Quote**: 3 a boat, a fifth less for good. **Niente**: fewer fish, then fewer boats | Niente | verde | 10 years |
-| `village` | after 1960, 200 fields, sea, 800 visitors; chance .012 a month | **Sì**: +60 and 14 for each tile, 12% of the fields go (64 at most), visitors +6%, goodwill -2. **No**: goodwill +.5 | No | piano | 15 years |
-| `club` | June, over the first league: first, or one of the last two | **Investi**: 120 + .02 a head, strength +9 that fades in 3 years. **Uno sponsor sulle maglie**: +80% of that, strength +4, goodwill -1.2. **Niente** | Niente | verde | 10 years |
 | `bid` | no event for 4 years, cash not in the red; chance .03 a month | **Candidatura sobria**: .8% of the income, then the cost in 24 parts. **Grande**: 1.6%, event x1.5. **No, grazie** | No, grazie | sindaco | 3 years, 6 after a no |
 | `legacy` | the event is over | **Tieni un padiglione**: a free `k_pavilion` to place within 2 years (then its running cost), goodwill +1. **Vendi le strutture**: 15% of the cost, goodwill -1.5. **Smonta tutto**: nothing | Smonta tutto | sindaco | each event |
+
+Two questions were cut after counting them all together: `club` (a sponsor for the team: the most frequent after `bid`, and the slider of the fund says the same) and `village` (rare, and it took 64 fields at one stroke).
 
 The price of every choice is a round figure in florins on the card, and the whole cost of an event is there before the bid.
 **Drought is asked by F only.** While it lasts, the answer of F holds for the hose too: Razionamento `cover` 0, Risparmio half, Niente as set. F asks only if water would be short by over 3%; otherwise the setting holds. Its card gains one line: «I campi: senz'acqua il raccolto si dimezza.» Without F there is no question: natural dryness never reached the fields in any of the long games. The prototype still has a question of its own, which this replaces.
 
-**Measured**, all of I: **0.19 to 0.48 a year**, most often a quarter (section 13). The two that come most are `bid` (one in 7 to 10 years) and `club` (one in 12).
+**Measured**, all of I: **0.19 to 0.48 a year**, most often a quarter (section 13). The one that comes most is `bid` (one in 7 to 10 years); `club`, one in 12, is in these figures and is no longer asked.
 
 # 9. Buildings
 In the way of `INPUTS`; prices are those `derive` gives.
@@ -232,25 +233,21 @@ In the way of `INPUTS`; prices are those `derive` gives.
 | Id | Name | Inputs | Price, year | Effect | Look |
 |---|---|---|---|---|---|
 | `k_press` | Frantoio e cantina | `size [2,2], cover .4, floors 1, finish 'capanno', kit 130, staff 12` | 220, 35 | vines and olives x1.2, `conserve` +2%; one counts | long low shed, a stone wheel under the porch, barrels in rows |
-| `k_cistern` | Cisterna dei campi | `size [3,2], kit 95, staff 1` | 150, 4 | 45 units a month less from the pipes | round open basin with reeds and a small windmill |
 | `k_landing` | Approdo delle lampare | `size [2,1], cover .2, floors 1, finish 'tettoia', kit 105, staff 5`, coast | 130, 14 | room for 12 boats | wooden jetty, nets drying, boats with lamps |
 | `k_pitch` | Campo della domenica | `size [3,2], cover .06, floors 1, finish 'tettoia', green 1, kit 28, staff 3, places 330` | 115, 9 | `place` .55; leisure 1,980 | grass field, chalk lines, one wooden stand |
 | `k_fair` | Prato delle feste | `size [3,3], cover .03, floors 1, finish 'tettoia', green 1, kit 55, staff 3, places 260` | 185, 10 | venue; readiness for `musica`, `gusto`; leisure 2,340 | meadow with poles for lights and a round platform |
 | `k_pavilion` | Padiglione del golfo | `size [3,2], cover .45, floors 1, finish 'opera', kit 160, staff 14, minutes 10, by 'piedi', places 420` | free once for each event, 40 a year | leisure 2,520; `mestieri` and `luce` ready +.2 | glass hall with sail-shaped roof |
 
-All `verde`, but `k_press` piano and `k_cistern` acqua. In the catalogue they carry `life: 'country'`: hidden and refused without the slot; one already there stays if the system is switched off, with leisure and jobs only. E wears them as public buildings.
+All `verde`, but `k_press` piano. A cistern for the fields was cut: the setting of the water does its work. In the catalogue they carry `system: 'country'`: hidden and refused without the slot; one already there stays if the system is switched off, with leisure and jobs only. E wears them as public buildings.
 
 # 10. Commands
 | Command | Input | Department |
 |---|---|---|
-| `country` | `{}`: fields by crop with last harvest and next month, table with its five parts, sea, water asked, settings, what builds over fields cost in the last year | read |
-| `civic` | `{}`: calendar of the next 12 months, team, table of the league, event, chances | read |
-| `set_country` | `{ land?, water?, stays? }` | land piano; water acqua; stays verde |
-| `set_feasts` | `{ feasts?, team? }` 0..150 | verde |
-| `plant` | `{ x0,y0,x1,y1 \| points,radius, crop: word \| 'incolto' \| 'libero' }`; free, for who wants to draw the land; `libero` gives it back to the farmers | verde, or the ground |
+| `country` | `{ part?: land\|town }`: fields by crop with last harvest and next month, table with its five parts, sea, water asked, settings, what building over fields cost in the last year; calendar of the next 12 months, team, table of the league, event, chances | read |
+| `set_country` | `{ land?, water?, stays?, feasts?, team? }`, the last two 0..150 | land piano; water acqua; the others verde |
 | `set_life` of the common ground | the switch of I | owner |
 
-A mixed `set_country` needs every department it touches. All through `ctx.live`; the yearly cost of the two funds is `yearly` for the ceilings. Answers: `answer_matter` of the desk. `plant` wants free tiles and turns bit 7 on; a square with it no longer thinks by itself. It is never needed, never asked, and gives no more than farmers do.
+A mixed `set_country` needs every department it touches. All through `ctx.live`; the yearly cost of the two funds is `yearly` for the ceilings. Answers: `answer_matter` of the desk. A brush to plant by hand was cut: it was never needed, and cost a command, a tool, a bit of the layer and an undo of its own.
 
 # 11. Interface
 - **Window «Campagna e feste»** in `'La città'`, `shift+KeyK` (not in the list of VITA 1.8; R, Q, E, W, A, S, D, F turn and move the camera while held, so they are out). Two tabs.
@@ -299,7 +296,7 @@ A mixed `set_country` needs every department it touches. All through `ctx.live`;
 | small, Ritorno, easy, seed 4 | careful | 52 | 0.48 | 4 | 3 / 1 / 11 | 65, 0 |
 | | ignores | 52 | 0.37 | 0 | 5 / 3 / 3 | 59, 0 |
 
-**The team alone**, 200 seasons, 30,000 people, seasons in the first / second / third league: fund 0 and no ground 164 / 36 / 0; default fund and no ground 35 / 162 / 3; with the pitch 3 / 146 / 51; with an arena 1 / 49 / 150; arena and fund 100, 1 / 10 / 189 and 22 titles; arena and fund 150, 66 titles.
+**The team alone** (with `strength` of 6.2), 200 seasons, 30,000 people, seasons in the first / second / third league: fund 0 and no ground 164 / 36 / 0; default fund and no ground 35 / 162 / 3; with the pitch 3 / 146 / 51; with an arena 1 / 49 / 150; arena and fund 100, 1 / 10 / 189 and 22 titles; arena and fund 150, 66 titles.
 
 **Great event** in a town of 33,900 (1930): visitors of the month x2.4 (sobrio) and x3 (grande), mean congestion .206 to .212-.216, mean trip unchanged within .1 minutes, approval +2 to +3 after three months. The load is felt around the venue, not in the city.
 
@@ -311,11 +308,11 @@ Prototype, on a machine that was running other work (so only the ratio means som
 Ceiling for the builder: **3% of a month**. Venue, league, sea, events are arithmetic.
 
 # 15. Common ground needed
-1. The desk of E, section 2, and the hooks `effects` and `market` (E asks for both).
+1. The desk and the hooks `effects`, `market`, `rain` (INSIEME.md).
 2. New hook **`crowd(T, sim)`**, last thing before `Traffic.commit` on the day of the count: may add to `T.flow` of streets, no more.
-3. **`edit.farm`** and the layer `world.farm` beside `world.district`, in the six places named in section 2.
+3. The layer `world.farm` beside `world.district`, in the places named in section 2; no `edit.farm`.
 4. **Price of taken land**: `takes(game, tiles) -> { cost, note }` asked by `planCommand` for zones, places and lines. H (unlicensed building) must clear the layer too, by the same function, without the price.
-5. `life: 'country'` in the catalogue, read by the palette, `planCommand` and `status`.
+5. `system: 'country'` in the catalogue, read by the palette, `planCommand` and `status`.
 6. The switch at the founding and in the options.
 Getters used if present: `times.dryness(sim)` and the answer to the drought (F), a blow that is on (F), `c_market` (G). `country.table(sim)` and `country.readiness(sim, kind)` are given to others.
 
@@ -323,7 +320,7 @@ Getters used if present: `times.dryness(sim)` and the answer to the drought (F),
 1. Without the slot: saves, prints and frames byte for byte as today; `world.farm` is null and no building of section 9 is offered.
 2. With it, `sim.rng` gives the same sequence of numbers when asked the same questions; `country` uses only its own.
 3. Same seed and commands: same slot and same layer after 30 years, through save and reopening, three strips of land added in the middle, and in the page of a visitor.
-4. Undo of a zone on fields gives back fields, ages and florins. Undo of `plant` leaves alone tiles that have changed since.
+4. Undo of a zone on fields gives back fields, ages and florins. 
 5. 20 seeds, 50 years: tilled tiles never on water, trees, streets, zones, buildings; tilled share of the reachable land within .25-.95; no crop over 65% where the ground has both plain and hill.
 6. Harvests in usual years: mean .8-1.05 for each crop; with F's drought and no irrigation orto and ulivi under .55, with Tutta over .75.
 7. A city short of water gives none to the fields in that month, and says so.
@@ -340,12 +337,11 @@ Getters used if present: `times.dryness(sim)` and the answer to the drought (F),
 17. Time of a month within 3%.
 
 # 17. Open risks
-1. **Not prototyped**: price of fields inside `planCommand` (the prototype takes it at the end of the month), the layer in save and growth, undo, `plant`, the free pavilion, the feast calendar with G, answers of F for the hose, the common desk, all the drawing.
+1. **Not prototyped**: price of fields inside `planCommand` (the prototype takes it at the end of the month), the layer in save and growth, undo, the free pavilion, the feast calendar with G, answers of F for the hose, the common desk, all the drawing.
 2. **Cost of the monthly pass** goes over 3% in small towns as the prototype does it: section 14 is a condition, not advice.
 3. **Everything that pleases adds up.** E, F, G, H and I each move `approval` and `tourism`. I is neutral at its defaults; the others must be tried together, with the same paired script, before turning them all on.
 4. **Visitors +8-10% for all** remains: it is the sight of the land and the feasts. If the whole is too rich, lower `0.05 sight` first, then the `0.02` of the feasts.
 5. **The load of an event is small** on the city's figures (+.006 to +.010 of congestion). If testers do not feel it, raise the share .25, never the days.
 6. **Fields are poor beside houses**: a tile of wheat gives a tenth of a florin. `tutelata` is chosen for looks, table and value, and the window must say so, not promise money.
 7. **Farmers' squares show** on flat ground as 4x4 blocks: the drawing should break edges with paths and hedges, without changing who works what.
-8. **`village`** answered yes in a small town takes up to 64 fields at once; if it hurts, lower 12%.
-9. Questions of all systems: E and F under .5 a year, I about .3, G at most .6, H at most .8 by their own documents: about 2 a year together, far from the ceiling of one a month. If the desk is too full, `club` goes first, then `village`.
+8. Questions of all systems: E and F under .5 a year, I about .3, G at most .6, H at most .8 by their own documents: about 2 a year together, far from the ceiling of one a month. Tried together they are 1.0 to 1.6 a year (INSIEME.md 9); `club` and `village` are gone all the same.
