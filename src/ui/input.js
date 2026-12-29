@@ -42,7 +42,7 @@ export class Input {
     const on = (t, e, f, o) => { t.addEventListener(e, f, o); this.cleanup.push(() => t.removeEventListener(e, f, o)); };
     on(canvas, 'pointerdown', e => this.down(e)); on(canvas, 'pointermove', e => this.move(e)); on(canvas, 'pointerup', e => this.up(e)); on(canvas, 'pointercancel', e => this.cancel(e)); on(canvas, 'lostpointercapture', e => { if (this.pts.has(e.pointerId)) this.cancel(e); });
     on(canvas, 'pointerleave', e => { if (e.pointerType === 'mouse') { this.mouse = null; if (!this.g && !this.pending) this.show(null); } });
-    on(canvas, 'wheel', e => { e.preventDefault(); if (!this.view) return; const d = clamp(e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 300 : 1), -240, 240) * (app.settings.invertZoom ? -1 : 1); if (e.shiftKey) this.view.rotateBy(d * 0.0025); else this.view.zoomBy(Math.exp(-d * 0.0014), e.clientX, e.clientY); this.app.emit('camera', 'zoom'); }, { passive: false });
+    on(canvas, 'wheel', e => { e.preventDefault(); if (!this.view || app.stage) return; const d = clamp(e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 300 : 1), -240, 240) * (app.settings.invertZoom ? -1 : 1); if (e.shiftKey) this.view.rotateBy(d * 0.0025); else this.view.zoomBy(Math.exp(-d * 0.0014), e.clientX, e.clientY); this.app.emit('camera', 'zoom'); }, { passive: false });
     on(window, 'contextmenu', e => { if (!e.target.closest?.('input,.gazette')) e.preventDefault(); }); on(window, 'keydown', e => this.key(e)); on(window, 'keyup', e => this.keys.delete(e.code)); on(window, 'blur', () => { this.keys.clear(); this.reset(); });
     on(window, 'pointermove', e => { this.edge = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; }, { passive: true }); on(document, 'mouseleave', () => { this.edge = null; });
     for (const n of ['gesturestart', 'gesturechange', 'gestureend']) on(document, n, e => e.preventDefault(), { passive: false });
@@ -51,6 +51,8 @@ export class Input {
     on(document, 'touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false }); on(document, 'dblclick', e => e.preventDefault());
     on(document, 'wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   }
+  /** What a gesture would do. */
+  plan(cmd) { const t = this.tool; return t.life ? t.plan(cmd) : this.app.game.preview(cmd); }
   get view() { return this.app.view; } get tool() { return this.app.tool; }
   dispose() { this.cleanup.forEach(f => f()); this.cleanup = []; }
   drawing(e) { return this.tool && !NAVIGATE.has(this.tool.id) && !(e.pointerType !== 'mouse' && this.app.panMode); }
@@ -58,7 +60,7 @@ export class Input {
   /** Worth a second thought: what cannot be done, what knocks things down, what takes a real bite out of the till. */
   dear(r) { return !r?.ok || this.tool.group === 'bulldoze' || r.cost > Math.max(300, this.app.game.state.funds * 0.03); }
   down(e) {
-    if (!this.app.playing) return; this.app.audio.start(); this.el.focus({ preventScroll: true }); try { this.el.setPointerCapture(e.pointerId); } catch { /* already released */ }
+    if (!this.app.playing || this.app.stage) return; this.app.audio.start(); this.el.focus({ preventScroll: true }); try { this.el.setPointerCapture(e.pointerId); } catch { /* already released */ }
     if (e.isPrimary && this.pts.size) { this.pts.clear(); this.g = null; clearTimeout(this.lt); } // the system can swallow the end of a gesture: a new first finger starts clean
     const p = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, type: e.pointerType, id: e.pointerId, moved: false }; this.pts.set(e.pointerId, p); this.kc = null;
     if (e.pointerType !== 'mouse' && this.pts.size === 2) { clearTimeout(this.lt); if (this.g?.kind === 'tool') this.show(this.pending?.cmd || null); this.g = { kind: 'pinch', prev: this.pair() }; this.twist = 0; return; }
@@ -72,7 +74,7 @@ export class Input {
   }
   pair() { return [...this.pts.values()].slice(0, 2).map(p => ({ x: p.x, y: p.y })); }
   move(e) {
-    if (!this.app.playing) return; const p = this.pts.get(e.pointerId);
+    if (!this.app.playing || this.app.stage) return; const p = this.pts.get(e.pointerId);
     if (!p) { if (e.pointerType === 'mouse') { this.mouse = { x: e.clientX, y: e.clientY }; this.dirtyHover = true; } return; }
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
     if (!p.moved && Math.hypot(p.x - p.sx, p.y - p.sy) > (p.type === 'mouse' ? 4 : SLOP)) { p.moved = true; clearTimeout(this.lt); if (this.g?.kind === 'pan') { this.view.pan(p.x - p.sx - dx, p.y - p.sy - dy); } }
@@ -98,7 +100,7 @@ export class Input {
     if (this.pts.size) return; this.g = null; if (!g) return;
     if (g.kind === 'pan') { if (!p.moved && g.tile) { if (p.type === 'mouse' && g.button === 2) this.app.escape(); else if (g.button !== 1) this.app.query(g.tile.x, g.tile.y); } return; }
     if (g.kind !== 'tool') return; const held = this.pending; if (held?.result?.ok && !p.moved && onChosen(held.cmd, held.result.tiles, this.tool.mode, g.a)) { this.confirmPending(); return; } // a tap on the chosen area says yes
-    const cmd = this.cmd(g); if (this.needConfirm(p.type, this.app.settings.confirmBuild === 'dear' ? this.app.game.preview(cmd) : null)) this.setPending(cmd); else { this.app.commit(cmd); this.show(null); this.done = p.type === 'mouse' ? g.b : null; }
+    const cmd = this.cmd(g); if (this.needConfirm(p.type, this.app.settings.confirmBuild === 'dear' ? this.plan(cmd) : null)) this.setPending(cmd); else { this.app.commit(cmd); this.show(null); this.done = p.type === 'mouse' ? g.b : null; }
   }
   cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (this.pts.size) this.g = { kind: 'done' }; else { this.g = null; this.show(this.pending?.cmd || null); } }
   reset() { this.pts.clear(); clearTimeout(this.lt); this.g = null; this.kc = null; this.setPending(null); }
@@ -117,7 +119,7 @@ export class Input {
   /** Evaluate a command and draw its footprint. */
   show(cmd) {
     if (!this.view) return; if (!cmd || !this.tool) { this.view.setCursor(null); this.app.palette?.tag(null); this.last = null; return; }
-    const r = this.app.game.preview(cmd); this.last = r; const ok = r.ok; this.view.setCursor({ tiles: r.tiles?.length ? r.tiles : [{ x: cmd.x0, y: cmd.y0, ok }], ok, tool: cmd.tool });
+    const r = this.plan(cmd); this.last = r; const ok = r.ok; this.view.setCursor({ tiles: r.tiles?.length ? r.tiles : [{ x: cmd.x0, y: cmd.y0, ok }], ok, tool: cmd.tool });
     if (this.pending?.cmd === cmd) this.pending.result = r; // not the trace of a finger that is tapping meanwhile
     const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
     this.app.palette?.tag(this.pending || !pos ? null : { r, cmd, x: pos.x, y: pos.y });
@@ -137,6 +139,7 @@ export class Input {
   }
   key(e) {
     const app = this.app; if (!app.playing || e.defaultPrevented) return; const t = e.target, typing = t.matches?.('input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea');
+    if (app.stage && !app.windows.modal) { if (e.key === 'Escape') { e.preventDefault(); app.leaveStage(); } else if (!typing && app.stage.key?.(e)) e.preventDefault(); return; }
     if (e.key === 'Escape') { if (app.escape()) e.preventDefault(); return; } if (typing || app.windows.modal) return;
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); app.undo(); return; } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); app.quickSave(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'ShiftLeft', 'ShiftRight'].includes(e.code)) { this.keys.add(e.code); return; }

@@ -4,6 +4,7 @@ import { INDUSTRY_SECTORS, NEUTRAL_TAX, DIFFICULTY, ERAS } from '../core/constan
 import { GREAT } from '../core/great.js';
 import { HONOUR_POP, LEVELS } from '../core/honours.js';
 import { MODERN_TOPICS, MODERN_TOPIC_OF } from './modern/words.js';
+import { LIFE_TOPICS, LIFE_TOPIC_OF } from './life/words.js';
 const T = (tool, label) => ({ tool, label }), P = (panel, label) => ({ panel, label }), M = (overlay, label) => ({ overlay, label }), G = (group, label) => ({ group, label });
 const it = v => new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(v), B = BUILDINGS;
 /** {id, part, title, icon, words, text[], links[]}. `words`: other names a player may search for. */
@@ -76,7 +77,7 @@ export const TOPICS = [
     'Il sindaco invita altre persone e affida a ognuna dei settori: strade, acqua, scuole. Quelli che non affida restano suoi. La cassa è una sola.', 'Chi vuole un lavoro di un altro settore lo disegna lo stesso, da «Degli altri» fra gli strumenti. Diventa una proposta: chi decide la vede sulla mappa, con il prezzo, e risponde.', 'Il sindaco può mettere un tetto di spesa al mese a ogni settore. Il registro racconta chi ha fatto che cosa.', 'Un settore si può affidare anche a un programma, con una chiave che apre solo quello. Si ferma in ogni momento.'] },
   { id: 'scenarios', part: 'Usare il gioco', title: 'Scenari e partita libera', icon: 'flag', words: 'missione obiettivo scadenza sandbox vincere perdere', links: [P('scenario', 'Obiettivi')], text: [
     'Uno scenario affida una città con un problema, degli obiettivi e una scadenza. Il segnalino con la bandiera dice quanti sono già raggiunti.', 'Gli obiettivi devono valere tutti insieme. A tempo scaduto la città resta tua.', 'La partita libera ha fondi senza limite e tutti gli strumenti aperti, tranne quelli legati al luogo.'] },
-  ...MODERN_TOPICS,
+  ...MODERN_TOPICS, ...LIFE_TOPICS,
 ];
 const flat = t => t.toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[’']/g, ' ');
 const STOP = new Set(['il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'una', 'di', 'a', 'da', 'in', 'con', 'su', 'per', 'e', 'o', 'non', 'che', 'come', 'cosa', 'perche', 'si', 'del', 'della', 'dei', 'mi', 'fa', 'faccio', 'c']);
@@ -91,4 +92,4 @@ export function searchGuide(query) {
   return out.sort((a, b) => b[0] - a[0]).map(e => e[1]);
 }
 /** Which page explains the register or map that is open. */
-export const TOPIC_OF = { ...MODERN_TOPIC_OF, council: 'council', keys: 'council', proposal: 'council', budget: 'budget', taxes: 'budget', loans: 'loans', ordinances: 'ordinances', industry: 'demand', population: 'people', education: 'people', approval: 'approval', advisors: 'approval', offers: 'approval', neighbors: 'neighbors', disasters: 'disasters', achievements: 'honours', honours: 'honours', works: 'works', datamap: 'maps', graphs: 'maps', stats: 'traffic', scenario: 'scenarios', versions: 'saves', cities: 'saves', clock: 'alone', invite: 'alone' };
+export const TOPIC_OF = { ...MODERN_TOPIC_OF, ...LIFE_TOPIC_OF, council: 'council', keys: 'council', proposal: 'council', budget: 'budget', taxes: 'budget', loans: 'loans', ordinances: 'ordinances', industry: 'demand', population: 'people', education: 'people', approval: 'approval', advisors: 'approval', offers: 'approval', neighbors: 'neighbors', disasters: 'disasters', achievements: 'honours', honours: 'honours', works: 'works', datamap: 'maps', graphs: 'maps', stats: 'traffic', scenario: 'scenarios', versions: 'saves', cities: 'saves', clock: 'alone', invite: 'alone' };

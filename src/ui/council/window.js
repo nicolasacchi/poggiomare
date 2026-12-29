@@ -34,6 +34,10 @@ export function councilWindow(app) {
       idle.length > 0 && mayor && h('p', { class: 'note warn' }, `${idle.map(m => m.name).join(', ')}: senza un settore si può solo guardare.`), h('div', { class: 'actions left' }, mayor && btn('Invita qualcuno', () => W.show('invite'), '', { 'data-k': 'invite' }), C.seats.length > 0 && btn('Affida un settore a un programma', () => W.show('keys'), '', { 'data-k': 'keys' })));
   };
 
+  // vita A: districts entrusted to a person (app.server.act(app.city, 'areas', { areas }), only app.mayor), beside his departments
+
+  // vita B: who governs after a vote (app.governs may change the ceilings; seats, invitations and keys stay with app.mayor)
+
   const row = (p, kind) => {
     const at = spotOf(p), busy = f => async e => { e.currentTarget.disabled = true; await f(); }; return h('li', { style: { '--dc': DEPARTMENTS[p.to].col } }, h('div', { class: 'prop-what' }, badge(p.to, 22), h('div', null, h('b', null, p.text), h('small', null, kind === 'own' ? '' : `${p.by.name} (${DEPARTMENTS[p.from]?.name || 'consiglio'}) `, p.by.agent && program(), ` ${priceText(p)}. ${ageText(p, C.g.state.totalDays)}.`))), quote(p.why), p.note && h('p', { class: 'note warn' }, p.note), kind !== 'ask' && h('small', null, `Decide ${deciders(p, C.g.people)}.`),
       h('div', { class: 'actions' }, at && btn('Guarda', () => C.open(p), kind === 'ask' ? 'btn-sea' : '', { 'data-k': `see-${p.id}`, 'aria-label': `Guarda sulla mappa: ${p.text}` }), kind === 'own' && btn('Ritira', busy(() => C.withdraw(p)), '', { 'data-k': `take-${p.id}` }), kind === 'ask' && [btn('Rifiuta', async () => { const why = await W.confirm({ title: `Dire di no a ${p.by.name}?`, text: p.text, ok: 'Manda il no', cancel: 'Indietro', input: { label: 'Perché no (se vuoi)', placeholder: 'Perché no (se vuoi)', max: 200 } }); if (why !== null) C.answer(p, false, why); }, '', { 'data-k': `no-${p.id}` }), btn('Va bene', () => C.answer(p, true), 'btn-main', { 'data-k': `yes-${p.id}` })]));

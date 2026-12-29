@@ -2,6 +2,7 @@
 // Prices, upkeep (florins a year), outputs, radii, capacities, footprints, lifespans and years come from the economic model (model.js, explained in DESIGN.md);
 // here live names, words and the character of each place. power: MW produced (>0) or used (<0). water likewise. w = front, h = depth, in tiles.
 import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive } from './model.js';
+import { LIFE_OVERLAYS } from './life/overlays.js';
 import { modernBuildings, MODERN_ORDINANCES, MODERN_OVERLAYS } from './modern/definitions.js';
 import { GREAT, greatOf, greatTotal } from './great.js';
 const base = { w: 1, h: 1, cost: 0, upkeep: 0, power: 0, water: 0, pollution: 0, landValue: 0, year: 1900, jobs: 0, desc: '' };
@@ -182,5 +183,5 @@ export const DISASTERS = {
 export const OVERLAYS = {
   none:'Città', zones:'Zone', power:'Elettricità', water:'Acqua', traffic:'Traffico', pollution:'Inquinamento', value:'Valore dei terreni', crime:'Criminalità',
   police:'Copertura polizia', fire:'Copertura pompieri', fireRisk:'Rischio incendi', health:'Sanità', education:'Istruzione', density:'Densità', growth:'Crescita', transit:'Trasporto pubblico', waste:'Rifiuti',
-  ...MODERN_OVERLAYS,
+  ...MODERN_OVERLAYS, ...LIFE_OVERLAYS,
 };

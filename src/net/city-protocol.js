@@ -32,13 +32,14 @@
 //   people { seats, here, clock, members?, books?, agents?, back? }   seats { department: { id, name, free? } }: who holds it; free: nobody was given it, so it is the mayor's
 //            here [{ id, name, x?, y? }]    clock { speed, running, why, pauses: [{ id, name }], alone? }: any seat may pause, only the mayor sets the speed
 //            members [{ id, name, mayor? }] books { department: { spent, yearly, ceiling?, left? } }: florins of this month, what it has added to the yearly bill, the ceiling of the mayor if there is one
+//            members also carry office (true: who governs after a vote and is not the owner) and areas { ids, spent, ceiling? }, the districts entrusted to them; agents carry areas [district]: docs/VITA.md, 1.6
 //            agents [{ id, name, by: { id, name }, depts, mode, spent, ceiling?, until }]   programs with a key: `depts` is what the key can do now. Visitors receive none of these four
 //            back: once, to who comes back: { days, since, funds, population, by, events, stopped, text }
 //   props  { list, gone?, over?, whole? }    proposals new or changed; ids of those that are over; over [{ id, state, by, to, text, who?, error? }]: how each of these ended; whole: the list is all there is
 //   log    { list, whole? }                  lines of the register, oldest first: { seq, kind, date, text, by?, who?, agent?, dept?, yes?, cost?, why?, x?, y?, tone? }
 //            by: name of who did it; who: his id; agent: true for a program; dept: the department that paid; yes: name of who agreed, when it had been proposed; kind 'council': seats and proposals
 //   load   { pace }                          1: the calendar keeps its pace; less when the server is loaded
-// `you` is { id, name, visitor?, mayor?, seats: [department], undo? }. When seats change no new `you` comes: they are read from `people`.
+// `you` is { id, name, visitor?, mayor?, office?, areas?, seats: [department], undo? }. When seats change no new `you` comes: they are read from `people`.
 //
 // THE COUNCIL (docs/COMUNE.md 2.5 to 2.8). The table of the departments is src/core/council/departments.js; the page may read it to fold the drawers of the others, the server decides.
 //   A proposal: { id, rev, by: { id, name, agent? }, from, to, needs, given, command, input, cost, yearly, text, why?, state: 'waiting', day, note? }
@@ -60,11 +61,16 @@
 // OVER HTTP, all POST region/city/<id>/<action> with JSON, answers in JSON; an error is { error: { code, text, wait? } }.
 //   seats    { seats: { department: person id or null } }   mayor. Only the departments named change; null gives them back to the mayor. Answers { seats: { department: id }, suggestion: { department: id } }
 //            { }                                            the same answer, changes nothing. suggestion: who could hold what, with the people there are
-//   ceiling  { ceilings: { department: florins or null } }  mayor. A month; null takes the ceiling away. Answers { ceilings }
+//   ceiling  { ceilings: { department: florins or null } }  whoever governs now (the mayor, or who won the last vote). A month; null takes the ceiling away. Answers { ceilings }
 //   keys     { }                                            any seat: his own keys; the mayor: all. Answers { keys: [{ id, name, by, byName, depts, mode, ceiling?, at, until }] }
 //            { create: { name?, depts?, mode?, ceiling?, days? } }   depts: among those he holds, all when missing; mode: 'guarda', 'propone' (default), 'agisce' (needs a ceiling, florins a month); days: 1 to 180, 30 when missing.
 //                                                           Answers { key, ...the same fields }: `key` is shown now and never again. At most three for each person
+//            create also takes areas: [district] (among those he may entrust; depts may then be empty) and model: the name of the model, as its owner declares it (docs/VITA.md, 1.6 and 6)
 //            { revoke: id }                                 «Fermala subito»: who made it, or the mayor. Answers { keys }
+//   areas    { areas: { person: { ids: [district], ceiling? } or null } }   the owner. Districts entrusted to a member. Answers { areas }. Unknown while districts are not ready
+//   film     { on }                                        the owner. Off throws the film away. Answers { on }
+//   GET region/city/<id>/film                               who may look at the city: the bytes of server/film.mjs, 404 `empty` when there are none
+//   GET region/challenge?month=YYYY-MM                      who is in: { month, version, list }, without a month that of now
 //   GET region/cities                                       each city of ours also carries `seats` { department: id }, `ceilings` and, for the mayor, members [{ id, name, seats }]
 //
 // A line follows one of two streams, each with its own rev: members, or visitors, who receive only what PUBLIC_STATE, PUBLIC_BUILDING and VISITOR_EVENTS name.

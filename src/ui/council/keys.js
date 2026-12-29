@@ -28,6 +28,10 @@ export function keysWindow(app) {
       say, h('div', { class: 'actions' }, w.list?.length > 0 && btn('Annulla', () => { w.open = false; W.render(w); }, '', { 'data-k': 'undo' }), h('button', { type: 'submit', class: 'btn btn-main', 'data-k': 'make' }, 'Prepara la chiave'))));
   };
 
+  // vita A: districts of a key (create.areas)
+
+  // vita B: name of the model of a key (create.model)
+
   const card = (k, w) => {
     const a = C.g.people.agents?.find(q => q.id === k.id), last = lastOf(C.g.log, k.id), wait = [...C.g.proposals.values()].filter(p => p.by.id === `k${k.id}`).length, live = a ? a.depts : k.depts, mode = MODES.find(m => m[0] === k.mode)[1].toLowerCase();
     return h('li', null, h('div', { class: 'grow' }, h('b', null, k.name), h('div', { class: 'key-depts' }, live.length ? live.map(d => h('span', null, badge(d, 16), DEPARTMENTS[d].name)) : 'Nessun settore: chi l’ha fatta non ne ha più.'), h('small', null, [`${mode[0].toUpperCase()}${mode.slice(1)}`, k.mode !== 'guarda' && `questo mese ${money(a?.spent || 0)}${k.ceiling !== undefined ? ` di ${money(k.ceiling)}` : ''}`, untilText(k.until), k.by !== C.you && `di ${k.byName}`].filter(Boolean).join(' · ')), h('div', { class: 'key-last' }, last ? h('small', null, `Ultimo lavoro, ${last.date}: ${last.text}`) : h('small', null, 'Nessun lavoro nelle ultime righe del registro.'), last && quote(last.why), wait > 0 && h('small', null, `${wait === 1 ? 'Una sua proposta aspetta' : `${wait} sue proposte aspettano`} una risposta.`))),

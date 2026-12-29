@@ -65,12 +65,12 @@ export class Palette {
   chip() {
     const t = this.app.tool, c = this.chipEl; c.hidden = !t || t.id === 'query' || !!this.open && isPhone() || !!this.app.input?.pending || !this.app.playing; if (c.hidden) return;
     const ph = isPhone(), ed = this.app.editing, r = this.app.input.radius; c.classList.toggle('two', ph);
-    clear(c).append(toolMark(t, 21), h('button', { type: 'button', class: 'chip-name', title: 'Apri il cassetto', onclick: () => this.show(groupOfTool(t).id) }, h('span', null, h('b', null, t.name), !ed && h('small', null, ' ' + (this.foreign(t) ? 'da proporre' : ph ? costLabel(t).replace(' a casella', '') : costLabel(t)))), ph && h('small', { class: 'tip' }, toolDesc(t))),
+    clear(c).append(toolMark(t, 21), h('button', { type: 'button', class: 'chip-name', title: t.life ? 'Apri la finestra' : 'Apri il cassetto', onclick: () => (t.life ? t.open?.() : this.show(groupOfTool(t).id)) }, h('span', null, h('b', null, t.name), !ed && h('small', null, ' ' + (this.foreign(t) ? 'da proporre' : ph ? costLabel(t).replace(' a casella', '') : costLabel(t)))), ph && h('small', { class: 'tip' }, toolDesc(t))),
       !ed && this.turns(t) && h('button', { type: 'button', class: 'ib turn', 'aria-label': 'Volta il lotto', title: 'Volta il lotto (V)', onclick: () => { this.app.input.rotate(); this.app.audio.play('tap'); } }, icon('turn', 20)), ph && t.mode === 'brush' && h('button', { type: 'button', class: 'ib size', 'aria-label': `Pennello ${r * 2 + 1}, tocca per cambiare`, onclick: () => this.radius((r + 1) % 4) }, `${r * 2 + 1}×${r * 2 + 1}`), ph && !ed && this.app.prevTool && this.app.prevTool !== t && !lockReason(this.app.prevTool, this.app.game) && h('button', { type: 'button', class: 'ib swap', 'aria-label': `Torna a ${this.app.prevTool.name}`, onclick: () => this.app.setTool(this.app.prevTool.id) }, icon(toolIcon(this.app.prevTool), 20)),
       h('button', { type: 'button', class: 'ib drop', 'aria-label': 'Posa lo strumento', onclick: () => this.app.setTool(null) }, icon('close', 18)));
   }
-  /** The department of a tool that is not ours, or null. */
-  foreign(t) { return deptIfForeign(t.id, this.mine); }
+  /** The department of a tool that is not ours, or null. r: its preview; inside the districts entrusted to us every tool is ours. */
+  foreign(t, r) { return t.life || r && this.app.granted(r.tiles) ? null : deptIfForeign(t.id, this.mine); }
   turns(t) { const d = t?.building && BUILDINGS[t.building]; return !!d && d.w !== d.h; }
   size(cmd) { const t = this.app.tool; if (!['rect', 'line'].includes(t?.mode)) return ''; const w = Math.abs(cmd.x1 - cmd.x0) + 1, d = Math.abs(cmd.y1 - cmd.y0) + 1; return t.mode === 'rect' ? `${w}×${d}` : `${w + d - 1} caselle`; }
   tag(o) {
@@ -78,6 +78,6 @@ export class Palette {
   }
   confirm(p) {
     const el = this.confirmEl; if (!p) { if (!el.hidden || this.chipEl.hidden) { el.hidden = true; this.chip(); } return; } if (isPhone()) this.close(); const r = p.result || {}, t = this.app.tool; this.chipEl.hidden = true; el.classList.toggle('bad', !r.ok); el.hidden = false;
-    clear(el).append(h('div', { class: 'what' }, h('b', null, `${t.name}${this.size(p.cmd) ? ' ' + this.size(p.cmd) : ''}`), h('small', null, r.ok ? (this.app.editing ? 'Gratis' : `${money(r.cost)}, in cassa restano ${this.app.game.state.sandbox ? '∞' : money(this.app.game.state.funds - r.cost)}`) : r.error || 'Qui non si può')), this.turns(t) && h('button', { type: 'button', class: 'btn', 'aria-label': 'Volta il lotto', onclick: () => this.app.input.rotate() }, icon('turn', 20)), h('button', { type: 'button', class: 'btn', onclick: () => this.app.input.setPending(null) }, 'Annulla'), h('button', { type: 'button', class: 'btn btn-main', disabled: !r.ok, onclick: () => this.app.input.confirmPending() }, this.foreign(t) ? 'Proponi' : 'Conferma'));
+    clear(el).append(h('div', { class: 'what' }, h('b', null, `${t.name}${this.size(p.cmd) ? ' ' + this.size(p.cmd) : ''}`), h('small', null, r.ok ? (this.app.editing ? 'Gratis' : `${money(r.cost)}, in cassa restano ${this.app.game.state.sandbox ? '∞' : money(this.app.game.state.funds - r.cost)}`) : r.error || 'Qui non si può')), this.turns(t) && h('button', { type: 'button', class: 'btn', 'aria-label': 'Volta il lotto', onclick: () => this.app.input.rotate() }, icon('turn', 20)), h('button', { type: 'button', class: 'btn', onclick: () => this.app.input.setPending(null) }, 'Annulla'), h('button', { type: 'button', class: 'btn btn-main', disabled: !r.ok, onclick: () => this.app.input.confirmPending() }, this.foreign(t, r) ? 'Proponi' : 'Conferma'));
   }
 }

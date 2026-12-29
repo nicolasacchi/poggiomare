@@ -187,9 +187,11 @@ export class Cities {
   async found(who, options) { this.room(who); if (!this.births.take(who.id)) no('rate', 'Troppe città nuove: aspetta un minuto.', 429, 20000); const trial = this.trial(who, options); const r = await this.job({ kind: 'found', options: { ...options, ...trial, mayor: options?.mayor || who.name.slice(0, 32) } }); return this.add(who, r, r.pendingEra ? { pendingEra: r.pendingEra } : {}); }
   /** A challenge begins: which month it is and how many times this person has tried is said by the server, not by the page. */
   trial(who, options) {
-    if (options?.challenge === undefined) return {}; const month = options.challenge; if (!ready('challenge') || !challengeOf(month)) no('form', 'Questa sfida non c’è.', 400); const d = new Date(this.now()), now = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    if (options?.challenge === undefined) return {}; const month = options.challenge; if (!ready('challenge') || !challengeOf(month)) no('form', 'Questa sfida non c’è.', 400); const now = this.month();
     if (month > now) no('form', 'Questa sfida non è ancora cominciata.', 400); return { late: month < now, attempt: this.board?.attempt(who.id, month, VERSION) ?? 1 };
   }
+  /** The month on the calendar of the world, 'YYYY-MM' (UTC, the same everywhere). */
+  month() { const d = new Date(this.now()); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; }
   /** A city that is a challenge has one life: no older version, no gulf. */
   onTrial(id) { return !!(this.live.get(id)?.card || this.meta(id).card)?.challenge; }
   /** The film as bytes, for whoever may look at the city. */
@@ -198,6 +200,8 @@ export class Cities {
     this.room(who); if (!this.imports.take(who.id)) no('rate', 'Al massimo tre città al minuto: aspetta.', 429, 20000); const r = await this.job({ kind: 'import', gz });
     for (const [id, m] of this.vault.metas) if (m.owner === who.id && m.origin === r.origin) return { ...this.card(id, who), known: true, digest: r.digest }; return { ...await this.add(who, r, { origin: r.origin, brought: true }), digest: r.digest };
   }
+  // vita D: export and import of a city with its film (Films.read and Films.bring)
+
   /** The bytes of the save, as the page has always exported it. A city that cannot be opened is given as it is on the disk. */
   async export(id, who) { this.mine(id, who); const c = this.of(id); if (c.state === 'awake' && (c.touched || c.days !== c.savedDays)) await this.save(id).catch(() => {}); const m = this.mine(id, who); if (m.lost) no('lost', 'Di questa città non è rimasta una copia integra.'); return { gz: await this.vault.read(id), card: m.card }; }
 

@@ -15,7 +15,7 @@ export class Windows {
   toggle(id, arg) { return this.open.has(id) && !arg ? this.close(id) : this.show(id, arg); }
   /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
   show(id, arg, inline) {
-    if (this.app.visiting && !inline && !FOR_GUESTS.has(id)) { this.app.guest(); return null; }
+    if (this.app.visiting && !inline && !FOR_GUESTS.has(id) && !this.app.life?.guests(id)) { this.app.guest(); return null; }
     const def = inline || this.defs.get(id); if (!def) { if (!this.loaded) this.load().then(() => { this.loaded = true; if (this.defs.has(id)) this.show(id, arg); }, () => {}); return null; }
     if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.untuck(w); this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);

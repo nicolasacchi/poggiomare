@@ -143,6 +143,10 @@ export const hotNoon = (w, hour) => (w?.temp ?? 0) >= 29 && hour >= 9 && hour < 
 /** What the building of today sounds like when it is placed, and what the events of today sound like. */
 const PLACED = { m_battery: 'spark', m_charge: 'spark', m_ebus: 'spark', m_shore: 'spark', pp_offshore: 'gust', m_exchange: 'link', m_mast: 'link', m_control: 'link', m_datacenter: 'hum', m_datasea: 'hum', m_droneport: 'rotor' };
 export const MODERN_CUE = { heatwave: 'cicada', attack: 'down', outage: 'down', gridPeak: 'down', computeShort: 'down', noFibre: 'down', ev: 'spark', remote: 'link', datacenter: 'hum', carbon: 'coin' };
+// vita B: sound of an evening of vote
+
+// vita D: sounds of the street and music of the film: src/audio/street.js and what it needs from here
+
 export function soundForTool(t) {
   if (!t) return 'tap'; if (PLACED[t.building]) return PLACED[t.building]; if (t.group === 'zone') return 'zone'; if (t.group === 'bulldoze') return 'demolish'; if (t.id === 'tree') return 'tree'; if (t.id === 'water' || t.id === 'pipe') return 'water';
   if (t.group === 'terrain') return 'terrain'; if (t.id === 'wire') return 'wire'; return t.mode === 'line' ? 'road' : 'build';

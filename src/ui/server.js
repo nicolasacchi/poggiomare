@@ -25,6 +25,7 @@ export class Server {
     let r; try { r = await this.fetch(this.url(path), { method, cache: 'no-store', credentials: 'same-origin', redirect: 'manual', headers: { accept: 'application/json', ...(gz ? { 'content-type': 'application/gzip' } : method === 'POST' ? { 'content-type': 'application/json' } : {}) }, body: gz || (method === 'POST' ? JSON.stringify(json || {}) : undefined) }); } catch { return { ok: false, status: 0, error: SAYS.away }; }
     if (r.type === 'opaqueredirect' || r.status >= 300 && r.status < 400 || r.status === 401) return { ok: false, status: 401, error: SAYS.expired };
     if (r.ok && as === 'text') { try { return { ok: true, status: r.status, data: await r.text() }; } catch { return { ok: false, status: 0, error: SAYS.away }; } }
+    if (r.ok && as === 'bytes') { try { return { ok: true, status: r.status, data: new Uint8Array(await r.arrayBuffer()) }; } catch { return { ok: false, status: 0, error: SAYS.away }; } }
     let data = null; try { data = await r.json(); } catch { /* not ours */ } if (r.ok && data && typeof data === 'object') return { ok: true, status: r.status, data }; if (data?.error?.text) return { ok: false, status: r.status, error: data.error }; return { ok: false, status: r.status, error: r.status >= 500 ? SAYS.away : SAYS.odd };
   }
   /** Asks who I am. Sets the state; the list of cities comes with list(). */
@@ -44,6 +45,10 @@ export class Server {
   bring(gz) { return this.call('region/city/import', { method: 'POST', gz }); }
   act(id, action, json) { return this.call(`region/city/${encodeURIComponent(id)}/${action}`, { method: 'POST', json }); }
   export(id) { return this.call(`region/city/${encodeURIComponent(id)}/export`, { as: 'text' }); }
+  /** The film of a city: a Uint8Array, as the server keeps it (server/film.mjs). */
+  film(id) { return this.call(`region/city/${encodeURIComponent(id)}/film`, { as: 'bytes' }); }
+  /** The board of the challenge of a month, 'YYYY-MM'; without one, that of now. */
+  board(month) { return this.call(`region/challenge${month ? `?month=${encodeURIComponent(month)}` : ''}`); }
   card(id) { return this.cities.find(c => c.id === id) || this.places.find(c => c.id === id) || null; }
   invitation(id, code) { return this.url(`./#invito=${id}.${code}`); }
   /** For a line that does not open: 'expired', 'gone' or null to try again. */

@@ -10,7 +10,8 @@ import { SHAPES, SLOTS, BUILDING_LIFE } from './shapes.js';
 import { clean, move, decided, restored } from './shape.js';
 
 export { SHAPES, SLOTS, BUILDING_LIFE, clean };
-export const FEATURES = Object.freeze({ districts, heritage, lines, politics, challenge, film });
+/** Plain copies: a hook that a feature does not have is simply undefined, also when a test puts another file in its place. */
+export const FEATURES = Object.freeze({ districts: { ...districts }, heritage: { ...heritage }, lines: { ...lines }, politics: { ...politics }, challenge: { ...challenge }, film: { ...film } });
 /** Is this feature offered? */
 export const ready = id => !!FEATURES[id]?.ready;
 /** Rows of the budget that appear only in a city that has the slot: they are not in BUDGET_LINES, or every city would get them. */

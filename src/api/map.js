@@ -1,6 +1,7 @@
 // The city as text: one character per tile, a ruler on two sides, a legend with only the signs that appear.
 import { NET, UNDER, WATER, HAZ, ZONE } from '../core/constants.js';
 import { GROW, buildingDef, OVERLAYS } from '../core/catalog.js';
+import { LIFE_LAYERS } from './life/maps.js';
 import { boundsText } from './names.js';
 import { spanOf } from './sites.js';
 
@@ -37,6 +38,7 @@ const SPECIAL = {
   underground: { title: 'Sottosuolo', sign: (w, i) => '.-m*'[w.under[i] & 3], heavy: c => '.-m*'.indexOf(c), legend: c => ({ '.': 'nulla', '-': 'tubature', m: 'metropolitana', '*': 'tubature e metropolitana' })[c] },
   power: { title: 'Elettricità', ...supply('powered', d => d.power), heavy: c => '.|o+EX'.indexOf(c), legend: c => ({ '.': 'nulla da servire', '|': 'linea elettrica', o: 'edificio che non usa corrente', '+': 'servito', E: 'produce corrente', X: 'SENZA corrente' })[c] },
   water: { title: 'Acqua', ...supply('watered', d => d.water), heavy: c => '.-o+EX'.indexOf(c), legend: c => ({ '.': 'nulla da servire', '-': 'tubatura', o: 'edificio che non usa acqua', '+': 'servito', E: 'produce acqua', X: 'SENZA acqua' })[c] },
+  ...LIFE_LAYERS,
 };
 const FIELDS = ['traffic', 'pollution', 'value', 'crime', 'police', 'fire', 'fireRisk', 'health', 'education', 'density', 'growth', 'transit', 'waste'];
 const NOTE = { growth: '5 = stabile, sopra cresce, sotto si svuota', value: 'più alto è meglio', police: 'più alto è meglio', fire: 'più alto è meglio', health: 'più alto è meglio', education: 'più alto è meglio', transit: 'più alto è meglio', traffic: 'più alto è peggio', pollution: 'più alto è peggio', crime: 'più alto è peggio', fireRisk: 'più alto è peggio', waste: 'più alto è peggio' };

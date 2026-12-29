@@ -73,17 +73,23 @@ export class App {
     else if (!c.speed && !g.people.back) this.toast({ slot: 'clock', text: `${fresh || !loadView(this.city) ? 'Benvenuto' : 'Bentornato'} a ${g.state.name}. Il calendario è fermo.`, tone: 'good', ...(this.mayor ? { action: 'Avvia', onAction: () => this.setSpeed(1) } : {}), ms: 9000 });
   }
   get mayor() { return !!this.game?.you?.mayor; }
+  /** What the server says of me as a member: { office, areas }, or an empty object. The mayor of the city is who founded it; who has won the vote governs, for a term. */
+  get me() { const g = this.game; return g?.you && g.people?.members?.find(m => m.id === g.you.id) || {}; }
+  /** Do I decide the pace, the taxes and the ceilings? The founder, or who holds the office. */
+  get governs() { return this.mayor || !!this.me.office; }
+  /** Do all these tiles lie in the districts entrusted to me? */
+  granted(tiles) { const ids = this.me.areas?.ids, w = this.game?.world, d = w?.district; return !!ids?.length && !!d && !!tiles?.length && tiles.every(t => w.inb(t.x, t.y) && ids.includes(d[w.idx(t.x, t.y)])); }
   /** The city has passed to somebody else, or to me. */
   async crowned() { this.reigns = this.mayor; await this.server.list(); if (!this.game) return; this.toast({ slot: 'mayor', text: this.reigns ? `Ora il sindaco di ${this.game.state.name} sei tu.` : `${this.game.state.name} ha un nuovo sindaco. Tu resti fra i membri.`, tone: 'info', ms: 9000 }); for (const id of ['invite', 'clock', 'versions', 'cities']) { const o = this.windows.open.get(id); if (o) this.windows.render(o); } }
   /** Somebody has come in or gone: the mayor's list of people is read again. */
   async joined(p) { const all = (p.members || []).map(m => m.id).join(), was = this.company; this.company = all; if (!this.mayor || was === undefined || was === all) return; await this.server.list(); const o = this.windows.open.get('invite'); if (o) this.windows.render(o); }
   /** Who has a department may stop the calendar. */
-  get holds() { const g = this.game; return this.mayor || !!g?.you && Object.values(g.people.seats).some(s => (s?.id ?? s) === g.you.id); }
+  get holds() { const g = this.game; return this.governs || !!g?.you && Object.values(g.people.seats).some(s => (s?.id ?? s) === g.you.id); }
   /** The role of whoever is looking: 'mayor', 'member' or 'visitor'. */
   get role() { return this.visiting ? 'visitor' : this.mayor ? 'mayor' : 'member'; }
   attach(game, { tutorial = false, visit = null, eye = null } = {}) {
     const at = eye && [eye.x, eye.y].every(Number.isFinite) ? { x: eye.x + game.world.ox, z: eye.y + game.world.oy } : null;
-    const editing = !visit && !!game.state.editor; this.visiting = visit; document.body.classList.toggle('visiting', !!visit); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.game = window.__game = game; this.editing = editing; document.body.classList.toggle('editing', editing); this.input.reset(); this.setPhoto(false); this.wait = null; this.tool = null; this.overlay = 'none'; this.hud.fresh(); this.onmap.clear(); this.notes = null; this.lastNews = -Infinity; this.grew = !!game.world.grown; this.reigns = this.mayor; this.company = undefined; this.at = { ox: game.world.ox, oy: game.world.oy };
+    const editing = !visit && !!game.state.editor; this.leaveStage(); this.drop(null); this.visiting = visit; document.body.classList.toggle('visiting', !!visit); this.off?.forEach(f => f()); this.off = []; this.windows.closeAll(); this.game = window.__game = game; this.editing = editing; document.body.classList.toggle('editing', editing); this.input.reset(); this.setPhoto(false); this.wait = null; this.tool = null; this.overlay = 'none'; this.hud.fresh(); this.onmap.clear(); this.notes = null; this.lastNews = -Infinity; this.grew = !!game.world.grown; this.reigns = this.mayor; this.company = undefined; this.at = { ox: game.world.ox, oy: game.world.oy };
     if (!this.view) { this.view = new this.E.View(this.canvas, game, { quality: this.settings.quality, reducedMotion: this.settings.reducedMotion, at }); window.__view = this.view; this.view.onFar = () => { if (this.game && !this.wait) this.redraw({ why: 'window' }); }; this.view.resize(); } else this.view.setGame(game, at); tintLayer(this.view.maps);
     this.view.setOverlay('none'); this.setUnderground(false); this.applySettings(false); this.title.hide(); this.setPlaying(true); if (this.view.world.whole && !this.told) { this.told = true; this.toast({ slot: 'window', text: 'La terra è molto larga: qui si vede la parte intorno al punto che guardi. Il resto si disegna quando ci arrivi.', tone: 'info', ms: 9000 }); } if (visit) this.palette.visible(false); this.follow(game); if (!visit) this.listen(game); this.palette.close(); this.status.game(game); this.hud.update(); this.last = performance.now(); this.canvas.focus({ preventScroll: true }); this.layers();
     if (editing) this.startEditor(); else { this.editor?.close(); if (tutorial && !this.settings.tutorialDone) this.guide(); } this.emit('game', game); this.gulf?.city?.(this.city, this.role);
@@ -94,10 +100,10 @@ export class App {
     on('land', () => { this.hud.paint(true); if (this.grew || this.visiting || g.state.totalDays < 30) return; this.grew = true; this.toast({ slot: 'land', text: 'La città cresce e i geometri hanno disegnato altra campagna intorno.', tone: 'info', ms: 9000 }); }); on('editor', () => this.edited()); on('state', () => this.edited()); on('link', () => this.status.paint()); on('people', p => { this.status.paint(); this.hud.update(); if (this.reigns !== this.mayor) this.crowned(); else this.joined(p); if (p.back && !this.visiting && (p.back.days >= 30 || p.back.stopped || p.back.events?.length || p.back.by?.length)) this.windows.show('back', p.back); });
   }
   /** The city that is on screen goes away: its line is closed, where the eye was is kept. */
-  leaveCity() { this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
+  leaveCity() { this.leaveStage(); this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
   /** `world` is another object: the picture is made again, and what was in hand stays in hand. Places have other numbers, names are the same. */
   async redraw({ why }) {
-    const g = this.game, w = g.world, dx = w.ox - this.at.ox, dy = w.oy - this.at.oy, was = this.wait || { q: { ...this.view.rig.goal }, pend: this.input.pending?.cmd, kc: this.input.kc }, n = this.redraws = (this.redraws || 0) + 1, L = this.loader; this.at = { ox: w.ox, oy: w.oy };
+    this.leaveStage(); const g = this.game, w = g.world, dx = w.ox - this.at.ox, dy = w.oy - this.at.oy, was = this.wait || { q: { ...this.view.rig.goal }, pend: this.input.pending?.cmd, kc: this.input.kc }, n = this.redraws = (this.redraws || 0) + 1, L = this.loader; this.at = { ox: w.ox, oy: w.oy };
     const now = this.wait = { q: { ...was.q, x: was.q.x + dx, z: was.q.z + dy }, pend: was.pend && shifted(was.pend, dx, dy), kc: was.kc && { ...was.kc, x: was.kc.x + dx, y: was.kc.y + dy, a: was.kc.a && { x: was.kc.a.x + dx, y: was.kc.a.y + dy } } }, last = () => this.redraws === n && this.game === g; // another one may come before this has finished
     this.input.reset(); for (const o of this.windows.open.values()) if (o.arg) o.arg = shifted(o.arg, dx, dy); L.open(why === 'frame' ? 'I geometri ridisegnano la carta' : why === 'window' ? 'Apro un’altra parte della carta' : 'Riapro la mappa'); this.playing = false;
     try { this.view.setGame(g, now.q); tintLayer(this.view.maps); this.view.setOverlay(this.overlay); this.view.setUnderground(this.underground); this.applySettings(false); this.put(now.q); await this.draw(); } finally { if (last()) { this.wait = null; this.playing = true; L.close(); } }
@@ -163,8 +169,24 @@ export class App {
     if (id && id !== 'query' && this.guest()) return; if (this.held && !/^dispatch_/.test(id || '')) this.release();
     const t = id ? TOOLS[id] : null; if (t) this.windows.dropTucked(); if (t && t.id !== 'query' && this.game.state.over) return this.overNote(); if (t && !this.editing) { const lock = lockReason(t, this.game); if (lock) { this.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); return; } }
     if (t?.id === 'rubble') { this.clearRubble(); return; }
-    this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query') this.prevTool = this.tool; this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } this.input.turn = null; if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
+    this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query' && !this.tool.life) this.prevTool = this.tool; this.drop(t); this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } this.input.turn = null; if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
   }
+  /**
+   * A gesture of «vita» in hand, as if it were a tool: { life: true, id, name, icon, mode: 'point' | 'line' | 'rect' | 'brush', tip?, price?, plan(cmd) -> { ok, cost, tiles, error? }, run(cmd) -> Promise<bool>,
+   * open?() from its name, drop?() when it is put down }. cmd is the one of input.js: places x0, y0, x1, y1, and points and radius for a brush. The confirmation of who asks for it works as for a building.
+   */
+  hold(t) {
+    if (this.guest() || this.game.state.over) return; if (this.held) this.release(); this.windows.dropTucked(); this.input.setPending(null); this.input.kc = null; if (this.tool && this.tool.id !== 'query' && !this.tool.life) this.prevTool = this.tool; this.drop(t); this.tool = t; this.audio.play('tap'); this.setPanMode(false);
+    this.input.turn = null; this.palette.close(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; this.emit('tool', t.id);
+  }
+  /** The gesture in hand, if it is one, hears that something else takes its place. */
+  drop(next) { const t = this.tool; if (t?.life && t !== next) { this.tool = null; t.drop?.(); } }
+  /**
+   * The whole screen for something that is not building: the walk, the film. { id, frame(dt), key?(e) -> bool, leave?(), draws? }. The bars go away, the gestures of the map are still, Escape leaves.
+   * draws: true: it draws by itself and the town is not drawn meanwhile. What it adds to the page goes in an element with class `stage`.
+   */
+  enter(stage) { this.leaveStage(); this.setPhoto(false); this.windows.closeAll(); this.palette.close(); this.setTool(null); this.input.reset(); this.stage = stage; document.body.classList.add('staged'); this.emit('stage', stage.id); }
+  leaveStage() { const s = this.stage; if (!s) return false; this.stage = null; document.body.classList.remove('staged'); s.leave?.(); this.last = performance.now(); this.view?.wake(1); this.canvas.focus({ preventScroll: true }); this.emit('stage', null); return true; }
   heaps() { let n = 0; for (const v of this.game.world.hazard) if (v === HAZ.RUBBLE) n++; return n; }
   /** Every heap in town at once: there is nothing to aim at, so it asks and does. */
   async clearRubble() {
@@ -175,7 +197,7 @@ export class App {
   }
   async commit(cmd) {
     if (this.guest()) return false;
-    const t = TOOLS[cmd.tool]; if (t.id === 'sign') { const old = this.game.world.signs.find(q => q.x === cmd.x0 && q.y === cmd.y0), text = await this.windows.confirm({ title: old ? 'Modifica il cartello' : 'Nuovo cartello', icon: 'sign', ok: 'Pianta', input: { label: 'Testo del cartello', value: old?.text, max: 40, placeholder: 'Per esempio: Belvedere' }, text: 'Lascia vuoto per rimuoverlo.' }); if (text == null) return false; cmd.text = cleanText(text, 40); }
+    if (this.tool?.life && this.tool.id === cmd.tool) return this.ready() ? this.tool.run(cmd) : false; const t = TOOLS[cmd.tool]; if (t.id === 'sign') { const old = this.game.world.signs.find(q => q.x === cmd.x0 && q.y === cmd.y0), text = await this.windows.confirm({ title: old ? 'Modifica il cartello' : 'Nuovo cartello', icon: 'sign', ok: 'Pianta', input: { label: 'Testo del cartello', value: old?.text, max: 40, placeholder: 'Per esempio: Belvedere' }, text: 'Lascia vuoto per rimuoverlo.' }); if (text == null) return false; cmd.text = cleanText(text, 40); }
     return this.run(cmd);
   }
   /** It belongs to another department: the question of the server comes with its button. orders: [{ name, input }], sent again to ask those who decide. */
@@ -195,7 +217,7 @@ export class App {
   /** One work on the map. Told at once when it cannot be; otherwise its tiles show as arriving until the server has done it. Resolves with true when it is done. */
   async run(cmd) {
     if (this.guest() || !this.ready()) return false; const t = TOOLS[cmd.tool], g = this.game, no = text => { this.audio.play('error'); this.toast({ text: text || 'Qui non si può costruire.', tone: 'warn' }); return false; }, p = g.preview(cmd); if (!p.ok) return no(p.error);
-    const dept = this.palette.foreign(t); let why; if (dept) { why = await this.council.reason(dept, { tool: t, cost: p.cost }); if (why === null || this.game !== g || !this.ready()) return false; }
+    const dept = this.palette.foreign(t, p); let why; if (dept) { why = await this.council.reason(dept, { tool: t, cost: p.cost }); if (why === null || this.game !== g || !this.ready()) return false; }
     this.audio.play(soundForTool(t)); const orders = toApi(cmd, g.world), all = await Promise.all(orders.map(q => g.do(q.name, q.input, why || undefined, dept ? { propose: true } : undefined))), bad = all.find(r => !r.ok), errors = all.flatMap(r => r.data?.errors || []); if (this.game !== g) return false; this.windows.touched(); if (bad) return bad.error.may_propose ? this.theirs(bad.error, orders.filter((_, k) => all[k].error?.may_propose)) : no(bad.error.message); if (errors.length) no(errors[0].error);
     if (all.some(r => r.pending)) this.toast({ slot: 'asked', text: 'È di un altro settore: la proposta è partita.', tone: 'info' }); else this.emit('exec', { tool: t, cmd, result: { ok: true, cost: all.reduce((a, r) => a + (r.data?.cost ?? r.data?.total_cost ?? 0), 0) } });
     if (t.group === 'emergency') this.release(); this.hud.update(); if (t.building && this.palette.open) this.palette.render(); if (t.building && BUILDINGS[t.building].unique && this.tool === t) { this.setTool(null); this.windows.refresh('works'); } this.hud.tools(); return true;
@@ -219,7 +241,7 @@ export class App {
   /** The mayor decides the speed; anybody may stop the clock, and take back a pause of his own. */
   setSpeed(n) {
     if (this.editing || this.guest() || !this.ready()) return; const g = this.game; this.held = false; if (n && g.state.over) return this.overNote(); if (n) this.lastSpeed = n; this.audio.play('tap');
-    if (this.mayor) { g.setSpeed(n); this.hud.asked = { v: n, until: performance.now() + 1500 }; } else if (!this.holds) return this.toast({ slot: 'clock', text: 'Il calendario lo tocca chi ha un settore. Chiedine uno al sindaco.', tone: 'info' }); else if (!n) g.pause(true); else if (g.people.clock.pauses?.some(p => p.id === g.you?.id)) g.pause(false); else return this.toast({ slot: 'clock', text: 'La velocità la decide il sindaco. Tu puoi mettere in pausa.', tone: 'info' }); this.hud.update(); this.emit('speed', n);
+    if (this.governs) { g.setSpeed(n); this.hud.asked = { v: n, until: performance.now() + 1500 }; } else if (!this.holds) return this.toast({ slot: 'clock', text: 'Il calendario lo tocca chi ha un settore. Chiedine uno al sindaco.', tone: 'info' }); else if (!n) g.pause(true); else if (g.people.clock.pauses?.some(p => p.id === g.you?.id)) g.pause(false); else return this.toast({ slot: 'clock', text: 'La velocità la decide il sindaco. Tu puoi mettere in pausa.', tone: 'info' }); this.hud.update(); this.emit('speed', n);
   }
   /** How fast the calendar really goes now: 0 while somebody has stopped it. */
   get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return !c || c.running === undefined ? this.game?.state.speed || 0 : c.running ? this.game.state.speed : 0; }
@@ -229,7 +251,7 @@ export class App {
   setUnderground(v) { this.underground = v; this.view?.setUnderground(v); this.hud.bUnder.setAttribute('aria-pressed', v); }
   setPanMode(v) { this.panMode = v; this.hud.bPan.setAttribute('aria-pressed', v); }
   escape() {
-    if (this.photo) { this.setPhoto(false); return true; } if (this.input.pending) { this.input.setPending(null); return true; } if (this.input.kc?.a) { this.input.kc.a = null; return true; } if (this.tool) { this.setTool(null); return true; } if (this.palette.open) { this.palette.close(); return true; } if (this.windows.closeTop()) return true; if (this.overlay !== 'none') { this.setOverlay('none'); return true; } if (this.underground) { this.setUnderground(false); return true; } return false;
+    if (this.photo) { this.setPhoto(false); return true; } if (this.leaveStage()) return true; if (this.input.pending) { this.input.setPending(null); return true; } if (this.input.kc?.a) { this.input.kc.a = null; return true; } if (this.tool) { this.setTool(null); return true; } if (this.palette.open) { this.palette.close(); return true; } if (this.life?.escape()) return true; if (this.windows.closeTop()) return true; if (this.overlay !== 'none') { this.setOverlay('none'); return true; } if (this.underground) { this.setUnderground(false); return true; } return false;
   }
   shortcut(e) {
     if (e.shiftKey && e.code === 'KeyG' && !this.editing) { this.windows.toggle('gulf'); return true; } if (this.visiting && !['KeyU', 'KeyI', 'KeyP', 'KeyM', 'KeyH', 'KeyG'].includes(e.code) && e.key !== '?') return false;
@@ -238,7 +260,7 @@ export class App {
       Space: () => this.setSpeed(this.speed ? 0 : this.lastSpeed || 1), Comma: () => this.setSpeed(Math.max(0, this.speed - 1)), Period: () => this.setSpeed(Math.min(3, this.speed + 1)), KeyU: () => this.setUnderground(!this.underground), KeyZ: () => this.undo(), KeyX: () => this.setTool('bulldoze'), KeyI: () => this.setTool('query'), KeyP: () => this.setPhoto(true),
       KeyY: W('today'), KeyB: W('budget'), KeyM: W('datamap'), KeyG: W('graphs'), KeyN: W('news'), KeyC: W('advisors'), KeyO: W('offers'), KeyH: W('help'), KeyL: W('versions'), KeyT: W('taxes'), KeyV: () => { if (this.input.rotate()) this.audio.play('tap'); }, KeyJ: W('works'), KeyK: W('honours'),
       BracketLeft: () => { this.palette.radius(this.input.radius - 1); }, BracketRight: () => { this.palette.radius(this.input.radius + 1); },
-    }; const f = e.key === '?' ? W('help') : K[e.code]; if (!f) return false; f(); return true;
+    }; const f = e.key === '?' ? W('help') : K[e.code]; if (!f) return this.life?.shortcut(e) || false; f(); return true;
   }
 
   // ---- copies
@@ -265,6 +287,7 @@ export class App {
   hour() { const v = this.view; return HOURS[this.settings.dayNight] ?? v?.hour ?? v?.timeOfDay ?? 12; }
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const dt = Math.min(100, Math.max(0, now - this.last)); this.last = now; if (!this.playing) return;
+    const st = this.stage; if (st) { st.frame?.(dt); if (this.stage && !st.draws) this.view.update(dt); if ((this.t.slow += dt) > 1000) { this.t.slow = 0; this.audio.follow(this.game.state, this.hour()); } return; }
     this.input.frame(dt); this.view.update(dt); this.onmap.frame(); this.palette.frame(); const t = this.t;
     if ((t.hud += dt) > 200) { t.hud = 0; this.hud.update(); } if ((t.map += dt) > 600) { t.map = 0; this.hud.paint(); } if ((t.slow += dt) > 1000) { t.slow = 0; this.audio.follow(this.game.state, this.hour()); this.windows.refresh('live'); this.tutorial.tick(); this.eye(); }
   }

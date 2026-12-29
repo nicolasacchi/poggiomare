@@ -18,7 +18,7 @@ export async function cityHttp(cities, req, res, path, who, { reply, same, heade
   const no = e => reply(e.status, { error: { code: e.code, text: e.message, ...(e.wait ? { wait: e.wait } : {}) } }, { ...(e.wait ? { 'retry-after': String(Math.ceil(e.wait / 1000)) } : {}), ...([408, 413].includes(e.status) || !read && !req.complete ? { connection: 'close' } : {}) });
   try {
     if (path === '/region/cities') { if (!read) throw new Refused('method', 'Usa GET', 405); reply(200, cities.list(who)); return true; }
-    if (path === '/region/challenge') { if (!ready('challenge')) throw NOBODY(); if (!read) throw new Refused('method', 'Usa GET', 405); const q = new URL(req.url, 'http://x').searchParams, month = q.get('month') || ''; reply(200, { month, version: VERSION, list: cities.board?.list({ month, version: VERSION, me: who.id }) ?? [] }); return true; } // the board of a month: docs/VITA.md, 6
+    if (path === '/region/challenge') { if (!ready('challenge')) throw NOBODY(); if (!read) throw new Refused('method', 'Usa GET', 405); const q = new URL(req.url, 'http://x').searchParams, month = q.get('month') || cities.month(); reply(200, { month, version: VERSION, list: cities.board?.list({ month, version: VERSION, me: who.id }) ?? [] }); return true; } // the board of a month: docs/VITA.md, 6
     const [, , , id, action, ...rest] = path.split('/'); if (rest.length || (action !== undefined && !action)) throw NOBODY();
     if (read) {
       if (action === 'film') { const b = await cities.film(id, who); res.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length }); res.end(req.method === 'HEAD' ? undefined : b); return true; }

@@ -18,7 +18,9 @@ export const headOf = t => (t.building && BUILDINGS[t.building]?.modern ? 'moder
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
 export const toolsOf = g => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k));
-export const groupOfTool = t => GROUPS.find(g => g.groups.includes(t.group));
+/** What is in hand may be a gesture of «vita» instead of a tool of the catalogue (App.hold): it has no drawer. */
+const GESTURE = { id: 'life', name: '', groups: [] };
+export const groupOfTool = t => (t.life ? GESTURE : GROUPS.find(g => g.groups.includes(t.group)));
 const it = v => new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(v);
 /** null when available, otherwise the reason in Italian. Grown unlocks and laws are decided by the core. */
 export const lockReason = (tool, game) => toolLock(game, tool.id) || (tool.id.startsWith('dispatch_') && game.disasters?.capacity(tool.id.slice(9)) === 0 ? NO_CREW[tool.id.slice(9)] : null);
@@ -46,5 +48,5 @@ const TIP = {
   road: 'Le zone crescono entro tre caselle da una strada.', highway: 'Molto capiente, ma si entra solo dagli svincoli.', ramp: 'Unisce strada e superstrada dove si toccano.', rail: 'Serve stazioni per i passeggeri; scarica le strade.', tram: 'Mezzo pubblico su rotaia, anche in centro.', bike: 'Economica, silenziosa, pulita.', tunnel: 'Attraversa un rilievo da un versante all’altro.', metro: 'Sotterranea: va collegata alle stazioni.', wire: 'Porta corrente dove gli edifici non si toccano.', pipe: 'Sotterranea: porta acqua alle caselle vicine.',
   dispatch_police: 'Tocca il punto da presidiare durante una sommossa.', dispatch_fire: 'Tocca il punto da difendere dalle fiamme.', dispatch_medic: 'Manda i soccorsi su alluvioni, nubi e crolli.',
 };
-export const toolDesc = t => (t.building ? BUILDINGS[t.building].desc : TIP[t.id]) || '';
-export const costLabel = t => t.cost ? `ƒ ${it(t.cost)}` + ({ line: ' a casella', rect: ' a casella', brush: ' a casella' }[t.mode] || (t.id === 'rubble' ? ' a casella' : '')) : t.group === 'honour' ? 'Già pagata' : 'Gratis';
+export const toolDesc = t => t.life ? t.tip || '' : (t.building ? BUILDINGS[t.building].desc : TIP[t.id]) || '';
+export const costLabel = t => t.life ? t.price || 'Gratis' : t.cost ? `ƒ ${it(t.cost)}` + ({ line: ' a casella', rect: ' a casella', brush: ' a casella' }[t.mode] || (t.id === 'rubble' ? ' a casella' : '')) : t.group === 'honour' ? 'Già pagata' : 'Gratis';

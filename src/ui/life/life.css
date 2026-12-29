@@ -1,0 +1,2 @@
+/* Windows and gestures of "vita". Each feature has its own sheet beside its file (districts.css and so on): here only what they share. */
+body.staged #ui>:not(.stage):not(#toasts):not(#loading):not(.win):not(.scrim){display:none!important}
