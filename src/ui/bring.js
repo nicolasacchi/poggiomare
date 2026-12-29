@@ -1,6 +1,6 @@
 // The cities of before lived in the browser. Here they are brought to the server, one at a time and never deleted: each goes through the same door as an exported file, the server answers
 // with the digest of what it has read, and only when it is the one computed here the city counts as brought over (docs/COMUNE.md, 3.3).
-import { listSaves, getSave } from './store.js';
+import { listSaves, getSave, wrapExport, FILM } from './store.js';
 const MARKS = 'poggiomare.portate';
 
 /** Pure: saves of the same city together, the newest first; cities by their newest save. list: what listSaves() gives, with `key`. */
@@ -25,7 +25,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
  */
 export async function bringOne(server, data, { digest, say = () => {}, patience = 8, sleep = nap } = {}) {
   let mine; try { mine = await digest(data); } catch { return { ok: false, code: 'broken', text: 'Il file è rovinato o viene da una versione incompatibile.' }; }
-  const gz = await gzip(JSON.stringify(data)); let r; for (let k = 0; ; k++) { r = await server.bring(gz); if (r.ok || !r.error.wait || k >= patience) break; say('Il server accetta tre città al minuto: aspetto il mio turno.'); await sleep(Math.min(30000, r.error.wait)); }
+  const gz = await gzip(data[FILM] ? wrapExport(data, data[FILM]) : JSON.stringify(data)); let r; for (let k = 0; ; k++) { r = await server.bring(gz); if (r.ok || !r.error.wait || k >= patience) break; say('Il server accetta tre città al minuto: aspetto il mio turno.'); await sleep(Math.min(30000, r.error.wait)); }
   if (!r.ok) return { ok: false, code: r.error.code, text: r.error.text }; if (r.data.digest !== mine) return { ok: false, code: 'digest', card: r.data, text: 'La copia arrivata sul server non è uguale a questa. La città resta anche qui.' };
   return { ok: true, card: r.data, known: !!r.data.known };
 }

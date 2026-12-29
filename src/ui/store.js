@@ -56,7 +56,10 @@ export async function listSaves() { const out = []; for (const { data, ...m } of
 export const getSave = id => read(o => o.get(id));
 export const safeThumb = t => (typeof t === 'string' && t.length < 400000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(t) ? t : '');
 
-export const wrapExport = data => JSON.stringify({ format: 'poggiomare-city', version: 1, exported: new Date().toISOString(), city: data });
+/** Where a city just read from a file keeps the film that came with it (docs/VITA.md, 7): a symbol, so it never gets into a save. */
+export const FILM = Symbol('film');
+/** film: base64, only when asked. */
+export const wrapExport = (data, film) => JSON.stringify({ format: 'poggiomare-city', version: 1, exported: new Date().toISOString(), city: data, ...(film ? { film } : {}) });
 /** Validates an exported file and removes prototype-polluting keys. Throws an Italian message. */
 export function parseImport(text) {
   if (text.length > MAX_IMPORT) throw new Error('Il file è troppo grande per essere una città.');
@@ -64,6 +67,7 @@ export function parseImport(text) {
   if (!o || typeof o !== 'object') throw new Error('Il file non contiene una città.');
   const city = o.format === 'poggiomare-city' ? o.city : o;
   if (!city || typeof city !== 'object' || !city.state || typeof city.state !== 'object') throw new Error('Il file non è una città di Poggiomare.');
+  if (city !== o && typeof o.film === 'string' && o.film.length < 6 << 20) city[FILM] = o.film;
   city.state.name = cleanText(city.state.name || 'Città importata', 32); city.state.mayor = cleanText(city.state.mayor, 32);
   return city;
 }
