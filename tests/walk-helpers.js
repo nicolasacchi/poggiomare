@@ -10,13 +10,17 @@ import { Grounds } from '../src/render/grounds.js';
 import { Flora } from '../src/render/flora.js';
 import { TIERS } from '../src/render/quality.js';
 
-export function town({ seed = 5, size = 'small', year = 2000, build = true, open = 3 } = {}) {
-  const game = Game.create({ seed, size, year, difficulty: 'normal', sandbox: true, terrain: {} }); if (build) buildDemoCity(game); const w = game.world, U = createUniforms(), scene = new Scene(); U.uOrg.value.set(w.ox ?? 0, w.oy ?? 0);
+export function town({ seed = 5, size = 'small', year = 2000, build = true, bridge = false, open = 3 } = {}) {
+  const game = Game.create({ seed, size, year, difficulty: 'normal', sandbox: true, terrain: {} }); if (build) buildDemoCity(game); const w = game.world; if (bridge) span(w); const U = createUniforms(), scene = new Scene(); U.uOrg.value.set(w.ox ?? 0, w.oy ?? 0);
   const terrain = new Terrain(w, U, scene, true), net = new Networks(w, U, scene, terrain, true), flora = new Flora(w, U, scene); while (terrain.flush?.(1e9)) { /* all the ground */ } while (net.flush?.(1e9)) { /* all the streets */ }
   const buildings = new Buildings(w, U, scene, year), grounds = new Grounds(w, U, scene, terrain); while (grounds.busy) grounds.flush(1e9); for (const c of [...flora.dirty || []]) flora.build(c); for (const it of buildings.items.values()) { it.cut = 1000; }
   let around = w.buildings.values().next().value; const cars = [], view = { game, world: w, U, scene, terrain, net, flora, buildings, grounds, year, tier: 'high', w: 800, h: 600, cars, traffic: { cars, peds: [], list: cars, rides(out = []) { out.length = 0; for (const c of cars) out.push({ key: c, kind: c.kind, ...c.o, still: c.still }); return out; }, bits: () => 5, hidden: () => false }, sky: { wx: { rain: 0, snow: 0 }, density: 1 }, applyTier() { this.applied = (this.applied || 0) + 1; this.sky.density = TIERS.high.rain; }, movers: null, open, around };
   return view;
 }
+/** The same town after the graphics card has taken its shapes: the merged ones have no numbers any more (src/render/upload.js). */
+town.emptied = view => { const bare = m => ({ ...m, userData: m.userData, geometry: { id: m.geometry.id, index: { array: null, count: 1 }, attributes: { position: { array: null }, aCol: { array: null } } } }), list = L => { const out = []; L.forEach((m, k) => { out[k] = bare(m); }); return out; }, copy = (o, more) => Object.assign(Object.create(o), more); return copy(view, { net: copy(view.net, { fine: list(view.net.fine), props: list(view.net.props) }), grounds: copy(view.grounds, { sets: view.grounds.sets.map(list) }) }); };
+/** A road over a piece of sea made by hand, eleven tiles long. */
+function span(w) { const c = w.size >> 1, X = c - 5; for (let y = c - 4; y <= c + 5; y++) for (let x = X - 4; x <= X + 15; x++) { const k = y * (w.size + 1) + x; w.height[k] = x > X && x < X + 11 ? w.seaLevel - 3 : w.seaLevel + 1; if (y <= c + 4 && x <= X + 14) { const i = y * w.size + x; w.water[i] = x >= X && x <= X + 10 ? 1 : 0; w.trees[i] = 0; w.net[i] = y === c ? (w.water[i] ? 129 : 1) : 0; } } }
 /** Triangles of a house in map coordinates that cross the height `up` above `y`, as flat segments: what a leg would hit, read from the model itself. */
 export function cut(view, id, y) {
   const it = view.buildings.items.get(id), M = view.buildings.mesh, gi = it.m.g.find(k => k >= 0), q = M._geometryInfo[gi], P = M.geometry.attributes.position.array, I = M.geometry.index.array, c = Math.cos(it.rot), s = Math.sin(it.rot), out = [];

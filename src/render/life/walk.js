@@ -24,10 +24,17 @@ const ORDER = ['high', 'medium', 'low', 'least'];
 /** Where one sits: height of the eye over the wheels, ahead of the middle, to the left; how near one must be to get on. */
 export const SEATS = { car: { y: .0715, z: -.006, x: .017, near: .42 }, bus: { y: .122, z: .098, x: -.030, near: .60 }, tram: { y: .134, z: .322, x: -.028, near: .65 }, train: { y: .172, z: .150, x: -.034, near: 1.1 }, ferry: { y: .46, z: .10, x: 0, near: 2.6 } };
 
+/** How far one sees along a way before something stands in front of the eyes. */
+const clear = (solid, x, z, yaw) => { const s = Math.sin(yaw), c = Math.cos(yaw), y = solid.floor(x, z); for (let d = .04; d < .8; d += .04) for (const k of d < .3 ? [0, .055, -.055] : [0]) if (!solid.free(x + s * d + c * k, z + c * d - s * k, y)) return k && d < .1 ? 0 : d; return .8; };
+/** A person that comes down must not open the eyes on a pole: a few steps along the pavement, or a look the other way, are enough. */
+function seen(solid, p, yaw, t) {
+  const s = Math.sin(yaw), c = Math.cos(yaw); let best = null; for (const m of [0, .14, -.14, .28, -.28, .4, -.4]) { const x = p.x + s * m, z = p.z + c * m; if (Math.floor(x) !== t.x || Math.floor(z) !== t.y || !solid.free(x, z)) continue; for (const a of [yaw, yaw + Math.PI]) { const v = clear(solid, x, z, a) - Math.abs(m) * .2 - (a === yaw ? 0 : .05); if (!best || v > best.v) best = { v, x, z, y: solid.floor(x, z), yaw: a }; } if (best.v > .7) break; }
+  return best ? { x: best.x, z: best.z, y: best.y, yaw: best.yaw } : { ...p, yaw };
+}
 /** The nearest place to come down to: { x, z, y, yaw, kind } in map coordinates, or null when nothing is near enough. */
 export function landing(view, solid, x, y, reach = NEARBY) {
   const w = view.world; if (!w.inb(x, y)) return null; const b = w.buildingAt(x, y); if (b && !w.water[y * w.size + x]) { const q = solid.now(x, y), F = solid.lots.get(b.id); if (q && F && F.open > .45) { const p = solid.nearest(x + .5, y + .5, 1.5, (a, c) => a >= b.x && a < b.x + b.w && c >= b.y && c < b.y + b.h); if (p) return { ...p, yaw: view.buildings.items.get(b.id)?.rot || 0, kind: 'square' }; } }
-  let tries = 0; for (const t of landings(w, x, y, reach)) { if (tries++ > 14) break; const s = t.kind === 'street' ? stand(view.net, t.x, t.y) : { x: t.x + .5, z: t.y + .5, yaw: seaward(w, t.x, t.y) }, p = solid.nearest(s.x, s.z, 1, (a, c) => a === t.x && c === t.y); if (p) return { ...p, yaw: s.yaw, kind: t.kind }; } return null;
+  let tries = 0; for (const t of landings(w, x, y, reach)) { if (tries++ > 14) break; const s = t.kind === 'street' ? stand(view.net, t.x, t.y) : { x: t.x + .5, z: t.y + .5, yaw: seaward(w, t.x, t.y) }, p = solid.nearest(s.x, s.z, 1, (a, c) => a === t.x && c === t.y); if (p) return { ...(t.kind === 'street' ? seen(solid, p, s.yaw, t) : { ...p, yaw: s.yaw }), kind: t.kind }; } return null;
 }
 const seaward = (w, x, y) => { for (const [a, b, r] of [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]]) if (w.inb(x + a, y + b) && w.water[(y + b) * w.size + x + a] === WATER.SEA) return r; return 0; };
 const wrap = a => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };

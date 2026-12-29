@@ -73,11 +73,14 @@ export class Solid {
   /** Which triangles of a merged mesh lie over which tile. */
   bin(g) { let B = this.bins.get(g); if (B) return B; const p = g.pos, idx = g.idx, n = idx.length; B = new Map(); for (let t = 0; t + 2 < n; t += 3) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let k = 0; k < 3; k++) { const i = idx[t + k] * 3; a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 2]); d = Math.max(d, p[i + 2]); } for (let y = Math.floor(c); y <= Math.floor(d); y++) for (let x = Math.floor(a); x <= Math.floor(b); x++) { const k = y * 65536 + x, l = B.get(k); l ? l.push(t) : B.set(k, [t]); } } this.bins.set(g, B); return B; }
   /** The merged meshes over a tile, as the card has them. */
-  sets(x, y) { const v = this.v, out = []; for (const [grid, sets] of [[v.net?.grid, [v.net?.fine, v.net?.props]], [v.grounds?.grid, v.grounds?.sets && [v.grounds.sets[0]]]]) if (grid) { const c = this.chunk(grid, x, y); for (const L of sets) { const m = L?.[c]; if (m?.userData.full) out.push([m.geometry, c]); } } return out; }
-  /** Those shapes with their numbers. The page lets go of the numbers of the lots once the card has them (upload.js): those are worked out again, by the same hand and only for the squares one walks in. */
+  sets(x, y) { const v = this.v, out = []; for (const [grid, sets] of [[v.net?.grid, [v.net?.fine, v.net?.props]], [v.grounds?.grid, v.grounds?.sets && [v.grounds.sets[0]]]]) if (grid) { const c = this.chunk(grid, x, y); for (const L of sets) { const m = L?.[c]; if (m?.userData.full) out.push([m.geometry, c, grid === v.net?.grid]); } } return out; }
+  /** Those shapes with their numbers. The page lets go of the numbers of lots, bridges and street furniture once the card has them (upload.js): those are worked out again, by the same hand and only for the squares one walks in. */
   *merged(x, y) { const out = []; for (const g of yield* this.shapes(x, y)) { let o = this.src.get(g); if (!o) this.src.set(g, o = { pos: g.attributes.position.array, idx: g.index.array, col: g.attributes.aCol.array }); out.push(o); } return out; }
   *shapes(x, y) {
-    const out = []; for (const [g, c] of this.sets(x, y)) { if (this.src.has(g) || g.index?.array && g.attributes.position?.array && g.attributes.aCol?.array) { out.push(g); continue; } let o = this.again.get(c); if (!o || o.of !== g.id) { const G = this.v.grounds, copy = Object.create(G); o = { of: g.id, g: null }; copy.put = (j, _, q) => { if (!j) o.g = q; else q?.dispose(); }; const it = G.steps.call(copy, c); while (!it.next().done) yield; this.again.delete(c); this.again.set(c, o); if (this.again.size > 6) this.again.delete(this.again.keys().next().value); } if (o.g) out.push(o.g); } return out;
+    const out = []; for (const [g, c, net] of this.sets(x, y)) {
+      if (this.src.has(g) || g.index?.array && g.attributes.position?.array && g.attributes.aCol?.array) { out.push(g); continue; } const key = (net ? 'n' : 'g') + c; let o = this.again.get(key);
+      if (!o || !o.of.includes(g.id)) { o = { of: [g.id], l: [] }; if (net) { const v = this.v.net, r = yield* v.chunkSteps(c); o.of = [v.fine, v.props].map(L => L[c]?.geometry.id); if (r) { r.road.dispose(); o.l = [r.fine, r.props]; } } else { const G = this.v.grounds, copy = Object.create(G); copy.put = (k, _, q) => { if (!k) o.l = q ? [q] : []; else q?.dispose(); }; const it = G.steps.call(copy, c); while (!it.next().done) yield; } this.again.delete(key); this.again.set(key, o); if (this.again.size > 10) this.again.delete(this.again.keys().next().value); }
+      const q = o.l.length > 1 ? o.l[o.of.indexOf(g.id)] : o.l[0]; if (q?.index?.count) out.push(q); } return out;
   }
   chunk(g, x, y) { return Math.floor(y / g.side) * g.nc + Math.floor(x / g.side); }
   /** Instances of the small things of the streets that do not move. */
@@ -143,7 +146,7 @@ export class Solid {
 const _c = { y: 0, b: 0 }, finish = it => { let s; do s = it.next(); while (!s.done); return s.value; }, RING = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * BODY, Math.sin(i * Math.PI / 4) * BODY]);
 const SLIDE = [[0, 1], [.5, .85], [-.5, .85], [1, .54], [-1, .54], [1.4, .2], [-1.4, .2]], ORDER = []; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) ORDER.push([a, b]); ORDER.sort((p, q) => p[0] * p[0] + p[1] * p[1] - q[0] * q[0] - q[1] * q[1]);
 
-const OPEN = NET.HIGHWAY | NET.BRIDGE | NET.TUNNEL | NET.RAMP | NET.RAIL;
+const OPEN = NET.HIGHWAY | NET.TUNNEL | NET.RAMP | NET.RAIL;
 /** Is this a street to walk in? */
 export const street = (w, x, y) => { if (!w.inb(x, y)) return false; const v = w.net[y * w.size + x]; return !!(v & TOWN) && !(v & OPEN); };
 /** Is this a beach or a quay: dry, open ground beside the sea? */

@@ -29,6 +29,9 @@ describe('the map of what one bumps into', () => {
   it('works a little at a time and gives the same map', () => {
     const p = starts[0], X = Math.floor(p.x), Y = Math.floor(p.z), now = solid.now(X, Y), other = new Solid(view); for (let k = 0; k < 4000 && !other.tiles.has(other.key(X, Y)); k++) other.pump(p.x, p.z, .01); expect(other.tiles.get(other.key(X, Y)).b).toEqual(now.b); expect(other.tiles.get(other.key(X, Y)).h).toEqual(now.h);
   });
+  it('is the same when the card has the shapes and the page has let go of their numbers', () => { // upload.js: posts, parapets and garden walls must stay hard
+    const w = view.world, T = []; for (let y = 1; y < w.size - 1 && T.length < 24; y++) for (let x = 1; x < w.size - 1 && T.length < 24; x++) { const v = w.net[y * w.size + x]; if (v & 1 && (x * 7 + y * 13) % 11 === 0 && !w.water[y * w.size + x]) T.push([x, y]); } const bare = new Solid(town.emptied(view)), same = T.map(([x, y]) => [solid.now(x, y), bare.now(x, y)]); expect(T.length).toBe(24); for (const [a, b] of same) { expect([...b.b]).toEqual([...a.b]); expect([...b.h]).toEqual([...a.h]); } expect(same.reduce((n, [a]) => n + a.b.reduce((q, v) => q + v, 0), 0)).toBeGreaterThan(20);
+  });
   it('does not keep the whole town', () => { const p = starts[0]; for (let k = 0; k < 40; k++) for (let j = 0; j < 9; j++) solid.now(Math.min(w.size - 1, Math.floor(p.x) + j), Math.min(w.size - 1, k + 20)); for (let k = 0; k < 30; k++) solid.pump(p.x, p.z, 50); expect(solid.tiles.size).toBeLessThanOrEqual(225); });
   it('sees what is built and what is knocked down', () => { const p = starts[0], X = Math.floor(p.x), Y = Math.floor(p.z); solid.now(X, Y); solid.forget(X, Y, X, Y); expect(solid.tiles.has(solid.key(X, Y))).toBe(false); });
 });
@@ -45,13 +48,23 @@ describe('a coast on several levels', () => {
   });
 });
 
+describe('a bridge', () => {
+  let view, solid, w, on;
+  beforeAll(() => { view = town({ build: false, bridge: true }); w = view.world; const i = w.net.findIndex((v, k) => v === 129 && w.net[k + 2] === 129 && w.net[k - 2] === 129); on = { x: i % w.size, y: Math.floor(i / w.size) }; });
+  beforeEach(() => { solid = new Solid(town.emptied(view)); });
+  it('has a pavement to come down to and a parapet that nobody goes through', () => {
+    const p = landing(view, solid, on.x, on.y), rnd = random(4); expect(p.kind).toBe('street'); expect(p.y).toBeGreaterThan(view.net.surfaceY(p.x, p.z) - .001); let a = 0; for (let k = 0; k < 6000; k++) { if (rnd() < .03) a = rnd() * 6.28; solid.move(p, Math.sin(a) * .011, Math.cos(a) * .011); const X = Math.floor(p.x), Y = Math.floor(p.z), i = Y * w.size + X; if (w.water[i] && !(w.net[i] & 128)) expect(p.y, `${p.x},${p.z}`).toBeGreaterThan(view.terrain.waterY(X, Y)); if (w.net[i] & 128) { on.steps = (on.steps || 0) + 1; expect(Math.abs(p.z - Y - .5)).toBeLessThan(.44); expect(p.y).toBeGreaterThan(view.net.surfaceY(p.x, p.z) - .001); } } expect(on.steps).toBeGreaterThan(500);
+  });
+});
+
 describe('where one comes down', () => {
   let view, solid, w, c;
   beforeAll(() => { view = town({ build: false }); w = view.world; c = w.size >> 1; });
   beforeEach(() => { solid = new Solid(view); w.net.fill(0); view.net.forget?.(); });
   it('is nowhere when there is neither street nor sea near', () => { for (let b = -13; b <= 13; b++) for (let a = -13; a <= 13; a++) w.water[(c + b) * w.size + c + a] = 0; expect(landings(w, c, c, 12)).toEqual([]); expect(landing(view, solid, c, c)).toBe(null); expect(landing(view, solid, -5, 900)).toBe(null); });
   it('is the nearest street', () => { w.net[(c + 3) * w.size + c] = 1; w.net[(c + 7) * w.size + c] = 1; const L = landings(w, c, c, 12).filter(t => t.kind === 'street'); expect(L.map(t => t.y - c)).toEqual([3, 7]); expect(street(w, c, c + 3)).toBe(true); });
-  it('is not a motorway, a tunnel or the rails', () => { for (const v of [8, 2, 256 | 1, 128 | 1, 64 | 8]) { w.net[(c + 3) * w.size + c] = v; expect(street(w, c, c + 3), v).toBe(false); } });
+  it('is the pavement of a bridge too, where people walk', () => { w.net[(c + 3) * w.size + c] = 128 | 1; expect(street(w, c, c + 3)).toBe(true); });
+  it('is not a motorway, a tunnel or the rails', () => { for (const v of [8, 2, 256 | 1, 128 | 2, 128 | 8, 64 | 8]) { w.net[(c + 3) * w.size + c] = v; expect(street(w, c, c + 3), v).toBe(false); } });
   it('is the pavement, looking along the street', () => { for (const [road, yaw] of [[5, Math.PI], [10, Math.PI / 2], [4, 0], [8, -Math.PI / 2]]) { const s = stand({ masks: () => ({ road }) }, 4, 6); expect(s.yaw).toBe(yaw); expect(Math.abs(axisAt(s.x - 4, s.z - 6, road))).toBeGreaterThan(.3); } });
 });
 
