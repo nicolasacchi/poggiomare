@@ -7,7 +7,8 @@ import { defOf } from './shared.js';
 import { MODERN_LINES } from '../modern/definitions.js';
 import { clamp, clamp01, curve, florins, dec } from './util.js';
 import { realSide, wayOf, monthHere } from '../region.js';
-import { taxPoints, book, LIFE_LINES } from '../life/index.js';
+import { taxPoints, book } from '../life/index.js';
+import { LIFE_LINES } from '../life/tables.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
@@ -34,6 +35,7 @@ export function* projectTask(sim) {
       if (b.abandoned) continue;
       const v = world.value[b.y * n + b.x] / 100, ppl = b.people || 0;
       value += (b.level || 1) * d.w * d.h * 40 * (0.5 + v) * (d.grow[1] === 'H' ? 2.2 : 1);
+      // vita G+H: `social` pays a rent instead, `illegal` pays nothing
       if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
       else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * (local ? rate(tc, taxPoints(game, b, 'C')) : tc);
       else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (local ? Math.max(0, (state.taxes.industries[b.sector] ?? state.taxes.I) + taxPoints(game, b, b.sector ?? 'I')) : state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
@@ -244,6 +246,7 @@ export function strikesMonth(sim) {
 }
 // Roads starved of maintenance crumble, starting from the busiest ones.
 export function potholes(sim) {
+  // vita E: with the slot `wear` the holes are its own business
   const { state, world, rng, game, n } = sim, f = state.funding.transport;
   if (f >= 45 || state.sandbox) return;
   const tries = Math.ceil((45 - f) / 6);

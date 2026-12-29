@@ -11,7 +11,7 @@ export function* demandTask(sim) {
   let capR = 0, capC = 0, capI = 0, S = 0, filledC = 0, filledI = 0, homes = 0, leisure = 0, tourism = 0, vacC = 0, vacI = 0, shutC = 0, shutI = 0, culture = 0, k = 0, abandoned = 0, grown = 0, docks = 0;
   const size = sim.sectorSize; for (const s of INDUSTRY_SECTORS) size[s] = 0;
   sim.airPower = 0; sim.portPower = 0;
-  for (const b of world.buildings.values()) {
+  for (const b of world.buildings.values()) { // vita G+H: if (b.shut) continue
     const d = defOf(b.type); if (!d) continue;
     if (d.g) {
       grown++; if (b.abandoned) { abandoned++; if (d.sector !== 'R') { const c = capacityOf({ type: b.type, level: b.level, w: b.w, h: b.h }, d); if (d.sector === 'C') shutC += c; else shutI += c * sim.automation; } continue; }

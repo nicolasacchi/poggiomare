@@ -10,6 +10,7 @@ import { toApi } from './command.js';
 import { OnMap } from './onmap.js';
 import { Status } from './status.js';
 import { pickNotices } from './notices.js';
+import { waiting as onDesk } from '../core/life/desk.js';
 import { AudioEngine, soundForTool } from '../audio/audio.js';
 import { Windows } from './windows.js';
 import { Hud } from './hud.js';
@@ -151,7 +152,7 @@ export class App {
   /** Things that happen in the same instant are weighed together, so that one event leaves one slip. */
   notice(kind, t) {
     (this.notes ||= []).push({ ...t, kind }); if (this.notes.length > 1) return;
-    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: this.game.state.offers?.length || 0, muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
+    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: onDesk(this.game.state), muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
   }
   /** One tap from the alarm to the crew: the right team is in hand and the map is on the spot. The drawer opens only if that team does not exist. */
   rescue() {

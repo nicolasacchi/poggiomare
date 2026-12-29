@@ -13,7 +13,8 @@ import { Told, rowsOf } from './told.js';
 import { frameFor, WIDEST } from '../core/frame.js';
 import { SIZES, SEA_LEVEL } from '../core/constants.js';
 import { createInitialState } from '../core/sim/state.js';
-import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS, WIDE, MAY_LACK } from './city-protocol.js';
+import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS, WIDE, MAY_LACK, MEMBER_STATE } from './city-protocol.js';
+import { veiled } from '../core/life/desk-kinds.js';
 import { SHAPES, SLOTS } from '../core/life/shapes.js';
 import { move, placed } from '../core/life/shape.js';
 
@@ -78,7 +79,7 @@ export function patch(a, d) {
 /** Only what the tree allows, see PUBLIC_STATE. */
 export function allowed(v, tree) {
   if (tree === true) return v; if (Array.isArray(tree)) return Array.isArray(v) ? v.map(q => allowed(q, tree[0])) : undefined; if (!isObj(v) || Array.isArray(v)) return undefined;
-  const o = {}; for (const k in tree) if (Object.hasOwn(v, k)) { const q = allowed(v[k], tree[k]); if (q !== undefined) o[k] = q; } return o;
+  const o = {}, every = tree['*']; if (every !== undefined) { for (const k in v) { const q = allowed(v[k], every); if (q !== undefined) o[k] = q; } return o; } for (const k in tree) if (Object.hasOwn(v, k)) { const q = allowed(v[k], tree[k]); if (q !== undefined) o[k] = q; } return o;
 }
 /** What a visitor is not told keeps the quiet value of a new city, so that whoever reads the state finds the shape it expects. */
 function fill(v, blank) { if (v === undefined) return blank; if (isObj(v) && !Array.isArray(v) && isObj(blank) && !Array.isArray(blank)) for (const k in blank) v[k] = fill(v[k], blank[k]); return v; }
@@ -144,7 +145,7 @@ const tidy = v => (typeof v === 'number' ? (Number.isInteger(v) ? v : Number.isF
 /** The values of BUILDING_FIELDS, in that order. Written out because there are thousands of buildings to look at, and reading a field by a computed name takes ten times as long. */
 export function readBuilding(b, ox, oy, o) {
   o[0] = b.id; o[1] = b.type; o[2] = b.x - ox; o[3] = b.y - oy; o[4] = b.w; o[5] = b.h; o[6] = b.level; o[7] = b.variant; o[8] = b.built; o[9] = b.builtDay; o[10] = b.abandoned; o[11] = b.powered; o[12] = b.watered; o[13] = b.people;
-  o[14] = b.sector; o[15] = b.homes; o[16] = b.site; o[17] = b.fill; o[18] = b.progress; o[19] = b.output; o[20] = b.dir; o[21] = b.pick; o[22] = b.pace; o[23] = b.legacy; o[24] = b.decay; o[25] = b.guard; o[26] = b.restored; return o;
+  o[14] = b.sector; o[15] = b.homes; o[16] = b.site; o[17] = b.fill; o[18] = b.progress; o[19] = b.output; o[20] = b.dir; o[21] = b.pick; o[22] = b.pace; o[23] = b.legacy; o[24] = b.decay; o[25] = b.guard; o[26] = b.restored; o[27] = b.illegal; o[28] = b.slope; o[29] = b.shut; o[30] = b.trade; return o;
 }
 const sheet = new Array(BUILDING_FIELDS.length), BAND = 1 << 20 /* tiles looked at in turn on a wide land, besides what the game says it has touched */, EVENTS = { members: new Set(MEMBER_EVENTS), visitors: new Set(VISITOR_EVENTS) }, MAX_EVENTS = 200;
 
@@ -177,7 +178,8 @@ export class CityStream {
   town() { const { ox, oy } = this.game.world, w = this.game.world, a = this.game.sim?.area || w; return { x0: a.x0 - ox, y0: a.y0 - oy, x1: a.x1 - ox, y1: a.y1 - oy }; }
   /** Brings what has been said about a layer up to date over `rows`; the changes, or null. */
   look(k, rows, quiet = false) {
-    const a = this.source(k); if (!a) return null; const w = this.game.world, e = k === 'height' ? 1 : 0, l = this.land, n = w.size + e;
+    const a = this.source(k), w = this.game.world, e = k === 'height' ? 1 : 0, l = this.land, n = w.size + e;
+    if (!a) { const old = MAY_LACK.has(k) && this.old[k]; if (!old) return null; delete this.old[k]; return old.look(new Uint8Array(n * n), w.oy * n + w.ox, n, rowsOf([{ x0: l.x0, y0: l.y0, x1: l.x0 + l.w, y1: l.y0 + l.h }]), l, quiet); } // a layer that is gone: whatever was told of it is empty, and it is told once
     return (this.old[k] ??= new Told(a.constructor, blankOf(k))).look(a, w.oy * n + w.ox, n, rows, e ? { x0: l.x0, y0: l.y0, w: l.w + 1 } : l, quiet);
   }
   rows(rects, k) { return rowsOf(k === 'height' ? rects.map(r => ({ ...r, x1: r.x1 + 1, y1: r.y1 + 1 })) : rects); }
@@ -194,7 +196,7 @@ export class CityStream {
   signsNow() { const { signs, ox, oy } = this.game.world; return signs.map(q => ({ x: q.x - ox, y: q.y - oy, text: q.text })); }
   *texts() {
     const s = this.game.state, tree = this.visitors ? PUBLIC_STATE : null;
-    for (const k in s) { if (KEPT.has(k) || (tree && !Object.hasOwn(tree, k))) continue; const raw = JSON.stringify(tree ? allowed(s[k], tree[k]) : s[k]); if (raw !== undefined) yield [k, raw]; }
+    for (const k in s) { if (KEPT.has(k) || (tree && !Object.hasOwn(tree, k))) continue; const raw = JSON.stringify(tree ? allowed(s[k], tree[k]) : MEMBER_STATE[k] ? allowed(k === 'desk' ? veiled(s[k]) : s[k], MEMBER_STATE[k]) : s[k]); if (raw !== undefined) yield [k, raw]; }
   }
   /** The value of a key of the state, with names for places. */
   named(k, raw) { const v = JSON.parse(raw), w = this.game.world; if (!PLACED.has(k) || plainPlaces(w)) return v; return moveState(k, v, -w.ox, -w.oy, i => w.rank(i)); }
@@ -257,7 +259,7 @@ export class CityStream {
 export function digestOfGame(game, audience = 'members') { const s = new CityStream(game, { epoch: 'confronto', audience }); s.dispose(); return s.digest(); }
 
 // ------------------------------------------------------------------------------------------------ the page side
-const VISIBLE = new Set(['type', 'x', 'y', 'w', 'h', 'level', 'variant', 'abandoned', 'sector', 'homes', 'site', 'dir', 'pick', 'pace', 'decay', 'guard', 'restored'].map(k => AT[k])), FOOT = new Set([AT.x, AT.y, AT.w, AT.h]); // the game itself is silent about the others
+const VISIBLE = new Set(['type', 'x', 'y', 'w', 'h', 'level', 'variant', 'abandoned', 'sector', 'homes', 'site', 'dir', 'pick', 'pace', 'decay', 'guard', 'restored', 'illegal', 'slope', 'shut', 'trade'].map(k => AT[k])), FOOT = new Set([AT.x, AT.y, AT.w, AT.h]); // the game itself is silent about the others
 const NEWS = 20, STRIP = 32;
 
 export class Mirror {

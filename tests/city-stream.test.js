@@ -36,7 +36,7 @@ describe('what a visitor receives', () => {
   let g, s, body, state, records, leaves, tree;
   beforeAll(() => {
     g = town({ size: 'small' }); g.runDays(40); s = new CityStream(g, { audience: 'visitors' }); body = wire(s.whole()); state = body.state; records = body.buildings; const later = []; g.on('*', k => later.push(k)); g.toast('segreto'); g.emit('offer', { amount: 987654321 }); g.setSpeed(2); s.frame({ live: true }); g.emit('achievement', { id: 'x' });
-    g.state.funds = 123456789; g.runDays(31); body.later = s.frame({ live: true }); tree = (a, b, path, out) => { for (const k in a) { const p = path + k; if (b === true) continue; if (Array.isArray(a[k]) && Array.isArray(b?.[k])) { for (const q of a[k]) tree(q, b[k][0], p + '[].', out); } else if (b?.[k] === undefined) out.push(p); else if (b[k] !== true && a[k] && typeof a[k] === 'object') tree(a[k], b[k], p + '.', out); } return out; };
+    g.state.funds = 123456789; g.runDays(31); body.later = s.frame({ live: true }); tree = (a, b, path, out) => { for (const k in a) { const p = path + k; if (b === true) continue; if (b?.['*'] !== undefined) { if (b['*'] !== true && a[k] && typeof a[k] === 'object') tree(a[k], b['*'], p + '.', out); continue; } if (Array.isArray(a[k]) && Array.isArray(b?.[k])) { for (const q of a[k]) tree(q, b[k][0], p + '[].', out); } else if (b?.[k] === undefined) out.push(p); else if (b[k] !== true && a[k] && typeof a[k] === 'object') tree(a[k], b[k], p + '.', out); } return out; };
     leaves = (v, path = '', out = new Set()) => { if (v && typeof v === 'object') { for (const k in v) leaves(v[k], path + (Array.isArray(v) ? '[]' : '.' + k), out); } else out.add(path); return out; };
   });
   it('no key of the state is left without a decision', () => {

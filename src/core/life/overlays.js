@@ -4,4 +4,16 @@ export const LIFE_OVERLAYS = {
 
   // C: lines
 
+  // E: wear
+
+  // F: times
+
+  // G: margins
+
+  // H: legality
+
+  // I: country
+
+  // J: vocation
+
 };

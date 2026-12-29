@@ -6,6 +6,7 @@ import { OVERLAYS } from '../core/catalog.js';
 import { paintMap, tileToMap, mapToTile, MAP_META } from './mapdraw.js';
 import { legendStops } from '../render/overlay.js';
 import { running } from './economy.js';
+import { waiting as onDesk } from '../core/life/desk.js';
 const SPEEDS = [['pause', 'Pausa'], ['slow', 'Lenta'], ['play', 'Normale'], ['fast', 'Veloce']];
 /** Pure: demand -1..1 as whole arrows, -3..3. */
 export const pullOf = v => { const a = Math.abs(v || 0); return a < 0.06 ? 0 : Math.sign(v) * (a > 0.55 ? 3 : a > 0.25 ? 2 : 1); };
@@ -29,7 +30,7 @@ export class Hud {
     this.bars = ['house', 'shop', 'works'].map((k, i) => h('div', null, washed(icon(k, 19), 1 + 2 * i), h('span', { class: 'pull' }, h('i'), h('i'), h('i')))); // who would like to come: arrows up, arrows down, or a flat line
     this.dem = h('button', { type: 'button', class: 'vit v-dem', onclick: () => app.windows.toggle('industry') }, h('div', { class: 'demand', 'aria-hidden': 'true' }, this.bars), this.demSr = h('span', { class: 'sr' }));
     this.vitals = h('div', { id: 'vitals', class: 'hud', role: 'group', 'aria-label': 'Stato della città' }, this.funds, this.pop, this.dem, this.appr, this.wx);
-    this.deskBtns = {}; const desk = [['budget', 'coins', 'Bilancio'], ['datamap', 'map', 'Mappe dei dati'], ['graphs', 'chart', 'Grafici', 'opt'], ['today', 'hourcity', 'Città di oggi (Y)', 'opt'], ['advisors', 'bubble', 'Consiglieri'], ['news', 'news', 'Giornale'], ['offers', 'scroll', 'Proposte e petizioni'], ['menu', 'menu', 'Tutti i registri']];
+    this.deskBtns = {}; const desk = [['budget', 'coins', 'Bilancio'], ['datamap', 'map', 'Mappe dei dati'], ['graphs', 'chart', 'Grafici', 'opt'], ['today', 'hourcity', 'Città di oggi (Y)', 'opt'], ['advisors', 'bubble', 'Consiglieri'], ['news', 'news', 'Giornale'], ['offers', 'scroll', 'Sulla scrivania'], ['menu', 'menu', 'Tutti i registri']];
     this.desk = h('nav', { id: 'desk', class: 'hud', 'aria-label': 'Registri' }, desk.map(([w, ic, l, c]) => { const b = ib(ic, l, () => app.windows.toggle(w), { 'aria-expanded': 'false' }); if (c) b.classList.add(c); b.dot = h('span', { class: 'dot', hidden: true }); b.append(b.dot); this.deskBtns[w] = b; return b; }));
     this.canvas = h('canvas', { width: 256, height: 256, tabindex: 0, role: 'img', 'aria-label': 'Minimappa: tocca per spostarti' });
     this.mini = h('aside', { class: 'minimap', 'aria-label': 'Minimappa' }, this.canvas, h('div', { class: 'mini-row' }, ib('rotl', 'Ruota a sinistra (Q)', () => { app.view.rotateStep(-1); app.emit('camera', 'rotate'); }), ib('plus', 'Avvicina', () => app.view.zoomBy(1.35)), ib('minus', 'Allontana', () => app.view.zoomBy(1 / 1.35)), ib('rotr', 'Ruota a destra (E)', () => { app.view.rotateStep(1); app.emit('camera', 'rotate'); })));
@@ -68,7 +69,7 @@ export class Hud {
       const word = v => (v > 0.5 ? 'forte' : v > 0.12 ? 'discreta' : v > -0.12 ? 'ferma' : 'in calo'), dt = `Domanda. Case ${word(st.demand.R)}, botteghe e uffici ${word(st.demand.C)}, officine e fabbriche ${word(st.demand.I)}`; T(this.demSr, dt); this.dem.title = dt;
     }
     const w = st.weather || {}, deg = Math.round(w.temp ?? 0) + '°'; if (this.wxType !== w.type) { this.wxType = w.type; this.wx.querySelector('small').replaceChildren(icon(weatherIcon(w.type), 21)); this.skyT = h('b'); this.sky.replaceChildren(icon(weatherIcon(w.type), 15), this.skyT); } T(this.wx.b, deg); T(this.skyT, deg); const wl = `${w.label || ''}, ${w.seasonLabel || ''}`; A(this.wx, 'title', wl); A(this.wx, 'aria-label', `Meteo: ${wl}, ${deg.slice(0, -1)} gradi`); A(this.sky, 'title', wl);
-    const nOff = (st.offers?.length || 0), nAll = nOff + (st.honours?.proposals.length || 0) + this.pick(st); for (const [d, n] of [[this.deskBtns.offers.dot, nOff], [this.menuDot, nAll]]) { if (d.hidden !== !n) d.hidden = !n; T(d, String(n)); } this.pins(); this.next(); this.dodge();
+    const nOff = onDesk(st), nAll = nOff + (st.honours?.proposals.length || 0) + this.pick(st); for (const [d, n] of [[this.deskBtns.offers.dot, nOff], [this.menuDot, nAll]]) { if (d.hidden !== !n) d.hidden = !n; T(d, String(n)); } this.pins(); this.next(); this.dodge();
   }
   /** Great works that wait for a decision. */
   pick(st) { let k = 0; if (st.population) for (const b of this.app.game.world.buildings.values()) if (b.site === 'scelta') k++; return k; }

@@ -8,6 +8,21 @@ export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
 // Each event has several headline/body pairs. {x} placeholders come from the event data plus city, mayor, year.
 export const TEMPLATES = {
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
+  // the desk of the second group
+  lean: [['Il comune va in economia', 'La cassa è in rosso da due mesi: manutenzioni, controlli e aiuti scendono al minimo. Torna tutto come prima dopo sei mesi in attivo.'], ['Si spegne una lampadina su due', 'Conti in rosso: ogni voce che si può stringere è stata stretta, e in municipio si scrive sul retro dei fogli.']],
+  leanOver: [['Finita l\'economia', 'Sei mesi in attivo: le regolazioni tornano come il sindaco le aveva scelte.'], ['Il comune riapre i cordoni', 'I conti tengono da mezzo anno: manutenzioni e servizi riprendono il passo di prima.']],
   plantOld: [['{name}: le caldaie tossiscono', 'I tecnici danno all\'impianto altri {years} anni di vita, a voler essere gentili.'], ['Centrale stanca, tecnici preoccupati', '{name}: secondo la perizia restano circa {years} anni. Il comune valuta la sostituzione.']],
   plantReplaced: [['Macchine nuove alla centrale', '{name} rimessa a nuovo per {cost}. Gli operai hanno conservato la vecchia sirena.'], ['Turno di notte, turbine nuove', 'Spesi {cost} per sostituire gli impianti: {name} riparte da zero.']],
   plantExplodes: [['Boato all\'alba: salta la centrale', '{name} ha ceduto dopo anni di avvisi. Vetri rotti in tutto il quartiere.'], ['La centrale non ha aspettato la riunione', 'Esplosione all\'impianto: {name} è fuori uso e la zona è isolata.']],

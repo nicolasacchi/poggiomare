@@ -31,7 +31,7 @@ export class Palette {
   edges() { const t = this.tabs, a = t.hidden || !isPhone(), v = getComputedStyle(t).flexDirection === 'column', p = v ? t.scrollTop : t.scrollLeft, m = v ? t.scrollHeight - t.clientHeight : t.scrollWidth - t.clientWidth; this.back.hidden = a || p < 6; this.fwd.hidden = a || p > m - 6; }
   /** Monthly: rebuild the open drawer only when some tool became available or closed. */
   months() { if (this.open && this.locks(GROUPS.find(q => q.id === this.open)) !== this.lockKey) this.render(); }
-  locks(g) { return toolsOf(g).map(t => lockReason(t, this.app.game) || '').join('|'); }
+  locks(g) { return toolsOf(g, this.app.game?.state).map(t => lockReason(t, this.app.game) || '').join('|'); }
   radius(r) { this.app.input.radius = Math.max(0, Math.min(3, r)); if (this.open) this.render(); this.chip(); this.app.input.dirtyHover = true; }
   toggle(id) { this.open === id ? this.close() : this.show(id); this.app.audio.play('tap'); }
   close() { this.open = null; this.drawer.hidden = true; this.mark(); this.chip(); }
@@ -44,7 +44,7 @@ export class Palette {
     this.thumbs.set(t.building, u); return u;
   }
   render() {
-    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; if (this.shown !== g.id) this.ahead = this.others = false; this.shown = g.id; const all = toolsOf(g).filter(t => !(app.editing && t.id === 'bulldoze')), far = app.editing ? [] : all.filter(t => isFar(t, app.game.state));
+    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; if (this.shown !== g.id) this.ahead = this.others = false; this.shown = g.id; const all = toolsOf(g, app.game?.state).filter(t => !(app.editing && t.id === 'bulldoze')), far = app.editing ? [] : all.filter(t => isFar(t, app.game.state));
     const { own, rest } = splitTools(all, this.mine), alone = !own.some(t => this.ahead || !far.includes(t)), list = h('div', { class: 'tools' }), put = (t, foreign) => {
       if (!this.ahead && far.includes(t)) return; const head = headOf(t); if (!foreign && head !== last) { last = head; list.append(h('h3', null, SUBHEAD[head] || head)); }
       const lock = lockReason(t, app.game), th = h('span', { class: 'th' }, toolMark(t, 27)); if (t.building) (this.queue ||= []).push([t, th]);

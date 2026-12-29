@@ -1,6 +1,6 @@
 // Pure helpers about tools: grouping, availability, facts. No DOM.
 import { TOOLS, BUILDINGS, BRIDGE_MULT } from '../core/catalog.js';
-import { toolLock } from '../core/commands.js';
+import { toolLock, switchedOff } from '../core/commands.js';
 import { TRAITS } from '../core/modern/definitions.js';
 // Most used first: on a phone the strip shows about six of them before it scrolls.
 export const GROUPS = [
@@ -17,7 +17,8 @@ export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great:
 export const headOf = t => (t.building && BUILDINGS[t.building]?.modern ? 'modern' : t.group);
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
-export const toolsOf = g => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k));
+/** The tools of a drawer; with a city, without those of a part of the game that is off in it. */
+export const toolsOf = (g, state) => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k && !(state && switchedOff(state, BUILDINGS[t.building]))));
 /** What is in hand may be a gesture of «vita» instead of a tool of the catalogue (App.hold): it has no drawer. */
 const GESTURE = { id: 'life', name: '', groups: [] };
 export const groupOfTool = t => (t.life ? GESTURE : GROUPS.find(g => g.groups.includes(t.group)));

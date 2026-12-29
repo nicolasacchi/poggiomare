@@ -18,5 +18,17 @@ const HINTS = [
 
   // vita C
 
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
 ];
 export const hintFor = error => HINTS.find(([re]) => re.test(error || ''))?.[1] || 'Guarda la casella con tile e prova prima con preview, che non costa nulla.';

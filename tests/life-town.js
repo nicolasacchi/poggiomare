@@ -1,6 +1,7 @@
 // A town in which every slot of "vita" is full of believable things, for the tests of what carries them about (docs/VITA.md, 1). Nothing here says what the features do.
 import { Game } from '../src/core/game.js';
-import { SLOTS } from '../src/core/life/shapes.js';
+import { SLOTS, BUILDING_LIFE } from '../src/core/life/shapes.js';
+import { farmable } from '../src/core/life/index.js';
 import { demo } from './land-town.js';
 
 export const town = (o = {}) => demo('small', 12, o);
@@ -20,11 +21,30 @@ export function fill(g) {
     promises: [{ id: 3, metric: 'population', op: '>=', value: 5000, due: s.totalDays + 800, by: 'anna', start: 900, state: 'open' }], groups: [{ id: 5, name: 'Comitato del faro', cause: 'demolition', signs: 210, until: s.totalDays + 90, at: at(way[2]), ask: { building: a.id }, state: 'open' }],
     questions: [{ id: 6, kind: 'tax', key: 'R', value: 7, day: s.totalDays + 30, by: 'mayor', state: 'called' }], polls: [{ area: 1, mood: 55, name: 'La Marina', people: 1200, why: ['traffic'], lead: 2 }], past: [{ year: 2011, name: 'Ada Corsi', share: 52, turnout: 71 }],
   };
+  // the second group (docs/VITA2.md): every field of every shape is written at least once
+  const t = s.totalDays, spot = at(way[0]), sq = '1_2'; w.farm = new Uint8Array(n * n); for (let k = 0, y = w.y0; y < w.y1 && k < 40; y++) for (let x = w.x0; x < w.x1 && k < 40; x++) if (farmable(w, y * n + x)) w.farm[y * n + x] = 1 + k++ % 8 + (k % 6 << 4);
+  a.illegal = 1; a.slope = 1; b.trade = 7; c.shut = t + 40;
+  s.times = {
+    ready: 60, rng: 77, phase: 'slow', until: t + 90, level: -0.4, deep: 1.5, prop: 'works', dear: 0.03, prep: 55, blow: { kind: 'flu', from: t, m: 2, len: 90, cm: 4.5, at: spot, ill: 'flu', S: 900, I: 40, V: 60, dead: 2, peak: 80, shut: t + 5, act: 'schools' }, next: t + 400, last: t, prev: 'snow',
+    shut: { id: a.id, day: t, choice: 'help' }, lastShut: t, guests: { came: 200, left: 40, until: t + 300, choice: 'houses' }, nextGuests: t + 800, immune: { flu: t }, retrain: { until: t + 100, n: 120 }, past: [{ kind: 'snow', day: t, figure: -300, at: spot }],
+  };
+  s.wear = { policy: { strade: 'previeni', acqua: 'normale' }, when: 'estate', streets: 'calma', kerbs: 'residenti', separate: true, convert: 12, over: 30, grain: 16, cells: { [sq]: [800, 700, -1, 650, 900], '-1_0': [500, -1, -1, -1, -1] }, spans: [{ id: 3, at: spot, c: 420, state: 'limit', day: t }], works: [{ cell: sq, kind: 0, left: 5, tiles: way.slice(0, 3) }], purse: 1200, spent: [10, 20], floods: [{ at: spot, day: t, n: 2 }], sum: { c: [750, 700, -1, 640, 880], backlog: 5200, leak: 0.12, hurt: 3, tight: 0.1, low: 0.2, blocked: 0 }, since: t };
+  s.margins = { aid: 'largo', street: 12.5, beds: 30, year: [10, 12], jobless: 8, was: { [sq]: 44 }, pact: { [sq]: t + 300 }, tombs: 1200, dead: [3, 4], now: 1, turn: 20, away: false, winter: true, asked: { cemetery: t }, sum: { out: 12, strain: 0.3, own: 420, share: 0.31, mixed: 0.6, nursery: 0.4, elders: 0.5, left: -20, homes: { free: 30, asked: 55 }, rising: sq, falling: '-1_0' } };
+  s.legality = {
+    controls: 'fitti', tender: 'equa', safe: true, books: true, works: [{ id: c.id, type: 's_school', born: t, at: { x: c.x, y: c.y }, day: t, how: 'ribasso', cost: 900, late: 20, flaw: 35, known: t, fixed: false, wait: t + 30 }], open: [{ id: c.id, at: { x: c.x, y: c.y }, until: t + 40, late: true }], known: [{ id: b.id, at: { x: b.x, y: b.y }, dept: 'servizi', price: 400, day: t }],
+    grip: { [sq]: 22 }, shield: { [sq]: t + 90 }, kept: 3, amnesty: t, seen: 4, traces: [{ day: t, gain: 4000, by: 'anna', bound: true }], trust: { from: t, until: t + 300, big: 0.4 }, boost: t + 60, asked: { flaw: t }, rng: 99, sum: { k: 0.4, grip: 0.1, leak: 90, houses: 4, slopes: 1, waiting: 2 },
+  };
+  s.country = {
+    land: 'tutelata', water: 1, stays: true, feasts: 110, team: 90, since: t, rng: 5, vigour: 0.7, crops: [{ n: 40, y: 0.9, wet: 3, k: 2 }], blight: { crop: 2, k: 0.2, until: t + 90 }, lost: [3], peak: 60, sea: { stock: 0.6, boats: 12, rest: t + 20, quota: true }, mean: { tiles: 40, idle: 2, table: 0.3, product: 900, water: 12, dry: 0.1, stays: 1, sight: 0.4, old: 6 }, novelty: 0.8, crowd: 1200,
+    league: { div: 3, played: 4, table: [{ p: 7, s: 44.5 }], rank: 2, ups: 1, downs: 0, titles: 0 }, event: { kind: 'regatta', big: false, phase: 'prep', answer: t + 10, start: t + 100, until: t + 107, ready: 0.5, done: 0.2, good: 12, visitors: 900, cost: 4000, at: spot }, last: { sagra: t }, glow: 0.05, past: [{ year: 2010, kind: 'sagra', value: 90, day: t, at: spot }],
+  };
+  s.vocation = { effort: 2, train: 100, goal: 'mare', since: t, rng: 12, v: { mare: { craft: 0.5, fame: 0.3, turn: 0.1, cyc: 1.5, stance: 'rinnova', shield: t, title: t, held: 3, low: 0, share: 0.2, near: 0.1, chain: 0.3, place: 0.4, market: 0.9, power: 0.5, level: 2, crisis: false } }, lead: { k: 'mare', name: 'Cantieri Dorsale', jobs: 240, until: t + 900, day: t, mood: 60, id: b.id, aid: 1200, leaving: t + 400 }, young: [{ id: b.id, k: 'mare', name: 'Vele Righi', day: t, big: true }], past: [{ day: t, kind: 'title', k: 'mare', n: 2, at: spot }], sum: { dep: 0.2, best: 'mare', cost: 90, gain: 300 } };
+  s.desk = { next: 9, last: t, open: { id: 8, kind: 'favour', of: 'legality', born: t, until: t + 60, urgency: 1, at: spot, data: { gain: 4000 }, note: 'Dorsale' }, queue: [{ id: 7, kind: 'bill', of: 'wear', born: t, until: 0, urgency: 1 }], thrift: { on: true, red: 3, black: 0, since: t }, asked: [t], rest: { favour: { day: t, blank: 1 } }, past: [{ id: 5, kind: 'voc_lead', day: t, choice: 'yes', by: 'person', who: 'anna', label: 'Sì' }], since: { wear: t }, turned: t, thanks: 2.5 };
   s.challenge = { month: '2031-04', version: 1, problem: 'debt', goal: { metric: 'funds', op: '>=', value: 1000 }, term: 3600, late: true, attempt: 2, score: 12.5, marks: { base: 3 } }; return g;
 }
 export const plain = v => JSON.parse(JSON.stringify(v));
 /** What a save says of "vita", in names. */
-export const lived = g => { const o = plain(g.save()); return { layer: o.world.layers.district, slots: Object.fromEntries(SLOTS.map(k => [k, o.state[k]])), buildings: o.world.buildings.map(b => [b.id, b.decay, b.guard, b.restored]).filter(q => q.slice(1).some(v => v !== undefined)) }; };
+export const lived = g => { const o = plain(g.save()); return { layer: o.world.layers.district, farm: o.world.layers.farm, slots: Object.fromEntries(SLOTS.map(k => [k, o.state[k]])), buildings: o.world.buildings.map(b => [b.id, ...Object.keys(BUILDING_LIFE).map(k => b[k])]).filter(q => q.slice(1).some(v => v !== undefined)) }; };
 export const again = (g, frame) => Game.load(plain(g.save()), { frame });
 /** district of a tile, by name. */
 export const numberAt = (g, x, y) => g.world.district?.[(y + g.world.oy) * g.world.size + x + g.world.ox] ?? 0;

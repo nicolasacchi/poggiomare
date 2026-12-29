@@ -4,8 +4,12 @@ import { ready } from '../../core/life/index.js';
 import * as districts from './districts.js';
 import * as heritage from './heritage.js';
 import * as lines from './lines.js';
+import * as wear from './wear.js';
+import * as margins from './margins.js';
+import * as country from './country.js';
+import * as vocation from './vocation.js';
 /** Drawn in this order. */
-const PARTS = { districts, heritage, lines };
+const PARTS = { districts, heritage, lines, wear, margins, country, vocation };
 const none = () => {};
 export class Life {
   /** view: with world, game, U, scene, rig, buildings, net, traffic, modern already made. create(view) of a part gives an object with any of the methods used below, or null. */

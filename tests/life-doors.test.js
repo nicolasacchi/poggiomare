@@ -12,7 +12,7 @@ import { LIFE_LAYERS } from '../src/api/life/maps.js';
 import { FEATURES } from '../src/core/life/index.js';
 import * as walk from '../src/ui/life/walk.js';
 
-const bus = () => { const subs = {}; return { subs, visiting: null, on: (e, f) => { (subs[e] ??= []).push(f); }, emit: (e, p) => (subs[e] || []).forEach(f => f(p)) }; };
+const bus = () => { const subs = {}; return { subs, visiting: null, windows: { define() {} }, on: (e, f) => { (subs[e] ??= []).push(f); }, emit: (e, p) => (subs[e] || []).forEach(f => f(p)) }; };
 describe('the doors', () => {
   let app, life, seen; const part = { install: () => ({ menu: [{ group: 'La città', id: 'quartieri', title: 'Quartieri', icon: 'map' }, { group: 'La città', id: 'mai', title: 'Mai', icon: 'map', when: () => false }], guests: ['quartieri'], keys: { KeyJ: () => seen.push('j'), 'shift+KeyJ': () => seen.push('J') }, city: g => { seen.push(g); }, inspect: x => (x > 3 ? 'pezzo' : null), options: o => ({ politics: o.life !== 'no' }), escape: () => true }) };
   beforeEach(() => { seen = []; app = bus(); life = new Life(app, { uno: part, due: { install: () => { throw new Error('non pronta'); } } }, id => id === 'uno'); });

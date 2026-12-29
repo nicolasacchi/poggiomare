@@ -18,7 +18,7 @@ import { RemoteSim } from './remote-sim.js';
 const pageNeeds = ({ w, h }) => 250e6 + w * h * 14, TIGHT = 'La terra di questa città è troppo larga per la memoria di questo dispositivo. Aprila da un computer con più memoria.';
 /** Is this land too wide for a page here? memory: what the browser says of the device, in GB (never more than 8; a phone that does not say is taken for 4). A fifth of it is what a page may hope for. */
 export const tooWide = (land, memory = globalThis.navigator?.deviceMemory ?? (globalThis.matchMedia?.('(pointer: coarse)').matches ? 4 : 8)) => land.w * land.h > WIDEST ** 2 && memory < 8 && pageNeeds(land) > memory * 1e9 / 5;
-const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
+const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today', 'matters']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
 
 export class RemoteGame {
   /**

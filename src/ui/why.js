@@ -76,6 +76,18 @@ export function whyCity(g) {
   if (heaps > 3) add('rubble', 'warn', `${heaps} caselle di macerie`, 'Chi ha casa accanto si scoraggia. Si sgomberano tutte in un colpo solo.', tool('rubble', 'Sgombera')); if (lots > 10 && dry > lots * 0.3) add('dry', 'warn', 'Molti edifici senza acqua', 'Case e palazzi si fermano ai primi livelli.', map('water', 'Mappa acqua')); if (left > 3) add('left', 'warn', `${left} edifici abbandonati`, 'Tocca uno di loro e apri «Perché non cresce?» per sapere che cosa è andato storto.', map('growth', 'Mappa crescita'));
   for (const s of ['R', 'C', 'I']) if (st.demand[s] <= 0.05 && has[s]) { const [t, a] = demandReasons(g, s)[0]; add('demand' + s, 'warn', `Domanda ${NAME[s]} debole`, t, a); }
   const mood = unrest(g); if (mood) add('mood', 'warn', mood.title, mood.text, mood.act);
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
   if (st.funds < 0) { const left = mandateLeft(g.sim); add('red', 'warn', st.commissioner ? 'La città è commissariata' : 'Cassa in rosso', st.commissioner ? `Fra ${left <= 1 ? 'un mese' : `${left} mesi`} il mandato finisce, se la gestione è ancora in perdita.` : `Dopo ${DIFFICULTY[st.difficulty].patience[0]} mesi arriva il commissario.`, panel('budget', 'Bilancio')); }
   const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]); const bad = items.some(q => q.state === 'bad'), stop = !st.speed && !bad;
   return { title: st.name, tone: bad ? 'bad' : items.length ? 'warn' : 'ok', items, stop, verdict: bad ? 'Comincia dai problemi in rosso: bloccano tutto il resto.' : stop ? 'Il calendario è fermo: la città cresce solo quando il tempo scorre.' : items.length ? 'La città può crescere, ma qualcosa la rallenta.' : 'Nulla la trattiene. I cantieri aprono pochi alla volta: dai tempo al tempo.' };

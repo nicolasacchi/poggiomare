@@ -6,6 +6,7 @@ import { crewsAway } from './region.js';
 import { Draft, reshape, tileCorners, neighbours, spanOf } from './terrain.js';
 import { applyDraft } from './commands.js';
 import { florins } from './sim/util.js';
+import { quiet } from './life/index.js';
 
 const NO_UNITS = { police: 'Nessuna pattuglia: serve un posto di polizia attivo', fire: 'Nessuna squadra: serve una caserma dei pompieri attiva', medic: 'Nessuna squadra di protezione civile disponibile' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -170,7 +171,7 @@ export class Disasters {
       if ((w.bld[i] || w.trees[i]) && rng.next() < (w.fireRisk[i] / 255) ** 2 * 0.004 * k * this.dry() && this.flammable(i)) { this.trigger('fire', i % this.n, (i / this.n) | 0); break; }
     }
     if (s.population < 400 || s.disasters.length) return;
-    if (rng.next() > (k * (0.35 + Math.min(1, s.population / 25000))) / 1300) return;
+    if (rng.next() > (k * (0.35 + Math.min(1, s.population / 25000))) / 1300 || quiet(this.game.sim)) return; // a great blow of the city's own does not come with another
     const season = s.weather?.season, has = t => { for (const b of w.buildings.values()) if (b.type === t) return true; return false; };
     const sea = this.wet(WATER.SEA), fresh = this.wet(WATER.FRESH);
     const bag = {

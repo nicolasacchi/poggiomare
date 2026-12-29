@@ -1,7 +1,8 @@
 // The monthly poll: what residents think and which problems they name first.
 import { clamp, clamp01 } from './util.js';
 import { MODERN_ISSUES } from '../modern/definitions.js';
-import { worries, LIFE_ISSUES } from '../life/index.js';
+import { worries } from '../life/index.js';
+import { LIFE_ISSUES } from '../life/tables.js';
 export const ISSUES = {
   ...MODERN_ISSUES, ...LIFE_ISSUES,
   power: 'Mancanza di corrente', water: 'Acqua insufficiente', taxes: 'Tasse troppo alte', jobs: 'Disoccupazione', crime: 'Criminalità', pollution: 'Aria inquinata', traffic: 'Traffico', commute: 'Lavoro lontano o irraggiungibile',

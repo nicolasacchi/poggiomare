@@ -14,6 +14,8 @@ import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
 import { rehearse } from './running.js';
 import { todayProblems, thirstyMachines } from './today.js';
+import { offers as offersOf } from '../core/life/desk.js';
+import { deskProblem } from './life/desk.js';
 
 const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const SERVICE = { health: ['s_clinic', 's_hospital'], education: ['s_school', 's_library'], police: ['s_police'], fire: ['s_fire'], waste: ['g_recycle', 'g_landfill'], transit: ['t_bus'], traffic: ['t_bus'], pollution: ['p_big'], crime: ['s_police'], fireRisk: ['s_fire'] };
@@ -172,7 +174,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   }
   yield;
   // --- desk
-  for (const o of s.offers || []) add(`offer_${o.id}`, o.kind === 'rescue' ? 94 : 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
+  deskProblem(game, add); for (const o of offersOf(s)) add(`offer_${o.id}`, o.kind === 'rescue' ? 94 : 36, `Sul tavolo: ${o.title}`, o.text, () => [{ command: 'answer_offer', input: { id: o.id, accept: true }, why: 'accettare' }, { command: 'answer_offer', input: { id: o.id, accept: false }, why: 'rifiutare' }], Number.isFinite(o.x) ? { x: o.x, y: o.y } : undefined);
   for (const p of s.honours?.proposals || []) add(`honour_${p.id}`, 60, 'Una lode da riscuotere', `Tre opere fra cui scegliere: ${p.options.map(id => BUILDINGS[id]?.name || id).join(', ')}.`, () => p.options.map(id => ({ command: 'choose_honour', input: { proposal: p.id, work: id }, why: BUILDINGS[id]?.desc || id })));
   for (const b of w.buildings.values()) { const g = greatOf(b.type); if (g && g.done === 2 && !b.pick) add(`choice_${b.id}`, 62, 'Un cantiere aspetta una decisione', buildingDef(b.type).name, () => [{ command: 'choose_work', input: { building: b.id, choice: 'a' }, why: 'prima proposta' }, { command: 'choose_work', input: { building: b.id, choice: 'b' }, why: 'seconda proposta' }], { x: b.x, y: b.y }); }
   let rubble = 0, first = -1; eachSet(game.world, w.hazard, (i, v) => { if (v === HAZ.RUBBLE) { rubble++; if (first < 0) first = i; } }); if (rubble) { add('rubble', rubble > 20 ? 50 : 26, `${rubble} caselle di macerie`, 'Occupano terreno e abbassano il pregio.', () => { const p = game.preview({ tool: 'rubble', x0: w.x0, y0: w.y0 }); return [p.ok && build({ tool: 'rubble', x0: w.x0, y0: w.y0 }, 'sgomberarle tutte', p.cost)]; }, { x: first % n, y: (first / n) | 0 }); }
@@ -202,6 +204,18 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   // --- vita B: vote, challenge
 
   // --- vita C: lines
+
+  // --- vita E: wear
+
+  // --- vita F: times
+
+  // --- vita G: margins
+
+  // --- vita H: legality
+
+  // --- vita I: country
+
+  // --- vita J: vocation
 
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };

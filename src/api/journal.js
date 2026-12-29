@@ -12,7 +12,7 @@ const books = new WeakMap();
 const ALARMS = new Set(['blackout', 'thirst', 'inTheRed', 'lastCall', 'commissionerIn', 'plantOld', 'plantExplodes', 'landfillSoon', 'landfillFull', 'roadCollapse', 'promiseBroken']), daysOf = d => d.year * 360 + d.month * 30 + d.day;
 /** Things a mayor would stop the clock for. */
 export const TURNING = new Set(['disaster', 'offer', 'honour', 'decision', 'scenario', 'gameover', 'strike']);
-export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato', council: 'settori e proposte', life: 'quartieri, linee, città vecchia e vita politica' };
+export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri e sulla scrivania', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato', council: 'settori e proposte', life: 'quartieri, linee, città vecchia, vita politica e risposte dalla scrivania' };
 export const PERSON = 'persona';
 const TAX = { R: 'case', C: 'botteghe', I: 'officine' };
 
@@ -69,6 +69,11 @@ export class Journal {
       const top = how.undo === false ? null : g.undoStack?.at(-1); if (top?.life && !top.actor) { top.actor = J.who; top.seq = e.seq; }
     });
   }
+  /** The desk of docs/VITA2.md: a question laid, answered, or closed by its term. Of what is for one office only, that something came and was answered. */
+  matter({ op, id, kind, title, label, then, urgency }, at) {
+    const name = kind === 'private' ? 'Una lettera riservata per il sindaco' : title; if (!name || op === 'gone') return; const about = kind === 'private' ? undefined : kind;
+    if (op === 'open') this.write(urgency > 1 ? 'decision' : 'life', `Sulla scrivania: ${name}`, { id, what: about, ...at }); else this.write('life', op === 'answered' ? `${name}: ${label ?? 'ha avuto risposta'}` : `${name}: nessuno ha risposto.${then ? ` ${then}` : ''}`, { id, what: about, ...at });
+  }
   listen() {
     const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x) - g.world.ox, y: Math.round(o.y) - g.world.oy } : {}); // the book speaks in names: it outlives the frame
     on('building', ({ op, b }) => { if (op === 'add') this.added[b.type] = (this.added[b.type] || 0) + 1; else if (op === 'remove') this.removed[b.type] = (this.removed[b.type] || 0) + 1; });
@@ -80,6 +85,7 @@ export class Journal {
     });
     on('disaster', ({ phase, d }) => { if (phase !== 'move') this.write('disaster', `${d.name || d.type}: ${phase === 'start' ? 'in corso' : 'cessato allarme'}`, { phase, ...at(d) }); });
     on('offer', o => this.write('offer', o.title, { id: o.id, ...at(o) }));
+    on('matter', e => this.matter(e, at(e)));
     on('honour', p => this.write('honour', 'La città ha meritato una lode: scegli una di tre opere', { id: p.id }));
     on('work', e => this.write(e.kind === 'choice' ? 'decision' : 'work', e.kind === 'choice' ? 'Un cantiere aspetta una decisione' : `${e.name}: ${e.title}`, { id: e.b?.id, ...at(e.b) }));
     on('achievement', a => this.write('achievement', a.name)); on('unlock', u => this.write('unlock', `Ora si può costruire: ${u.name || u.what}`, { what: u.what }));

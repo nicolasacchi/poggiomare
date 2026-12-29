@@ -1,6 +1,7 @@
 // Nine trades of the gulf, each with its own world market by year, skills, dirt and local needs.
 import { INDUSTRY_SECTORS } from '../constants.js';
 import { clamp, curve } from './util.js';
+import { market } from '../life/index.js';
 
 // market: [year, multiplier] (1 = neutral). skill: eq the sector looks for. dirt: pollution multiplier. shock: how nervous its market is.
 export const SECTOR_INFO = {
@@ -22,7 +23,7 @@ export function updateMarkets(sim) {
     cyc[s] = clamp((cyc[s] || 0) * 0.965 + (sim.rng.next() - 0.5) * 0.085 * info.shock, -0.35, 0.35);
     let boost = 0;
     for (const p of sim.boosts) if (p.sector === s && p.until > state.totalDays) boost += p.amount;
-    const d = clamp(curve(info.market, state.year + state.month / 12) * (1 + cyc[s]) + boost, 0, 2);
+    const d = clamp(market(sim, s, curve(info.market, state.year + state.month / 12) * (1 + cyc[s]) + boost), 0, 2);
     const row = state.industries[s];
     row.demand = d; row.tax = state.taxes.industries[s] ?? state.taxes.I;
     // tell the city when a market really turns, not at each wobble

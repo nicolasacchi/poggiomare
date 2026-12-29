@@ -7,7 +7,8 @@ import { FAMILIES, STREET, familyOf } from './networks.js';
 import { hash2 } from './rng.js';
 import { building } from './world.js';
 import { florins } from './sim/util.js';
-import { kept } from './life/index.js';
+import { kept, takes, price, built, gone, farmable } from './life/index.js';
+import { SYSTEM_NAMES } from './life/desk-kinds.js';
 
 const LINE_BITS = { road: NET.ROAD, highway: NET.HIGHWAY, rail: NET.RAIL, tram: NET.TRAM, bike: NET.BIKE, wire: NET.WIRE };
 const UNDER_BITS = { pipe: UNDER.PIPE, metro: UNDER.METRO };
@@ -50,6 +51,8 @@ function normalize(game, cmd) {
   return { tool, id: cmd.tool, x0, y0, x1, y1, points: pts, text: cmd.text, turn: cmd.turn === undefined || cmd.turn === null ? null : !!cmd.turn, radius, layer: cmd.layer === 'under' ? 'under' : tool.layer || 'surface' };
 }
 
+/** A building that belongs to a system of docs/VITA2.md (`system: 'wear'`, or a list of which one is enough) while that system is off in this city: the reason, or null. The tool is then not shown at all. */
+export function switchedOff(state, def) { const l = def?.system === undefined ? null : [def.system].flat(); return !l || l.some(k => state[k] !== undefined) ? null : `Fa parte di "${SYSTEM_NAMES[l[0]]}", spento in questa città`; }
 /** Reasons that make a tool unavailable regardless of position; null when it can be used. Used by the UI to grey out buttons. */
 export function toolLock(game, toolId) {
   const tool = Object.hasOwn(TOOLS, toolId) ? TOOLS[toolId] : null, s = game.state;
@@ -58,13 +61,19 @@ export function toolLock(game, toolId) {
   if (s.over) return 'La partita è finita';
   if ((tool.year || 0) > s.year && !s.ahead?.includes(tool.building || tool.id)) return `Disponibile dal ${tool.year}`;
   const def = tool.building && BUILDINGS[tool.building];
-  if (!def) return null;
+  if (!def) return null; const off = switchedOff(s, def); if (off) return off;
   if (def.unique) for (const b of game.world.buildings.values()) if (kindOf(b.type) === def.id) return 'Ne esiste già uno in città';
   if (def.honour && !s.sandbox && !(s.unlocked || []).includes(def.id)) return 'Si ottiene con le lodi: la città sceglie una di tre opere';
   if (def.merits && !s.sandbox && !(s.unlocked || []).includes(def.id) && (s.honours?.merits || 0) < def.merits) return `Servono ${def.merits} lodi: la città ne ha ${s.honours?.merits || 0}`;
   return null;
 }
 
+/** What the systems add to the price: the tender on what is built, the fields that are taken. The tools that build, not the pickaxe and the trees. */
+function costs(game, p, cmd) {
+  p.cost *= price(game, p, cmd); if (!game.world.farm || !p.draft) return; const w = game.world, c = p.draft.cells, tiles = new Set();
+  for (const l of ['bld', 'zone', 'net']) for (const [i, v] of c[l] || []) if (v && v !== w[l][i] && w.farm[i] && !(l === 'net' && !(v & ~NET.WIRE))) tiles.add(i); if (!tiles.size) return;
+  const q = takes(game, [...tiles].sort((a, b) => a - b)); if (q) { p.cost += q.cost || 0; if (q.note) p.warning = [p.warning, q.note].filter(Boolean).join('. '); }
+}
 export function planCommand(game, cmd) {
   const c = normalize(game, cmd), plan = new Plan(game, c);
   if (typeof c === 'string') return plan.fail(c);
@@ -82,7 +91,7 @@ export function planCommand(game, cmd) {
   if (lock) { for (const t of p.tiles) t.ok = false; return p.fail(lock); }
   if (!p.ok) { p.error ??= p.firstError || 'Qui non si può'; return p; }
   for (const b of p.draft.removed.values()) if (kept(game, b)) return p.fail(`${buildingDef(b.type).name}: è un edificio tutelato. Prima va tolta la tutela.`);
-  p.error = null;
+  p.error = null; if (game.state.desk && !game.state.editor) costs(game, p, cmd);
   p.cost = game.state.editor || game.state.sandbox ? 0 : Math.round(p.cost);
   if (p.cost > game.state.funds) return p.fail(`Fondi insufficienti: servono ${florins(p.cost)}`);
   return p;
@@ -774,9 +783,10 @@ const signature = (w, i) => ((((w.bld[i] * 512 + w.net[i]) * 4 + w.under[i]) * 4
 /** Writes a draft to the world, emits events and returns a journal able to revert it exactly. */
 export function applyDraft(game, draft, { now } = {}) {
   const w = game.world, n = w.size, s = n + 1, j = { cells: [], heights: [], removed: [], added: [], nextId: w.nextId };
-  for (const b of draft.removed.values()) { w.buildings.delete(b.id); j.removed.push(b); }
+  for (const b of draft.removed.values()) { gone(game, b); w.buildings.delete(b.id); j.removed.push(b); }
   for (const l in draft.cells) for (const [i, v] of draft.cells[l]) { const old = w[l][i]; if (old !== v) { w[l][i] = v; j.cells.push([l, i, old, v]); } }
   if (w.own) for (let k = 0, K = j.cells.length; k < K; k++) { const [l, i] = j.cells[k], bit = l === 'net' ? 1 : l === 'under' ? 2 : 0, old = w.own[i]; if (old & bit) { w.disown(i, bit); j.cells.push(['own', i, old, w.own[i]]); } } // whoever changes a carried way takes it over
+  if (w.farm) for (const i of new Set(j.cells.map(c => c[1]))) { const old = w.farm[i]; if (old && !farmable(w, i)) { w.farm[i] = 0; j.cells.push(['farm', i, old, 0]); } } // no field under what has just been laid
   if (draft.ground) for (const c of Float64Array.from(draft.ground.keys()).sort()) { const old = w.height[c], h = draft.ground.get(c); if (old !== h) { w.height[c] = h; j.heights.push([c, old, h]); } }
   for (const b of draft.added) { Object.assign(b, now); w.buildings.set(b.id, b); w.nextId = Math.max(w.nextId, b.id + 1); j.added.push(b); }
   j.nextIdAfter = w.nextId;
@@ -799,19 +809,21 @@ function notify(game, j, removed, added) {
   for (const b of added) game.emit('building', { op: 'add', b });
   if (til.any) game.emit('tiles', til.out(game.world));
 }
+/** Cells of the fields do not decide whether a step can be undone: they come back only where the ground is still as the step left it, and only while there are fields. */
+const fields = (w, j) => j.cells.filter(([l, i, , v]) => l !== 'farm' || w.farm && w.farm[i] === v);
 const back = cells => cells.map(([l, i, old, v]) => [l, i, v, old]);
 /** Reverts a journal. Refuses (returns false) when anything it touched has changed since. */
 export function revertJournal(game, j) {
   const w = game.world;
   for (let k = 0; k < j.touched.length; k++) if (signature(w, j.touched[k]) !== j.check[k]) return false;
-  for (const [l, i, , v] of j.cells) if (w[l][i] !== v) return false;
+  const cells = fields(w, j); for (const [l, i, , v] of cells) if (w[l][i] !== v) return false;
   for (const [c, , h] of j.heights) if (w.height[c] !== h) return false;
   for (const b of j.added) if (w.buildings.get(b.id) !== b) return false;
   if (j.heights.length) { // a quake or a landslide next door may have moved the ground around: putting ours back must not open a cliff
     const s = w.size + 1, was = new Map(j.heights.map(([c, old]) => [c, old]));
     const W = { x0: w.x0, y0: w.y0, x1: w.x1 + 1, y1: w.y1 + 1 }; for (const [c, h] of was) for (const q of neighbours(c, s, W)) if (Math.abs(h - (was.get(q) ?? w.height[q])) > 1) return false;
   }
-  for (const [l, i, old] of j.cells) w[l][i] = old;
+  for (const b of j.added) gone(game, b); for (const [l, i, old] of cells) w[l][i] = old;
   for (const [c, old] of j.heights) w.height[c] = old;
   for (const b of j.added) w.buildings.delete(b.id);
   if (j.removed.length) {
@@ -821,15 +833,15 @@ export function revertJournal(game, j) {
     for (const b of sorted) w.buildings.set(b.id, b);
   }
   if (w.nextId === j.nextIdAfter) w.nextId = j.nextId;
-  notify(game, j, j.added, j.removed); widened(game, back(j.cells));
+  notify(game, { ...j, cells }, j.added, j.removed); widened(game, back(cells)); if (game.state.desk) for (const b of j.removed) built(game.sim, b, { back: true });
   return true;
 }
 /** For steps that only paint tiles (zones, clearing): takes back the tiles nobody has touched since. Returns how many of them out of how many. */
 export function revertTiles(game, j) {
   const w = game.world, changed = new Set(); let some = 0;
   j.touched.forEach((i, k) => { if (signature(w, i) !== j.check[k]) changed.add(i); });
-  for (const [l, i, , v] of j.cells) if (w[l][i] !== v) changed.add(i);
-  const cells = j.cells.filter(c => !changed.has(c[1])); for (const [l, i, old] of cells) w[l][i] = old;
+  const all = fields(w, j); for (const [l, i, , v] of all) if (w[l][i] !== v) changed.add(i);
+  const cells = all.filter(c => !changed.has(c[1])); for (const [l, i, old] of cells) w[l][i] = old;
   some = j.touched.length - changed.size; if (some) { notify(game, { cells, heights: [] }, [], []); widened(game, back(cells)); }
   return [some, j.touched.length];
 }

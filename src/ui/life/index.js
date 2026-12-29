@@ -9,9 +9,17 @@ import * as politics from './politics.js';
 import * as challenge from './challenge.js';
 import * as film from './film.js';
 import * as walk from './walk.js';
-const PARTS = { districts, heritage, lines, politics, challenge, film, walk };
+import * as desk from './desk.js';
+import * as care from './care.js';
+import * as wear from './wear.js';
+import * as times from './times.js';
+import * as margins from './margins.js';
+import * as legality from './legality.js';
+import * as country from './country.js';
+import * as vocation from './vocation.js';
+const PARTS = { districts, heritage, lines, politics, challenge, film, walk, desk, care, wear, times, margins, legality, country, vocation };
 /** Walking changes nothing in the city, so it has its own flag. */
-const offered = id => (id === 'walk' ? walk.ready : ready(id));
+const offered = id => (id === 'walk' ? walk.ready : id === 'care' ? care.usable() : ready(id)); // the window of care is there when one of its four rows is
 /**
  * What install(app) may give back, every field optional:
  *   menu      [{ group, id?, title, icon, badge?(), run?(), when?() }]   entries of «Registri»: group is one of 'I conti', 'La città', 'La gente e i numeri', 'La partita'; id opens that window, run does something else

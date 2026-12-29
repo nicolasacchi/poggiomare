@@ -1,7 +1,7 @@
 // The common ground of "vita" (docs/VITA.md, 1): what the slots go through whatever the features do. Save and load, another frame, more land, undo, the picture of the page, and saves written by an enemy.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { Game } from '../src/core/game.js';
-import { SLOTS, SHAPES, MOST_DISTRICTS } from '../src/core/life/shapes.js';
+import { SLOTS, SHAPES, MOST_DISTRICTS, BUILDING_LIFE } from '../src/core/life/shapes.js';
 import { FEATURES, LIFE_LINES, ready, ruleOf, taxPoints, maxLevel, kept, barred } from '../src/core/life/index.js';
 import { clean } from '../src/core/life/shape.js';
 import { LIFE_COMMANDS, LIFE } from '../src/api/life/index.js';
@@ -19,7 +19,7 @@ const bare = o => Game.load(structuredClone(base), o), filled = o => Game.load(s
 
 describe('a city that has never used them (R1)', () => {
   let g; beforeEach(() => { g = bare(); g.runDays(40); });
-  it('keeps nothing of them, in memory or in the save', () => { const s = plain(g.save()); for (const k of SLOTS) expect(g.state[k], k).toBeUndefined(); expect(g.world.district).toBeNull(); expect(s.world.layers.district).toBeUndefined(); expect(SLOTS.filter(k => k in s.state)).toEqual([]); expect(s.world.buildings.some(b => 'decay' in b || 'guard' in b || 'restored' in b)).toBe(false); for (const k in LIFE_LINES.expense) expect(s.state.budget.current.expense, k).not.toHaveProperty(k); });
+  it('keeps nothing of them, in memory or in the save', () => { const s = plain(g.save()); for (const k of SLOTS) expect(g.state[k], k).toBeUndefined(); expect(g.world.district).toBeNull(); expect(g.world.farm).toBeNull(); expect(s.world.layers.district).toBeUndefined(); expect(s.world.layers.farm).toBeUndefined(); expect(SLOTS.filter(k => k in s.state)).toEqual([]); expect(s.world.buildings.some(b => Object.keys(BUILDING_LIFE).some(k => k in b))).toBe(false); for (const side of ['income', 'expense']) for (const k in LIFE_LINES[side]) expect(s.state.budget.current[side], k).not.toHaveProperty(k); });
   it('gets neutral answers from every question of the simulation', () => { const b = houses(g)[0]; expect([taxPoints(g, b, 'R'), maxLevel(g.sim, b, 0), kept(g, b), barred(g, 'set_tax', { key: 'R', percent: 1 })]).toEqual([0, 5, false, null]); });
   it('sends no layer, no slot and no field of them to a page', () => { const m = new CityStream(g, {}).whole(); expect(m.layers.district).toBeUndefined(); expect(SLOTS.filter(k => k in m.state)).toEqual([]); });
 });
@@ -35,7 +35,7 @@ describe('a city full of them', () => {
   let g, was; beforeEach(() => { g = filled(); was = lived(g); });
   it('fits its own shapes: nothing was lost at the first reading', () => { const h = fill(bare()); expect(was).toEqual(lived(h)); for (const k of SLOTS) expect(clean(h.state[k], SHAPES[k], h.world), k).toEqual(h.state[k]); });
   it('comes back the same from a save, in any frame', () => { for (const frame of [undefined, 256, 384]) expect(lived(again(g, frame))).toEqual(was); });
-  it('keeps every name when the frame changes and when land is added on each side', () => { let h = Game.open(g); const names = () => { const { slots, buildings } = lived(h), w = h.world, l = h.state.lines.list[0], name = i => [i % w.size - w.ox, ((i / w.size) | 0) - w.oy]; slots.lines.list[0].route = l.route.map(name); return { slots, buildings }; }, before = names(), spot = numberAt(h, 3, 4), other = numberAt(h, 30, 31); h = Game.widen(h, 512); expect(names()).toEqual(before); for (const side of [0, 1, 2, 3]) h.horizon.grow(side); expect(names()).toEqual(before); expect([numberAt(h, 3, 4), numberAt(h, 30, 31)]).toEqual([spot, other]); expect(numberAt(h, -5, -5)).toBe(0); expect(lived(again(h))).toEqual(lived(h)); });
+  it('keeps every name when the frame changes and when land is added on each side', () => { let h = Game.open(g); const names = () => { const { slots, buildings } = lived(h), w = h.world, l = h.state.lines.list[0], name = i => [i % w.size - w.ox, ((i / w.size) | 0) - w.oy]; slots.lines.list[0].route = l.route.map(name); slots.wear.works[0].tiles = h.state.wear.works[0].tiles.map(name); return { slots, buildings }; }, before = names(), spot = numberAt(h, 3, 4), other = numberAt(h, 30, 31); h = Game.widen(h, 512); expect(names()).toEqual(before); for (const side of [0, 1, 2, 3]) h.horizon.grow(side); expect(names()).toEqual(before); expect([numberAt(h, 3, 4), numberAt(h, 30, 31)]).toEqual([spot, other]); expect(numberAt(h, -5, -5)).toBe(0); expect(lived(again(h))).toEqual(lived(h)); });
   it('goes on for two months as its copy does', () => { const h = again(g, 384); g.runDays(60); h.runDays(60); expect(JSON.stringify(h.save())).toBe(JSON.stringify(g.save())); });
   it('a building is protected by itself or by its district, from the pickaxe too', () => { const [a, b] = houses(g), at = q => ({ tool: 'bulldoze', x0: q.x, y0: q.y, x1: q.x, y1: q.y }); expect(kept(g, b)).toBe(true); const p = g.preview(at(b)); expect(p.ok).toBe(false); expect(p.error).toMatch(/tutelato/); delete b.guard; g.world.district.fill(2); expect(kept(g, b)).toBe(false); expect(g.preview(at(b)).ok).toBe(true); g.world.district.fill(1); expect(kept(g, a)).toBe(true); });
 });

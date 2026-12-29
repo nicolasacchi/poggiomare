@@ -13,7 +13,7 @@ import { METRICS } from './scenarios.js';
 import { cleanRegionState, cleanDeal } from './region.js';
 import { frameFor, WIDEST, UTMOST } from './frame.js';
 import { packSteps, unpackSteps, moveSteps } from './pack.js';
-import { moveLife, cleanLife, cleanBuilding } from './life/index.js';
+import { moveLife, cleanLife, writtenLife, cleanBuilding } from './life/index.js';
 
 export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 3; // 3: land that has grown. A town on its first land is still written as 2, byte for byte.
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
@@ -147,13 +147,13 @@ export function* saveSteps(game, { live = false } = {}) { // live: for a change 
   // must come first: the simulation completes the running day before describing itself
   const raw = game.sim.serializeSteps ? yield* game.sim.serializeSteps() : game.sim.serialize?.() ?? null; yield; const sim = yield* plainSteps(raw, 0, dataOf(w.tiles)); yield;
   const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
-  if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); if (w.district && s.districts) layers.district = yield* packSteps(w.district, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
+  if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); if (w.district && s.districts) layers.district = yield* packSteps(w.district, n, x0, y0, W, H); if (w.farm && s.country) layers.farm = yield* packSteps(w.farm, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
   const buildings = []; for (const b of w.buildings.values()) { buildings.push(plain(b)); if (buildings.length % 1000 === 0) yield; }
   const out = {
     format: SAVE_FORMAT, version: w.grown ? 3 : 2,
     meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.first, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty, ...(w.grown ? { land: [W, H] } : {}) },
     world: { size: w.first, ...(w.grown ? { land: { x: lx, y: ly, w: W, h: H, worked: w.worked ? [w.worked.x0 - w.ox, w.worked.y0 - w.oy, w.worked.x1 - w.ox, w.worked.y1 - w.oy] : null, hills: w.hills } } : {}), seaLevel: w.seaLevel, nextId: w.nextId, height, layers, buildings, signs: w.signs.map(q => ({ ...q })) },
-    state: plain(s), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
+    state: writtenLife(plain(s)), rng: game.rng.getState(), acc: game.acc, utilDirty: game.utilitiesPending, sim,
   };
   if (live) out.world.from = w; if (n === W && n === H && !w.ox && !w.oy) return out; yield;
   const m = Math.ceil(n / 8), side = Math.max(W, H);
@@ -210,6 +210,7 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
     yield* read(src.layers?.[k], from?.[k], w[k], 0, caps[k] ?? 255, k); yield;
   }
   if (from ? from.district : src.layers?.district !== undefined) { w.district = new Uint8Array(n * n); yield* read(src.layers?.district, from?.district, w.district, 0, 255, 'quartieri'); yield; }
+  if (from ? from.farm : src.layers?.farm !== undefined) { w.farm = new Uint8Array(n * n); yield* read(src.layers?.farm, from?.farm, w.farm, 0, 127, 'campi'); yield; }
   if (grown) { const own = w.own = new Uint8Array(n * n); if (!from || from.own) yield* read(src.layers?.own, from?.own, own, 0, 15, 'own'); for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (own[i]) { if (!w.net[i]) w.disown(i, 1); if (!(w.under[i] & UNDER.PIPE)) w.disown(i, 2); if (!(own[i] & 3)) own[i] = 0; } if ((y & 63) === 63) yield; } }
   yield; for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) {
     if (!w.water[i]) continue;

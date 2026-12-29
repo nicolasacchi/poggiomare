@@ -4,6 +4,7 @@ import { defOf, occupancy } from './shared.js';
 import { blur, stamp, stampMax, wipe, copy, clamp, clamp01, curve } from './util.js';
 import { SECTOR_INFO } from './industry.js';
 import { treatmentLevel } from './water.js';
+import { field } from '../life/index.js';
 
 const center = b => [b.x + (b.w - 1) / 2, b.y + (b.h - 1) / 2];
 // Writes a float field into a byte layer with inertia; returns the mean over inhabited tiles.
@@ -47,7 +48,7 @@ export function* coverageTask(sim) {
   }
   if (state.ordinances.secchi_campane) for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (f2[i] < 45) f2[i] = 45;
   yield* store(sim, f1, world.police, 0.3); V.police = sim.mean; yield* store(sim, f2, world.fire, 0.3); V.fire = sim.mean;
-  yield* store(sim, f3, world.health, 0.3); V.health = sim.mean; yield* store(sim, f4, world.education, 0.3); V.education = sim.mean;
+  yield* store(sim, f3, world.health, 0.3); V.health = sim.mean; field(sim, 'education'); yield* store(sim, f4, world.education, 0.3); V.education = sim.mean;
   // public transport reach
   wipe(f1, n, A); yield;
   if (E.transport > 0) {

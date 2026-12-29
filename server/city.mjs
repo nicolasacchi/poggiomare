@@ -27,7 +27,7 @@ import { Proposals, sameAs } from './proposals.mjs';
 import { textSteps } from '../src/core/save.js';
 import { Voices, apart, lineApart, said } from './keys.mjs';
 import { cardOf } from './card.mjs';
-import { ready } from '../src/core/life/index.js';
+import { ready, summary } from '../src/core/life/index.js';
 import * as filming from '../src/core/life/film.js';
 import { running } from '../src/core/life/challenge.js';
 
@@ -78,7 +78,7 @@ export class City {
   adopt(game) {
     this.off?.forEach(f => f()); if (this.game) carryBook(this.game, game); this.game = game; game.undoMost = STEPS * 40; this.surveys.clear(); this.journal = journalOf(game); for (const s of Object.values(this.streams)) s.stream.follow(game); const on = (e, f) => game.on(e, f), brake = (why, always) => { if (this.time.brake(why, always, this.clock())) { this.braked = game.state.totalDays; this.stopFast(WHY[why]); } };
     this.off = [
-      on('disaster', ({ phase }) => { if (phase !== 'start') return; if (game.state.speed > 1) game.setSpeed(1); brake('disastro'); }), on('day', () => this.props.expire(game.state.totalDays)), on('offer', () => brake('scelta')), on('honour', () => brake('scelta')), on('work', e => { if (e.kind === 'choice') brake('scelta'); }),
+      on('disaster', ({ phase }) => { if (phase !== 'start') return; if (game.state.speed > 1) game.setSpeed(1); brake('disastro'); }), on('day', () => this.props.expire(game.state.totalDays)), on('offer', () => brake('scelta')), on('matter', e => { if (e.op === 'open' && e.urgency > 1) brake('scelta'); if (e.op === 'default') this.unanswered(e); }), on('honour', () => brake('scelta')), on('work', e => { if (e.kind === 'choice') brake('scelta'); }),
       on('life', e => this.fresh(e)), on('month', () => { this.monthEnd = true; const s = game.state, f = figures(game); if (!s.sandbox && (s.funds < 0 || s.funds + f.yearly_balance / 4 < 0)) brake('conti'); }), on('year', () => { if (!game.state.settings.autoBudget) { game.setSpeed(0); brake('bilancio', true); } }),
       on('scenario', ({ status }) => { if (status === 'won' || status === 'lost') { game.setSpeed(0); brake('scenario', true); } }), on('gameover', () => { game.setSpeed(0); brake('mandato', true); }), on('frame', e => { this.widening = e?.size || 0; }), on('land', () => { this.next = Math.min(this.next, this.clock() + LIMITS.afterCommand); this.touch(); }),
       this.journal.subscribe(e => this.noted(e)), ribbons(game),
@@ -134,8 +134,11 @@ export class City {
   crossed(how) {
     const g = this.game, s = g.state; if (how === 'left') { this.absence ??= this.leaving(); this.back = null; return; }
     this.stopFast('è arrivato qualcuno'); const a = this.absence; this.absence = null; if (!a || (s.totalDays === a.day && !Object.keys(a.by).length)) return; const { stopped, left, alone } = this.time, /* a program may have gone on after the brake */ held = s.totalDays <= (this.braked ?? s.totalDays) + 1, why = (held && stopped) || (alone.mode === 'termine' && left <= 0 ? 'termine' : null);
-    this.back = { days: s.totalDays - a.day, since: a.since, funds: Math.round(s.funds - a.funds), population: s.population - a.population, by: Object.entries(a.by).map(([name, q]) => ({ name, ...q })), events: a.events, stopped: why, ...(why ? { text: WHY[why] } : {}) }; this.touch(); this.next = this.clock();
+    this.back = { days: s.totalDays - a.day, since: a.since, funds: Math.round(s.funds - a.funds), population: s.population - a.population, by: Object.entries(a.by).map(([name, q]) => ({ name, ...q })), events: a.events, ...this.lifeOf(a), stopped: why, ...(why ? { text: WHY[why] } : {}) }; this.touch(); this.next = this.clock();
   }
+  /** «Vita della città», for who comes back: first what was decided by itself because nobody answered, then the largest thing of each of the six systems. */
+  unanswered({ kind, title, then, label }) { const a = this.absence; if (!a) return; const l = a.life ??= []; if (l.length < 8) l.push(kind === 'private' ? 'Una lettera riservata per il sindaco è rimasta senza risposta.' : `${title}: nessuno ha risposto.${then || label ? ` ${then || label}` : ''}`.slice(0, 240)); }
+  lifeOf(a) { const l = [...(a.life || []), ...summary(this.game, a.day)].slice(0, 14); return l.length ? { life: l } : {}; }
   noted(e) {
     if (e.actor && PLAYED.has(e.kind) && this.game?.state.challenge && !this.game.state.challenge.done) { const P = this.played; if (this.approver && !this.approver.key) P.people++; /* somebody said yes to it: it is his work too */ if (e.agent || this.signing?.agent) { P.programs++; const m = this.council.keys.get(String(e.who ?? this.signing?.who ?? '').slice(1))?.model; if (m && !P.models.includes(m) && P.models.length < 5) P.models.push(m); } else P.people++; }
     if (e.actor && this.signing) for (const k in this.signing) if (this.signing[k] !== undefined) e[k] ??= this.signing[k]; if (e.kind === 'undo' && e.of) this.council.undone(e.of, e.cost ? -e.cost : 0);
@@ -187,7 +190,7 @@ export class City {
   /** The gate, and then the way the command is carried out: a function called once a turn until it returns the answer. */
   begin(j) {
     const { actor, name } = j; if (Object.hasOwn(TABLE, name) || name === 'proposals') return this.table(j); let { input } = j, area; if (name === 'problems' && input && ['x0', 'y0', 'x1', 'y1'].some(k => Object.hasOwn(input, k))) { const { x0, y0, x1, y1, ...rest } = input; area = { x0, y0, x1, y1 }; input = rest; }
-    const a = this.allow(actor, name, input, { propose: j.propose, why: j.why }), { command, value } = a, { api } = this.voice(actor);
+    const a = this.allow(actor, name, input, { propose: j.propose, why: j.why }), { command, value } = a, { api, guard } = this.voice(actor); guard.holds = this.council.sit(this.game.state).power(actor); /* what is for one office only is told to who holds it */
     if (name === 'advance') return () => this.advance(j, value); if (name === 'speed') return () => { this.setSpeed(value.value, actor.name); this.touch(); return { ok: true, command: name, data: { speed: this.game.state.speed } }; };
     if (command.kind === 'read' || command.peek?.(value)) {
       this.voice(actor).guard.open(payers(this.council, null, actor)); const ready = f => ms => { if (this.game.utilitiesPending && !this.game.pumpUtilities(ms)) return undefined; return f(ms); };
@@ -198,7 +201,7 @@ export class City {
   /** Carries out what the gate has allowed. who: in whose name; yes: { to, actor }: the department that pays and who agreed, when it had been proposed. */
   perform(j, a, who, yes, grant) {
     const { command, value } = a, { name, actor } = who, { api, guard } = this.voice(actor), C = this.council, s = this.game.state, sign = pays => ({ who: actor.id, agent: actor.key ? true : undefined, dept: pays, why: who.why, yes: yes?.actor.name }), accounts = (pays, plot) => (yes ? payers(C, yes.to, yes.actor) : payers(C, pays, actor, plot));
-    const act = async (pays, f, plot) => { guard.open(accounts(pays, plot), { command: name }); this.signing = sign(yes?.to ?? pays); this.approver = yes?.actor; try { return await f(); } finally { this.signing = this.approver = null; } }, end = r => { if (r.ok || r.data) { this.touch(); this.soon(); if (command.kind === 'write') r.shown = true; } return r; };
+    if (yes) guard.holds = C.sit(s).power(yes.actor); const act = async (pays, f, plot) => { guard.open(accounts(pays, plot), { command: name }); this.signing = sign(yes?.to ?? pays); this.approver = yes?.actor; try { return await f(); } finally { this.signing = this.approver = null; } }, end = r => { if (r.ok || r.data) { this.touch(); this.soon(); if (command.kind === 'write') r.shown = true; } return r; };
     if (name === 'batch') return this.batch(j, value, { api, end, act, who, grant, accounts });
     const old = name === 'repay_loan' ? s.loans[value.index] : name === 'cancel_deal' ? s.neighbors[value.side]?.deals[value.index] : null, less = !old || old.dir === 'sell' ? 0 : old.payment || old.price, until = old && monthOf(s) + Math.ceil(old.months ?? old.years * 12);
     const go = async () => { const r = end(await act(a.pays, () => api.run(name, value), a.plot)); if (r.ok) { this.settle(a, actor); if (less) guard.note(s, { yearly: -less, until }); } return r; };
@@ -403,7 +406,7 @@ export class City {
     const run = {
       tile: () => { const p = w.ox || w.oy ? w.toPlace(m.x, m.y) : m, q = copy(g.query(p.x, p.y)); if (!q) return failed('ask', 'refused', 'Fuori dalla mappa'); names(q); if (q.building) { names(q.building); if (l.role === 'visitor') q.building = Object.fromEntries(PUBLIC_BUILDING.filter(k => k in q.building).map(k => [k, q.building[k]])); } return ok(q); },
       digest: () => { if (this.painting) return undefined; this.show(l.group, true); const { stream } = this.group(l.group); return ok({ rev: stream.rev, digest: stream.digest() }); }, council: () => ok(g.sim.council()), quote: () => ok(g.sim.dealQuote(m.side, m.kind, m.dir)), honours: () => ok(g.sim.honours.report()), works: () => ok(g.sim.works.list().map(({ b, ...q }) => ({ ...q, building: b.id }))),
-      person: () => ok(shifted(copy(personFacts(g, m.id)), -w.ox, -w.oy)), today: () => ok(shifted(copy(todayFacts(g)), -w.ox, -w.oy)), quotes: () => ok(quotesOf(g)),
+      person: () => ok(shifted(copy(personFacts(g, m.id)), -w.ox, -w.oy)), today: () => ok(shifted(copy(todayFacts(g)), -w.ox, -w.oy)), quotes: () => ok(quotesOf(g)), matters: async () => { const a = this.actor(l), { api, guard } = this.voice(a); guard.holds = this.council.sit(g.state).power(a); return api.run('matters', {}); },
       place: () => { const p = w.toPlace(m.x, m.y), q = placeFacts(g, p.x, p.y); return q ? ok(shifted(copy(q), -w.ox, -w.oy)) : failed('ask', 'refused', 'Fuori dalla mappa'); },
       diagnosis: ms => (m.x === undefined ? (run.steps ||= this.troubles(10))(ms) : run.tile()),
     };

@@ -499,6 +499,12 @@ Le città vere collegate a questa: chi le governa, cifre, collegamenti ai confin
 
 Esempio: `do region '{}'`
 
+#### `matters` La domanda sulla scrivania
+
+La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
+
+Nessun campo.
+
 #### `departments` Chi si occupa di che cosa
 
 I settori della città, chi li tiene, quanto hanno speso questo mese e quanto hanno aggiunto alla spesa di ogni anno, i tetti del sindaco. mine dice quali puoi decidere adesso.
@@ -798,6 +804,18 @@ Manda un messaggio a tutti i sindaci del golfo, a nome della persona: per questo
 | `text` (serve) | Messaggio | testo |
 
 Esempio: `do region_say '{"text":"Porto la strada al confine est entro l'anno."}'`
+
+#### `answer_matter` Rispondi alla domanda sulla scrivania
+
+Risponde alla domanda aperta (matters) con una delle sue scelte. Vale la prima risposta e non si torna indietro. preview dice solo quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` (serve) | Numero della domanda | intero da 1 a 1000000 |
+| `choice` (serve) | Scelta, come in matters | testo |
+| `preview` | Solo dire quanto costa | sì o no, se manca false |
+
+Esempio: `do answer_matter '{"id":1,"choice":"mend"}'`
 
 #### `answer_proposal` Rispondi a una proposta di altri
 

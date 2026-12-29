@@ -87,6 +87,18 @@ export const BUILDINGS = Object.fromEntries([
   G('z_pier','Banchina','port',1,{jobs:6}),
   G('z_crane','Gru portuale','port',1,{power:-2,jobs:12}),
   G('z_cargo','Deposito container','port',2,{power:-1,jobs:26}),
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
 ]);
 /** Footprints of the first edition of the game: towns saved then keep the lots they were built on. */
 export const OLD_SIZE = { pp_coal:4, pp_oil:4, pp_gas:4, pp_wind:1, pp_solar:4, pp_nuclear:4, pp_tidal:2, pp_fusion:4, w_tower:2, w_treat:2, w_desal:3, g_landfill:3, g_recycle:2, g_incin:3, s_police:3, s_prison:4, s_fire:3, s_hospital:3, s_school:3, s_college:4, s_library:2, s_museum:3, t_bus:2, t_rail:2, t_junction:1, p_plaza:1, p_big:3, p_zoo:4, p_arena:4, p_marina:3, p_beach:2, hw_belvedere:2, hw_loggia:3, hw_voci:3, hw_vasche:2, hw_officina:4 };

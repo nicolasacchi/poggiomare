@@ -8,11 +8,35 @@ export const LIFE_LEGENDS = {
 
   // C
 
+  // E
+
+  // F
+
+  // G
+
+  // H
+
+  // I
+
+  // J
+
 };
 export const LIFE_PAINT = {
   // A
 
   // C
+
+  // E
+
+  // F
+
+  // G
+
+  // H
+
+  // I
+
+  // J
 
 };
 export const LIFE_META = {
@@ -20,10 +44,34 @@ export const LIFE_META = {
 
   // C
 
+  // E
+
+  // F
+
+  // G
+
+  // H
+
+  // I
+
+  // J
+
 };
 export const LIFE_ICONS = {
   // A
 
   // C
+
+  // E
+
+  // F
+
+  // G
+
+  // H
+
+  // I
+
+  // J
 
 };

@@ -1,6 +1,8 @@
 // People: twenty five-year cohorts with their own schooling, births, deaths, ageing and migration.
 import { NEWCOMER_AGES } from './state.js';
 import { clamp, clamp01, curve } from './util.js';
+import { losses, people } from '../life/index.js';
+import { hash2 } from '../rng.js';
 
 export const eraLife = y => curve([[1900, 46], [1930, 56], [1950, 65], [1980, 73], [2000, 78], [2050, 84], [2150, 92]], y);
 export const eraEq = y => curve([[1900, 42], [1930, 55], [1950, 66], [1980, 80], [2000, 88], [2050, 98], [2150, 110]], y);
@@ -14,9 +16,17 @@ export function workingShare(state) {
   return t ? w / t : 0.5;
 }
 
+/** The dead of a great blow leave their homes too, or somebody else would have moved in by the end of the month. A whole number of people from each, by chance of the house and the day: never from sim.rng. */
+function empty(sim, dead) {
+  let n = 0, all = 0; for (const q of dead) n += q.n; for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) all += b.people; if (!(all > 0)) return; const part = Math.min(1, n / all), t = sim.state.totalDays;
+  for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) b.people = Math.max(0, b.people - Math.floor(b.people * part + hash2(b.id, t, 77)));
+}
+/** Takes n people out of the ages, by weight; returns how many there were to take. */
+function bury(ages, { n, weights }) { let sum = 0, out = 0; for (let a = 0; a < 20; a++) sum += ages[a] * (weights[a] || 0); if (!(sum > 0)) return 0; for (let a = 0; a < 20; a++) { const v = Math.min(ages[a], n * ages[a] * (weights[a] || 0) / sum); ages[a] -= v; out += v; } return out; }
+
 export function populationMonth(sim) {
   const { state } = sim, ages = state.ages, know = sim.know, S = sim.services, A = state.averages;
-  let housed = 0;
+  let housed = 0; const dead = losses(sim); if (dead) empty(sim, dead);
   for (const b of sim.world.buildings.values()) { if (b.people > 0 && sim.isHome(b)) housed += b.people; }
   housed = Math.round(housed);
   let total = 0; for (let a = 0; a < 20; a++) total += ages[a];
@@ -35,7 +45,7 @@ export function populationMonth(sim) {
       const dead = ages[a] * rate; ages[a] -= dead; deaths += dead;
       if (a < 19) { const up = ages[a] / 60; ages[a] -= up; const k1 = ages[a + 1]; ages[a + 1] += up; know[a + 1] = ages[a + 1] > 0 ? (know[a + 1] * k1 + know[a] * up) / ages[a + 1] : know[a]; }
     }
-    ages[0] += births;
+    ages[0] += births; if (dead) for (const q of dead) deaths += bury(ages, q);
   }
   // --- homes decide how many people really live here; the difference moves in or out
   total = 0; for (let a = 0; a < 20; a++) total += ages[a];
@@ -60,7 +70,7 @@ export function populationMonth(sim) {
   }
   let e = 0, n = 0; for (let a = 4; a < 14; a++) { e += know[a] * ages[a]; n += ages[a]; }
   state.eq = n > 0 ? e / n : eraKnow;
-  sim.workShare = workingShare(state);
+  sim.workShare = workingShare(state); people(sim);
   state.workforce = Math.round(housed * sim.workShare);
   sim.popGrowth = prev > 50 ? (housed - prev) / prev : 0;
 }

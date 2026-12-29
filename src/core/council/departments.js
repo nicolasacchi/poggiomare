@@ -9,10 +9,10 @@ const words = t => t.trim().split(/\s+/);
 export const DEPARTMENTS = {
   piano: { name: 'Urbanistica', icon: 'house', col: '#9c4327', motto: 'Dove si abita, dove si lavora, che cosa resta libero.', says: 'Zone e terreno li decide Urbanistica.',
     tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical`),
-    laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: ['districts', 'heritage'], first: ['zones', 'growth', 'value', 'rent'] },
+    laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: ['districts', 'heritage', 'country'], first: ['zones', 'growth', 'value', 'rent'] },
   strade: { name: 'Trasporti', icon: 'road', col: '#5a4a6e', motto: 'Tutti arrivano al lavoro, e i pacchi a casa.', says: 'Le strade le traccia Trasporti.',
     tools: words(`road highway ramp rail tram bike tunnel metro b_t_bus b_t_rail b_t_metro b_t_junction b_t_ferry b_m_charge b_m_ebus b_m_mobility b_m_shore b_m_logistics b_m_locker b_m_droneport`),
-    laws: words(`passo_uomo orari_sfalsati biglietto_unico merci_alba aria_quieta bonus_spina ricarica_notte consegne_piedi navette_sole`), funds: ['transport'], offers: [], deals: [], lines: ['transport', 'lines'], first: ['traffic', 'transit', 'charge'] },
+    laws: words(`passo_uomo orari_sfalsati biglietto_unico merci_alba aria_quieta bonus_spina ricarica_notte consegne_piedi navette_sole`), funds: ['transport'], offers: [], deals: [], lines: ['transport', 'lines', 'wear'], first: ['traffic', 'transit', 'charge'] },
   energia: { name: 'Energia e reti', icon: 'bolt', col: '#946200', motto: 'Luce la sera, fibra la mattina.', says: 'Corrente e fibra le porta Energia e reti.',
     tools: words(`wire b_pp_coal b_pp_oil b_pp_gas b_pp_hydro b_pp_wind b_pp_solar b_pp_nuclear b_pp_tidal b_pp_geo b_pp_wave b_pp_fusion b_pp_deep b_pp_offshore b_pp_smr b_m_battery b_m_heat b_m_hydrogen b_m_capture b_m_exchange b_m_mast b_m_datacenter b_m_datasea b_m_control`),
     laws: words(`persiane tetti_vivi tetti_lucenti addio_caldaie conto_carbonio calore_reso scudo_rete`), funds: [], offers: [], deals: ['power'], lines: ['energy', 'rebuild', 'modern'], first: ['power', 'fibre', 'mobile'] },
@@ -22,13 +22,13 @@ export const DEPARTMENTS = {
   servizi: { name: 'Servizi e soccorso', icon: 'columns', col: '#8a3560', motto: 'Un banco, un medico e qualcuno che arriva quando suona la campana.', says: 'Scuole, cure e soccorsi li decide Servizi e soccorso.',
     tools: words(`b_s_hospital b_s_clinic b_s_school b_s_college b_s_library b_s_museum b_s_police b_s_prison b_s_fire dispatch_police dispatch_fire dispatch_medic rubble`),
     laws: words(`mense infermiere libri_barca banchi_sera bottega_scuola nonni_vicini portinaie cisterne secchi_campane tiranti`), funds: ['health', 'school', 'college', 'culture', 'police', 'fire'], offers: words(`elders memory warehouse eyes`), deals: [],
-    lines: ['health', 'school', 'college', 'culture', 'police', 'fire'], first: ['health', 'education', 'crime', 'fire'] },
+    lines: ['health', 'school', 'college', 'culture', 'police', 'fire', 'times', 'margins'], first: ['health', 'education', 'crime', 'fire'] },
   verde: { name: 'Verde, mare e svago', icon: 'leaf', col: '#4b6e1c', motto: 'Aria da respirare e un posto dove andare la domenica.', says: 'Alberi, spiagge e svago li cura Verde, mare e svago.',
     tools: words(`tree water b_p_garden b_p_plaza b_p_big b_p_zoo b_p_arena b_p_marina b_p_beach`),
-    laws: words(`camini notte_stellata viali_ombra fermo_pesca cartoline festa_lampare`), funds: ['parks'], offers: words(`park film regatta shore forest`), deals: [], lines: ['parks'], first: ['pollution', 'heat', 'value'] },
+    laws: words(`camini notte_stellata viali_ombra fermo_pesca cartoline festa_lampare`), funds: ['parks'], offers: words(`park film regatta shore forest`), deals: [], lines: ['parks', 'civic'], first: ['pollution', 'heat', 'value'] },
   sindaco: { name: 'Sindaco e conti', icon: 'laurel', col: '#a2561a', motto: 'Ascolta tutti, poi firma.', says: 'I conti e le grandi scelte spettano al sindaco.',
     tools: words(`b_hw_scalinata b_hw_vasche b_hw_loggia b_hw_teatro b_hw_orto b_hw_voci b_hw_soccorso b_hw_belvedere b_hw_cassa b_hw_vivaio b_hw_ruota b_hw_officina b_gw_gradoni b_gw_laguna b_gw_saline b_gw_deriva`),
-    laws: words(`canone_banchi case_vuote diritto_approdo affissioni`), funds: [], offers: words(`gulf rescue rebate`), deals: [], lines: ['works', 'admin', 'living', 'loans', 'penalties', 'deals', 'ordinances'], first: ['value'] },
+    laws: words(`canone_banchi case_vuote diritto_approdo affissioni`), funds: [], offers: words(`gulf rescue rebate`), deals: [], lines: ['works', 'admin', 'living', 'loans', 'penalties', 'deals', 'ordinances', 'legality', 'vocation'], first: ['value'] },
 };
 export const DEPT_IDS = Object.keys(DEPARTMENTS);
 /** Everybody's: a look, a sign with an author, and the pickaxe, which answers to the owner of what it hits. */
@@ -82,7 +82,7 @@ export function touched(game, plan) {
  */
 export function concerns(game, name, place, region) {
   const rule = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null, s = game.state, one = own => (own ? { own, depts: {}, zoned: 0 } : null), life = rule ? null : ruleOf(name);
-  if (life) { const d = typeof life.dept === 'function' ? life.dept(game, place) : life.dept; if (!d) return null; return { own: Object.hasOwn(DEPARTMENTS, d) ? d : null, who: Object.hasOwn(DEPARTMENTS, d) ? undefined : d, depts: {}, zoned: 0, tiles: life.tiles?.(game, place) ?? null, areas: life.areas?.(game, place) ?? null, wider: life.wider?.(game, place) ?? null }; }
+  if (life) { const d = typeof life.dept === 'function' ? life.dept(game, place) : life.dept; if (!d || Array.isArray(d) && !d.length) return null; if (Array.isArray(d)) return { own: d[0], all: new Set(d), depts: {}, zoned: 0, tiles: null, areas: null, wider: null }; /* several fields of several departments in one command: all of them, as for the jobs of a batch */ return { own: Object.hasOwn(DEPARTMENTS, d) ? d : null, who: Object.hasOwn(DEPARTMENTS, d) ? undefined : d, depts: {}, zoned: 0, tiles: life.tiles?.(game, place) ?? null, areas: life.areas?.(game, place) ?? null, wider: life.wider?.(game, place) ?? null }; }
   if (!rule || rule === 'gone') return null; if (Object.hasOwn(DEPARTMENTS, rule)) return one(rule);
   switch (rule) {
     case 'tool': { const own = deptOfTool(place.tool); if (!own && !COMMON_TOOLS.includes(place.tool)) return null; const p = planCommand(game, place); return p.ok ? { own, ...taken(game, p), plan: p } : { own, depts: {}, zoned: 0, plan: p, error: p.error }; }

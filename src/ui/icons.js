@@ -67,6 +67,18 @@ const P = {
 
   // vita D
 
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
 };
 const WEATHER = { sunny: 'sun', clear: 'sun', sereno: 'sun', cloudy: 'cloud', nuvoloso: 'cloud', rain: 'rain', pioggia: 'rain', storm: 'thunder', temporale: 'thunder', snow: 'snow', neve: 'snow', fog: 'fog', nebbia: 'fog', wind: 'storm', vento: 'storm', heat: 'sun', drought: 'sun' };
 export const weatherIcon = t => WEATHER[t] || 'cloud';

@@ -8,13 +8,14 @@
 //   spot()                          { x, y }, a tile (place in memory, name in a save), dropped when it is outside the known land. spot({ more }, { optional }) carries other fields
 //   path(most)                      a list of tile numbers, in order; one that is outside the land drops the whole path
 //   figure(shape)                   written by the simulation: kept as it is when a change is undone            closed(shape)   never told to a visitor
+//   dark(shape)                     a figure that is never told to anybody, member or visitor, nor printed by a command or an error: it is in the save and nowhere else
 import { cleanLabel } from './words.js';
 
 const POISON = new Set(['__proto__', 'constructor', 'prototype']), isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const int = (a, b) => ({ t: 'int', a, b }), real = (a, b) => ({ t: 'real', a, b }), flag = () => ({ t: 'flag' }), text = most => ({ t: 'text', most }), word = pattern => ({ t: 'word', pattern }), one = (...of) => ({ t: 'one', of });
 export const rec = (need, may = {}) => ({ t: 'rec', need, may }), list = (of, most, { key } = {}) => ({ t: 'list', of, most, key }), dict = (of, most, pattern = /^[a-z][\w:-]{0,39}$/i) => ({ t: 'dict', of, most, pattern });
 export const spot = (need = {}, may = {}) => ({ t: 'rec', spot: true, need: { x: int(-1e5, 1e5), y: int(-1e5, 1e5), ...need }, may }), path = most => ({ t: 'path', most });
-export const figure = s => ({ ...s, figure: true }), closed = s => ({ ...s, closed: true });
+export const figure = s => ({ ...s, figure: true }), closed = s => ({ ...s, closed: true }), dark = s => ({ ...s, figure: true, closed: true, dark: true });
 
 const fits = (o, k) => Object.hasOwn(o, k) && !POISON.has(k);
 /** A new value with only what the shape allows, or undefined. land: { inb(x, y), size }: tiles are places. Numbers out of range are refused, never bent: a wrong save loses the entry, not its meaning. */
@@ -42,6 +43,11 @@ export function clean(v, s, land) {
   }
   throw new Error('unknown shape');
 }
+/** The same value with the fields of every record in the order of the shape, so that a save reads the same whatever was written first. What the shape does not know stays, at the end. */
+export function ordered(v, s) {
+  if (v === null || typeof v !== 'object') return v; if (s.t === 'list') return Array.isArray(v) ? v.map(q => ordered(q, s.of)) : v; if (Array.isArray(v)) return v; if (s.t === 'dict') { for (const k in v) v[k] = ordered(v[k], s.of); return v; } if (s.t !== 'rec') return v;
+  const o = {}; for (const g of [s.need, s.may]) for (const k in g) if (fits(v, k) && v[k] !== undefined) o[k] = ordered(v[k], g[k]); for (const k in v) if (!(k in o)) o[k] = v[k]; return o;
+}
 /** Every tile the value names, moved in place. index(i): the new number of a tile. */
 export function move(v, s, dx, dy, index) {
   if (v === undefined || v === null || typeof v !== 'object') return v;
@@ -51,14 +57,16 @@ export function move(v, s, dx, dy, index) {
 }
 /** Does anything in this shape name a tile? */
 export const placed = s => s.t === 'path' || !!s.spot || (s.of && !Array.isArray(s.of) ? placed(s.of) : false) || (s.t === 'rec' && [s.need, s.may].some(g => Object.values(g).some(placed)));
-/** The tree of what a visitor receives, in the terms of PUBLIC_STATE (src/net/city-protocol.js); undefined: nothing. */
-export function open(s) {
-  if (s.closed) return undefined; if (s.t === 'list') { const q = open(s.of); return q === undefined ? undefined : q === true ? true : [q]; } if (s.t === 'dict') return open(s.of) === true ? true : undefined; if (s.t !== 'rec') return true;
-  const o = {}; let all = true; for (const g of [s.need, s.may]) for (const k in g) { const q = open(g[k]); if (q !== true) all = false; if (q !== undefined) o[k] = q; } return all ? true : o;
+/** The tree of what a visitor receives, in the terms of PUBLIC_STATE (src/net/city-protocol.js); undefined: nothing. In a dict whose records keep something for themselves the tree stands under the name '*', which means every name. */
+export function open(s, hidden = 'closed') {
+  if (s[hidden]) return undefined; if (s.t === 'list') { const q = open(s.of, hidden); return q === undefined ? undefined : q === true ? true : [q]; } if (s.t === 'dict') { const q = open(s.of, hidden); return q === undefined ? undefined : q === true ? true : { '*': q }; } if (s.t !== 'rec') return true;
+  const o = {}; let all = true; for (const g of [s.need, s.may]) for (const k in g) { const q = open(g[k], hidden); if (q !== true) all = false; if (q !== undefined) o[k] = q; } return all ? true : o;
 }
+/** The tree of what a member receives: everything but what is dark. true: all of it. */
+export const told = s => open(s, 'dark');
 /** The other half: what is kept from visitors, in the terms of RESERVED_STATE; undefined: nothing is. */
 export function reserved(s) {
-  if (s.closed) return true; if (s.t === 'list') { const q = reserved(s.of); return q === undefined ? undefined : q === true ? true : [q]; } if (s.t === 'dict') return open(s.of) === true ? undefined : true; if (s.t !== 'rec') return undefined;
+  if (s.closed) return true; if (s.t === 'list') { const q = reserved(s.of); return q === undefined ? undefined : q === true ? true : [q]; } if (s.t === 'dict') { const q = reserved(s.of); return q === undefined || q === true ? q : { '*': q }; } if (s.t !== 'rec') return undefined;
   const o = {}; let any = false; for (const g of [s.need, s.may]) for (const k in g) { const q = reserved(g[k]); if (q !== undefined) { o[k] = q; any = true; } } return any ? o : undefined;
 }
 /** The part somebody has decided: a copy without the figures. */

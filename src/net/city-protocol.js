@@ -77,7 +77,7 @@
 // The page drops a line that skips a rev and asks for the whole picture.
 
 import { SHAPES, SLOTS } from '../core/life/shapes.js';
-import { open, reserved } from '../core/life/shape.js';
+import { open, reserved, told } from '../core/life/shape.js';
 
 /** Tiles beyond which layers travel as text and the server looks at the land a part at a time. */
 export const WIDE = 1024 * 1024;
@@ -98,10 +98,10 @@ export const LIMITS = Object.freeze({
 export const CLOSE = Object.freeze({ RESTART: 1001, MISUSE: 1008, SLOW: 1013, RENEW: 4001, LINES: 4002, RELOAD: 4003, GONE: 4004 });
 
 // ------------------------------------------------------------------------------------------------ what a city is made of
-/** In every frame, as soon as it changes. `bld` is never sent: it follows from the buildings. `own` exists only once the land has grown, `district` once somebody has drawn a district. */
-export const MAP_LAYERS = Object.freeze(['height', 'water', 'trees', 'zone', 'net', 'under', 'hazard', 'own', 'district']);
+/** In every frame, as soon as it changes. `bld` is never sent: it follows from the buildings. `own` exists only once the land has grown, `district` once somebody has drawn a district, `farm` while the city follows its country. */
+export const MAP_LAYERS = Object.freeze(['height', 'water', 'trees', 'zone', 'net', 'under', 'hazard', 'own', 'district', 'farm']);
 /** Layers that a city may not have: absent is the same as nothing on every tile. */
-export const MAY_LACK = new Set(['own', 'district']);
+export const MAY_LACK = new Set(['own', 'district', 'farm']);
 /** Always sent too, every LIMITS.liveEvery: the renderer needs them with no map open. */
 export const LIVE_LAYERS = Object.freeze(['powered', 'watered', 'traffic', 'density', 'pollution', 'hazardT']);
 /** Only to who has that map open (`watch`). The last five live in the modern layer of the simulation. */
@@ -109,9 +109,9 @@ export const DATA_LAYERS = Object.freeze(['value', 'crime', 'police', 'fire', 'f
 export const MODERN_LAYERS = Object.freeze(['charge', 'fibre', 'mobile', 'heat', 'rent']);
 
 /** The record of a building, in this order. The rest of a building stays on the server: who inspects one asks for it. */
-export const BUILDING_FIELDS = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'site', 'fill', 'progress', 'output', 'dir', 'pick', 'pace', 'legacy', 'decay', 'guard', 'restored']);
+export const BUILDING_FIELDS = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'site', 'fill', 'progress', 'output', 'dir', 'pick', 'pace', 'legacy', 'decay', 'guard', 'restored', 'illegal', 'slope', 'shut', 'trade']);
 /** What a visitor sees of it; the others arrive as null. */
-export const PUBLIC_BUILDING = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'dir', 'pick', 'legacy', 'decay', 'guard', 'restored']);
+export const PUBLIC_BUILDING = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'dir', 'pick', 'legacy', 'decay', 'guard', 'restored', 'illegal', 'slope', 'shut', 'trade']);
 /** Known, and deliberately not sent to anybody. */
 export const KEPT_BUILDING = Object.freeze(['stress', 'why', 'score', 'commute', 'freight', 'empty', 'stored', 'wear', 'warned', 'burn', 'clogged', 'asked', 'spent']);
 
@@ -129,7 +129,7 @@ export const PUBLIC_STATE = Object.freeze({
   neighbors: [{ name: true, side: true, population: true, links: { road: true, rail: true, wire: true, pipe: true, trade: true } }],
   history: { population: true, approval: true, unemployment: true, eq: true, health: true, tourism: true, pollution: true, traffic: true },
   modern: { version: true, evShare: true, ebusShare: true, chargeCover: true, fibreCover: true, mobileCover: true, remote: true, autoShare: true, parcels: true, roofSolar: true, heatPumps: true, heatwave: true, heatMean: true, digital: { outage: true } },
-  ...Object.fromEntries(SLOTS.map(k => [k, open(SHAPES[k])])), // docs/VITA.md: everything but what the shapes call closed
+  ...Object.fromEntries(SLOTS.map(k => [k, open(SHAPES[k])]).filter(([, t]) => t !== undefined)), // docs/VITA.md: everything but what the shapes call closed
 });
 export const RESERVED_STATE = Object.freeze({
   seed: true, funds: true, taxes: true, funding: true, loans: true, creditRating: true, loanLimit: true, loanRate: true, budget: true, commissioner: true, monthsInRed: true, cityValue: true, strikes: true, settings: true,
@@ -141,11 +141,14 @@ export const RESERVED_STATE = Object.freeze({
   ...Object.fromEntries(SLOTS.map(k => [k, reserved(SHAPES[k])]).filter(([, t]) => t !== undefined)),
 });
 
+/** Slots of which even a member receives only a part: what their shapes call dark (chance to come, secrets of the city) goes to nobody. The desk loses the text of the questions that are for one office only, see `veiled`. */
+export const MEMBER_STATE = Object.freeze(Object.fromEntries(SLOTS.map(k => [k, told(SHAPES[k])]).filter(([, t]) => t !== true)));
+
 /** Events of the game that travel. The others are worked out by the page from what changes: day month year funds speed weather news edition tiles terrain building signs fields disaster dispatch land. */
-export const MEMBER_EVENTS = Object.freeze(['toast', 'unlock', 'achievement', 'honour', 'work', 'offer', 'modern', 'link', 'scenario', 'gameover', 'region', 'life']);
+export const MEMBER_EVENTS = Object.freeze(['toast', 'unlock', 'achievement', 'honour', 'work', 'offer', 'modern', 'link', 'scenario', 'gameover', 'region', 'life', 'matter']);
 export const VISITOR_EVENTS = Object.freeze(['achievement', 'life']);
 
-export const ASKS = Object.freeze(['tile', 'council', 'quote', 'person', 'diagnosis', 'honours', 'works', 'digest', 'place', 'today', 'quotes']);
+export const ASKS = Object.freeze(['tile', 'council', 'quote', 'person', 'diagnosis', 'honours', 'works', 'digest', 'place', 'today', 'quotes', 'matters']);
 export const PAGE_MESSAGES = Object.freeze(['hello', 'cmd', 'ask', 'seen', 'away', 'clock', 'watch', 'look']);
 export const SERVER_MESSAGES = Object.freeze(['city', 'same', 'f', 'land', 'm', 'done', 'answer', 'people', 'props', 'log', 'load']);
 

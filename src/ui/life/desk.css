@@ -1,0 +1,11 @@
+/* The mayor's desk: one card, its answers one under the other, and what happens if nobody answers. */
+.matter h3{margin:0 0 6px}.matter p{margin:0 0 9px}.matter-press{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--ink2);border-bottom:2px solid currentColor}.matter[data-urgency="3"] .matter-press{color:var(--bad)}
+.choices{display:grid;gap:7px;margin:12px 0}
+.choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 11px;min-height:48px;padding:7px 12px;text-align:left;font:inherit;color:inherit;background:var(--paper2);border:1.5px solid var(--rule);border-radius:8px;cursor:pointer}
+.choice:hover:not([aria-disabled]){border-color:var(--ink2)}.choice[aria-disabled]{border-style:dashed;cursor:default;background:none}
+.choice kbd{min-width:22px;text-align:center}.choice-text b,.choice-text small{display:block;overflow-wrap:anywhere}.choice-price{font-weight:700;text-align:right;max-width:9.5em}
+.matter-end{border-left:3px solid var(--rule);padding-left:10px}.matter-past{margin-top:16px}.matter-past summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.life-line{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:10px}.life-pick{border:0;padding:0;margin:14px 0 0}.life-pick legend{font-size:17px;padding:0 0 6px}
+@media (pointer:coarse){.choice kbd{display:none}.choice{grid-template-columns:minmax(0,1fr) auto}}
+@media (max-width:720px){.win-offers{max-height:50%}}
+.huge .win-offers{max-height:72%}.huge .choice{grid-template-columns:minmax(0,1fr)}.huge .choice kbd{display:none}.huge .choice-price{text-align:left;max-width:none}

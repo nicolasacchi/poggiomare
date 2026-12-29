@@ -86,6 +86,7 @@ export function server(app) {
     title: 'Mentre non c’eri', icon: 'hourcity', width: 460,
     build(b, q) {
       if (!q) return; const why = q.stopped && (q.text || PAUSES[q.stopped]); b.append(why && h('p', { class: 'note ' + (q.stopped === 'termine' ? '' : 'warn') }, why), h('div', { class: 'stats' }, backLines(q).map(([k, v, tone]) => h('div', null, h('small', null, k), h('b', { class: tone ? 'tone-' + tone : '' }, v)))),
+        q.life?.length > 0 && [h('h3', { class: 'sec' }, 'Vita della città'), h('ul', { class: 'rows' }, q.life.map(t => h('li', null, h('div', { class: 'grow' }, t))))],
         q.events?.length > 0 && [h('h3', { class: 'sec' }, 'Che cosa è successo'), h('ul', { class: 'rows' }, q.events.slice(-8).reverse().map(e => h('li', null, h('div', { class: 'grow' }, h('b', null, e.text), h('small', null, e.n > 1 ? `${fmt(e.n)} volte, l’ultima il ${e.date}` : e.date)))))], q.by?.length > 0 && [h('h3', { class: 'sec' }, 'Chi ha lavorato'), h('ul', { class: 'rows' }, q.by.map(p => h('li', null, icon('person', 22), h('div', { class: 'grow' }, h('b', null, p.name), h('small', null, `${fmt(p.works)} ${p.works === 1 ? 'lavoro' : 'lavori'}${p.spent ? `, ${ƒ(p.spent)}` : ''}`)))))],
         h('div', { class: 'actions sticky' }, app.mayor && btn('Cambia che cosa fa da sola', () => W.show('clock'), '', { 'data-k': 'clock' }), btn(app.mayor && !app.speed ? 'Riprendi' : 'Va bene', () => { W.close('back'); if (app.mayor && !app.speed) app.setSpeed(app.lastSpeed || 1); }, 'btn-main', { 'data-k': 'ok' })));
     },

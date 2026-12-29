@@ -6,6 +6,7 @@ import { SECTOR_INFO } from './industry.js';
 import { dealQuote, signDeal, rescueTerms, acceptRescue } from './economy.js';
 import { clamp, florins, fmt } from './util.js';
 import { realSide } from '../region.js';
+import { asCard, noted, offers } from '../life/desk.js';
 
 /** One tile in seven of the first land, counted when it has trees: what the country around brings along is nobody's merit. */
 const woods = ({ world: w }) => { let t = 0; const F = w.first; for (let k = 0; k < F * F; k += 7) if (w.trees[(w.oy + (k / F | 0)) * w.size + w.ox + k % F]) t++; return t; };
@@ -95,7 +96,7 @@ const KINDS = {
 /** The region offers to take over the debts of a town under a commissioner (economy.js, solvency). It waits longer than any other proposal. */
 export function offerRescue(sim) {
   if (sim.state.offers.some(o => o.kind === 'rescue')) return null;
-  return pushOffer(sim, 'rescue', { title: 'La regione propone un piano di rientro', text: rescueText(rescueTerms(sim)) }, 330);
+  noted(sim); return pushOffer(sim, 'rescue', { title: 'La regione propone un piano di rientro', text: rescueText(rescueTerms(sim)) }, 330);
 }
 const rescueText = t => `Copre il rosso e i vecchi prestiti con uno solo di ${florins(t.amount)} al ${t.rate}%, da restituire in ${t.years} anni: ${florins(t.payment)} l'anno${t.before ? ` invece di ${florins(t.before)}` : ''}. Si ottiene una volta ogni quindici anni e la gente non la prenderà bene. Resta da rimettere in pari la gestione.`;
 function promise(sim, o, type, r) { sim.state.pledges.push({ kind: 'build', type, x: o.x, y: o.y, r, due: sim.state.totalDays + 360, had: count(sim, type) }); sim.goodwill += 1.5; }
@@ -117,7 +118,7 @@ export function offersMonth(sim) {
   if (state.population < 150 || state.offers.filter(o => o.kind !== 'rescue').length >= 3 || !rng.chance(0.2)) return;
   const live = Object.keys(KINDS).filter(k => KINDS[k].weight && !state.offers.some(o => o.kind === k) && (sim.lastOffer[k] ?? -9999) < state.totalDays - 540);
   let sum = 0; for (const k of live) sum += KINDS[k].weight; let r = rng.next() * sum;
-  for (const k of live) if ((r -= KINDS[k].weight) <= 0) { const o = KINDS[k].make(sim); if (o) { sim.lastOffer[k] = state.totalDays; pushOffer(sim, k, o); } break; }
+  for (const k of live) if ((r -= KINDS[k].weight) <= 0) { asCard(sim, () => { const o = KINDS[k].make(sim); if (!o) return null; sim.lastOffer[k] = state.totalDays; return pushOffer(sim, k, o); }); break; }
 }
 export function pushOffer(sim, kind, o, days = 90) {
   const { state, game } = sim, offer = { id: ++sim.offerSeq, kind, title: o.title, text: o.text, x: o.x, y: o.y, data: o.data || {}, expires: state.totalDays + days, date: { year: state.year, month: state.month, day: state.day } };
@@ -126,7 +127,7 @@ export function pushOffer(sim, kind, o, days = 90) {
 export function answerOffer(sim, id, accept) {
   const { state } = sim, i = state.offers.findIndex(o => o.id === id);
   if (i < 0) return { ok: false, error: 'La proposta non è più valida.' };
-  const o = state.offers[i], K = KINDS[o.kind], r = accept ? K.yes?.(sim, o) : K.no?.(sim, o);
+  const o = state.offers[i], K = KINDS[o.kind]; if (!offers(state).includes(o)) return { ok: false, error: 'Prima c’è una domanda più urgente sulla scrivania: questa proposta aspetta e non perde giorni.' }; const r = accept ? K.yes?.(sim, o) : K.no?.(sim, o);
   if (r && r.ok === false) return r;
   state.offers.splice(i, 1); sim.report(accept ? 'offerYes' : 'offerNo', { title: o.title }, 'neutral');
   return { ok: true };

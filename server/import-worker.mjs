@@ -25,13 +25,13 @@ function bring(gz) {
   delete city.state.challenge; // a challenge is played once, where it began: brought from a file it is a city like the others
   let game; try { game = Game.load(city); } catch (e) { no(e.name === 'SaveError' ? e.message : 'Il file non è una città che si possa aprire.'); } if (heavy(game)) no('Il file contiene dati che una città non ha.'); return { game, origin };
 }
-function found({ scenario, demo, challenge, late, attempt, politics, ...input }) {
+function found({ scenario, demo, challenge, late, attempt, politics, systems, ...input }) {
   const { value: o, errors } = validate(REGISTRY.new_game.input(), input); if (errors.length) no(`Dati non validi: ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
   if (scenario !== undefined && !SCENARIOS.some(s => s.id === scenario)) no('Questo scenario non esiste.');
   if (challenge) return { game: Game.create({ challenge, late, attempt, ...(o.name ? { name: o.name } : {}), ...(o.mayor ? { mayor: o.mayor } : {}) }) };
   if (scenario) return { game: Game.create({ scenario, ...(o.name ? { name: o.name } : {}), ...(o.mayor ? { mayor: o.mayor } : {}) }) };
   if (demo === true) { const game = Game.create({ ...o, settle: false }); for (const _ of demoCitySteps(game)); game.runDays(60); game.setSpeed(0); return { game }; } // a town already built, to look around: two months later people have settled
-  const { empty, editor, ...rest } = o, settle = !!rest.era && !empty, game = Game.create({ ...rest, settle: settle && !editor, politics: politics !== false && !rest.sandbox }); if (!editor) return { game };
+  const { empty, editor, ...rest } = o, settle = !!rest.era && !empty, game = Game.create({ ...rest, settle: settle && !editor, politics: politics !== false && !rest.sandbox, systems: Array.isArray(systems) && !editor ? systems.slice(0, 12) : undefined /* docs/VITA2.md, 5: the game keeps those it knows */ }); if (!editor) return { game };
   game.setEditor(true); return { game, pendingEra: settle ? rest.era : null }; // the small beginning is set on the land once it has been shaped
 }
 try {

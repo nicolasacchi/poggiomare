@@ -103,6 +103,18 @@ export const INPUTS = {
   hw_ruota:     { size: [2, 2], staff: 3, places: 220 },
   hw_officina:  { size: [3, 2], cover: .45, floors: 1.5, staff: 34 },
   ...MODERN_INPUTS, // the contemporary city, see modern/definitions.js
+  // vita E: wear
+
+  // vita F: times
+
+  // vita G: margins
+
+  // vita H: legality
+
+  // vita I: country
+
+  // vita J: vocation
+
 };
 
 // --- lots built by private citizens: people per tile = floor space of the level / space each one takes

@@ -4,4 +4,16 @@ export const LIFE_LAYERS = {
 
   // C: lines
 
+  // E: wear
+
+  // F: times
+
+  // G: margins
+
+  // H: legality
+
+  // I: country
+
+  // J: vocation
+
 };

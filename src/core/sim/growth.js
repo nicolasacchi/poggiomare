@@ -185,6 +185,7 @@ export class Growth {
     }
   }
   habitat(b, d) {
+    // vita G+H: municipal homes (`social`) and what is `shut` do not follow the market
     const dem = this.sim.state.demand.R, goal = capacityOf(b, d) * (b.powered ? clamp(0.75 + dem * 0.4, 0.2, 1) : 0.1);
     b.people = Math.round((b.people || 0) + (goal - (b.people || 0)) * 0.05);
   }

@@ -148,19 +148,24 @@ export class Sim {
   }
   *refreshTask() {
     if (this.world.grown) this.settle();
-    this.findLinks(); ordinanceFx(this.state, this.fx, this.world); yield;
+    this.findLinks(); this.gatherFx(); yield;
     yield* powerTask(this); yield* waterTask(this, false); yield* this.traffic.graph(); this.dirtyUtilities = false; this.game.emit('fields', { kinds: ['power', 'water'] });
   }
   findLinks() {
     this.linkCount = findLinks(this);
   }
+  /** Everything that pushes the city from outside its streets: laws, great works, modern times, the systems of "vita". Written again from nothing at every order to build, so with one of the systems on the wave of crimes is
+   * here too, and the sum is the same whenever it is made in the month. Without them each line is where it always was. */
+  gatherFx() { ordinanceFx(this.state, this.fx, this.world); if (life.running(this.state)) { this.fx.crime += this.crimeWave; life.effects(this, this.fx); } }
   monthlyFactors(preview = false) {
-    const { state } = this; ordinanceFx(state, this.fx, this.world);
-    if (this.crimeWave) { this.fx.crime += this.crimeWave; if (!preview) this.crimeWave = Math.max(0, this.crimeWave - 0.012); }
+    const { state } = this;
+    if (life.running(state)) { if (this.crimeWave && !preview) this.crimeWave = Math.max(0, this.crimeWave - 0.012); this.gatherFx(); }
+    else { ordinanceFx(state, this.fx, this.world); if (this.crimeWave) { this.fx.crime += this.crimeWave; if (!preview) this.crimeWave = Math.max(0, this.crimeWave - 0.012); } }
     for (const d of DEPTS) this.eff[d] = state.strikes[d] > 0 ? 0.08 : eco.fundingEffect(state.funding[d] ?? 100);
     this.eraEq = eraEq(state.year); this.localTrade = 0.45 * (1 - clamp01((state.population - 1500) / 7000));   // small towns sell what they make at the market
     this.wasteEra = curve([[1900, 0.35], [1950, 0.6], [1985, 1], [2030, 0.95], [2150, 0.7]], state.year);
     this.automation = curve([[1900, 1], [1960, 0.97], [2000, 0.85], [2060, 0.72], [2150, 0.62]], state.year);
+    life.factors(this);
   }
 
   // --- time ----------------------------------------------------------------------------------------
@@ -185,7 +190,7 @@ export class Sim {
     if (s.day > DAYS_PER_MONTH) { s.day = 1; s.month++; newMonth = true; if (s.month >= MONTHS_PER_YEAR) { s.month = 0; s.year++; newYear = true; } }
     // a city takes turns: power one day, water and streets the next; a disaster, or a build order (game.js), refreshes them all at once
     const T = this.tasks, d = s.day, run = f => T.push(f), even = s.totalDays % this.waterEvery === 0, turns = this.world.buildings.size > CITY_SIZE; let struck = false;
-    run(() => { weatherDay(this); this.modern.daily(); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); struck = true; } });
+    run(() => { weatherDay(this); this.modern.daily(); if (life.rain(this)) this.gatherFx(); if (this.dirtyUtilities) { this.dirtyUtilities = false; this.findLinks(); struck = true; } });
     if (newMonth) this.planMonth(newYear);
     run(() => struck || !turns || !even || s.totalDays <= (s.blackoutUntil || 0) ? powerTask(this) : null); if (even) run(() => waterTask(this));
     run(() => struck || !turns || even ? this.traffic.graph() : null); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
@@ -196,8 +201,8 @@ export class Sim {
     if (d === 5 || d === 15 || d === 25) run(() => this.special.grow());
     if (d === 6 || d === 18) run(() => this.traffic.freight());
     if (d === 11 || d === 21) run(() => demandTask(this));
-    if (d === 29) run(() => this.traffic.commit());
-    run(() => { this.game.disasters?.daily?.(); });
+    if (d === 29) run(() => { life.crowd(this.traffic, this); return this.traffic.commit(); });
+    run(() => { this.game.disasters?.daily?.(); life.day(this); });
     run(() => { s.totalDays++; this.game.emit('day', { year: s.year, month: s.month, day: s.day, totalDays: s.totalDays }); });
   }
   planMonth(newYear) {
@@ -211,8 +216,8 @@ export class Sim {
       eco.publishBudget(this);
     });
     run(() => agePlants(this)); run(() => { eco.dealsMonth(this); this.works.month(); }); run(() => { eco.strikesMonth(this); eco.potholes(this); });
-    run(() => this.census()); run(() => this.modern.month()); run(() => seaTask(this)); run(() => life.month(this, { newYear }));
-    run(() => { pollMonth(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); }); run(() => life.verdict(this, { newYear }));
+    run(() => this.census()); run(() => this.modern.month()); run(() => seaTask(this)); run(() => life.month(this, { newYear })); run(() => { if (life.running(s)) this.gatherFx(); });
+    run(() => { pollMonth(this); life.polled(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); }); run(() => life.verdict(this, { newYear }));
     if (newYear) run(() => techYear(this));
     run(() => { if (s.population > 0 && s.month % 3 === 0) this.paper.edition(); });
     run(() => { this.game.emit('month', { year: s.year, month: s.month }); if (newYear) this.game.emit('year', { year: s.year, budget: s.budget }); });

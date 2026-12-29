@@ -17,7 +17,8 @@ import { Horizon } from './horizon.js';
 import { frameFor, WIDEST } from './frame.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
-import { change, revertLife, moveStep } from './life/index.js';
+import { change, revertLife, moveStep, built, gone, SYSTEMS } from './life/index.js';
+import * as desk from './life/desk.js';
 import { founded } from './life/politics.js';
 import { challengeOf, begun } from './life/challenge.js';
 
@@ -62,6 +63,7 @@ export class Game {
     const game = new Game(world, state, new RNG('partita:' + seed));
     if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
     if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
+    desk.founded(game, trial ? trial.options.systems : o.systems); // the systems of docs/VITA2.md: none unless they are named
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
     game.clearUndo(); game.knowLinks();
@@ -124,7 +126,7 @@ export class Game {
       this.emit('tiles', { x0: x, y0: y, x1: x, y1: y }); this.emit('signs', this.world.signs);
     } else {
       const s = this.state;
-      entry.journal = applyDraft(this, p.draft, { now: { built: s.totalDays, builtDay: s.totalDays } });
+      entry.journal = applyDraft(this, p.draft, { now: { built: s.totalDays, builtDay: s.totalDays } }); if (s.desk) for (const b of entry.journal.added) built(this.sim, b, { command: cmd });
       changed = entry.journal.count;
       this.touchUtilities();
     }
@@ -141,6 +143,9 @@ export class Game {
   }
   /** A change of districts, lines, old town...: see life/index.js. */
   live(id, fn, how) { return change(this, id, fn, how); }
+  /** The question on the mayor's desk, and the switches of the six systems: see life/desk.js. */
+  answerMatter(id, choice, how) { return desk.answer(this, id, choice, how); }
+  setLife(system, on) { return desk.turn(this, system, on); }
   /** What the city itself decides about taxes, funds and laws (the outcome of a vote): fn calls setTax and the like, and the logbook does not sign it with the name of a person. */
   decree(fn) { this.decreed = true; try { return fn(); } finally { this.decreed = false; } }
   /** Reverts the last command of the past month and refunds it. False when there is nothing, or when the tiles it touched have changed since. */
@@ -204,7 +209,7 @@ export class Game {
   }
   removeBuilding(id, { rubble = false } = {}) {
     const b = this.world.buildings.get(id);
-    if (!b) return false;
+    if (!b) return false; gone(this, b);
     const w = this.world; // written straight to the map: disasters and growth do this many times a day
     w.buildings.delete(id);
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const i = y * w.size + x; w.bld[i] = 0; if (rubble && !w.water[i]) { w.hazard[i] = HAZ.RUBBLE; w.hazardT[i] = 0; } }
@@ -301,7 +306,7 @@ export class Game {
     if (!this.state.editor) return false;
     const w = this.world;
     for (const l of ['zone', 'net', 'under', 'hazard', 'hazardT']) w[l].fill(0);
-    w.signs.length = 0; w.district = null; for (const k of ['districts', 'heritage', 'lines']) delete this.state[k];
+    w.signs.length = 0; w.district = null; for (const k of ['districts', 'heritage', 'lines']) delete this.state[k]; w.farm = null; for (const k of [...SYSTEMS, 'desk']) delete this.state[k];
     this.state.terrain = generateTerrain(w, { ...this.state.terrain, ...options }, seed); this.state.seed = seed;
     this.clearUndo(); this.emit('terrain', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 }); this.emit('tiles', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 });
     return true;
