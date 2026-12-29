@@ -29,6 +29,7 @@ export class Near {
     const e = this.eye; if (!e) return; const m = this.v.movers, A = M._matricesTexture.image.data, info = M._geometryInfo, bytes = geo.index.array.BYTES_PER_ELEMENT, S = M._multiDrawStarts, C = M._multiDrawCounts, I = M._indirectTexture.image.data, R = this.reach * this.reach, n = M._multiDrawCount, h = this.hide;
     for (let k = 0; k < n; k++) {
       const id = I[k], o = id * 16 + 12, x = A[o], y = A[o + 1], z = A[o + 2], dx = x - e.x, dz = z - e.z, d = dx * dx + dz * dz, kind = m.kind[id]; if (d > R) continue; const person = kind === 'person';
+      if (h?.ids?.includes(id) && dx * h.fx + dz * h.fz > .1 && dx * dx + dz * dz < 2.5) { C[k] = 0; continue; } // the rest of one's own train, when it has just turned back
       if (h && (x - h.x) ** 2 + (z - h.z) ** 2 < (LOAD.test(kind) ? .04 : .012) && Math.abs(y - h.y) < .2 || person && d < .0011) { C[k] = 0; continue; } const s = this.ask('m', kind); if (!s) continue; let g = s.ids[0]; if (person) { const p = (x + z) * 26 + id; g = s.ids[(id * 7 % 6) * 4 + (Math.floor(p) & 3)]; } else if (s.ids.length > 1) g = s.ids[id % s.ids.length]; const q = info[g]; if (!q?.active) continue; S[k] = q.start * bytes; C[k] = q.count;
     }
   }

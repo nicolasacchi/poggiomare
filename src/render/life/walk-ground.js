@@ -62,7 +62,7 @@ const C = /* glsl */`
       if(n<3&&vM.z<.5&&vM.w<.5) col=mix(col,wh,(1.-smoothstep(.0085,.0085+a,d))*step(.45,fract((ns?vT.y:ew?vT.x:vS.z)*4.+.2)));
       if(n>=3&&vM.z<.5){ vec2 c=abs(vT-.5); float k=max(c.x,c.y),o=min(c.x,c.y); vec2 s=vT-.5; bool on=abs(s.x)>abs(s.y)?(s.x>0.?(rm&2)!=0:(rm&8)!=0):(s.y<0.?(rm&1)!=0:(rm&4)!=0); if(on&&o<.27){ float zb=smoothstep(.375-a,.375+a,k)*(1.-smoothstep(.455-a,.455+a,k))*smoothstep(.42-a*11.,.42+a*11.,fract(o*11.+.25)); col=mix(col,wh,zb); } } }
     if(vM.w>.5){ float w=1.-smoothstep(.066,.066+a,abs(d-.250)); if(d<.29) col=mix(col,lin(vec3(.70,.50,.36))*(.88+.3*n1.b+.4*grit),smoothstep(.215-a,.215+a,d)*(1.-smoothstep(.285-a,.285+a,d))*.92); }
-    if(vM.z>.5&&vM.z<1.5){ float bed=1.-smoothstep(.15-a,.15+a,d); vec4 s=slab(g,vec2(24.,24.),a); col=mix(col,lin(vec3(.60,.55,.48))*(.78+.3*s.w)*(1.-.35*s.z*mid2),bed*.7); float rl=1.-smoothstep(.0055,.0055+a,abs(d-.085)), gr=1.-smoothstep(.0040,.0040+a,abs(d-.0755)); col=mix(col,vec3(.012),gr*.85); col=mix(col,lin(vec3(.82,.82,.84))*(.8+.4*n5.b),rl); }
+    if(vM.z>.5&&vM.z<1.5){ float bed=1.-smoothstep(.15-a,.15+a,d); vec4 s=slab(g,vec2(24.,24.),a); col=mix(col,lin(vec3(.60,.55,.48))*(.78+.3*s.w)*(1.-.35*s.z*mid2),bed*.7); float rl=1.-smoothstep(.0034,.0034+a,abs(d-.085)), gr=1.-smoothstep(.0040,.0040+a,abs(d-.0755)); col=mix(col,vec3(.012),gr*.85); col=mix(col,lin(vec3(.60,.61,.64))*(.75+.4*n5.b),rl); }
   } else {
     float in2=max(0.,d-.29); if(kind>1.5||in2<.013){ float s=ns||ew?along:vS.z*1.4; float jt=ln2(s*18.,.018,a*18.); col=lin(vec3(.70,.685,.64))*(.86+.16*h11(floor(s*18.+.5)+tid)+.16*(n5.a-.5)*mid2+.22*grit)*(1.-.50*jt*mid2); if(kind>1.5) col*=.80; }
     else {
