@@ -44,21 +44,27 @@ export function happened(events, { date, text, phase }) {
   const drop = q => { const k = events.findLastIndex(q); return k < 0 ? null : events.splice(k, 1)[0]; }; if (phase === 'end') drop(e => e.phase === 'start' && e.text.split(':')[0] === text.split(':')[0]);
   const old = drop(e => e.text === text), n = old ? (old.n || 1) + 1 : 1; events.push({ date, text, ...(phase === 'start' ? { phase } : {}), ...(n > 1 ? { n } : {}) }); if (events.length > 20) events.shift();
 }
+/** What counts as playing a challenge: changes of the city, not seats, words or the clock. */
+const PLAYED = new Set(['command', 'undo', 'policy', 'money', 'life']);
 export class City {
   /** out(message): to the main thread. pack(text): what travels, already compressed. packLater: the same beside the game, a promise, for whole pictures. clock: milliseconds that never go back. */
   constructor({ id, game, meta = {}, out = () => {}, pack = text => ({ text }), packLater = null, clock = () => performance.now(), grow = true, land = WIDEST, free = freeNow }) {
     Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(), waiters: [], surveys: new Map(), signing: null });
     const now = clock(); this.at = now; this.next = now; this.liveAt = now; this.window = now; this.reported = { at: now, text: '' }; this.time = new Clock({ alone: meta.alone, left: meta.clock?.left, stopped: meta.clock?.stopped ?? null, ceiling: meta.ceiling ?? 1, now });
-    this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.governed(meta.office?.id); this.plots(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.journal.seq; this.absence = meta.absence || this.leaving();
+    this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.governed(meta.office?.id); this.plots(); this.result(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.shot = this.journal.seq; this.absence = meta.absence || this.leaving();
   }
-  know(meta) { this.council.know(meta); if (this.game) this.council.sit(this.game.state); this.owner = this.council.owner; this.filmed = meta.film !== false; }
+  know(meta) { this.council.know(meta); if (this.game) this.council.sit(this.game.state); this.owner = this.council.owner; this.filmed = meta.film !== false; if (!this.filmed) this.refilm(); }
+  /** The film no longer has what the memory of the recorder goes on from (switched off, or a record not written): the next one is a whole picture. */
+  refilm() { this.reel = undefined; this.shooting = null; }
 
   // ---- docs/VITA.md: what the main thread has to know of districts, votes, film and challenge
   /** A vote may have changed who governs: departments nobody holds change hands, and the record of the city says so too. told: who the record says. */
   governed(told) { const C = this.council, was = C.mayor.id; C.sit(this.game.state); const o = C.office, now = o?.id ?? null; if (C.mayor.id !== was) this.moved(() => {}, was); if ((told ?? null) !== now || this.officer !== undefined && this.officer !== now) this.out({ t: 'office', office: o ? { ...(o.id ? { id: o.id } : {}), name: o.name, until: o.until, ...(o.rival ? { rival: true } : {}) } : null }); this.officer = now; }
   /** Districts entrusted to somebody that are no longer there: at the start, after a return to an old version, and at the end of each month, when a deletion can no longer be undone. */
   plots() { const alive = new Set((this.game.state.districts?.list || []).map(d => d.id)), C = this.council, all = [...[...C.areas.values()].map(a => a.ids), ...[...C.keys.values()].map(k => k.areas || [])].flat(); if (all.some(d => !alive.has(d))) this.out({ t: 'areas', alive: [...alive] }); }
-  monthly() { this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > (this.shot ?? 0) && !e.actor)); }
+  /** The first district taken back leaves no slot, and numbers start again: a grant must not wait for the new one. */
+  fresh({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
+  monthly() { this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
   /** A record of the film, in slices between two days. A film that fails is a month without film: the city goes on. */
   shoot(ms) {
     const t = this.clock(); try { do { const { done, value: r } = this.shooting.next(); if (!done) continue; this.shooting = null; this.shot = this.journal.seq; if (r) { this.reel = r.last; this.out({ t: 'film', day: this.game.state.totalDays, whole: !!r.whole, bytes: r.bytes }); } return true; } while (this.clock() - t < ms); } catch (e) { console.error(`città ${this.id}: ripresa del film non riuscita`, e); this.shooting = null; this.reel = undefined; /* the next one is a whole picture */ } return true;
@@ -73,7 +79,7 @@ export class City {
     this.off?.forEach(f => f()); if (this.game) carryBook(this.game, game); this.game = game; game.undoMost = STEPS * 40; this.surveys.clear(); this.journal = journalOf(game); for (const s of Object.values(this.streams)) s.stream.follow(game); const on = (e, f) => game.on(e, f), brake = (why, always) => { if (this.time.brake(why, always, this.clock())) { this.braked = game.state.totalDays; this.stopFast(WHY[why]); } };
     this.off = [
       on('disaster', ({ phase }) => { if (phase !== 'start') return; if (game.state.speed > 1) game.setSpeed(1); brake('disastro'); }), on('day', () => this.props.expire(game.state.totalDays)), on('offer', () => brake('scelta')), on('honour', () => brake('scelta')), on('work', e => { if (e.kind === 'choice') brake('scelta'); }),
-      on('month', () => { this.monthEnd = true; const s = game.state, f = figures(game); if (!s.sandbox && (s.funds < 0 || s.funds + f.yearly_balance / 4 < 0)) brake('conti'); }), on('year', () => { if (!game.state.settings.autoBudget) { game.setSpeed(0); brake('bilancio', true); } }),
+      on('life', e => this.fresh(e)), on('month', () => { this.monthEnd = true; const s = game.state, f = figures(game); if (!s.sandbox && (s.funds < 0 || s.funds + f.yearly_balance / 4 < 0)) brake('conti'); }), on('year', () => { if (!game.state.settings.autoBudget) { game.setSpeed(0); brake('bilancio', true); } }),
       on('scenario', ({ status }) => { if (status === 'won' || status === 'lost') { game.setSpeed(0); brake('scenario', true); } }), on('gameover', () => { game.setSpeed(0); brake('mandato', true); }), on('frame', e => { this.widening = e?.size || 0; }), on('land', () => { this.next = Math.min(this.next, this.clock() + LIMITS.afterCommand); this.touch(); }),
       this.journal.subscribe(e => this.noted(e)), ribbons(game),
     ];
@@ -131,7 +137,7 @@ export class City {
     this.back = { days: s.totalDays - a.day, since: a.since, funds: Math.round(s.funds - a.funds), population: s.population - a.population, by: Object.entries(a.by).map(([name, q]) => ({ name, ...q })), events: a.events, stopped: why, ...(why ? { text: WHY[why] } : {}) }; this.touch(); this.next = this.clock();
   }
   noted(e) {
-    if (e.actor && e.kind !== 'note' && this.game?.state.challenge && !this.game.state.challenge.done) { const P = this.played; if (e.agent || this.signing?.agent) { P.programs++; const m = this.council.keys.get(String(e.who ?? this.signing?.who ?? '').slice(1))?.model; if (m && !P.models.includes(m) && P.models.length < 5) P.models.push(m); } else P.people++; }
+    if (e.actor && PLAYED.has(e.kind) && this.game?.state.challenge && !this.game.state.challenge.done) { const P = this.played; if (this.approver && !this.approver.key) P.people++; /* somebody said yes to it: it is his work too */ if (e.agent || this.signing?.agent) { P.programs++; const m = this.council.keys.get(String(e.who ?? this.signing?.who ?? '').slice(1))?.model; if (m && !P.models.includes(m) && P.models.length < 5) P.models.push(m); } else P.people++; }
     if (e.actor && this.signing) for (const k in this.signing) if (this.signing[k] !== undefined) e[k] ??= this.signing[k]; if (e.kind === 'undo' && e.of) this.council.undone(e.of, e.cost ? -e.cost : 0);
     if (this.listening) this.out({ t: 'entry', entry: lineApart(copy(e), this.voices()) }); const a = this.absence; if (!a) return; if (e.actor) { if (!Object.hasOwn(a.by, e.actor) && Object.keys(a.by).length >= 12) return; const q = (a.by[e.actor] ??= { works: 0, spent: 0, ...(e.agent ? { agent: true } : {}), ...(e.dept ? { dept: e.dept } : {}) }); q.works++; q.spent += Math.max(0, e.cost || 0); }
     else if (e.alarm || TURNING.has(e.kind)) happened(a.events, e);
@@ -192,7 +198,7 @@ export class City {
   /** Carries out what the gate has allowed. who: in whose name; yes: { to, actor }: the department that pays and who agreed, when it had been proposed. */
   perform(j, a, who, yes, grant) {
     const { command, value } = a, { name, actor } = who, { api, guard } = this.voice(actor), C = this.council, s = this.game.state, sign = pays => ({ who: actor.id, agent: actor.key ? true : undefined, dept: pays, why: who.why, yes: yes?.actor.name }), accounts = (pays, plot) => (yes ? payers(C, yes.to, yes.actor) : payers(C, pays, actor, plot));
-    const act = async (pays, f, plot) => { guard.open(accounts(pays, plot), { command: name }); this.signing = sign(yes?.to ?? pays); try { return await f(); } finally { this.signing = null; } }, end = r => { if (r.ok || r.data) { this.touch(); this.soon(); if (command.kind === 'write') r.shown = true; } return r; };
+    const act = async (pays, f, plot) => { guard.open(accounts(pays, plot), { command: name }); this.signing = sign(yes?.to ?? pays); this.approver = yes?.actor; try { return await f(); } finally { this.signing = this.approver = null; } }, end = r => { if (r.ok || r.data) { this.touch(); this.soon(); if (command.kind === 'write') r.shown = true; } return r; };
     if (name === 'batch') return this.batch(j, value, { api, end, act, who, grant, accounts });
     const old = name === 'repay_loan' ? s.loans[value.index] : name === 'cancel_deal' ? s.neighbors[value.side]?.deals[value.index] : null, less = !old || old.dir === 'sell' ? 0 : old.payment || old.price, until = old && monthOf(s) + Math.ceil(old.months ?? old.years * 12);
     const go = async () => { const r = end(await act(a.pays, () => api.run(name, value), a.plot)); if (r.ok) { this.settle(a, actor); if (less) guard.note(s, { yearly: -less, until }); } return r; };
@@ -406,7 +412,7 @@ export class City {
   /** Something is about to change who holds what: fn does it. before: who governed, when it has already changed. */
   moved(fn, before) {
     const C = this.council, was = Object.fromEntries(SEATS.map(d => [d, before !== undefined && C.holder(d).free ? before : C.holder(d).id])); fn(); const moved = new Map(); for (const d of SEATS) { const h = C.holder(d); if (h.id !== was[d]) moved.set(h.id, [...(moved.get(h.id) || []), d]); } for (const [id, l] of moved) this.journal.write('council', `${l.map(d => DEPARTMENTS[d].name).join(', ')}: ora se ne occupa ${C.nameOf(id)}`, { actor: this.owner.name });
-    this.props.sift(by => (by.key ? !C.key(by) : !C.isIn(by.id))); for (const p of this.props.list.values()) for (const [d, by] of p.given) if (!C.power(by).has(d)) { p.given.delete(d); this.props.fresh.add(p.id); } for (const id of [...this.time.pauses.keys()]) if (!C.seatsOf(id).length) this.time.pauses.delete(id); if (this.fast?.j.actor.key && !C.key(this.fast.j.actor)) this.stopFast('la chiave è stata fermata'); this.touch(); this.soon();
+    this.props.sift(by => (by.key ? !C.key(by) : !C.isIn(by.id))); for (const p of this.props.list.values()) for (const [d, by] of p.given) if (!C.power(by).has(d)) { p.given.delete(d); this.props.fresh.add(p.id); } for (const id of [...this.time.pauses.keys()]) if (id !== C.owner.id && !C.seatsOf(id).length) this.time.pauses.delete(id); if (this.fast?.j.actor.key && !C.key(this.fast.j.actor)) this.stopFast('la chiave è stata fermata'); this.touch(); this.soon();
   }
   setMeta(meta) {
     this.moved(() => this.know(meta)); this.time.ceiling = meta.ceiling ?? 1; if (JSON.stringify(meta.alone) !== JSON.stringify(this.time.alone)) this.time.setAlone(meta.alone); this.told = ''; this.report(this.clock(), true); }

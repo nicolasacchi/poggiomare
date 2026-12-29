@@ -61,7 +61,7 @@ export class Game {
     state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
     const game = new Game(world, state, new RNG('partita:' + seed));
     if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
-    if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
+    if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
     game.clearUndo(); game.knowLinks();
@@ -141,6 +141,8 @@ export class Game {
   }
   /** A change of districts, lines, old town...: see life/index.js. */
   live(id, fn, how) { return change(this, id, fn, how); }
+  /** What the city itself decides about taxes, funds and laws (the outcome of a vote): fn calls setTax and the like, and the logbook does not sign it with the name of a person. */
+  decree(fn) { this.decreed = true; try { return fn(); } finally { this.decreed = false; } }
   /** Reverts the last command of the past month and refunds it. False when there is nothing, or when the tiles it touched have changed since. */
   undo() {
     if (!this.canUndo()) return false;
@@ -299,7 +301,7 @@ export class Game {
     if (!this.state.editor) return false;
     const w = this.world;
     for (const l of ['zone', 'net', 'under', 'hazard', 'hazardT']) w[l].fill(0);
-    w.signs.length = 0; w.district = null; delete this.state.districts;
+    w.signs.length = 0; w.district = null; for (const k of ['districts', 'heritage', 'lines']) delete this.state[k];
     this.state.terrain = generateTerrain(w, { ...this.state.terrain, ...options }, seed); this.state.seed = seed;
     this.clearUndo(); this.emit('terrain', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 }); this.emit('tiles', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 });
     return true;

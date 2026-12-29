@@ -6,6 +6,7 @@ import { CityApi, REGISTRY, validate, journalOf, GUIDE, openapi, toolsOf, mapTex
 import { readFileSync } from 'node:fs';
 import { ANNA, TOWN, gulf, viewOf } from './region-fixture.js';
 import { listed } from '../server/commands.mjs';
+import { lifeCases } from './life-cases/index.js';
 import { applyOp } from '../src/net/protocol.js';
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 90000 }); // the machine may be busy with other work
@@ -41,6 +42,7 @@ describe('registro dei comandi', () => {
     choose_work: null, set_work_pace: null, // proven below, on a city that has building sites
     trigger_disaster: [{ type: 'storm' }, () => expect(game.state.disasters.length).toBe(1)], set_option: [{ option: 'autoReplace', value: false }, () => expect(game.state.settings.autoReplace).toBe(false)], new_game: [{ name: 'Altra', size: 'small', seed: 'altra' }, d => { expect(d).toMatchObject({ city: 'Altra', population: 0 }); expect(api.game).not.toBe(game); }], start_scenario: [{ id: 'ginestra' }, d => expect(d.scenario).toBe('ginestra')],
     land: [{ action: 'found' }, d => expect(d.editor).toBe(false), async () => { await ok('new_game', { size: 'small', seed: 'x', editor: true }); await ok('land', { action: 'sea_level', level: 3 }); await ok('land', { action: 'regenerate', seed: 'y' }); }], save: [{ id: 'uno' }, d => expect(d.saved).toBe('uno')], load: [{ id: 'uno' }, () => expect(api.game).not.toBe(game), () => ok('save', { id: 'uno' })],
+    ...lifeCases({ ok: (...a) => ok(...a), game: () => game }), // of docs/VITA.md: a file for each feature, in tests/life-cases
     note: [{ text: 'Ciao' }, () => expect(journalOf(game).list.at(-1)).toMatchObject({ kind: 'note', actor: 'prova', text: 'Ciao' })],
   };
   let deal = null; // a wire to the western edge opens the trade with that neighbour

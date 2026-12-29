@@ -193,7 +193,7 @@ export function snapshotOf(game) {
 /** state.region of a save, cleaned in place; removed when it makes no sense. Must run before the neighbours are checked. True when the names of the neighbours can be kept. */
 export function cleanRegionState(s) {
   const raw = s.region; if (raw === undefined) return !s.neighbors.some(nb => obj(nb) && nb.links?.own);
-  const r = obj(raw); if (!r || !cleanId(r.id) || !cleanId(r.city) || !Array.isArray(r.sides) || s.scenario) { delete s.region; return false; }
+  const r = obj(raw); if (!r || !cleanId(r.id) || !cleanId(r.city) || !Array.isArray(r.sides) || s.scenario || s.challenge) { delete s.region; return false; }
   const books = {}; for (const [k, q] of Object.entries(obj(r.books) || {}).slice(-BOOKS)) if (isBook(k) && obj(q) && Number.isSafeInteger(q.n) && q.n >= 0 && Number.isSafeInteger(q.sum)) books[k] = { n: q.n, sum: q.sum };
   const out = { v: 1, id: r.id, city: r.city, sides: [null, null, null, null], works: [], aid: [], books };
   if (r.gone) { s.region = { ...out, gone: true }; return true; }

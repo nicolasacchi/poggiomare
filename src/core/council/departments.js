@@ -77,12 +77,12 @@ export function touched(game, plan) {
 
 /**
  * Which departments a command is about: { own, depts, zoned, error }. own: the department of the command itself, null for the tools of everybody; depts: whose things it takes away; error: the reason of the game when it cannot be done.
- * For the commands of src/core/life also: tiles, the places it touches (null: not known, or not tied to the ground), areas, the districts it is about.
+ * For the commands of src/core/life also: tiles, the places it touches (null: not known, or not tied to the ground), areas, the districts it is about; wider, the districts it may enlarge.
  * place: input in the places of the frame (names.js). region: { goods } read in the contract of the gulf, never in the message. Returns null when nobody is competent: that is always a refusal.
  */
 export function concerns(game, name, place, region) {
   const rule = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null, s = game.state, one = own => (own ? { own, depts: {}, zoned: 0 } : null), life = rule ? null : ruleOf(name);
-  if (life) { const d = typeof life.dept === 'function' ? life.dept(game, place) : life.dept; if (!d) return null; return { own: Object.hasOwn(DEPARTMENTS, d) ? d : null, who: Object.hasOwn(DEPARTMENTS, d) ? undefined : d, depts: {}, zoned: 0, tiles: life.tiles?.(game, place) ?? null, areas: life.areas?.(game, place) ?? null }; }
+  if (life) { const d = typeof life.dept === 'function' ? life.dept(game, place) : life.dept; if (!d) return null; return { own: Object.hasOwn(DEPARTMENTS, d) ? d : null, who: Object.hasOwn(DEPARTMENTS, d) ? undefined : d, depts: {}, zoned: 0, tiles: life.tiles?.(game, place) ?? null, areas: life.areas?.(game, place) ?? null, wider: life.wider?.(game, place) ?? null }; }
   if (!rule || rule === 'gone') return null; if (Object.hasOwn(DEPARTMENTS, rule)) return one(rule);
   switch (rule) {
     case 'tool': { const own = deptOfTool(place.tool); if (!own && !COMMON_TOOLS.includes(place.tool)) return null; const p = planCommand(game, place); return p.ok ? { own, ...taken(game, p), plan: p } : { own, depts: {}, zoned: 0, plan: p, error: p.error }; }

@@ -35,13 +35,15 @@ export class Council {
   holder(dept) { const id = this.seat(dept); return { id, name: this.nameOf(id), ...(this.seats[dept] === id ? {} : { free: true }) }; }
   seatsOf(id) { return this.isIn(id) ? DEPT_IDS.filter(d => this.seat(d) === id) : []; }
   /**
-   * The districts entrusted to an actor, among those that exist: Set, empty when none. To a member those of the mayor; to a key those it carries, as long as its maker still has them. The owner and whoever governs have them all.
+   * The districts entrusted to an actor, among those that exist: Set, empty when none. To a member those the owner gave him; to a key those it carries, as long as its maker still has them. Whoever governs has them all; an owner who has lost the vote has none, nor have his keys.
    * It gives, inside those tiles only, building, zoning and the rules of the district for every department.
    */
   areasOf(actor, state) {
     const alive = new Set((state?.districts?.list || []).map(d => d.id)); if (!alive.size) return new Set(); const k = actor.key ? this.key(actor) : null; if (actor.key && !k) return new Set();
-    const of = id => (id === this.owner.id || id === this.mayor.id ? [...alive] : this.areas.get(id)?.ids || []), all = k ? (k.areas || []).filter(d => of(k.by).includes(d)) : this.areas.get(actor.id)?.ids || []; return new Set(all.filter(d => alive.has(d)));
+    const of = id => (id === this.mayor.id ? [...alive] : this.areas.get(id)?.ids || []), all = k ? (k.areas || []).filter(d => of(k.by).includes(d)) : this.areas.get(actor.id)?.ids || []; return new Set(all.filter(d => alive.has(d)));
   }
+  /** Has this district been given to somebody, or to a key? Then making it larger gives him more land: whoever governs has to agree. */
+  entrusted(id) { return [...this.areas.values()].some(a => a.ids.includes(id)) || [...this.keys.values()].some(k => k.areas?.includes(id)); }
   key(actor) { const k = actor?.key ? this.keys.get(actor.key) : null; return k && this.isIn(k.by) && (!k.until || k.until > Date.now()) ? k : null; }
   /** What an actor may decide at this very moment. A key: its departments, among those its maker still holds. */
   power(actor) { if (actor.key && this.governs(actor)) return new Set(this.seatsOf(this.key(actor).by)); if (actor.key) { const k = this.key(actor); return new Set(k ? this.seatsOf(k.by).filter(d => k.depts.includes(d)) : []); } return new Set(this.seatsOf(actor.id)); }

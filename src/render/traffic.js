@@ -34,7 +34,7 @@ export class Traffic {
   spawnCar(rig, year) {
     const w = this.w, n = w.size, r = rig.dist * .62 + 4, x = rig.tx + (R() * 2 - 1) * r | 0, y = rig.tz + (R() * 2 - 1) * r | 0; if (!w.inb(x, y)) return; const i = y * n + x, v = w.net[i]; if (!(v & DRIVE) || v & NET.TUNNEL || R() * 255 > w.traffic[i] * 2.4 + (w.zone[i + 1] || w.zone[i - 1] || w.zone[i + n] || w.zone[i - n] ? 40 : 14) || w.hazard[i] === 4 || w.hazard[i] === 7) return; const m = this.bits('road', i); if (!m) return; const ds = [0, 1, 2, 3].filter(d => m & 1 << d), e = pick(ds), k = R(); let kind, c = pick(PAINT);
     const bus = this.has.t_bus && R() < .06; if (bus) { kind = 'bus'; c = 0xe58a3a; } else if (year < 1922) { kind = k < .8 ? 'buggy' : 'small'; c = pick([0x5e3f2a, 0x3a3b40, 0x7a2f28, 0x2f4a40]); } else if (year < 1960) kind = k < .7 ? 'small' : k < .85 ? 'van' : 'truck'; else kind = k < .62 ? 'car' : k < .78 ? 'small' : k < .90 ? 'van' : 'truck'; if (year >= 1922 && kind !== 'bus' && w.zone[i + 1] > 4 && w.zone[i + 1] < 8 && R() < .4) kind = 'truck';
-    const now = this.modern?.vehicle(i); if (now) { kind = now.kind; c = now.tint; } const hw = v & NET.HIGHWAY; this.cars.push({ id: this.m.get(kind, c), i, d: e, e, t: R(), v: (.75 + R() * .35) * (now?.v ?? 1), lane: R() < .5 ? .14 : .34, cur: 0, life: 18 + R() * 40, hw, L: now ? now.L : kind === 'bus' ? .5 : kind === 'truck' ? .42 : .30, o: {} });
+    const now = this.modern?.vehicle(i); if (now) { kind = now.kind; c = now.tint; } const hw = v & NET.HIGHWAY; this.cars.push({ kind, id: this.m.get(kind, c), i, d: e, e, t: R(), v: (.75 + R() * .35) * (now?.v ?? 1), lane: R() < .5 ? .14 : .34, cur: 0, life: 18 + R() * 40, hw, L: now ? now.L : kind === 'bus' ? .5 : kind === 'truck' ? .42 : .30, o: {} });
   }
   update(dt, rig, st) {
     const w = this.w, n = w.size, spd = st.speed, near = rig.dist < 105, mv = this.m; this.t += dt; if ((this.tallied += dt) > 2) this.tally(); const k = spd ? dt * (1 + (spd - 1) * .35) : 0;
@@ -80,6 +80,15 @@ export class Traffic {
   birds(dt, rig, st) {
     const want = st.hide || st.night > .5 || st.rain > .6 || rig.dist > 80 ? 0 : 3, F = this.flocks, mv = this.m; while (F.length > want) F.pop().ids.forEach(i => mv.put(i)); if (F.length < want) { const q = F.length; F.push({ ids: Array.from({ length: 7 }, () => mv.get('gull')), a: R() * 6, r: 4 + R() * 5, x: rig.tx + (R() - .5) * 20, z: rig.tz + (R() - .5) * 20, h: 3.2 + q * 1.1, v: .22 + R() * .1 }); }
     for (const f of F) { f.a += dt * f.v; const g = rig.dist * .5 + 6; if (Math.hypot(f.x - rig.tx, f.z - rig.tz) > g + 14) { f.x = rig.tx + (R() - .5) * g; f.z = rig.tz + (R() - .5) * g; } const by = this.w.elevation(f.x, f.z); f.ids.forEach((id, i) => { const a = f.a - ((i + 1) >> 1) * .10, r = f.r + (i % 2 ? 1 : -1) * ((i + 1) >> 1) * .28, fl = Math.sin(this.t * 7 + i * 1.3 + f.r) * (.5 + .5 * Math.sin(this.t * .7 + i)); mv.set(id, f.x + Math.cos(a) * r, by + f.h + Math.sin(this.t * .8 + i) * .12, f.z + Math.sin(a) * r, -a, 0, .25, 1.15, 1.15 * (.35 + 1.5 * fl), 1.15); }); }
+  }
+  /**
+   * What somebody in the street may get on (docs/VITA.md, 8), as it is drawn now: { key, kind: 'car' | 'bus' | 'tram' | 'train' | 'ferry', x, y, z, yaw, still }. x, z: places, y: height; key is the same object from
+   * one picture to the next, and is no longer in the list when the vehicle has gone. The part `lines` of view.life answers to the same name, with `line` too.
+   */
+  rides(out = []) {
+    out.length = 0; const add = (key, kind, o, still) => { if (Number.isFinite(o?.x)) out.push({ key, kind, x: o.x, y: o.y, z: o.z, yaw: o.yaw, still }); };
+    for (const c of this.cars) if (!this.hidden(c.i)) add(c, /bus/i.test(c.kind) ? 'bus' : 'car', c.o, c.cur < .05); for (const [k, kind] of [['railList', 'train'], ['tramList', 'tram']]) for (const t of this[k] || []) if (!this.hidden(t.i)) add(t, kind, t.o, t.stop > 0);
+    for (const b of this.boats) if (b.k === 'ferry') add(b, 'ferry', { x: b.x, y: this.w.seaLevel * HS - .09, z: b.y, yaw: b.a }, false); return out;
   }
   clear() { for (const c of this.cars) this.m.put(c.id); this.cars.length = 0; for (const p of this.peds) this.m.put(p.id); this.peds.length = 0; for (const k of ['railList', 'tramList']) { for (const t of this[k] || []) t.ids.forEach(i => this.m.put(i)); this[k] = []; } }
 }

@@ -3,6 +3,8 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { LIFE_COMMANDS } from '../src/api/life/index.js';
+import { REGISTRY } from '../src/api/index.js';
+import { FEATURES, ready, ruleOf } from '../src/core/life/index.js';
 import { listed } from '../server/commands.mjs';
 import { City } from '../server/city.mjs';
 import { cleanAlone } from '../server/clock.mjs';
@@ -20,7 +22,7 @@ vi.mock('../src/api/life/districts.js', async load => {
 });
 vi.mock('../src/api/life/politics.js', async load => { const m = await load(); return { POLITICS: m.POLITICS.map(c => (['stand', 'set_politics', 'make_promise'].includes(c.name) ? { ...c, run: (ctx, i) => ({ heard: c.name, input: i }) } : c)) }; });
 
-const LATER = Date.now() + 1e9, anna = { id: 'anna', name: 'Anna', role: 'mayor' }, bruno = { id: 'bruno', name: 'Bruno', role: 'member' }, zeno = { id: 'zeno', name: 'Zeno', role: 'member' }, robot = { id: 'kr1', name: 'robot', role: 'key', key: 'r1' };
+const ruleHome = name => Object.keys(FEATURES).find(id => FEATURES[id].commands && Object.hasOwn(FEATURES[id].commands, name)), LATER = Date.now() + 1e9, anna = { id: 'anna', name: 'Anna', role: 'mayor' }, bruno = { id: 'bruno', name: 'Bruno', role: 'member' }, zeno = { id: 'zeno', name: 'Zeno', role: 'member' }, robot = { id: 'kr1', name: 'robot', role: 'key', key: 'r1' };
 const META = { owner: 'anna', ownerName: 'Anna', alone: cleanAlone(null), ceiling: 3, members: { bruno: { name: 'Bruno' }, zeno: { name: 'Zeno' } }, seats: { strade: 'bruno' }, ceilings: {}, areas: { zeno: { ids: [1], ceiling: 400 } }, keys: [{ id: 'r1', name: 'robot', by: 'zeno', depts: [], areas: [1, 2], mode: 'agisce', ceiling: 300, until: LATER }] };
 let base, city, now, out, w, spot; const S = () => city.game.state, W = { why: 'Prova' };
 const start = (more = {}) => { now = 0; out = []; city = new City({ id: 'c1', game: Game.load(structuredClone(base)), meta: { ...structuredClone(META), ...more }, out: m => out.push(m), clock: () => now }); w = city.game.world; };
@@ -75,7 +77,7 @@ describe('who governs and who has founded', () => {
 });
 
 describe('what a program finds', () => {
-  it('only commands of a feature that is ready and that somebody has written', () => { const seen = new Set(listed().map(c => c.name)); for (const c of Object.values(LIFE_COMMANDS).flat()) expect(seen.has(c.name), c.name).toBe(['set_district_rule', 'edit_district', 'stand', 'set_politics', 'make_promise'].includes(c.name)); });
-  it('the others do not exist, for people either', async () => { for (const n of ['create_line', 'restore_building', 'merge_districts']) expect((await order(anna, n, {})).error.code, n).toBe('unknown_command'); });
+  it('only commands of a feature that is ready and that somebody has written', () => { const seen = new Set(listed().map(c => c.name)); for (const c of Object.values(LIFE_COMMANDS).flat()) expect(seen.has(c.name), c.name).toBe(ready(ruleHome(c.name)) && typeof c.run === 'function' && ruleOf(c.name).dept !== 'owner'); });
+  it('the others do not exist, for people either', async () => { for (const n of Object.values(LIFE_COMMANDS).flat().filter(c => !Object.hasOwn(REGISTRY, c.name)).map(c => c.name)) expect((await order(anna, n, {})).error.code, n).toBe('unknown_command'); });
   it('a rule of a district is written in the book and answers to its department', async () => { const r = await order(bruno, 'set_district_rule', { district: 1, rule: 'calm', value: true }); expect(code(r)).toBe('ok'); expect(city.journal.list.at(-1)).toMatchObject({ kind: 'life', text: 'Cambiata una regola', actor: 'Bruno', dept: 'strade' }); expect(code(await order(bruno, 'set_district_rule', { district: 1, rule: 'height', value: 3 }))).toBe('not_yours'); expect((await order(bruno, 'set_district_rule', { district: 1, rule: 'height', value: 3 }, { propose: true })).data).toMatchObject({ to: 'piano', status: 'waiting' }); });
 });

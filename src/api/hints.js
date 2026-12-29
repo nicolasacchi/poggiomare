@@ -12,5 +12,11 @@ const HINTS = [
   [/macerie/, 'Lo strumento rubble le sgombera tutte insieme.'], [/Incendio|incendio|radiazioni|allagata|sommossa|tossica|lava/i, 'Aspetta la fine dell\'emergenza o invia le squadre con dispatch.'], [/Ne esiste già uno/, 'Se ne può avere uno solo.'], [/partita è finita/, 'Il mandato è finito: si può solo guardare.'],
   [/Contratto inesistente/, 'I contratti in corso, con il loro index, sono in neighbours.'], [/Cantiere sconosciuto|Scelta sconosciuta|scelta da fare|già deciso/i, 'I cantieri aperti, con il loro numero e che cosa aspettano, sono in works.'], [/proposta non c'è più|proposta non è più/, 'Le proposte aperte sono in honours (lodi) e in offers (petizioni e contratti).'], [/prestito/i, 'Prestiti in corso, limite e tasso sono in finances.'],
   [/linea elettrica fino al confine|tubatura fino al confine|strada fino al confine/, 'Porta la linea fino al bordo della mappa dal lato di quel vicino, poi chiedi di nuovo neighbours.'],
+  // vita A
+
+  // vita B
+
+  // vita C
+
 ];
 export const hintFor = error => HINTS.find(([re]) => re.test(error || ''))?.[1] || 'Guarda la casella con tile e prova prima con preview, che non costa nulla.';

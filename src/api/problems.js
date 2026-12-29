@@ -196,6 +196,13 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
       if (cures.length && t.priority >= 4) fixes.push(place(cures, 'dove serve a più persone')); if (/bordo della mappa/.test(t.text)) fixes.push(roadOut()); if (t.overlay) fixes.push({ command: 'map', input: { layers: ['base', t.overlay] }, why: 'vedere dove' }); return fixes;
     });
   }
+  yield;
+  // --- vita A: districts, old town
+
+  // --- vita B: vote, challenge
+
+  // --- vita C: lines
+
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };
 }

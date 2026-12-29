@@ -30,7 +30,7 @@ export class Films {
   /** Adds a record. A city that has gone back to an older version films again from there: what came after that day is dropped. */
   append(id, { day, whole, bytes }) {
     return this.vault.queue(async () => {
-      if (!this.vault.metas.has(id) || !Number.isInteger(day) || !(bytes?.length > 0) || bytes.length > FRAME_BYTES) return; const k = await this.look(id);
+      if (!this.vault.metas.has(id) || !Number.isInteger(day) || !(bytes?.length > 0)) return; if (bytes.length > FRAME_BYTES) throw new Error('ripresa troppo grande'); const k = await this.look(id);
       try {
         const cut = k.marks.findIndex(m => m.day >= day); if (cut >= 0) { k.size = k.marks[cut].at; k.marks.length = cut; await truncate(this.file(id), k.size); }
         const p = plate({ day, whole, bytes }), h = await open(this.file(id), 'a', 0o600); try { if (!k.size) { await h.write(HEAD); k.size = HEAD.length; } await h.write(p); } finally { await h.close(); }

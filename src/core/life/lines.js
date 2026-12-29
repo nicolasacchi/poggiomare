@@ -4,10 +4,13 @@ export const commands = {
   lines: { dept: 'all' }, preview_line: { dept: 'all' },
   create_line: { dept: 'strade', tiles: ground }, edit_line: { dept: 'strade', tiles: ground }, delete_line: { dept: 'strade', tiles: ground }, suggest_lines: { dept: 'strade' },
 };
-/** Every tile a command about a line touches: stops and route, the old ones and the new ones. null: it cannot be told, and then a district is not enough. */
-export function ground(game, input) {
+/**
+ * Every tile a command about a line touches: stops and route, the old ones and the new ones. null: it cannot be told, or it changes
+ * the whole city (the first line of a mode takes it away from every other street, the last one gives it back): then a district is not enough. */
+export function ground(game, input, find = routeOf) {
   const w = game.world, old = input.id === undefined ? null : game.state.lines?.list.find(l => l.id === input.id); if (input.id !== undefined && !old) return null;
-  const stops = l => (l || []).map(q => (w.inb(q.x, q.y) ? q.y * w.size + q.x : -1)), way = input.stops ? routeOf(game, input.mode ?? old?.mode, input.stops, input.loop ?? old?.loop) : []; if (!way) return null;
+  const mode = input.mode ?? old?.mode, others = game.state.lines?.list.some(l => l !== old && l.mode === mode); if (!others) return null;
+  const stops = l => (l || []).map(q => (w.inb(q.x, q.y) ? q.y * w.size + q.x : -1)), moved = input.stops || input.loop !== undefined && !!input.loop !== !!old?.loop, way = moved ? find(game, mode, input.stops ?? old.stops, input.loop ?? old?.loop) : []; if (!way) return null;
   return [...stops(old?.stops), ...(old?.route || []), ...stops(input.stops), ...way];
 }
 /** The way through these stops on what is built, as tile numbers in order, or null. */

@@ -11,6 +11,7 @@ import { City } from '../server/city.mjs';
 import { cleanAlone } from '../server/clock.mjs';
 import { startRegionServer } from '../server/app.mjs';
 import { Game } from '../src/core/game.js';
+import { ready } from '../src/core/life/index.js';
 import { town } from './life-town.js';
 
 let shoot; vi.mock('../src/core/life/film.js', async load => ({ ...(await load()), ready: true, record: (...a) => shoot(...a) }));
@@ -28,7 +29,7 @@ describe('the film of a city', () => {
   it('gives the old records to who knows how to thin them', async () => { f = new Films({ vault: v, most: 1000, thin: l => l.filter((q, k) => !k || k % 2 || k === l.length - 1) }); await lay(Array.from({ length: 12 }, (_, k) => shot(120 + k * 30, 90))); expect((await days())[0]).toBe(30); expect(statSync(file).size).toBeLessThanOrEqual(1000); });
   it('comes with a city that is brought in, good records only', async () => { const b = Buffer.concat([HEAD, plate(shot(5)), plate(shot(10, 20, true)), plate(shot(40)), Buffer.from('strappo')]); expect(await f.bring('uno', b)).toBe(true); expect(await days()).toEqual([10, 40]); expect(await f.bring('uno', Buffer.from('nulla'))).toBe(false); expect(await days()).toEqual([10, 40]); });
   it('goes with the city, and never comes back for one that is not there', async () => { await v.remove('uno'); expect(existsSync(file)).toBe(false); await lay([shot(200)]); expect(existsSync(file)).toBe(false); });
-  it('refuses what is not a record', async () => { for (const s of [shot(1.5), shot(120, 0), { day: 120, bytes: Buffer.alloc((1 << 20) + 1) }]) await f.append('uno', s); expect(await days()).toEqual([30, 60, 90]); });
+  it('refuses what is not a record', async () => { for (const s of [shot(1.5), shot(120, 0)]) await f.append('uno', s); await expect(f.append('uno', { day: 120, bytes: Buffer.alloc((1 << 20) + 1) })).rejects.toThrow(); /* a month is missing: the recorder has to know */ expect(await days()).toEqual([30, 60, 90]); });
 });
 
 describe('a month is filmed between two days', () => {
@@ -53,5 +54,7 @@ describe('the board', () => {
 describe('doors still shut', () => {
   let s; beforeEach(async () => { s = await startRegionServer({ mode: 'proxy', secret: 'segreto-di-prova-lungo-abbastanza', origins: ['https://gioco.example.org'], port: 0, dir: folder(), workers: 1, agentPort: 0, agentHost: '127.0.0.1' }); }); afterEach(() => s.close());
   const call = (path, body) => fetch(`http://127.0.0.1:${s.port}${path}`, { method: body ? 'POST' : 'GET', headers: { 'x-region-proxy': 'segreto-di-prova-lungo-abbastanza', 'remote-user': 'anna', origin: 'https://gioco.example.org', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-  it('no board, no districts to entrust, no challenge to begin: as if they did not exist', async () => { const { id } = await (await call('/region/city', { name: 'Prova', size: 'small', seed: '7', era: 'mareggiata' })).json(); expect(id).toBeTruthy(); expect((await call('/region/challenge')).status).toBe(404); expect((await call(`/region/city/${id}/areas`, {})).status).toBe(404); expect((await call('/region/city', { challenge: '2020-01' })).status).toBe(400); });
+  const begun = () => call('/region/city', { name: 'Prova', size: 'small', seed: '7', era: 'mareggiata' }).then(r => r.json());
+  it.skipIf(ready('challenge'))('no board and no challenge to begin, as if they did not exist', async () => { expect((await call('/region/challenge')).status).toBe(404); expect((await call('/region/city', { challenge: '2020-01' })).status).toBe(400); });
+  it.skipIf(ready('districts'))('no districts to entrust', async () => { const { id } = await begun(); expect(id).toBeTruthy(); expect((await call(`/region/city/${id}/areas`, {})).status).toBe(404); });
 });

@@ -28,7 +28,7 @@ Numbers marked **[c]** are a starting point to calibrate with the scripts of `sc
 
 Two marks: `figure(...)` is written by the simulation and is not brought back by an undo; `closed(...)` is never sent to a visitor. Whatever is money, or the id of a person, is `closed`. Tiles are `spot()` (`{x, y}`) or `path()` (tile numbers); a tile kept in any other form is a mistake.
 
-The **layer of districts** is `world.district`, `Uint8Array(size*size)` or `null`: the number of the district of each tile, 0 for none. It is null until somebody draws, and null again when that is undone. Always read it as `world.district?.[i] ?? 0`. Numbers are 1..255, given once from `districts.next` and not used again until 255; then the lowest free one.
+The **layer of districts** is `world.district`, `Uint8Array(size*size)` or `null`: the number of the district of each tile, 0 for none. It is null until somebody draws; after an undo it may be null or all zeros, and nobody may depend on which. Always read it as `world.district?.[i] ?? 0`. Numbers are 1..255, given once from `districts.next` and not used again until 255; then the lowest free one.
 
 **Buildings** may have `decay` (0..100), `guard` (1) and `restored` (day), absent until they mean something. The year of a building was in every save already: `builtDay`, a total day, negative for what is older than the town. `yearOf(state, b)` in `heritage.js`.
 
@@ -43,6 +43,8 @@ fn(copy, edit)   edit.district(i, v)   edit.building(b, { guard: 1 })   return '
 - `text` is the line of the logbook, `x`, `y` (places) where. `undo: false` for a promise, a candidate, a vote.
 - Undo takes away **this** step from the state of now: records of a keyed list that nobody has touched since come back, the others stay. If a touched record has changed since, the step is lost with the usual message. Undo of the first use deletes the slot. Undo lasts 30 days, as for buildings.
 - The simulation (hooks) writes `figure` fields straight into the slot. What it decides about buildings (`decay`) is written on the building, followed by `game.emit('building', { op: 'change', b, patch })` when it can be seen.
+- What `fn` writes outside its shape (a list too long, a number out of range, a tile with the number of a district that is not there) makes the call throw, with nothing changed: check first and refuse with a text. A **figure** out of its range is only dropped, silently, at the next save: **clamp every figure to the range of its shape** (`load` stops at 10).
+- `game.decree(() => game.setTax(...))`: what the city itself decides, as the outcome of a vote. The logbook does not sign it with a person.
 - Never keep a slot, a record or a layer between two calls: any of them may be replaced.
 
 ## 1.4 Save, page, visitors
@@ -59,8 +61,8 @@ In `src/api/life/<feature>.js`: name, title, description, schema and example are
 | `districts` | `{ district? }` | read |
 | `create_district` | `{ name, color?, x0,y0,x1,y1 \| points,radius }` | piano |
 | `edit_district` | `{ district, name?, color? }` | piano |
-| `paint_district` | `{ district, x0.. \| points,radius, erase? }` | piano |
-| `merge_districts` | `{ from, into }` | piano |
+| `paint_district` | `{ district, x0.. \| points,radius, erase? }` | piano; and sindaco to enlarge a district entrusted to somebody |
+| `merge_districts` | `{ from, into }` | piano; and sindaco if `into` is entrusted to somebody |
 | `delete_district` | `{ district }` | piano |
 | `suggest_districts` | `{ count?, dry_run? }` | piano, free as dry run |
 | `set_district_rule` | `{ district, rule, value }`, null takes it away | by rule, or that district |
@@ -71,7 +73,7 @@ In `src/api/life/<feature>.js`: name, title, description, schema and example are
 | `lines` | `{ id? }` | read |
 | `preview_line` | as `create_line` | read |
 | `create_line` | `{ mode, stops, name?, color?, loop?, fleet?, fare? }` | strade, or the ground |
-| `edit_line` | `{ id, ...the same }` | strade, or the ground |
+| `edit_line` | `{ id, stops?, name?, color?, loop?, fleet?, fare?, still? }`, never the mode | strade, or the ground |
 | `delete_line` | `{ id }` | strade, or the ground |
 | `suggest_lines` | `{ mode, count?, dry_run? }` | strade, free as dry run |
 | `politics` | `{ }` | read |
@@ -85,18 +87,18 @@ In `src/api/life/<feature>.js`: name, title, description, schema and example are
 Refusals use the codes of the API: `invalid_input` (schema), `refused` (the game says no; the text says why and what to do), `not_found`, `limit` (ceiling of the month), `too_big` (a stroke or rectangle above `LIMITS`), `not_yours` and `not_allowed` (gate), `unknown_command` (also for a feature that is off).
 
 ## 1.6 Who may do what
-The rule of each command is beside its feature, in `commands` of `src/core/life/<feature>.js`: `{ dept, areas?, tiles? }`. `dept` is a department, `'all'` (reading), `'office'`, `'owner'`, `'person'`, or a function of `(game, input)` that gives one. The gate is `authorize` in `server/gate.mjs`, called in the turn that executes the command. There is no other.
+The rule of each command is beside its feature, in `commands` of `src/core/life/<feature>.js`: `{ dept, areas?, tiles?, wider? }`. `wider` names the districts a command may enlarge: if one is entrusted to anybody (a key too), the consent of `sindaco` is needed, or Urbanistica could give itself the city. `dept` is a department, `'all'` (reading), `'office'`, `'owner'`, `'person'`, or a function of `(game, input)` that gives one. The gate is `authorize` in `server/gate.mjs`, called in the turn that executes the command. There is no other.
 
 **Rules of a district.** `tax_r tax_c tax_i` sindaco; `height style historic rentals` piano; `calm` strade; `quiet` servizi; `green` verde.
 
 **Land entrusted.** The owner may entrust one or more districts to a member, with a ceiling a month (`areas` of the meta; action `areas`), or to a key (`create.areas`, among those its maker may entrust).
 1. The departments that somebody holds are asked first. What they already allow is not charged to the land.
-2. Otherwise the land allows the command if **all** it touches is inside: every tile that is drawn, levelled, cleared or built, every tile of a building that goes or comes, the four tiles around a corner that moves, both ends of a stroke, the footprint of the brush (`touched` in `departments.js`). For a line, every tile of stops and route, the old and the new ones. For a rule, its district. One tile outside, or a tile that cannot be told, and the land allows nothing.
+2. Otherwise the land allows the command if **all** it touches is inside: every tile that is drawn, levelled, cleared or built, every tile of a building that goes or comes, the four tiles around a corner that moves, both ends of a stroke, the footprint of the brush (`touched` in `departments.js`). For a line, every tile of stops and route, the old and the new ones; the first line of a mode and the last one are of the whole city, and the land never allows them. For a rule, its district. One tile outside, or a tile that cannot be told, and the land allows nothing.
 3. Inside, it stands for every department: building, zoning, demolition, protection, lines, rules. It never gives taxes and laws of the city, funds, drawing or renaming of districts, invitations, keys.
-4. It is charged to the account `@member` (and to the key as well) and stops at the ceiling of the land. Undo gives it back.
+4. It is charged to the account `@member` (and to the key as well), never to a department, and stops at the ceiling of the land. Undo gives it back.
 5. A series (`batch`) is asked job by job.
-6. A district that is gone is taken out of every grant, at opening and each month.
-7. A key has the districts it carries **and** its maker still has.
+6. A district that is gone is taken out of every grant, at opening, each month, and at once when the first district is undone (its number is given again).
+7. A key has the districts it carries **and** its maker still has. Who governs has them all; an owner who has lost the vote has none, nor have his keys.
 
 **Owner and mayor in office.** `council.owner` is who founded the city. `council.mayor` is who governs: the winner of the last vote while `politics.on`, the term runs and he is still a member; otherwise the owner. A rival of the game (`office.rival`) leaves the owner at his desk: only the bound choices weigh.
 
@@ -108,7 +110,7 @@ The rule of each command is beside its feature, in `commands` of `src/core/life/
 | departments given to somebody | he gives them; they stay with who holds them | no |
 | districts entrusted, invitations, keys of others, removal, visibility, export, delete, versions, land, modes without anybody, film, `set_politics` | yes | no |
 
-A program that wins (`office.id = 'k<key id>'`) governs through its key with the powers of its maker, and the maker with it; losing the key ends its government. Programs stand only with `politics.programs`. The owner who has lost asks like anybody, and may at any time switch political life off: he governs again at once and nothing is bound any more. A department the owner gives himself while another governs stays his.
+A program that wins (`office.id = 'k<key id>'`) governs through its key with the powers of its maker, and the maker with it; losing the key ends its government, and so does `politics.programs` switched off. Programs stand only with `politics.programs`. A program is never offered a command of the owner. The owner who has lost asks like anybody, and may at any time switch political life off: he governs again at once and nothing is bound any more. A department the owner gives himself while another governs stays his.
 
 `barred(game, command, input)` is asked last, also outside the server: a text in Italian says why this command cannot be given **in this city now** (bound by a vote, forbidden by a challenge). The page calls it to grey out a control, with the reason beside it.
 
@@ -121,7 +123,7 @@ A program that wins (`office.id = 'k<key id>'`) governs through its key with the
 | `maxLevel(game, b, i)` | a building is about to grow | 1..5, the lowest wins |
 | `sproutRate(game, sector, i)` | a lot is about to sprout, before the only draw | factor of the chance |
 | `guarded(game, b)` (heritage) | growth, merging of lots, clearing, `plan` of any tool | true: not replaced, not cleared |
-| `felt(sim)` | first of the month and after a rule | the traffic drivers expect, `Uint8Array(n*n)`, or null |
+| `felt(sim)` | first of the month and after a rule | the traffic drivers expect, `Uint8Array(n*n)`, or null. One for everybody. It depends **only** on `world.traffic`, `world.district` and the rules: it is worked out again at every opening, and anything else would make a loaded city differ |
 | `pull(sim, q)` | demand, before ceilings | changes `q.R q.C q.I` |
 | `visitors(sim, v)` | demand | visitors of the month |
 | `field(sim, name)` | after each data map: coverage 4, pollution 7 and 22, density 10, value 13 and 25, crime 16, waste 19 (days) | writes `world.<name>` |
@@ -188,7 +190,7 @@ Each has something in favour and something against; the window says both before 
 |---|---|---|---|
 | `tax_r tax_c tax_i` | -5..5 points | `taxPoints`; `sproutRate` of that sector `1 - 0.06*p` **[c 0.03..0.10]**; the poll of the residents through `figures` | income |
 | `height` | 1..5 | `maxLevel` for what grows, both densities; what is already higher stays | fewer homes and offices; with 1 or 2, `sproutRate` 0.9 **[c]** |
-| `calm` | true | on streets of the district the expected traffic is `max(traffic, 150)` **[c 110..200]** for who neither leaves nor arrives there, by `felt`; pollution of those streets -10% | longer trips and more traffic around; 30 florins a year for each 10 streets **[c]** |
+| `calm` | true | on streets of the district the expected traffic is `max(traffic, 150)` **[c 110..200]** for everybody, by `felt` (one array for all: who lives there pays it too, on the first and last tiles); pollution of those streets -10% | longer trips and more traffic around; 30 florins a year for each 10 streets **[c]** |
 | `rentals` | 0..100 % | under 100: visitors x `1 - 0.5*(1-r)*share` of the homes of the city, pull R up to +0.03 **[c]** | tourism |
 | `style` | one of 4 families written by A | the look of what grows **from now on**: a family is a few of the 8 `variant` a building has already, chosen in `growth.js` after the usual draw (the draw stays, so without the rule nothing moves; no new models); value +2 **[c 0..4]** where at least 60% of the houses have it | `sproutRate` 0.93 **[c]** |
 | `quiet` | true | crime -6%, value of homes +3 **[c]** | shops: `taxC` people x 0.97; tourism -0.5% for each such district with shops, to -4% |
@@ -249,7 +251,7 @@ Section «Età e cura» in «Ispezione» for every building (year, state, button
 `politics: { on, next, seq, programs?, term?, office?, binds?, runners?, promises?, groups?, questions?, polls?, past? }`, shapes in 1.2.
 - `founded(game, { politics: true })` gives `{ on: true, next: totalDays + 1440, seq: 1 }`. The server passes it for new normal cities unless the page sends `politics: false`; never for scenarios, free money, challenges, the built demo. `Game.create` alone never does (scripts and tests stay as they are).
 - `set_politics { on: true }` in an old city: first vote after 1440 days. Refused in a scenario and with free money. Off: `on` false, `office binds runners questions groups` go; `past` stays. On again: a new term of 1440 days.
-- With `on` false every hook does nothing.
+- With `on` false every hook does nothing. With `programs` switched off B takes the programs out of `runners` in the same command.
 
 ## 4.2 Areas that vote
 - With districts: each one where at least 20 people live, by its number, and area 0 for who lives outside, if they are at least 5%.
@@ -268,7 +270,7 @@ In `verdict`, on the first month with `totalDays >= next` (it happens also with 
 - Each area gives to who governs a share `s = clamp(0.5 + (lean - 50)/60, 0.08, 0.92)` **[c]**; the rest is shared among the others by how much each plan answers to the reasons of the area. A member against another is judged by the same rule: his departments' reasons count half for him, against him if they are bad **[c]**.
 - Most votes wins; a tie goes to who governs. The sum of the areas is the result: what is shown is exactly what was counted.
 - If who governs is confirmed: `office` stays, `binds` of the vote end, promises are cleared. If a rival wins: `office = { name, until, rival: true }`, his `plan` becomes `binds` with `by: 'vote'`. If a member wins: `office = { id, name, until }` and his own plan binds him.
-- `binds` are applied **at once** to the city (a tax above the maximum comes down) with the engine of the commands (`game.setTax` and so on) and keep the city there until `until`; at most 3 of a vote, and with those of referendums at most 6 in force.
+- `binds` are applied **at once** to the city (a tax above the maximum comes down) with the engine of the commands (`game.setTax` and so on, inside `game.decree`) and keep the city there until `until`; at most 3 of a vote, and with those of referendums at most 6 in force.
 - `past` gets a row; a news and a line of the logbook without an actor; `next += 1440`. The return summary already lists news of who was away: the title must stand alone («Elezioni: vince ..., 54%. Vincola: ...»).
 - Losing never ends the game. Approval goes to `(approval + 60) / 2`: some months to breathe.
 
@@ -279,7 +281,7 @@ In `verdict`, on the first month with `totalDays >= next` (it happens also with 
 - **Polls**: from 360 days before the vote, monthly: mood, who leads and up to 5 reasons for each area, with an error of ±3 points drawn once. Without a poll the window says since when there will be one.
 
 ## 4.6 What is bound
-`barred` answers for `set_tax`, `set_ordinance`, `set_funding` and `call_referendum` when `binds` says otherwise, with who decided it and until when: «Le tasse sulle case non possono superare il 8%: l'hanno deciso le elezioni, fino a gennaio 2031.» Anything on the right side of the limit is free. `take_loan`, answers to petitions and `set_option` are never bound. A proposal already waiting is checked again when it is accepted.
+`barred` answers for `set_tax`, `set_ordinance`, `set_funding` and `call_referendum` when `binds` says otherwise, with who decided it and until when: «Le tasse sulle case non possono superare il 8%: l'hanno deciso le elezioni, fino a gennaio 2031.» Anything on the right side of the limit is free. A limit on the tax of a sector holds for **every** key of that sector, and for `set_district_rule` `tax_*` too: the points of a district may not take anybody over it. `take_loan`, answers to petitions and `set_option` are never bound. A proposal already waiting is checked again when it is accepted.
 
 ## 4.7 Interface
 Section at the founding («Vita politica», on, one sentence), window «Vita politica» (next vote, areas with reasons, candidates, promises, committees with a button that goes there, referendums, what is bound, the past), greyed controls in taxes and laws with the reason, evening of the vote (areas closing one after the other, from the true counts; can be skipped; without motion when asked), switch for the owner in «Calendario» (`settings`) and in the Comune window. At the marks `vita B`: who governs in «Chi si occupa di che cosa», ceilings through `app.governs`, model of a key. A visitor sees everything but ids.
@@ -324,7 +326,7 @@ Section at the founding («Vita politica», on, one sentence), window «Vita pol
 - `ground` in `lines.js` already gives the gate every tile, old and new.
 
 ## 5.6 Drawing
-`src/render/life/lines.js`: vehicles of the lines on their route with the colour of the line, as many as the band of the hour asks (at most 160 seen **[c]**, the nearest), stopping at stops; stops drawn; nothing without lines. `Traffic` of the drawing does not send free buses, trams or trains of a drawn mode: C adds that condition in `src/render/traffic.js` (his). Underground, metro lines are seen in the view of the underground.
+`src/render/life/lines.js`: vehicles of the lines on their route with the colour of the line (`rides()` of the part gives them to the street, section 8), as many as the band of the hour asks (at most 160 seen **[c]**, the nearest), stopping at stops; stops drawn; nothing without lines. `Traffic` of the drawing does not send free buses, trams or trains of a drawn mode: C adds that condition in `src/render/traffic.js` (his). Underground, metro lines are seen in the view of the underground.
 
 ## 5.7 Interface
 Window «Linee» (list with load and wait; one line; drawing on the map stop by stop with `app.hold`, stops that can be moved, by finger and by keyboard); «Mappa delle linee», a drawing with angles of 45 degrees made by the game, that never covers a name with another, readable in black and white (line number or letter at the ends), as an image to save; data map `lines` (riders per stop); stop in «Ispezione». A visitor sees everything but money.
@@ -403,14 +405,14 @@ Player: play, stop, bar with years, speed (a year in 0.5, 1, 2, 4 seconds), date
 Entry «Film della città», switch in «Calendario», an offer at the end of a term or a challenge is allowed, at most once.
 1. 100 years, reopened 20 times, land grown on each side: the last frame of the film equals the picture of the city, tile by tile.
 2. Kill the server in a write: at most a month is lost. 3. Under 2 MB with 300 years. 4. A month within the share of R5, no turn longer than 8 ms.
-5. A visitor finds no money, no name of a person, no id. 6. Export and import, with and without. 7. Hostile bytes: no loop, no memory above 64 MB.
+5. A visitor finds no money and no id; of names only those in the headlines, as the page already shows them to him (who won a vote is public). 6. Export and import, with and without. 7. Hostile bytes: no loop, no memory above 64 MB.
 8. Export in the three formats, opened by a player.
 
 # 8. Scendere in strada (D)
 Changes nothing in the city: no slot, no command, `ready` in `src/ui/life/walk.js`.
 - **In**: from «Ispezione» («Scendi qui»), from the menu, `shift+KeyJ`: to the nearest street, square or shore within 12 tiles; otherwise it says why not. **Out**: Escape, a button always in sight, or a pinch out: the same view, the same place.
 - **Eye**: 1.65 m over `surfaceY`, stairs and slopes followed; stops at buildings, walls and water with a body of 0.3 m, slides along them. Unit: one tile is about 20 m. Walk 1.5 m/s of the game x 4 **[c]**, run x2.2. WASD or arrows, mouse drag or Q/E to turn; on touch a stick for the left thumb and drag on the right. No motion that the person has not asked for; bobbing off, and never with reduced motion.
-- **Riding**: buses, trams, trains, ferries and cars that are drawn (`view.traffic`, `view.life.part('lines')`): a button when one is near, a seat inside, off at the next stop or whenever it stops. When there is none it is not offered. No vehicle is added for this.
+- **Riding**: buses, trams, trains, ferries and cars that are drawn, from `rides()` of `view.traffic` (built, in `render/traffic.js`) and of `view.life.part('lines')` (C, same records with `line`): `{ key, kind: 'car' | 'bus' | 'tram' | 'train' | 'ferry', x, y, z, yaw, still }`, where `key` is the same object from one picture to the next. D reads nothing else of the traffic: a button when one is near, a seat inside, off at the next stop or whenever it stops. When there is none it is not offered. No vehicle is added for this.
 - **Near**: kerbs, lamps, doors, shop windows, trees and benches within 40 tiles **[c]**, made in slices under 3 ms, taken away afterwards; three levels by `quality.js`, going down by themselves under 28 frames a second. The usual view after leaving has the same memory and calls as before entering (measured).
 - **Who is there**: a tap on a person or a house opens a card: house from `building`, person invented from the figures of that house (age, work, how he goes there, what he thinks: a reason of the poll). No name of the players. It is always the same person for the same place and month.
 - **Sound**: `src/audio/street.js`: steps by ground, traffic, sea, birds, bells, rain; through the present mixer and its volumes.
@@ -437,7 +439,7 @@ New files that are needed go beside these with the name of the feature first (`d
 | Shared file | Place | Who |
 |---|---|---|
 | `src/core/life/shapes.js` | the part under one's own line of comment | A, B, C |
-| `src/core/life/index.js` | nobody: hooks and engine are closed. `LIFE_ISSUES`, `LIFE_LINES` already have the rows | |
+| `src/core/life/index.js` | nobody: hooks and engine are closed. A new kind of question is asked to the coordinator. `LIFE_ISSUES`, `LIFE_LINES` already have the rows | |
 | `src/core/life/overlays.js`, `src/api/life/maps.js`, `src/render/life/legends.js` | under `// A`, `// C` | A, C |
 | `src/ui/life/words.js` | under `// A`, `// B`, `// C`, `// D` | all |
 | `src/ui/council/window.js` | `vita A`, `vita B` | A, B |
@@ -445,11 +447,12 @@ New files that are needed go beside these with the name of the feature first (`d
 | `src/audio/audio.js` | `vita B`, `vita D` | B, D |
 | `server/agents.mjs` | `vita B` | B |
 | `server/cities.mjs`, `server/import-worker.mjs` | `vita D`, and the envelope of the import | D |
-| `src/api/problems.js`, `src/core/advisors.js` | one line at the end of the list of problems or advices, that calls a function of one's own file | A, B, C |
-| `src/ui/icons.js` | new icons at the end, name beginning with the feature | all |
-| `src/api/hints.js` | new sentences at the end | A, B, C |
-| `tests/life*.test.js` | extended only with a new `describe` at the end; what is there stays true. When a feature is ready, only the lines that said it was off change | all |
-| `docs/API.md` | made by `node scripts/api_docs.mjs`. **Not committed by builders**: the coordinator makes it at the merge | |
+| `src/api/problems.js`, `src/core/advisors.js` | under `vita A`, `vita B`, `vita C`: one line that calls a function of one's own file | A, B, C |
+| `src/ui/icons.js` | under `vita A`..`vita D`, name beginning with the feature | all |
+| `src/api/hints.js` | under `vita A`, `vita B`, `vita C` | A, B, C |
+| `tests/life*.test.js` | nobody: they stay true as they are when a feature is switched on. New tests go in one's own files | |
+| `tests/life-cases/<feature>.js` | the proof of each command of the feature, wanted by `tests/api-commands.test.js` as soon as it is ready | the owner of the feature |
+| `docs/API.md` | made by `node scripts/api_docs.mjs`. **Not committed by builders**: the coordinator makes it at the merge. Its test (`tests/api-commands.test.js`, the only one) is therefore red in the worktree of a builder whose commands are on: make the file, run the test, put the old one back | |
 | `SPEC.md`, `README.md`, `docs/VITA.md` | the coordinator at the merge; a builder writes in his report what should change | |
 
-Order of merging: A, C, B, D. Before giving back: whole suite, `npm run build`, own checks of R5 with numbers in the report, pictures at 1440 and 360 px of each window (not committed).
+Order of merging: A, C, B, D. Before giving back: whole suite (only `docs/API.md` may be red), `npm run build`, own checks of R5 with numbers in the report, pictures at 1440 and 360 px of each window (not committed).

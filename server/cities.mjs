@@ -101,9 +101,9 @@ export class Cities {
   governs(id, who) { const m = this.meta(id); return !!m?.office && ['mayor', 'member'].includes(this.roleOf(m, who)) && this.council(m).governs({ id: who.id }); }
   council(m) { return new Council({ owner: m.owner, ownerName: m.ownerName, ...this.around(m), office: m.office ?? null }); }
   shares(m) { const C = this.council(m); return { seats: Object.fromEntries(DEPT_IDS.map(d => [d, C.holder(d).id])), ceilings: C.ceilings }; }
+  /** Districts this person may entrust to a key: true for whoever governs, who has them all. */
+  plots(id, who) { const m = this.meta(id), C = this.council(m); return C.mayor.id === who.id ? true : C.areas.get(who.id)?.ids ?? []; }
   /** The mayor, or who holds a department; the others get the answer of a city that is not there. */
-  /** Districts this person may entrust to a key: true for whoever has them all. */
-  plots(id, who) { const m = this.meta(id), C = this.council(m); return m.owner === who.id || C.mayor.id === who.id ? true : C.areas.get(who.id)?.ids ?? []; }
   seated(id, who) { const m = this.meta(id), r = this.roleOf(m, who); if (r !== 'mayor' && r !== 'member') throw NOBODY(); return { m, mayor: r === 'mayor', held: this.council(m).seatsOf(who.id) }; }
   /** Keys that no longer open anything: their lines close at once (agents.mjs listens). */
   disarm(ids) { for (const k of ids) for (const f of this.stopped) f(k); }
@@ -223,7 +223,7 @@ const ROOM = {
   office(id, { office }) { this.vault.change(id, m => { if (office) m.office = office; else delete m.office; }).catch(() => {}); },
   /** Only these districts exist: whatever was entrusted of the others is over, or a new one with the same number would inherit it. */
   areas(id, { alive }) { this.vault.change(id, m => { for (const p in m.areas) { m.areas[p].ids = m.areas[p].ids.filter(d => alive.includes(d)); if (!m.areas[p].ids.length) delete m.areas[p]; } for (const k of m.keys) if (k.areas) k.areas = k.areas.filter(d => alive.includes(d)); }).then(() => this.tellWorker(id), () => {}); },
-  film(id, { day, whole, bytes }) { if (this.meta(id)?.film !== false) this.films.append(id, { day, whole, bytes: Buffer.from(bytes) }).catch(e => this.log(`città ${id}: film non scritto (${e.code || e.message})`)); },
+  film(id, { day, whole, bytes }) { if (this.meta(id)?.film !== false) this.films.append(id, { day, whole, bytes: Buffer.from(bytes) }).catch(e => { this.log(`città ${id}: film non scritto (${e.code || e.message})`); this.pool.send(id, { t: 'refilm' }); }); },
   result(id, { row }) { const m = this.meta(id); if (m) this.board?.add({ ...row, city: id, owner: m.owner }); },
 };
 const invited = (m, t) => m.invites.filter(q => q.until > t);

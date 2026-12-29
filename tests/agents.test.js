@@ -7,6 +7,7 @@ import { DEPT_IDS } from '../src/core/council/departments.js';
 import { City } from '../server/city.mjs';
 import { cleanAlone } from '../server/clock.mjs';
 import { listed } from '../server/commands.mjs';
+import { REGISTRY } from '../src/api/registry.js';
 import { townHall } from '../scripts/lib/town_hall.mjs';
 import { council } from '../scripts/council_bots.mjs';
 import { autoplay, seat } from '../scripts/api_autoplayer.mjs';
@@ -27,7 +28,7 @@ describe('test 16, end to end: what others write is only data', () => {
     asks = { tile: { x: at.x0, y: at.y0 }, who: { x: at.x0, y: at.y0 }, building: { id: (await back.call('buildings', { limit: 1 })).data.items[0].id }, sites: { tool: 'b_s_clinic', limit: 2 }, preview: { tool: 'road', ...spot }, changes: { cursor: 'aaaaa-0' }, help: { command: 'build' } }; reads = listed().filter(c => c.kind === 'read').map(c => c.name);
   }); afterAll(() => hall?.close());
 
-  it('through HTTP, in every command that looks', async () => { const seen = []; for (const n of reads) { const r = await back.call(n, asks[n]); expect(r.error?.code, n).not.toBe('invalid_input'); expect(dirty(r), n).toEqual([]); if (EVIL.test(JSON.stringify(r))) seen.push(n); } expect(seen).toEqual(expect.arrayContaining(['status', 'events', 'proposals', 'tile'])); });
+  it('through HTTP, in every command that looks', async () => { const seen = []; for (const n of reads) { const r = await back.call(n, asks[n] ?? ([REGISTRY[n]?.input].flat().map(f => (typeof f === 'function' ? f() : f))[0]?.required?.length ? REGISTRY[n].example : undefined)); expect(r.error?.code, n).not.toBe('invalid_input'); expect(dirty(r), n).toEqual([]); if (EVIL.test(JSON.stringify(r))) seen.push(n); } expect(seen).toEqual(expect.arrayContaining(['status', 'events', 'proposals', 'tile'])); });
   it('through MCP, also where the answer is words', async () => {
     const mcp = new Mcp(back), seen = []; mcp.old = '2025-11-25'; for (const n of reads) { const r = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: n, arguments: asks[n] || {} } }), { text } = r.result.content[0], cut = text.lastIndexOf('\n{"said"'), words = cut < 0 ? text : text.slice(0, cut); let v = words; try { v = JSON.parse(words); } catch { /* words */ } expect(dirty(v), n).toEqual([]); if (EVIL.test(text)) seen.push(n); }
     expect(seen).toEqual(expect.arrayContaining(['status', 'events', 'proposals', 'tile'])); for (const uri of ['stato', 'problemi', 'mappa', 'strumenti']) { const { text } = (await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: `poggiomare://${uri}` } })).result.contents[0]; let v = text; try { v = JSON.parse(text); } catch { v = text.split('\n{"said"')[0]; } expect(dirty(v), uri).toEqual([]); }

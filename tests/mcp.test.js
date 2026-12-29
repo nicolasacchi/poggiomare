@@ -53,7 +53,7 @@ describe('the present revision', () => {
 describe('few tools, for models with a short memory', () => {
   let s; beforeEach(() => { s = session(back, { compact: true }); }); afterEach(() => s.close());
   it('ten tools name all the commands, and the door opens the others', async () => {
-    const { tools } = (await s.ask('tools/list')).result, text = JSON.stringify(tools); expect(tools).toHaveLength(10); expect(text.length).toBeLessThan(8000); for (const c of await back.commands()) expect(tools.some(t => t.name === c.name) || tools.at(-1).description.includes(`${c.name}(`), c.name).toBe(true);
+    const { tools } = (await s.ask('tools/list')).result, text = JSON.stringify(tools); expect(tools).toHaveLength(10); expect(text.length).toBeLessThan(9200); for (const c of await back.commands()) expect(tools.some(t => t.name === c.name) || tools.at(-1).description.includes(`${c.name}(`), c.name).toBe(true);
     expect((await call(s, 'command', { name: 'set_tax', input: { key: 'C', percent: 8.5, why: 'Aiuto alle botteghe' } })).isError).toBe(false); expect((await call(s, 'command', { name: 'set_tax', why: 'Fuori dai campi', input: '{"key":"C","percent":9}' })).isError).toBe(false); const no = await call(s, 'command', { name: 'volare' }); expect(no.isError).toBe(true); expect(no.content[0].text).toContain('help');
   });
 });

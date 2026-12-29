@@ -54,10 +54,12 @@ export function change(game, id, fn, { blank, cost = 0, undo = true } = {}) {
   const had = S[id], slot = had === undefined ? blank?.() : structuredClone(had); if (slot === undefined) return { ok: false, error: 'In questa città non è ancora in uso' };
   const cells = new Map(), marks = [], edit = { district(i, v) { cells.set(i, v); }, building(b, patch) { for (const k in patch) { if (!Object.hasOwn(BUILDING_LIFE, k)) throw new Error('field of another'); marks.push([b.id, k, b[k], patch[k]]); } } };
   const why = fn(slot, edit); if (typeof why === 'string') return { ok: false, error: why };
-  const now = clean(slot, shape, w); if (now === undefined) throw new Error(`the change of ${id} does not fit its shape`);
+  const now = clean(slot, shape, w); if (now === undefined || lost(decided(slot, shape), now)) throw new Error(`the change of ${id} does not fit its shape`); if (id === 'districts') { const known = new Set(now.list.map(q => q.id)); for (const v of cells.values()) if (v && !known.has(v)) throw new Error('tiles of a district that is not there'); }
   S[id] = now; const step = { id, first: had === undefined, was: decided(had ?? blank(), shape), after: decided(now, shape), cells: paint(game, cells), marks: marks.filter(([bid, k, , v]) => mark(game, bid, k, v)) };
   const paid = game.charge(cost); if (undo) game.keepStep({ life: step, cost: paid }); changed(game, id); return { ok: true, cost: paid };
 }
+/** Has cleaning taken away something the command wrote? Then who wrote it has forgotten a limit: better a mistake that is seen than a record that is paid for and gone. */
+const lost = (a, b) => (Array.isArray(a) ? !Array.isArray(b) || a.length !== b.length || a.some((q, k) => lost(q, b[k])) : a !== null && typeof a === 'object' ? !b || typeof b !== 'object' || Object.keys(a).some(k => a[k] !== undefined && lost(a[k], b[k])) : b === undefined);
 function paint(game, cells) {
   const w = game.world, n = w.size, out = []; if (!cells.size) return out; const d = w.district ??= new Uint8Array(n * n); let x0 = n, y0 = n, x1 = -1, y1 = -1;
   for (const [i, v] of cells) { const old = d[i]; if (old === v) continue; d[i] = v; out.push([i, old, v]); const x = i % n, y = (i / n) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -83,8 +85,9 @@ export function revertLife(game, { id, first, was, after, cells, marks }) {
   const S = game.state, w = game.world, shape = SHAPES[id], full = S[id], now = full === undefined ? undefined : decided(full, shape); let back;
   try { back = takeBack(now, was, after, shape); } catch (e) { if (e === CLASH) return false; throw e; }
   for (const [i, , v] of cells) if ((w.district?.[i] ?? 0) !== v) return false; for (const [bid, k, , v] of marks) { const b = w.buildings.get(bid); if (!b || b[k] !== v) return false; }
+  const alive = id === 'districts' ? new Set(back?.list.map(q => q.id)) : null, home = v => (v && !alive.has(v) ? 0 : v); // a district deleted meanwhile takes no tile back
   if (first && same(back, was)) back = undefined; /* the city is again one that has never used it */ else back = clean(restored(back, full, shape), shape, w); if (back === undefined) delete S[id]; else S[id] = back;
-  paint(game, new Map(cells.map(([i, old]) => [i, old]))); for (const [bid, k, old] of marks) mark(game, bid, k, old); changed(game, id); return true;
+  paint(game, new Map(cells.map(([i, old]) => [i, alive ? home(old) : old]))); for (const [bid, k, old] of marks) mark(game, bid, k, old); changed(game, id); return true;
 }
 /** The same step in another frame. tile(i) throws for a tile that is not there. */
 export function moveStep({ id, first, was, after, cells, marks }, dx, dy, tile) { const m = v => moveSlot(id, structuredClone(v), dx, dy, tile); return { id, first, was: m(was), after: m(after), cells: cells.map(([i, a, b]) => [tile(i), a, b]), marks: marks.map(q => q.slice()) }; }
@@ -94,7 +97,7 @@ export function moveStep({ id, first, was, after, cells, marks }, dx, dy, tile) 
 const ask = (sim, name, f) => { const l = live(sim.state); if (l) for (const F of l) if (F[name]) f(F[name]); };
 /** Points to add to the rate of the city for this building. */
 export const taxPoints = (game, b, key) => (game.state.districts === undefined ? 0 : districts.taxPoints(game, b, key));
-export function maxLevel(sim, b, i) { let top = 5; ask(sim, 'maxLevel', f => { top = Math.min(top, f(sim.game, b, i)); }); return top; }
+export function maxLevel(sim, b, i) { const s = sim.state; let top = 5; if (s.districts !== undefined) top = Math.min(top, districts.maxLevel(sim.game, b, i)); if (s.heritage !== undefined) top = Math.min(top, heritage.maxLevel(sim.game, b, i)); return top; }
 export const sproutRate = (sim, sector, i) => (sim.state.districts === undefined ? 1 : districts.sproutRate(sim.game, sector, i));
 /** A protected building is neither replaced nor cleared away, neither by growth nor by the pickaxe. Works on the page too. */
 export const kept = (game, b) => (game.state.heritage !== undefined || game.state.districts !== undefined) && heritage.guarded(game, b);

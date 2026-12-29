@@ -27,7 +27,7 @@ describe('a city that has never used them (R1)', () => {
 describe('what is not finished is not there', () => {
   const names = Object.values(LIFE_COMMANDS).flat().map(c => c.name);
   it('has a rule for every command, and a place in the names for those that speak of tiles', () => { for (const c of Object.values(LIFE_COMMANDS).flat()) { expect(ruleOf(c.name), c.name).toBeTruthy(); const f = JSON.stringify(typeof c.input === 'function' ? c.input() : c.input); if (/"x0"|"x"/.test(f)) expect(ON_TILES.has(c.name), c.name).toBe(true); } expect(new Set(names).size).toBe(names.length); });
-  it('is neither in the registry nor in the list of a program', () => { const offered = new Set(LIFE.map(c => c.name)), seen = new Set(listed().map(c => c.name)); for (const [of, l] of Object.entries(LIFE_COMMANDS)) for (const c of l) { const on = ready(of) && typeof c.run === 'function'; expect(offered.has(c.name), c.name).toBe(on); expect(Object.hasOwn(REGISTRY, c.name), c.name).toBe(on); expect(seen.has(c.name), c.name).toBe(on); } });
+  it('is neither in the registry nor in the list of a program', () => { const offered = new Set(LIFE.map(c => c.name)), seen = new Set(listed().map(c => c.name)); for (const [of, l] of Object.entries(LIFE_COMMANDS)) for (const c of l) { const on = ready(of) && typeof c.run === 'function'; expect(offered.has(c.name), c.name).toBe(on); expect(Object.hasOwn(REGISTRY, c.name), c.name).toBe(on); expect(seen.has(c.name), c.name).toBe(on && ruleOf(c.name).dept !== 'owner'); } });
   it('adds no map of its own', () => { for (const id in LIFE_OVERLAYS) expect(OVERLAYS[id]).toBe(LIFE_OVERLAYS[id]); });
 });
 

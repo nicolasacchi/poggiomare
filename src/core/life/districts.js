@@ -3,10 +3,12 @@
 
 /** true once the feature is finished: until then nothing of it is offered to people or programs. */
 export const ready = false;
-/** Whose business each command is and which ground it touches: see 1.6. dept: a department or f(game, input); areas: districts it is about; tiles: places it touches (null: not tied to the ground). */
+/**
+ * Whose business each command is and which ground it touches: see 1.6. dept: a department or f(game, input); areas: districts it is about; tiles: places it touches (null: not tied to the ground);
+ * wider: districts that may get larger: when one of them is entrusted to somebody, whoever governs has to agree. */
 export const commands = {
   districts: { dept: 'all' },
-  create_district: { dept: 'piano' }, edit_district: { dept: 'piano' }, paint_district: { dept: 'piano' }, merge_districts: { dept: 'piano' }, delete_district: { dept: 'piano' }, suggest_districts: { dept: 'piano' },
+  create_district: { dept: 'piano' }, edit_district: { dept: 'piano' }, paint_district: { dept: 'piano', wider: (game, i) => (i.erase ? [] : [i.district]) }, merge_districts: { dept: 'piano', wider: (game, i) => [i.into] }, delete_district: { dept: 'piano' }, suggest_districts: { dept: 'piano' },
   set_district_rule: { dept: (game, i) => RULE_DEPT[i.rule] ?? null, areas: (game, i) => [i.district] },
 };
 /** Who decides a rule where nobody has been entrusted with the district. */
@@ -25,7 +27,8 @@ export function taxPoints(game, b, key) { return 0; }
 export function maxLevel(game, b, i) { return 5; }
 /** Times the chance that something new sprouts on a free lot. */
 export function sproutRate(game, sector, i) { return 1; }
-/** The traffic a driver expects on each street, in place of world.traffic, or null. Only for the searches: what is measured stays what it is. */
+/** The traffic a driver expects on each street, in place of world.traffic, or null. Only for the searches: what is measured stays what it is. It may depend on world.traffic, world.district and the
+ * rules, and on nothing else: it is worked out again when a city is opened, in the middle of a month too, and must come out the same. */
 export function felt(sim) { return null; }
 /** Changes the pull { R, C, I } before the ceilings. */
 export function pull(sim, q) {}

@@ -24,7 +24,7 @@ export const TABLE = {
   departments: { name: 'departments', title: 'Chi si occupa di che cosa', desc: 'I settori della città, chi li tiene, quanto hanno speso questo mese e quanto hanno aggiunto alla spesa di ogni anno, i tetti del sindaco. mine dice quali puoi decidere adesso.', kind: 'read', input: obj() },
 };
 /** What a key may see in the list of commands. */
-export const offered = name => !NOT_HERE.has(name) && !MAYOR.has(name);
+export const offered = name => !NOT_HERE.has(name) && !MAYOR.has(name) && ruleOf(name)?.dept !== 'owner';
 const refuse = (code, message, hint, extra) => { throw new ApiError(code, message, hint, extra); };
 
 const span = (a, b) => Math.abs((b ?? a ?? 0) - (a ?? 0)) + 1;
@@ -71,7 +71,7 @@ export function authorize(actor, name, input, { game, council, region, propose =
   // whose business it is, and what it takes away from the others
   const place = game ? placeIn(game.world, name, value) : value, c = game ? concerns(game, name, place, concernOf(region, name, value)) : { own: null, depts: {}, zoned: 0 }; if (!c) refuse('not_allowed', 'Di questo non si occupa nessun settore: non si può fare.');
   if (c.who) return personal(c.who, name, { actor, council, game, key, propose, free, place });
-  if (c.error && !c.own) refuse('refused', c.error, hintFor(c.error)); 
+  if (c.error && !c.own) refuse('refused', c.error, hintFor(c.error)); if (c.wider?.some(d => council.entrusted(d))) c.depts.sindaco = 1; // more land for whoever holds that district: not for Urbanistica alone, or it could give itself the city
   // land entrusted to a person is looked at only where the departments held are not enough: what they already allow is not taken from the ceiling of that land
   const short = !power.size || (c.all ? [...c.all] : c.own ? [c.own] : []).concat(Object.keys(c.depts)).some(d => !power.has(d)) || !!c.zoned && !power.has('piano'), plot = short && inside(game, land, name, c), mine = d => plot || power.has(d) || !!grant?.(d), need = new Set(), foreign = (c.all ? [...c.all] : c.own ? [c.own] : []).filter(d => !mine(d));
   for (const d of foreign) need.add(d); if (foreign.length && !propose && key?.mode !== 'propone') theirs(council, foreign);
@@ -127,8 +127,8 @@ export class Purse extends Guard {
   }
   report(s) { const m = monthOf(s), key = this.pay.find(p => p.name[0] === '#') || this.pay[0], left = this.left(s), L = this.council.ledger; return { level: 'act', meaning: key?.label ? `Spesa ${key.label}` : 'Settori della città', enabled: true, paused: false, monthly_limit: key?.ceiling ?? null, spent_this_month: key ? Math.round(L.spent(key.name, m)) : 0, running_costs_added_per_year: key ? Math.round(L.yearly(key.name, m)) : 0, left_this_month: left === null ? null : Math.floor(left), may_advance_time: true }; }
 }
-/** Who pays for a command: the department and, when it is a program that decides, its key. */
+/** Who pays for a command: the department, or the land entrusted when it is that which allows it (never both: the ceiling of a department is of who holds it); and, when it is a program that decides, its key. */
 export function payers(council, dept, actor, plot) {
-  const out = dept ? [{ name: dept, ceiling: council.ceilings[dept], label: `di ${DEPARTMENTS[dept].name}` }] : [], k = actor?.key && council.key(actor); if (k) out.push({ name: purseOf(k.id), ceiling: k.ceiling, label: 'della chiave' });
+  const out = dept && !plot ? [{ name: dept, ceiling: council.ceilings[dept], label: `di ${DEPARTMENTS[dept].name}` }] : [], k = actor?.key && council.key(actor); if (k) out.push({ name: purseOf(k.id), ceiling: k.ceiling, label: 'della chiave' });
   const person = k ? k.by : actor?.id, grant = plot && council.areas.get(person); if (grant) out.push({ name: plotOf(person), ceiling: grant.ceiling, label: 'per i suoi quartieri' }); return out;
 }

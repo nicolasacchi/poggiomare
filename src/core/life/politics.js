@@ -8,8 +8,8 @@ export const commands = {
 /** The slot of a new city whose founder has chosen political life, or undefined. Game.create asks only with { politics: true }: the page and the server say it for new normal cities, never for scenarios and free money. */
 export function founded(game, options) { return undefined; }
 
-/** Who governs now: { id?, name, rival? }, or null when it is the owner. */
-export const officeOf = state => { const p = state.politics; return p?.on && p.office && p.office.until > state.totalDays ? p.office : null; };
+/** Who governs now: { id?, name, rival? }, or null when it is the owner. A program governs only while the owner lets programs stand (ids of programs begin with k, those of people never do). */
+export const officeOf = state => { const p = state.politics; return p?.on && p.office && p.office.until > state.totalDays && (p.programs || p.office.id?.[0] !== 'k') ? p.office : null; };
 
 // ---- hooks (1.7)
 export function check(slot, { world, state }) { return slot; }

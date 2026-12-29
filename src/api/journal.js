@@ -72,7 +72,7 @@ export class Journal {
   listen() {
     const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x) - g.world.ox, y: Math.round(o.y) - g.world.oy } : {}); // the book speaks in names: it outlives the frame
     on('building', ({ op, b }) => { if (op === 'add') this.added[b.type] = (this.added[b.type] || 0) + 1; else if (op === 'remove') this.removed[b.type] = (this.removed[b.type] || 0) + 1; });
-    on('policy', ({ kind, key, value }) => this.write('policy', kind === 'tax' ? `Tassa ${TAX[key] || SECTOR_NAMES[key] || key} al ${value}%` : kind === 'funding' ? `Fondi ${DEPT_NAMES[key] || key} al ${value}%` : `${ORDINANCES.find(o => o.id === key)?.name || key}: ${value === true ? 'in vigore' : value === false ? 'ritirata' : value}`, { actor: this.who }));
+    on('policy', ({ kind, key, value }) => this.write('policy', kind === 'tax' ? `Tassa ${TAX[key] || SECTOR_NAMES[key] || key} al ${value}%` : kind === 'funding' ? `Fondi ${DEPT_NAMES[key] || key} al ${value}%` : `${ORDINANCES.find(o => o.id === key)?.name || key}: ${value === true ? 'in vigore' : value === false ? 'ritirata' : value}`, { actor: g.decreed ? undefined : this.who }));
     on('news', n => {
       if (this.told(n.headline)) return; // the paper repeats what a goal or the modern city has just announced
       // the same trouble told again month after month is an alarm only the first time

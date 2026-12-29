@@ -100,6 +100,12 @@ export function councilReport(game) {
   if (pop > 15000 && !sim.services.prison && A.crime > 35) say(sicur, 4, 'neutral', 'Un penitenziario renderebbe più efficaci i posti di polizia.');
 
   const calm = ['I conti sono in ordine.', 'Reti e strade reggono bene.', 'La città sta bene e studia.', 'I quartieri crescono con garbo.', 'Notte tranquilla, squadre pronte.'];
+  // vita A: districts, old town
+
+  // vita B: vote, challenge
+
+  // vita C: lines
+
   out.forEach((a, i) => { a.tips.sort((x, y) => y.priority - x.priority); a.tips = a.tips.slice(0, 5); const t = a.tips[0]; a.mood = !t || t.priority < 4 || t.tone === 'good' ? 1 : t.tone === 'bad' && t.priority >= 6 ? -1 : 0; a.headline = t && t.priority >= 3 ? t.text : calm[i]; });
   return out;
 }
