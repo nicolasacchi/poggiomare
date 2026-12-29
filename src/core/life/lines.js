@@ -41,6 +41,8 @@ export const tollOf = (wait, load, fare) => Math.round(clamp(COSTS.wait * (wait 
 export const roomOf = (l, turn, depot) => ROOM[l.mode] * (depot ? HELP : 1) * (l.fleet?.peak || 0) * RUSH / Math.max(1, turn);
 /** Riders of a whole day -> share of the room at the peak. */
 export const loadOf = (riders, room) => (room > 0 ? riders * PEAK * ONE_WAY / room : 0);
+/** Boardings a day of an ordinary month, who changes included. The trips of the model are a sample, each stands for some tens of people, so a small line has empty months and full ones: the load is a mean of the months. */
+export const usualOf = (l, turn, depot) => { const room = roomOf(l, turn, depot); return room > 0 ? Math.round((l.f?.load || 0) * room / (PEAK * ONE_WAY) / 10) * 10 : 0; };
 const priceOf = year => curve([[1900, 0.86], [1950, 1], [2000, 1.08], [2150, 1.2]], year); // the money of the day, as in economy.js: tests/lines.test.js keeps the two together
 export const fareLaw = s => ORDINANCES.reduce((f, o) => (s.ordinances[o.id] && o.fareShare !== undefined && (o.year || 0) <= s.year ? f * o.fareShare : f), 1);
 const FARE = 0.055;
@@ -134,7 +136,7 @@ export function* month(sim) {
   if (T.lines) tolls(T, sim); yield;
 }
 /** Fewer riders than this a day, and the line asks to be explained. */
-export const few = (l, room) => Math.max(12, 6 * l.stops.length, room / (PEAK * ONE_WAY) * 0.07);
+export const few = (l, room) => Math.max(12, 6 * l.stops.length, room / (PEAK * ONE_WAY) * 0.1);
 /** Who lives and who works within a walk of the stops. */
 export function around(sim, stops, reach = 4) {
   const w = sim.world, n = w.size, seen = new Set(); let homes = 0, jobs = 0;
@@ -142,7 +144,7 @@ export function around(sim, stops, reach = 4) {
   return { homes, jobs };
 }
 /** Why few people ride it: the first reason that holds, from what cannot be cured with money to what can. */
-function reason(sim, l, list, wait) {
+export function reason(sim, l, list, wait) {
   const { homes, jobs } = around(sim, l.stops), want = 40 + 25 * l.stops.length; if (homes < want) return 'few_homes'; if (jobs < want * 0.6) return 'no_jobs'; if (wait > 12) return 'long_wait'; if ((l.fare ?? 1) > 1.4) return 'too_dear';
   for (const o of list) if (o !== l && runs(o) && o.f?.why !== 'broken' && (o.f?.riders || 0) >= (l.f?.riders || 0) && l.stops.filter(q => o.stops.some(p => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) <= 3)).length >= l.stops.length * 0.6) return 'doubled'; return wait > 8 ? 'long_wait' : 'faster_by_car';
 }

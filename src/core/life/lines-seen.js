@@ -12,5 +12,5 @@ function work(w, list) {
 }
 /** The number of a tile in SEEN. */
 export function seenAt(w, i) {
-  const g = HOME.get(w), S = g?.state?.lines; if (!S?.list.length || g.world !== w) return 0; let k = KEPT.get(w); if (!k || k.list !== S.list || k.day !== g.state.totalDays || k.f !== S.list[0].f) KEPT.set(w, k = { list: S.list, day: g.state.totalDays, f: S.list[0].f, at: work(w, S.list) }); return k.at.get(i) || 0;
+  const g = HOME.get(w), S = g?.state?.lines; if (!S?.list.length || (g.world !== w && w.whole !== g.world)) return 0; let k = KEPT.get(w); if (!k || k.list !== S.list || k.day !== g.state.totalDays || k.f !== S.list[0].f) KEPT.set(w, k = { list: S.list, day: g.state.totalDays, f: S.list[0].f, at: work(g.world, S.list) }); return k.at.get(i) || 0;
 }

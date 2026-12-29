@@ -30,3 +30,14 @@ export function draft(game, input, old = null) {
 }
 /** Puts a line drawn by draft() among the others. s: the slot, day: of the month, so that its first month is not judged as a whole one. */
 export function join(s, line, day) { line.id = s.seq; s.seq++; s.list.push(line); (s.run ??= {})[`${line.id}:0`] = day; }
+const GAP = 6; // tiles between two stops on the way
+/** The stops with others put in between, where two are far apart: about every six tiles on the street, at every station for the metro. { stops: [{ x, y, name? }], added }. */
+export function fill(w, mode, stops, loop) {
+  const n = w.size, at = stops.map(q => q.y * n + q.x), taken = new Set(at), out = []; let added = 0, room = MOST_STOPS - stops.length; const round = loop && at.length > 2, all = round ? [...at, at[0]] : at;
+  for (let k = 0; k < all.length - 1; k++) {
+    out.push(stops[k]); const r = way(w, mode, [all[k], all[k + 1]], false).route, m = r ? r.length - 1 : 0; if (!r || room <= 0) continue; const put = p => { const q = stopAt(w, mode, r[p] % n, (r[p] / n) | 0); if (q.error || taken.has(q.i) || room <= 0) return false; taken.add(q.i); room--; added++; out.push({ x: q.i % n, y: (q.i / n) | 0 }); return true; };
+    if (mode === 'metro') { for (let p = 1; p < m; p++) put(p); continue; } const parts = Math.max(1, Math.round(m / GAP)); for (let j = 1; j < parts; j++) { const p = Math.round(j * m / parts); for (const d of [0, 1, -1, 2, -2]) if (p + d > 0 && p + d < m && put(p + d)) break; }
+  } if (!round) out.push(stops.at(-1)); return { stops: out, added };
+}
+/** Where a stop put on the way goes in the list: between the two it lies between, or -1 if the way does not pass there. */
+export function between(w, line, route, i) { const n = w.size, at = line.stops.map(q => q.y * n + q.x); if (at.includes(i)) return -1; let k = 0; for (const t of route) { if (k < at.length && t === at[k]) k++; if (t === i && k > 0) return k; } return -1; }

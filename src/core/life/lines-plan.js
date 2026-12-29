@@ -70,8 +70,8 @@ export function suggest(game, mode, count) {
       if (stops && stops.length <= 40) { const cut = route.slice(stops[0].at, stops.at(-1).at + 1), z = stops[0].at; for (const s of stops) s.at -= z; const turn = turnOf(mode, cut.length - 1, stops.length, false), fleet = fleetFor(turn); r = { stops, route: cut, length: cut.length - 1, turn, fleet, wait: waitOf(turn, fleet.peak), mode }; } }
     made.set(key, r); return r;
   };
-  /** A new line that stops where another already does helps nobody. */
-  const twin = c => c.twin ??= [...mine.map(l => l.stops), ...out.map(l => l.stops)].some(S => { const z = c.stops.filter(q => S.some(p => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) <= 3)).length; return z >= c.stops.length * 0.55; });
+  /** A new line that stops where another already does helps nobody, and one that covers a shorter line whole empties it. */
+  const twin = c => c.twin ??= [...mine.map(l => l.stops), ...out.map(l => l.stops)].some(S => { const z = c.stops.filter(q => S.some(p => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) <= 3)).length; return z >= c.stops.length * 0.55 || S.filter(p => c.stops.some(q => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) <= 3)).length >= S.length * 0.55; });
   const gain = c => { if (!c || twin(c)) return -1; const e = expected(D, c, left); c.riders = e.riders; c.by = e.by; return e.riders / Math.sqrt(8 + c.fleet.peak * 2 + c.length * 0.2); }; // many people, with few vehicles
   while (out.length < Math.min(count, room)) {
     const H = hubs(), pairs = []; for (let a = 0; a < H.length; a++) for (let b = a + 1; b < H.length; b++) { const d = Math.abs(H[a].x - H[b].x) + Math.abs(H[a].y - H[b].y); if (d >= 9 && d <= 90) pairs.push([H[a], H[b], Math.sqrt(H[a].v * H[b].v) * Math.sqrt(Math.min(d, 40))]); }
