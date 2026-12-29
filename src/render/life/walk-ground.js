@@ -1,12 +1,12 @@
 // D - Scendere in strada: the ground near the walker. The town draws its streets as a picture on flat land; under the feet that is not enough: here the pavement stands a hand above the road, on kerbstones, with
 // slabs, gratings and patches, and reaches the walls of the houses. The shape of a street is the same as in networks.js, so the two always agree and one fades into the other.
-import { BufferGeometry, BufferAttribute, Mesh, Group } from 'three';
+import { BufferGeometry, BufferAttribute, Mesh, Group, DataTexture, RedFormat, Vector2 } from 'three';
 import { NET } from '../../core/constants.js';
 import { patched } from '../materials.js';
 import { axisAt, HALF, ROADBED, PAVE } from './walk-solid.js';
 
 export const SIDE = 3; // tiles of a piece, each way
-const EDGE = .44, NO = NET.HIGHWAY | NET.RAIL | NET.RAMP | NET.TUNNEL;
+const EDGE = .44, NO = NET.HIGHWAY | NET.RAMP | NET.TUNNEL;
 /** Has this tile a street that is drawn here? */
 export const paved = (w, x, y) => { if (!w.inb(x, y)) return false; const v = w.net[y * w.size + x]; return !!(v & NET.ROAD) && !(v & NO); };
 /** Cuts a polygon [[x, z, d], ...] where d crosses `at`: [inside (d <= at), outside, the cut]. */
@@ -62,7 +62,7 @@ const C = /* glsl */`
       if(n<3&&vM.z<.5&&vM.w<.5) col=mix(col,wh,(1.-smoothstep(.0085,.0085+a,d))*step(.45,fract((ns?vT.y:ew?vT.x:vS.z)*4.+.2)));
       if(n>=3&&vM.z<.5){ vec2 c=abs(vT-.5); float k=max(c.x,c.y),o=min(c.x,c.y); vec2 s=vT-.5; bool on=abs(s.x)>abs(s.y)?(s.x>0.?(rm&2)!=0:(rm&8)!=0):(s.y<0.?(rm&1)!=0:(rm&4)!=0); if(on&&o<.27){ float zb=smoothstep(.375-a,.375+a,k)*(1.-smoothstep(.455-a,.455+a,k))*smoothstep(.42-a*11.,.42+a*11.,fract(o*11.+.25)); col=mix(col,wh,zb); } } }
     if(vM.w>.5){ float w=1.-smoothstep(.066,.066+a,abs(d-.250)); if(d<.29) col=mix(col,lin(vec3(.70,.50,.36))*(.88+.3*n1.b+.4*grit),smoothstep(.215-a,.215+a,d)*(1.-smoothstep(.285-a,.285+a,d))*.92); }
-    if(vM.z>.5){ float bed=1.-smoothstep(.15-a,.15+a,d); vec4 s=slab(g,vec2(24.,24.),a); col=mix(col,lin(vec3(.60,.55,.48))*(.78+.3*s.w)*(1.-.35*s.z*mid2),bed*.7); float rl=1.-smoothstep(.0055,.0055+a,abs(d-.085)), gr=1.-smoothstep(.0040,.0040+a,abs(d-.0755)); col=mix(col,vec3(.012),gr*.85); col=mix(col,lin(vec3(.82,.82,.84))*(.8+.4*n5.b),rl); }
+    if(vM.z>.5&&vM.z<1.5){ float bed=1.-smoothstep(.15-a,.15+a,d); vec4 s=slab(g,vec2(24.,24.),a); col=mix(col,lin(vec3(.60,.55,.48))*(.78+.3*s.w)*(1.-.35*s.z*mid2),bed*.7); float rl=1.-smoothstep(.0055,.0055+a,abs(d-.085)), gr=1.-smoothstep(.0040,.0040+a,abs(d-.0755)); col=mix(col,vec3(.012),gr*.85); col=mix(col,lin(vec3(.82,.82,.84))*(.8+.4*n5.b),rl); }
   } else {
     float in2=max(0.,d-.29); if(kind>1.5||in2<.013){ float s=ns||ew?along:vS.z*1.4; float jt=ln2(s*18.,.018,a*18.); col=lin(vec3(.70,.685,.64))*(.86+.16*h11(floor(s*18.+.5)+tid)+.16*(n5.a-.5)*mid2+.22*grit)*(1.-.50*jt*mid2); if(kind>1.5) col*=.80; }
     else {
@@ -73,36 +73,56 @@ const C = /* glsl */`
       if(vNg.y<.5) col*=.8;
     }
   }
+  if(vM.z>1.5&&kind<2.5){ float rd=abs((ns?vT.y:vT.x)-.5); vec2 bp=(ns?vT.yx:vT)*vec2(1.,22.); float bd=1.-smoothstep(.16-a,.16+a,rd); vec3 wood=lin(vec3(.40,.33,.28))*(.75+.4*h21(vec2(floor(bp.y),tid))+.3*grit)*(1.-.6*ln2(bp.y+.5,.06,a*22.)); col=mix(col,wood,bd*.9); float gr=1.-smoothstep(.011,.011+a,abs(rd-.094)); col=mix(col,vec3(.015),gr*.8*step(rd,.1)); col=mix(col,lin(vec3(.78,.76,.74))*(.8+.4*n5.b),1.-smoothstep(.0050,.0050+a,abs(rd-.10))); if(kind<.5&&abs(rd-.34)<.012) col=mix(col,vec3(.8,.79,.74),.8); }
   if(uHaz>.5){ float hz=floor(texture2D(tTile,(floor(vW.xz)+.5)/uSize).g*255.+.5); if(hz==2.) col=mix(col,lin(vec3(.5,.44,.36)),.7*step(.42,n1.g)); if(hz==4.) col*=.6; }
   col=mix(col,vec3(.84,.88,.94)*(.94+.1*n5.b),uSnow*smoothstep(kind<.5?.42:.22,kind<.5?.72:.46,n1.g+.15+.10*(n5.b-.5))); 
   // leaves in the gutter and along the walls when the season is theirs
-  if(uAutumn>.2){ vec2 c=floor(g*70.); float h=h21(c); vec2 f=fract(g*70.)-.5; float where=smoothstep(.20,.29,d)*(1.-smoothstep(.30,.36,d))+.35*smoothstep(.40,.50,d); if(h>1.-.22*uAutumn*where&&abs(f.x+f.y*(h*4.-3.6))<.34&&abs(f.y)<.28) col=mix(lin(vec3(.80,.50,.16)),lin(vec3(.62,.28,.12)),fract(h*91.))*(.8+.4*n5.b); }
+  if(uAutumn>.2){ vec2 lp=g*150.; vec2 c=floor(lp); float h=h21(c); vec2 f=fract(lp)-.5-.22*(vec2(h21(c+5.),h21(c+8.))-.5); float an=h*6.28; f=vec2(f.x*cos(an)-f.y*sin(an),f.x*sin(an)+f.y*cos(an)); float where=kind>2.5?.25:smoothstep(.20,.29,d)*(1.-smoothstep(.30,.36,d))+.30*smoothstep(.40,.50,d); float lf=(1.-smoothstep(.0,.12+a*60.,length(f*vec2(1.,2.1))-.30))*(1.-.5*(1.-smoothstep(.02,.05,abs(f.y)))); if(h>1.-.30*uAutumn*where*(.4+n1.g)) col=mix(col,mix(lin(vec3(.80,.50,.16)),lin(vec3(.60,.27,.12)),fract(h*91.))*(.75+.5*h21(c+2.)),lf*fine); }
   col*=1.-uWet*.42; vec4 bk=texture2D(tBake,vW.xz/uSize); col*=1.-bk.r*.45; emi+=col*(townLight(bk)+vec3(.10,.085,.07)*uNight);
-  if(uWet>.05&&uSnow<.5){ vec3 V=normalize(-to); float fr=pow(1.-max(V.y,0.),4.), pud=smoothstep(.52,.60,n2.r*.62+n1.r*.38+(kind<.5?.05*smoothstep(.2,.29,d):-.05)); vec2 rp=g*46.; vec2 rc=floor(rp); float rt=fract(uTime*1.3+h21(rc)), rr=length(fract(rp)-.5); float ring=(1.-smoothstep(.03,.09,abs(rr-rt*.5)))*(1.-rt)*fine; vec3 sky=mix(uHorizon,uSky,.35); float k=uWet*(.10+.75*fr)*(.35+.65*pud)*wetK; col=mix(col,sky*.9,min(.82,k)*(kind>1.5?.3:1.)); col+=ring*pud*uWet*.10; emi+=uWet*fr*pud*townLight(bk)*.35; }
+  if(uWet>.05&&uSnow<.5){ vec3 V=normalize(-to); float fr=pow(1.-max(V.y,0.),4.), pud=smoothstep(.52,.60,n2.r*.62+n1.r*.38+(kind<.5?.05*smoothstep(.2,.29,d):-.05)); vec2 rp=g*105.; vec2 rc=floor(rp); float rt=fract(uTime*1.3+h21(rc)), rr=length(fract(rp)-.5); float ring=(1.-smoothstep(.02,.07,abs(rr-rt*.5)))*(1.-rt)*fine*step(.72,h21(rc+floor(uTime*1.3+h21(rc)))); vec3 sky=mix(uHorizon,uSky,.35); float k=uWet*(.10+.75*fr)*(.35+.65*pud)*wetK; col=mix(col,sky*.9,min(.82,k)*(kind>1.5?.3:1.)); col+=ring*pud*uWet*.07; emi+=uWet*fr*pud*townLight(bk)*.35; }
   float al=1.-smoothstep(uReach*.80,uReach,dist); col=min(col,vec3(1.));
   col+=col*uFlash; diffuseColor=vec4(col,al); totalEmissiveRadiance+=emi;`;
 
+/**
+ * The town lays two flat triangles on a twisted tile, which can stand two metres over the true slope the cars follow: under the feet they are cut out wherever the street of this file has taken their place. The two materials
+ * keep their own programs and get back exactly what they had. Meanwhile the ground has grain near the eye and shows no marks of the plan.
+ */
+const WIN = 32, HOLE = 'uniform sampler2D tWalk; uniform vec2 uWalk0; bool walked(vec2 p){ vec2 q=(floor(p)-uWalk0+.5)/32.; return q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.&&texture2D(tWalk,q).r>.5; }\n';
+const HOLES = { tWalk: { value: null }, uWalk0: { value: new Vector2() } }; // the same for ever: three.js keeps a program with the values it was made with
+class Hole {
+  constructor(view) {
+    this.v = view; this.data = new Uint8Array(WIN * WIN); this.tex = new DataTexture(this.data, WIN, WIN, RedFormat); this.tex.needsUpdate = true; this.u = HOLES; HOLES.tWalk.value = this.tex; this.old = []; this.key = '';
+    const T = view.terrain, change = (m, f) => { if (!m) return; const was = { m, b: m.onBeforeCompile, k: m.customProgramCacheKey }; this.old.push(was); m.onBeforeCompile = (s, r) => { was.b.call(m, s, r); Object.assign(s.uniforms, this.u); s.fragmentShader = f(s.fragmentShader); }; const k = was.k.call(m); m.customProgramCacheKey = () => k + ' walk'; m.needsUpdate = true; };
+    const cut = (s, more = '') => s.replace('void main() {', HOLE + 'void main() {\n if(' + more + 'walked(vW.xz)) discard;\n'); change(view.net.roadMat, s => cut(s)); for (const m of [T.mat, T.calmMat]) change(m, s => cut(s, 'vNw.y>.5&&').replace('zid>.5&&uOver<.5', 'false').replace('float ice=uSnow', '{ float wd=1.-smoothstep(1.2,5.,distance(vW,cameraPosition)); vec4 w1=texture2D(tNoise,wN.xz*3.1),w2=texture2D(tNoise,wN.xz*13.); col*=1.+wd*((w1.a-.5)*.34+(w2.a-.5)*.42+(w2.b-.5)*.25); }\n float ice=uSnow'));
+  }
+  /** has(x, y): is the street of this tile here and near enough. */
+  update(X, Y, version, has) { const k = X + ',' + Y + ',' + version; if (k === this.key) return; this.key = k; const x0 = X - WIN / 2, y0 = Y - WIN / 2; this.u.uWalk0.value.set(x0, y0); for (let j = 0; j < WIN; j++) for (let i = 0; i < WIN; i++) this.data[j * WIN + i] = has(x0 + i, y0 + j) ? 255 : 0; this.tex.needsUpdate = true; }
+  dispose() { for (const { m, b, k } of this.old) { m.onBeforeCompile = b; m.customProgramCacheKey = k; m.needsUpdate = true; } this.old = []; if (HOLES.tWalk.value === this.tex) HOLES.tWalk.value = null; this.tex.dispose(); }
+}
 export class Ground {
   constructor(view, reach) {
     this.v = view; this.w = view.world; this.own = { uReach: { value: reach } }; this.group = new Group(); this.group.name = 'walk_ground'; view.scene.add(this.group); this.pieces = new Map(); this.job = null; this.nc = Math.ceil(this.w.size / SIDE);
-    this.mat = patched(view.U, { transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 'walkGround', { vPars: V, vMain: 'vS=aS; vM=aM; vT=aT; vNg=normal;', fPars: F, fMain: C, uniforms: this.own });
+    this.hole = new Hole(view); this.made = 0; this.mat = patched(view.U, { transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, 'walkGround', { vPars: V, vMain: 'vS=aS; vM=aM; vT=aT; vNg=normal;', fPars: F, fMain: C, uniforms: this.own });
   }
   get reach() { return this.own.uReach.value; } set reach(r) { this.own.uReach.value = r; }
   stamp(cx, cy) { const w = this.w; let h = 7; for (let y = cy * SIDE - 1; y <= (cy + 1) * SIDE; y++) for (let x = cx * SIDE - 1; x <= (cx + 1) * SIDE; x++) if (w.inb(x, y)) { const i = y * w.size + x; h = Math.imul(h ^ (w.net[i] << 1 | (w.bld[i] ? 1 : 0)), 16777619); h = Math.imul(h ^ w.corner(x, y), 16777619); h ^= h >>> 13; } return h; }
   *steps(cx, cy) {
     const w = this.w, net = this.v.net, pos = [], nor = [], S = [], M = [], U = []; for (let y = cy * SIDE; y < (cy + 1) * SIDE; y++) for (let x = cx * SIDE; x < (cx + 1) * SIDE; x++) {
-      if (!paved(w, x, y)) continue; const i = y * w.size + x, m = net.masks(x, y), v = w.net[i], near = (a, b) => { if (!w.inb(a, b)) return false; const j = b * w.size + a; return !!w.bld[j] && !w.water[j] || !!(w.net[j] & NET.ROAD); }, close = [near(x, y - 1), near(x + 1, y), near(x, y + 1), near(x - 1, y)], id = (x - w.ox) * 31 + (y - w.oy) * 17;
-      yield* tileStreet(m.road, close, (px, pz) => net.surfaceY(x + Math.min(px, .99999), y + Math.min(pz, .99999)), (p, n, d, k) => { pos.push(x + p[0], p[1], y + p[2]); nor.push(n[0], n[1], n[2]); S.push(d, k, Math.max(Math.abs(p[0] - .5), Math.abs(p[2] - .5))); M.push(m.road, ((id % 997) + 997) % 997, m.tram ? 1 : 0, v & NET.BIKE ? 1 : 0); U.push(p[0], p[2]); }, !!(v & NET.BRIDGE)); yield;
+      if (!paved(w, x, y)) continue; const i = y * w.size + x, m = net.masks(x, y), v = w.net[i], near = (a, b) => { if (!w.inb(a, b)) return false; const j = b * w.size + a; return !!w.bld[j] && !w.water[j] || !!(w.net[j] & NET.ROAD); }, lot = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([a, b]) => w.inb(x + a, y + b) && w.bld[(y + b) * w.size + x + a] > 0), close = [near(x, y - 1), near(x + 1, y), near(x, y + 1), near(x - 1, y)], id = (x - w.ox) * 31 + (y - w.oy) * 17;
+      yield* tileStreet(m.road, close, (px, pz) => net.surfaceY(x + Math.min(px, .99999), y + Math.min(pz, .99999)), (p, n, d, k) => { const over = q => q < 1e-6 ? -.027 : q > 1 - 1e-6 ? .027 : 0, side = Math.abs(p[0] - .5) > Math.abs(p[2] - .5) ? (p[0] > .5 ? 1 : 3) : p[2] > .5 ? 2 : 0; pos.push(x + p[0] + (k === 1 && lot[side] && side % 2 ? over(p[0]) : 0), p[1], y + p[2] + (k === 1 && lot[side] && side % 2 === 0 ? over(p[2]) : 0)); nor.push(n[0], n[1], n[2]); S.push(d, k, Math.max(Math.abs(p[0] - .5), Math.abs(p[2] - .5))); M.push(m.road, ((id % 997) + 997) % 997, v & NET.RAIL ? 2 : m.tram ? 1 : 0, v & NET.BIKE ? 1 : 0); U.push(p[0], p[2]); }, !!(v & NET.BRIDGE)); yield;
     } if (!pos.length) return null; return street(pos, nor, S, M, U);
   }
-  put(k, g, stamp) { const old = this.pieces.get(k); if (old?.mesh) { old.mesh.geometry.dispose(); old.mesh.removeFromParent(); } let mesh = null; if (g) { mesh = new Mesh(g, this.mat); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.renderOrder = 2; this.group.add(mesh); } this.pieces.set(k, { mesh, stamp }); }
+  put(k, g, stamp) { const old = this.pieces.get(k); if (old?.mesh) { old.mesh.geometry.dispose(); old.mesh.removeFromParent(); } let mesh = null; if (g) { mesh = new Mesh(g, this.mat); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.renderOrder = 2; this.group.add(mesh); } this.pieces.set(k, { mesh, stamp }); this.made++; }
+  /** What of the town's own street is under this one. */
+  cover(x, z) { const w = this.w, R = this.reach * .8 - .75; this.hole.update(Math.floor(x), Math.floor(z), this.made + '/' + R, (a, b) => Math.hypot(a + .5 - x, b + .5 - z) < R && paved(w, a, b) && !(w.net[b * w.size + a] & NET.BRIDGE) && !!this.pieces.get(Math.floor(b / SIDE) * this.nc + Math.floor(a / SIDE))?.mesh); }
   /** Nearest pieces first; true when nothing is missing. */
-  pump(x, z, ms) {
+  pump(x, z, ms) { const r = this.work(x, z, ms); this.cover(x, z); return r; }
+  work(x, z, ms) {
     const t0 = performance.now(), R = this.reach + SIDE * .8, X = Math.floor(x / SIDE), Y = Math.floor(z / SIDE), r = Math.ceil(R / SIDE); do {
       if (!this.job) { let best = null, bd = 1e9; this.turn = ((this.turn || 0) + 1) % 40; let n = 0; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const cx = X + a, cy = Y + b; if (cx < 0 || cy < 0 || cx >= this.nc || cy >= this.nc) continue; const d = Math.hypot((cx + .5) * SIDE - x, (cy + .5) * SIDE - z); if (d > R) continue; const k = cy * this.nc + cx, p = this.pieces.get(k); if (p && !(n++ % 40 === this.turn && p.stamp !== this.stamp(cx, cy))) continue; if (d < bd) { bd = d; best = [k, cx, cy]; } }
         if (!best) { this.trim(x, z, R); return true; } this.job = { k: best[0], stamp: this.stamp(best[1], best[2]), it: this.steps(best[1], best[2]) }; }
       const s = this.job.it.next(); if (s.done) { this.put(this.job.k, s.value, this.job.stamp); this.job = null; } } while (performance.now() - t0 < ms); return false;
   }
-  trim(x, z, R) { for (const [k, p] of this.pieces) { const cx = k % this.nc, cy = k / this.nc | 0; if (Math.hypot((cx + .5) * SIDE - x, (cy + .5) * SIDE - z) > R + SIDE) { if (p.mesh) { p.mesh.geometry.dispose(); p.mesh.removeFromParent(); } this.pieces.delete(k); } } }
-  dispose() { for (const p of this.pieces.values()) p.mesh?.geometry.dispose(); this.pieces.clear(); this.mat.dispose(); this.group.removeFromParent(); this.job = null; }
+  trim(x, z, R) { for (const [k, p] of this.pieces) { const cx = k % this.nc, cy = k / this.nc | 0; if (Math.hypot((cx + .5) * SIDE - x, (cy + .5) * SIDE - z) > R + SIDE) { if (p.mesh) { p.mesh.geometry.dispose(); p.mesh.removeFromParent(); } this.pieces.delete(k); this.made++; } } }
+  dispose() { this.hole.dispose(); for (const p of this.pieces.values()) p.mesh?.geometry.dispose(); this.pieces.clear(); this.mat.dispose(); this.group.removeFromParent(); this.job = null; }
 }

@@ -61,22 +61,23 @@ export function stairAt(t, x, z) {
 
 /** The map of cells around the walker. view: anything with world, net, terrain, buildings, grounds, flora, modern as the View has them; what is missing is not there to bump into. */
 export class Solid {
-  constructor(view) { this.v = view; this.w = view.world; this.tiles = new Map(); this.lots = new Map(); this.bins = new WeakMap(); this.again = new Map(); this.job = null; this.wanted = []; this.at = null; }
+  constructor(view) { this.v = view; this.w = view.world; this.tiles = new Map(); this.lots = new Map(); this.bins = new WeakMap(); this.src = new WeakMap(); /* numbers by shape: what is being read must not go away */ this.again = new Map(); this.job = null; this.wanted = []; this.at = null; }
   // ---------------------------------------------------------------- the ground without anything on it
   base(px, pz) {
     const { w, v } = this, x = Math.floor(px), y = Math.floor(pz); if (!w.inb(x, y)) return 0; const i = y * w.size + x, n = w.net[i];
-    if (n & ~NET.WIRE && !(n & HARD)) { const s = v.net.surfaceY(px, pz); return n & NET.ROAD && !(n & (NET.HIGHWAY | NET.RAIL | NET.RAMP)) ? s + (axisAt(px - x, pz - y, v.net.masks(x, y).road) > HALF ? PAVE : ROADBED) : s + ROADBED; } return v.terrain.ground(px, pz);
+    if (n & ~NET.WIRE && !(n & HARD)) { const s = v.net.surfaceY(px, pz); return n & NET.ROAD && !(n & (NET.HIGHWAY | NET.RAMP)) ? s + (axisAt(px - x, pz - y, v.net.masks(x, y).road) > HALF ? PAVE : ROADBED) : s + ROADBED; } return v.terrain.ground(px, pz);
   }
   /** Can nobody stand on this tile at all? */
   wet(x, y, px, pz, h) { const w = this.w, i = y * w.size + x; if (w.net[i] & NET.BRIDGE) return false; if (w.water[i]) return h < this.v.terrain.waterY(x, y) + .006; return h < w.seaLevel * HS - .085 && this.v.terrain.shoreKind(x, y) === WATER.SEA; }
   // ---------------------------------------------------------------- triangles
   /** Which triangles of a merged mesh lie over which tile. */
-  bin(g) { let B = this.bins.get(g); if (B) return B; const p = g.attributes.position?.array, idx = g.index?.array, n = g.index?.count || 0; B = new Map(); for (let t = 0; t + 2 < n; t += 3) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let k = 0; k < 3; k++) { const i = idx[t + k] * 3; a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 2]); d = Math.max(d, p[i + 2]); } for (let y = Math.floor(c); y <= Math.floor(d); y++) for (let x = Math.floor(a); x <= Math.floor(b); x++) { const k = y * 65536 + x, l = B.get(k); l ? l.push(t) : B.set(k, [t]); } } this.bins.set(g, B); return B; }
+  bin(g) { let B = this.bins.get(g); if (B) return B; const p = g.pos, idx = g.idx, n = idx.length; B = new Map(); for (let t = 0; t + 2 < n; t += 3) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let k = 0; k < 3; k++) { const i = idx[t + k] * 3; a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 2]); d = Math.max(d, p[i + 2]); } for (let y = Math.floor(c); y <= Math.floor(d); y++) for (let x = Math.floor(a); x <= Math.floor(b); x++) { const k = y * 65536 + x, l = B.get(k); l ? l.push(t) : B.set(k, [t]); } } this.bins.set(g, B); return B; }
   /** The merged meshes over a tile, as the card has them. */
   sets(x, y) { const v = this.v, out = []; for (const [grid, sets] of [[v.net?.grid, [v.net?.fine, v.net?.props]], [v.grounds?.grid, v.grounds?.sets && [v.grounds.sets[0]]]]) if (grid) { const c = this.chunk(grid, x, y); for (const L of sets) { const m = L?.[c]; if (m?.userData.full) out.push([m.geometry, c]); } } return out; }
   /** Those shapes with their numbers. The page lets go of the numbers of the lots once the card has them (upload.js): those are worked out again, by the same hand and only for the squares one walks in. */
-  *merged(x, y) {
-    const out = []; for (const [g, c] of this.sets(x, y)) { if (g.index?.array && g.attributes.position?.array) { out.push(g); continue; } let o = this.again.get(c); if (!o || o.of !== g.id) { const G = this.v.grounds, copy = Object.create(G); o = { of: g.id, g: null }; copy.put = (j, _, q) => { if (!j) o.g = q; else q?.dispose(); }; const it = G.steps.call(copy, c); while (!it.next().done) yield; this.again.delete(c); this.again.set(c, o); if (this.again.size > 6) this.again.delete(this.again.keys().next().value); } if (o.g) out.push(o.g); } return out;
+  *merged(x, y) { const out = []; for (const g of yield* this.shapes(x, y)) { let o = this.src.get(g); if (!o) this.src.set(g, o = { pos: g.attributes.position.array, idx: g.index.array, col: g.attributes.aCol.array }); out.push(o); } return out; }
+  *shapes(x, y) {
+    const out = []; for (const [g, c] of this.sets(x, y)) { if (this.src.has(g) || g.index?.array && g.attributes.position?.array && g.attributes.aCol?.array) { out.push(g); continue; } let o = this.again.get(c); if (!o || o.of !== g.id) { const G = this.v.grounds, copy = Object.create(G); o = { of: g.id, g: null }; copy.put = (j, _, q) => { if (!j) o.g = q; else q?.dispose(); }; const it = G.steps.call(copy, c); while (!it.next().done) yield; this.again.delete(c); this.again.set(c, o); if (this.again.size > 6) this.again.delete(this.again.keys().next().value); } if (o.g) out.push(o.g); } return out;
   }
   chunk(g, x, y) { return Math.floor(y / g.side) * g.nc + Math.floor(x / g.side); }
   /** Instances of the small things of the streets that do not move. */
@@ -101,7 +102,7 @@ export class Solid {
       const ox = (x - it.b.x) * CELL, oz = (y - it.b.y) * CELL; for (let j = 0; j < CELL; j++) for (let k = 0; k < CELL; k++) { const c = (oz + j) * F.w + ox + k; T.h[j * CELL + k] = F.y[c]; T.b[j * CELL + k] = F.b[c]; }
     } else {
       const F = { x0: x, z0: y, w: CELL, h: CELL, y: T.h, b: T.b }; for (let j = 0; j < CELL; j++) for (let k = 0; k < CELL; k++) { const px = x + (k + .5) / CELL, pz = y + (j + .5) / CELL, h = T.h[j * CELL + k] = this.base(px, pz); if (this.wet(x, y, px, pz, h)) T.b[j * CELL + k] = 1; } yield;
-      const list = [], G = []; for (const g of yield* this.merged(x, y)) { const l = this.bin(g).get(y * 65536 + x); if (l) G.push([{ pos: g.attributes.position.array, idx: g.index.array, list: l }, null]); yield; } for (const [g, m] of G) readFloors(g, m, F, list); lift(list, F, .016); yield; for (const [g, m] of G) { yield* close(g, m, F); yield; } let n = 0; for (const [g, m] of this.things(x, y)) { yield* close(g, m, F); if (++n % 3 === 0) yield; }
+      const list = [], G = []; for (const g of yield* this.merged(x, y)) { const l = this.bin(g).get(y * 65536 + x); if (l) G.push([{ pos: g.pos, idx: g.idx, list: l }, null]); yield; } for (const [g, m] of G) readFloors(g, m, F, list); lift(list, F, .016); yield; for (const [g, m] of G) { yield* close(g, m, F); yield; } let n = 0; for (const [g, m] of this.things(x, y)) { yield* close(g, m, F); if (++n % 3 === 0) yield; }
       for (const [X, Z, r] of this.trunks(x, y)) for (let j = Math.floor((Z - r - y) * CELL); j <= Math.floor((Z + r - y) * CELL); j++) for (let k = Math.floor((X - r - x) * CELL); k <= Math.floor((X + r - x) * CELL); k++) if (j >= 0 && k >= 0 && j < CELL && k < CELL) T.b[j * CELL + k] = 1;
       for (const [dx, dy] of DIRS) { const q = w.inb(x + dx, y + dy) && w.buildingAt(x + dx, y + dy), t = q && stairOf(w, q); if (!t) continue; for (let j = 0; j < CELL; j++) for (let k = 0; k < CELL; k++) { const h = stairAt(t, x + (k + .5) / CELL, y + (j + .5) / CELL); if (h !== null) { T.h[j * CELL + k] = h; T.b[j * CELL + k] = 0; } } }
     } return T;
