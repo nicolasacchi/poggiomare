@@ -13,6 +13,8 @@ const HINTS = [
   [/Contratto inesistente/, 'I contratti in corso, con il loro index, sono in neighbours.'], [/Cantiere sconosciuto|Scelta sconosciuta|scelta da fare|già deciso/i, 'I cantieri aperti, con il loro numero e che cosa aspettano, sono in works.'], [/proposta non c'è più|proposta non è più/, 'Le proposte aperte sono in honours (lodi) e in offers (petizioni e contratti).'], [/prestito/i, 'Prestiti in corso, limite e tasso sono in finances.'],
   [/linea elettrica fino al confine|tubatura fino al confine|strada fino al confine/, 'Porta la linea fino al bordo della mappa dal lato di quel vicino, poi chiedi di nuovo neighbours.'],
   // vita A
+  [/Hai già 32 quartieri/, 'Con merge_districts un quartiere entra in un altro; con delete_district si toglie.'], [/C'è già un quartiere/, 'I nomi già usati sono in districts.'], [/non è più del quartiere|niente del quartiere|già tutto del quartiere/, 'Il livello districts di map fa vedere dove arriva ogni quartiere.'],
+  [/tutelat|centro storico/i, 'Gli edifici antichi, con la loro età e chi li protegge, sono in heritage; la tutela di un edificio si toglie con protect_building e protect false, quella di un quartiere con set_district_rule historic null.'], [/si restaura quando|si tutela dai/, 'heritage elenca gli edifici antichi dal più rovinato.'],
 
   // vita B
 

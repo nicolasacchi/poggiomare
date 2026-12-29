@@ -52,14 +52,14 @@ export function layersOf(game) {
 /** One layer of a rectangle as text, with the names of columns and rows. Blocks of step x step tiles share a sign. */
 function draw(game, id, r, step) {
   const w = game.world, n = w.size, S = SPECIAL[id], F = S ? null : modernFields(game)[id] || w[id], used = new Set(), rows = [];
-  const sign = i => (S ? S.sign(w, i) : w.water[i] === WATER.SEA ? '~' : String(Math.min(9, (F[i] * 10 / 256) | 0))), heavy = S?.heavy || (c => (c === '~' ? -1 : +c));
+  const sign = i => (S ? S.sign(w, i, game) : w.water[i] === WATER.SEA ? '~' : String(Math.min(9, (F[i] * 10 / 256) | 0))), heavy = S?.heavy || (c => (c === '~' ? -1 : +c));
   const xs = []; for (let x = r.x0; x <= r.x1; x += step) xs.push(x);
   const pad = Math.max(String(r.y1 - w.oy).length, String(r.y0 - w.oy).length); for (let y = r.y0; y <= r.y1; y += step) {
     let t = ''; for (const x of xs) { let best = null, h = -9; for (let b = y; b < Math.min(y + step, r.y1 + 1); b++) for (let a = x; a < Math.min(x + step, r.x1 + 1); a++) { const c = sign(b * n + a), q = heavy(c); if (best === null || q > h) { best = c; h = q; } } used.add(best); t += best; }
     rows.push(String(y - w.oy).padStart(pad) + ' ' + t);
   }
   const names = xs.map(x => x - w.ox), far = Math.max(Math.abs(names[0]), Math.abs(r.x1 - w.ox)), line = f => ' '.repeat(pad + 1) + names.map(f).join(''), ruler = d => line(x => (Math.abs(x) / d) % 10 | 0), head = [names[0] < 0 && line(x => (x < 0 ? '-' : ' ')), far > 99 && ruler(100), far > 9 && ruler(10), ruler(1)].filter(Boolean);
-  const legend = {}; if (S?.brief) legend['0-9a-p~'] = S.brief; else if (S) for (const c of BASE.map(q => q[0]).concat([...used])) { if (used.has(c) && !legend[c]) legend[c] = S.legend(c) || '?'; } else { legend['0-9'] = `intensità da 0 a 9${NOTE[id] ? `, ${NOTE[id]}` : ''}`; if (used.has('~')) legend['~'] = 'mare'; }
+  const legend = {}; if (S?.brief) legend['0-9a-p~'] = S.brief; else if (S) for (const c of BASE.map(q => q[0]).concat([...used])) { if (used.has(c) && !legend[c]) legend[c] = S.legend(c, game) || '?'; } else { legend['0-9'] = `intensità da 0 a 9${NOTE[id] ? `, ${NOTE[id]}` : ''}`; if (used.has('~')) legend['~'] = 'mare'; }
   return { title: layersOf(game)[id], text: [...head, ...rows].join('\n'), legend };
 }
 

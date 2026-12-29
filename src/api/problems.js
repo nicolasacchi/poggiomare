@@ -13,6 +13,8 @@ import { sitesFor, areasFor, distances, centreOf, homesOf, beside, quarter } fro
 import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
 import { rehearse } from './running.js';
+import { ISSUES } from '../core/sim/approval.js';
+import { H, restoreCost, nameOf } from '../core/life/heritage.js';
 import { todayProblems, thirstyMachines } from './today.js';
 
 const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
@@ -198,6 +200,11 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   }
   yield;
   // --- vita A: districts, old town
+  if (s.heritage?.f?.neglected) {
+    const bad = []; for (const b of w.buildings.values()) if (b.decay >= H.neglected) bad.push(b); bad.sort((a, b) => b.decay - a.decay || a.id - b.id);
+    if (bad.length) add('heritage_neglected', 18 + Math.min(22, bad.length * 1.5), `${bad.length === 1 ? 'Un edificio antico trascurato' : `${fmt(bad.length)} edifici antichi trascurati`}`, `Muri rovinati: tolgono valore alle strade intorno e, arrivati in fondo, cadono. Il fondo per i restauri è al ${s.heritage.fund}%.`, () => [...bad.slice(0, 2).map(b => ({ command: 'restore_building', input: { building: b.id }, cost: restoreCost(b), why: `rimettere a posto ${nameOf(b)}, rovinato al ${Math.round(b.decay)}%` })), ...(s.heritage.fund < 100 ? [{ command: 'set_heritage_fund', input: { percent: 100 }, why: 'fermare la rovina degli altri' }] : [])]);
+  }
+  for (const d of s.districts?.list ?? []) if (d.f?.people > 200 && d.f.mood < 40 && d.f.mood < s.approval - 10) add(`district_${d.id}_mood`, 20 + Math.min(20, (s.approval - d.f.mood) * 0.6), `Scontento nel quartiere «${d.name}»`, `Contenti ${d.f.mood} su 100, in città ${Math.round(s.approval)}. ${d.f.why.length ? `Si lamentano di: ${d.f.why.slice(0, 3).map(k => (ISSUES[k] || k).toLowerCase()).join(', ')}.` : ''}`, () => [{ command: 'districts', input: { district: d.id }, why: 'vedere cifre, regole e motivi' }, ...(d.rules?.tax_r > 0 && d.f.why.includes('taxes') ? [{ command: 'set_district_rule', input: { district: d.id, rule: 'tax_r', value: null }, why: 'togliere le tasse in più sulle case' }] : [])]);
 
   // --- vita B: vote, challenge
 
