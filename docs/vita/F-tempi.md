@@ -207,7 +207,8 @@ A century on a town of 74,000 that stands still, 4 seeds each, share of the year
 | normal, town of 24,000 | 3.4-4.1%, 38-40, 1.2-3.3 | 1.7-1.9%, 40-42, 3.1-5.4 | 0.4-0.5%, 40-42, 5.0-7.1 |
 
 Of 1,200 months: boom 480-540, recovery 310-360, slowdown 120-140, recession 180-240. Losses of work and trade are not in the cost: they are in the long games.
-LONGF
+**Inside long games**: the table is in E 13. In small litoranea (55 years, 7 recessions, 4 closures of 70 to 330 places after the ceiling of section 4) the three mayors end with 41,000 to 49,000 people against 48,000 without E and F: within the noise of one game. With the ceiling not yet there, the one who put everything off ended with 39,000.
+**Not prototyped**, to be tried by the builder: `quiet` on the disasters, the woods as a real fire, deaths taken from homes, the reopening of an employer, snow in the streets, the desk itself (the prototype only keeps 30 days between questions).
 
 # 13. Cost
 The monthly step is arithmetic, plus one pass over the buildings when there are arrivals or an employer is looked for. Measured with E together: see E 14. Ceiling for the builder: 2% of a month.
