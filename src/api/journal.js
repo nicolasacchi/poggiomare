@@ -72,7 +72,7 @@ export class Journal {
   /** The desk of docs/VITA2.md: a question laid, answered, or closed by its term. Of what is for one office only, that something came and was answered. */
   matter({ op, id, kind, title, label, then, urgency }, at) {
     const name = kind === 'private' ? 'Una lettera riservata per il sindaco' : title; if (!name || op === 'gone') return; const about = kind === 'private' ? undefined : kind;
-    if (op === 'open') this.write(urgency > 1 ? 'decision' : 'life', `Sulla scrivania: ${name}`, { id, what: about, ...at }); else this.write('life', op === 'answered' ? `${name}: ${label ?? 'ha avuto risposta'}` : `${name}: nessuno ha risposto.${then ? ` ${then}` : ''}`, { id, what: about, ...at });
+    if (op === 'open') this.write(urgency > 1 ? 'decision' : 'life', `Sulla scrivania: ${name}`, { id, what: about, ...at }); else this.write('life', op === 'answered' ? `${name}: ${label ?? 'ha avuto risposta'}` : `${name}: nessuno ha risposto.${then ? ` ${then}` : ''}`, { id, what: about, ...(op === 'answered' && this.who ? { actor: this.who, ...(kind === 'private' ? { why: '' } : {}) } : {}), ...at }); // who answers has played, person or program; the reason of a program about a private letter is private too
   }
   listen() {
     const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x) - g.world.ox, y: Math.round(o.y) - g.world.oy } : {}); // the book speaks in names: it outlives the frame

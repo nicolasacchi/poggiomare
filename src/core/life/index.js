@@ -40,19 +40,22 @@ export function moveLife(state, dx, dy, index) { for (const k of SLOTS) if (stat
 export function writtenLife(state) { for (const k of SLOTS) if (state[k] !== undefined) state[k] = ordered(state[k], SHAPES[k]); return state; }
 /** The slots of a save that cannot be trusted, brought to their shape or taken away; numbers of tiles without a district go back to none. Called once buildings and state are in place. */
 export function* cleanLife(world, state) {
-  for (const k of SLOTS) {
-    if (state[k] === undefined) continue; let v = clean(state[k], SHAPES[k], world); if (v !== undefined) v = FEATURES[k].check(v, { world, state }); if (v === undefined || v === null) delete state[k]; else state[k] = v; yield;
-  }
+  for (const k of SLOTS) if (state[k] !== undefined) { const v = clean(state[k], SHAPES[k], world); if (v === undefined) delete state[k]; else state[k] = v; yield; } // all of them first: a check may read the slot of another
+  for (const k of SLOTS) if (state[k] !== undefined) { const v = FEATURES[k].check(state[k], { world, state }); if (v === undefined || v === null) delete state[k]; else state[k] = v; yield; }
   // a desk is there when one of the six is, and only then; what they write on tiles and buildings goes with them
   if (!SYSTEMS.some(k => state[k] !== undefined)) delete state.desk; else state.desk ??= { next: 1, since: Object.fromEntries(SYSTEMS.filter(k => state[k] !== undefined).map(k => [k, state.totalDays])) };
   if (!state.legality || !state.vocation) { let k = 0; for (const b of world.buildings.values()) { if (!state.legality) { delete b.illegal; delete b.slope; delete b.shut; } if (!state.vocation) delete b.trade; if ((++k % 5000) === 0) yield; } }
-  if (!state.country) world.farm = null; else if (!world.farm) world.farm = new Uint8Array(world.size ** 2); else { const f = world.farm, n = world.size; for (let y = world.y0; y < world.y1; y++) { for (let i = y * n + world.x0, to = y * n + world.x1; i < to; i++) if (f[i]) f[i] = farmable(world, i) ? tilled(f[i]) : 0; if ((y & 255) === 255) yield; } }
+  if (!state.country) world.farm = null; else if (!world.farm) world.farm = new Uint8Array(world.size ** 2); else { const f = world.farm, n = world.size; for (let y = world.y0; y < world.y1; y++) { for (let i = y * n + world.x0, to = y * n + world.x1; i < to; i++) if (f[i]) f[i] = covered(world, i) ? 0 : tilled(f[i]); if ((y & 255) === 255) yield; } }
   const d = world.district; if (d && !state.districts) world.district = null; else if (d) { const known = new Uint8Array(256); for (const q of state.districts.list) known[q.id] = 1; const n = world.size; for (let y = world.y0; y < world.y1; y++) { for (let i = y * n + world.x0, to = y * n + world.x1; i < to; i++) if (d[i] && !known[d[i]]) d[i] = 0; if ((y & 255) === 255) yield; } }
 }
 /** The layer world.farm: bits 0-3 crop (1..8), bits 4-6 class of age (0..5), 0 = not worked. A number that says nothing is 0. */
 const tilled = v => ((v & 15) === 0 || (v & 15) > 8 || v >> 4 > 5 ? 0 : v);
 /** May this tile be worked? Nothing on it but, at most, a wire. Whatever a person builds or paints there clears the field in the same command (applyDraft), and an undo gives it back. */
 export const farmable = (w, i) => !w.bld[i] && !w.zone[i] && !w.water[i] && !w.trees[i] && !w.hazard[i] && !(w.net[i] & ~NET.WIRE);
+/** Is there something laid on this tile? Only then does opening a save clear its field, as laying it would have done. Fire, rubble and the trees that grow on it come by themselves, and the city that goes on keeps the number under them until I's month: so must the one opened again. */
+const covered = (w, i) => !!(w.bld[i] || w.zone[i] || w.water[i] || w.net[i] & ~NET.WIRE);
+/** Takes from the buildings the fields of the systems that are off, as opening the save would do. */
+export function bareBuildings(game) { const S = game.state, off = [...(S.legality ? [] : ['illegal', 'slope', 'shut']), ...(S.vocation ? [] : ['trade'])]; for (const b of game.world.buildings.values()) { let patch = null; for (const k of off) if (b[k] !== undefined) { delete b[k]; (patch ??= {})[k] = undefined; } if (patch) game.emit('building', { op: 'change', b, patch }); } }
 /** The fields appear and go with their system. */
 export function laid(game, on) { const w = game.world; if (!!w.farm === on) return; w.farm = on ? new Uint8Array(w.size ** 2) : null; game.emit('tiles', { x0: w.x0, y0: w.y0, x1: w.x1 - 1, y1: w.y1 - 1 }); }
 /** The fields of a building that belong to "vita": dropped when they make no sense. */
@@ -70,7 +73,7 @@ export function cleanBuilding(b) { for (const k in BUILDING_LIFE) if (k in b && 
 export function change(game, id, fn, { blank, cost = 0, undo = true } = {}) {
   const S = game.state, w = game.world, shape = SHAPES[id]; if (!shape) throw new Error('no such slot'); if (S.over) return { ok: false, error: 'La partita è finita' };
   if (cost > 0 && !S.sandbox && !S.editor && cost > S.funds) return { ok: false, error: 'Fondi insufficienti' };
-  const had = S[id], slot = had === undefined ? blank?.() : structuredClone(had); if (slot === undefined) return { ok: false, error: 'In questa città non è ancora in uso' };
+  const had = S[id], slot = had === undefined ? (SYSTEMS.includes(id) || id === 'desk' ? undefined : blank?.()) /* the six begin with their switch, never with a command */ : structuredClone(had); if (slot === undefined) return { ok: false, error: 'In questa città non è ancora in uso' };
   const cells = new Map(), marks = [], edit = { district(i, v) { cells.set(i, v); }, building(b, patch) { for (const k in patch) { if (!Object.hasOwn(BUILDING_LIFE, k)) throw new Error('field of another'); marks.push([b.id, k, b[k], patch[k]]); } } };
   const why = fn(slot, edit); if (typeof why === 'string') return { ok: false, error: why };
   const now = clean(slot, shape, w); if (now === undefined || lost(decided(slot, shape), now)) throw new Error(`the change of ${id} does not fit its shape`); if (id === 'districts') { const known = new Set(now.list.map(q => q.id)); for (const v of cells.values()) if (v && !known.has(v)) throw new Error('tiles of a district that is not there'); }
@@ -85,8 +88,8 @@ function paint(game, cells) {
   if (out.length) game.emit('tiles', { x0, y0, x1, y1 }); return out;
 }
 function mark(game, id, k, v) { const b = game.world.buildings.get(id); if (!b || b[k] === v) return false; b[k] = v; game.emit('building', { op: 'change', b, patch: { [k]: v } }); return true; }
-/** Whoever depends on it works it out again: streets, budget, windows. */
-export function changed(game, id) { const { sim } = game; if (id === 'wear' || id === 'times') { sim.traffic.stale(); sim.traffic.feel(); } if (id === 'desk' || SYSTEMS.includes(id)) { sim.policyChanged(); game.emit('life', { of: id }); return; } if (id === 'lines') { sim.traffic.stale(); game.touchUtilities(); } if (id === 'districts') sim.traffic.feel(); sim.refreshBudget(); game.emit('life', { of: id }); }
+/** Whoever depends on it works it out again: streets, budget, windows. id: a slot, or a list of slots of the second group, so that the accounts are made once. */
+export function changed(game, id) { const { sim } = game, l = [id].flat(); if (l.some(k => (k === 'wear' || k === 'times') && game.state[k])) { sim.traffic.stale(); sim.traffic.feel(); game.touchUtilities(); /* the streets are searched again at once: in a large city their turn is one day in two */ } if (l.some(k => k === 'desk' || SYSTEMS.includes(k))) { sim.policyChanged(); for (const of of l) game.emit('life', { of }); return; } if (id === 'lines') { sim.traffic.stale(); game.touchUtilities(); } if (id === 'districts') sim.traffic.feel(); sim.refreshBudget(); game.emit('life', { of: id }); }
 
 const CLASH = Symbol('clash');
 /** From `now`, which has gone on, the step that led from `was` to `after` is taken away; records nobody has touched since come back as they were. */
@@ -129,8 +132,9 @@ export function felt(sim) {
     for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (a[i] > out[i]) out[i] = a[i];
   }); return out;
 }
-export function pull(sim, q) { ask(sim, 'pull', f => f(sim, q)); }
-export function visitors(sim, v) { ask(sim, 'visitors', f => { v = f(sim, v); }); return v; }
+// the six go through `effects` and its ceilings, never through these two
+export function pull(sim, q) { const l = live(sim.state), mine = l && six(sim.state); if (l) for (const F of l) if (F.pull && !mine?.includes(F)) F.pull(sim, q); }
+export function visitors(sim, v) { const l = live(sim.state), mine = l && six(sim.state); if (l) for (const F of l) if (F.visitors && !mine?.includes(F)) v = F.visitors(sim, v); return v; }
 export function field(sim, name) { ask(sim, 'field', f => f(sim, name)); }
 /** A line of LIFE_LINES exists in the accounts only while its slot does. */
 export function book(sim, income, expense) {
@@ -152,7 +156,7 @@ export function barred(game, command, input) { const l = game?.state && live(gam
 
 // ------------------------------------------------------------------------------------------------ what only the six are asked (docs/VITA2.md, 3)
 /** Adds to fx what the six give, held by LIFE_LIMIT. Called whenever fx is written again, many times a month: each hook only adds to the empty record it gets, and reads slots and constants. */
-export function effects(sim, fx) { const l = six(sim.state); if (!l) return; const add = {}; for (const k in LIFE_LIMIT) add[k] = 0; for (const F of l) F.effects?.(sim, add); for (const k in LIFE_LIMIT) { const [a, b] = LIFE_LIMIT[k], v = add[k]; if (v) fx[k] += v < a ? a : v > b ? b : v; } }
+export function effects(sim, fx) { const l = six(sim.state); if (!l) return; const add = {}; for (const k in LIFE_LIMIT) add[k] = 0; Object.seal(add); /* an effect without a ceiling is an error, not a way round */ for (const F of l) F.effects?.(sim, add); for (const k in LIFE_LIMIT) { const [a, b] = LIFE_LIMIT[k], v = add[k]; if (v) fx[k] += v < a ? a : v > b ? b : v; } }
 export function factors(sim) { const l = six(sim.state); if (l) for (const F of l) F.factors?.(sim); }
 export function people(sim) { const l = six(sim.state); if (l) for (const F of l) F.people?.(sim); }
 /** The dead of the month beyond those of age: [{ n, weights: twenty numbers }], or null. */

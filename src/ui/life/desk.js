@@ -47,7 +47,7 @@ export function install(app) {
     title: 'Sulla scrivania', icon: 'scroll', width: 500, live: 'offer',
     build(b, _, w) {
       const s = S(), l = offers(s), q = read(); if (!w.keyed) { w.keyed = true; w.el.addEventListener('keydown', e => { const t = /^Digit([1-4])$/.exec(e.code); if (!t || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; const c = w.body.querySelector(`[data-choice="${t[1]}"]`); if (c) { e.preventDefault(); e.stopPropagation(); c.focus(); } }); }
-      if (s.desk?.open) b.append(q ? q.open && card(q.open, s, w) : waiting()); else if (!l.length) b.append(h('p', { class: 'empty' }, 'Sulla scrivania non c’è nulla in attesa.'));
+      if (s.desk?.open) b.append(q ? (q.open ? card(q.open, s, w) : h('p', { class: 'empty' }, 'La domanda che c’era non ha più senso: la città è cambiata. Domani la scrivania è di nuovo libera.')) : waiting()); else if (!l.length) b.append(h('p', { class: 'empty' }, 'Sulla scrivania non c’è nulla in attesa.'));
       b.append(l.map(o => old(o, s, w)), q && answers(q.last || []));
     },
   });

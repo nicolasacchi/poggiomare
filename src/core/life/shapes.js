@@ -101,7 +101,7 @@ const KIND = /^[a-z][a-z_]{0,23}$/, OF = one(...SYSTEMS);
 const matter = rec({ id: ID, kind: word(KIND), of: OF, born: DAYS, until: DAYS, urgency: int(1, 3) }, { at: spot(), data: dict(int(-1e9, 1e9), 8), note: text(80) });
 export const desk = closed(rec({ next: figure(ID) }, {
   last: figure(DAYS), open: figure(matter), queue: figure(list(matter, 6, { key: 'id' })), thrift: figure(rec({ on: flag(), red: int(0, 999), black: int(0, 999) }, { since: DAYS })), asked: figure(list(DAYS, 12)),
-  rest: dark(dict(rec({ day: DAYS, blank: int(0, 3) }), 48, KIND)),                                                              // dark: it would tell that the mayor has had an offer
+  rest: dark(dict(rec({ day: DAYS, blank: int(0, 3) }, { years: real(0, 100) }), 48, KIND)),                                                              // dark: it would tell that the mayor has had an offer
   past: figure(list(rec({ id: ID, kind: word(KIND), day: DAYS, choice: WORD, by: one('person', 'default') }, { who: text(40), label: text(60) }), 24)),
   since: figure(dict(DAYS, 6, KIND)), turned: figure(DAYS), thanks: figure(real(-12, 10)),                                       // the day each system was switched on; the last time a switch was touched; goodwill given by the six that still stands
 }));

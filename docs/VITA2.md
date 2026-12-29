@@ -21,7 +21,7 @@ Finished here: slots, desk, switches, ceilings, hooks, the window «La cura dell
 ## 2. The desk (`core/life/desk.js`, finished)
 One open question for the whole city. `desk.put(sim, { kind, at?, data?, note?, urgency? })` gives false and keeps nothing when the kind is open, waiting or resting, when the queue is full of better things, and for urgency 1 and 2 in the first 24 months of the city or of the system. Ask again another month: do not remember that you asked.
 
-`data` is at most 8 whole numbers, `note` 80 letters. Everybody reads them on his page, except for the two private kinds: put there nothing that is dark.
+`data` is at most 8 whole numbers, `note` 80 letters. Everybody reads them on his page, except for the two private kinds: put there nothing that is dark. A place goes in `at`, never in `data`: only `at` is renamed when the land grows. A building is its number, and `valid` looks whether it is there.
 
 Kinds are in `desk-kinds.js`: name, system, urgency, years of rest, department. Correct your own rows only. In your file:
 
@@ -29,11 +29,16 @@ Kinds are in `desk-kinds.js`: name, system, urgency, years of rest, department. 
 export const kinds = { drains: {
   card: (game, m) => ({ title, text, def: 'leave', choices: [{ id, label, price, yearly, then, allowed, why }] }),   // pure, asked many times a day; at most 4 choices, label within 60 letters
   answer: (sim, m, choice, { byDefault }) => { /* writes your slot */ },   // may return a sentence: refused, nothing is paid; or { rest: years }
-  valid: (sim, m) => true,                                                  // false: it goes away without a word
+  valid: (sim, m) => true,                                                  // false: it goes away without a word. Asked before every `card` and `dept`: say here that the building is still there
+  needs: ['at', 'cost'],                                                    // what `card` and `answer` read: 'at', 'note' or a name of `data`
   dept: (game, m) => 'strade',                                              // only when the table says null
 } };
 ```
-The desk charges `price` to the row of the system, **not** you; `yearly` is only told, your `book` makes it true. The default (`def`) never costs money that was not in the budget, never pulls anything down. After an answer the desk calls `changed(game, slot)`.
+The desk charges `price` to the row of the system, **not** you; `yearly` is only told, your `book` makes it true. The default (`def`) never costs money that was not in the budget, never pulls anything down. After an answer, and after a default, the desk calls `changed(game, slot)`.
+
+**`put` throws** (a mistake of yours, to be seen in your tests) when: something in `needs` is missing; a figure does not fit; the card has no title, no text or more than four choices; two choices have the same `id`; a price is negative or not a number; the default is missing, not allowed or not free. So write your slot first, if the card reads it, and then ask.
+
+**Limits you do not have to keep yourself.** Any kind rests a month at least, also with 0 years in the table or when its subject has gone. No more than 12 cards in 360 days, urgent ones included: the one over waits its days and closes with its default. A private question can be answered, never proposed, not even by a key of the mayor that may only propose.
 
 | Also | |
 |---|---|
@@ -53,7 +58,7 @@ Event `matter`: `{ op: 'open' | 'answered' | 'default' | 'gone', id, kind, of, u
 ## 3. Hooks (`core/life/index.js`, nobody edits it)
 | Export of your file | When | Rule |
 |---|---|---|
-| `effects(sim, fx)` | every time `sim.fx` is written again, also at each building placed | `fx` is empty: only add. Read slots and constants of the month, never today's state |
+| `effects(sim, fx)` | every time `sim.fx` is written again, also at each building placed | `fx` is empty: only add, and only keys of `LIFE_LIMIT` (another one throws). `pull` and `visitors` of the first group are not asked to the six. Read slots and constants of the month, never today's state |
 | `factors(sim)` | end of `monthlyFactors` | `sim.eff`, `sim.automation` |
 | `people(sim)` | after `sim.workShare`, before the workforce | |
 | `losses(sim)` | in the month of the people: `{ n, weights[20] }` or null | the only way to make people die |
@@ -70,10 +75,10 @@ Event `matter`: `{ op: 'open' | 'answered' | 'default' | 'gone', id, kind, of, u
 | `field(sim, name)` | `'value'`, `'crime'`, `'health'`... as in VITA 1, and `'education'` | |
 | `*month(sim, { newYear })` | once a month in the order times, wear, margins, legality, country, vocation; `yield` every few ms | who comes later reads you fresh; you read him a month old |
 | `worries(sim, w)` | reasons of the poll, words in `tables.js` | pressed together at `POLL_CAP` |
-| `check(slot, { world, state })` | after a save has been cleaned: what does not agree with the rest of the city goes | |
+| `check(slot, { world, state })` | after every slot of a save has been cleaned: what does not agree with the rest of the city goes. A slot whose turn is later has the right shape, but its own `check` has not run | must not throw |
 | `summary(game, since)` | one sentence for who comes back, or null | |
 
-`LIFE_LIMIT`, rows (`LIFE_LINES`), their slot (`ROW_SLOT`: `rents` of margins, `civic` of country) and reasons (`LIFE_ISSUES`) are in `tables.js`. **To do something now**: a command calls `game.live(slot, fn, { cost })` as in VITA 1.3 (undo included). **Buildings**: `illegal`, `slope`, `shut` (H) and `trade` (J) are plain fields that travel to everybody; delete them rather than write 0. **Fields**: `world.farm`, null without I, one byte: bits 0-3 crop 1..8, 4-6 class of age; write only where `farmable(world, i)`, then `game.emit('tiles', rect)`. What is built clears it, the undo gives it back.
+`LIFE_LIMIT`, rows (`LIFE_LINES`), their slot (`ROW_SLOT`: `rents` of margins, `civic` of country) and reasons (`LIFE_ISSUES`) are in `tables.js`. **To do something now**: a command calls `game.live(slot, fn, { cost })` as in VITA 1.3 (undo included). **Buildings**: `illegal`, `slope`, `shut` (H) and `trade` (J) are plain fields that travel to everybody; delete them rather than write 0. **Fields**: `world.farm`, null without I, one byte: bits 0-3 crop 1..8, 4-6 class of age; write only where `farmable(world, i)`, then `game.emit('tiles', rect)`. What is built clears it, the undo gives it back. Fire, rubble and trees that grow by themselves do not: a number may stand on a tile that is not `farmable` now, so ask `farmable` too when you count, and clear it in your month if it must go.
 
 **Getters between systems**, neutral when the slot is absent: `times.season, dryness, blow, strain`; `wear.shoddy`; `margins.strain`; `country.table, readiness`; `vocation.of, strength, rank, dependence`. Fill your own, keep the signature. They read only.
 
@@ -87,7 +92,7 @@ Event `matter`: `{ op: 'open' | 'answered' | 'default' | 'gone', id, kind, of, u
 Each system writes `run` in `api/life/<slot>.js`; the schema and the department are there. `tender` of `build` is H's: add it to the input in `act.js` when H is ready (its values are `TENDERS` in `api/life/legality.js`); it reaches `price` as `input.tender`.
 
 ## 5. Switches
-`Game.create({ systems: [...] })`; absent, none. The founding page sends all that are ready, none in a free game, nothing for the editor, scenarios and demos. A challenge reads only `systems` in its own options. Afterwards `set_life`: `begin(game, { later: true })`, and for 24 months nothing that can wait is asked. Off: `end(game)`, then slot, rows, cards and rest go; `leaving(game)` tells what goes, in sentences.
+`Game.create({ systems: [...] })`; absent, none. The founding page sends all that are ready, none in a free game, nothing for the editor, scenarios and demos. A challenge reads only `systems` in its own options. Afterwards `set_life`: `begin(game, { later: true })`, and for 24 months nothing that can wait is asked. Off: `end(game)`, then slot, rows, cards and rest go, and `illegal`, `slope`, `shut`, `trade` from the buildings; `leaving(game)` tells what goes, in sentences.
 
 A building of a system has `system: 'wear'` in the catalogue, or a list of which one is enough. `switchedOff` in `commands.js` does the rest: not in the drawers, in `catalog`, in `sites`, nor among the novelties; `build` refuses it and says why.
 
