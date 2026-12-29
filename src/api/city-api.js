@@ -14,6 +14,7 @@ import { greatOf } from '../core/great.js';
 import { TOOLS } from '../core/catalog.js';
 import { defOf } from '../core/sim/shared.js';
 import { placeIn, nameOut, boundsText } from './names.js';
+import { barred } from '../core/life/index.js';
 
 export const API_VERSION = '1.0';
 const MAX_PROPOSALS = 20, PROPOSAL_DAYS = 60, KEEP = 60;
@@ -89,7 +90,7 @@ export class CityApi {
         return { ok: true, command: c.name, pending: true, data: { proposal: p.id, status: 'waiting', cost: price.cost, ...(price.yearly ? { yearly_cost: price.yearly } : {}), asks: price.text, message: 'Proposta inviata: la persona deve approvarla. Segui l\'esito con proposals.' } };
       }
       const go = async () => { if (signal?.aborted) throw new ApiError('cancelled', 'Chi l\'aveva chiesto se n\'è andato prima che cominciasse: non ho fatto nulla.'); if (c.kind === 'write' && !approved && this.room.guard.verdict(c, this.room.live, value) !== 'go') throw new ApiError('not_allowed', 'Il permesso è cambiato mentre il comando aspettava il suo turno.', 'Rimandalo: diventerà una proposta per la persona.');
-        if (game && !c.gameless && this.game !== game) throw new ApiError('refused', 'Mentre il comando aspettava il suo turno è stata aperta un\'altra città: non ho fatto nulla.', 'Riparti da status.'); if (approved) await this.stillTrue(approved, c, value); const ctx = new Ctx(this, c, this.game); ctx.approved = approved; ctx.signal = signal; ctx.allowed = () => { if (approved) return true; try { return this.room.guard.verdict(c, this.room.live, value) === 'go'; } catch { return false; } }; const data = nameOut(this.game === game ? game?.world : null, c.name, await c.run(ctx, placeIn(ctx.w, c.name, value))); return { ok: true, command: c.name, data: data === undefined ? {} : data }; };
+        if (game && !c.gameless && this.game !== game) throw new ApiError('refused', 'Mentre il comando aspettava il suo turno è stata aperta un\'altra città: non ho fatto nulla.', 'Riparti da status.'); if (approved) await this.stillTrue(approved, c, value); const ctx = new Ctx(this, c, this.game); ctx.approved = approved; ctx.signal = signal; ctx.allowed = () => { if (approved) return true; try { return this.room.guard.verdict(c, this.room.live, value) === 'go'; } catch { return false; } }; if (c.kind === 'write' && !c.gameless && game) { const why = barred(game, c.name, placeIn(ctx.w, c.name, value)); if (why) ctx.fail('refused', why); } const data = nameOut(this.game === game ? game?.world : null, c.name, await c.run(ctx, placeIn(ctx.w, c.name, value))); return { ok: true, command: c.name, data: data === undefined ? {} : data }; };
       if (c.kind === 'read' && game) await this.upToDate(game);
       const out = c.kind === 'write' && !c.immediate ? await this.room.queue(go) : await go();
       if (c.kind === 'write') { this.room.seen(this.actor).writes++; this.room.changed('action'); }
@@ -126,13 +127,22 @@ class Ctx {
     this.afford(cost, yearly + Math.max(0, cuts)); const before = this.s.funds, r = this.journal.as(this.actor, fn); this.guard.spend(this.s, Math.max(0, before - this.s.funds));
     if (!this.approved && r !== false && r?.ok !== false) this.guard.commit(this.s, live ? live(r) : yearly, { cuts, key }); return r; // a yes of the person covers the yearly part too
   }
+  /** The undo list is short and shared: when it overflows, the oldest step of the helper goes, not the person's. */
+  fair(oldest) { const S = this.game.undoStack; if (oldest && S[0] !== oldest && oldest.actor !== this.actor) { const k = S.findIndex((e, i) => e.actor === this.actor && i < S.length - 1); if (k >= 0) { S.splice(k, 1); S.unshift(oldest); } } }
+  /**
+   * The one way to change districts, lines, old town, politics: Game.live (src/core/life/index.js) plus the ceilings, the logbook and the undo of who asks. fn(slot, edit) as there.
+   * how: { blank, cost: florins now, yearly: florins a year from now on, text: what was done, in Italian, x, y: where, in places, undo: false when there is no way back }. Throws the reason of a refusal.
+   */
+  live(id, fn, how = {}) {
+    const g = this.game, { cost = 0, yearly = 0 } = how; this.afford(g.state.sandbox ? 0 : cost, Math.max(0, yearly)); const oldest = g.undoStack[0], r = this.journal.as(this.actor, () => g.live(id, fn, how)); if (!r.ok) this.refuse(r.error); this.fair(oldest);
+    const seq = how.undo === false ? undefined : g.undoStack.at(-1)?.seq; this.guard.spend(this.s, r.cost, seq); if (yearly && !this.approved) this.guard.commit(this.s, yearly, { step: seq }); return r;
+  }
   /** The one way to build, the same the interface uses. Throws the reason of a refusal. */
   exec(cmd) {
     const g = this.game, p = g.preview(cmd); if (!p.ok) this.refuse(p.error + blockedAt(p, this.w), { cost: p.cost || undefined });
     const yearly = jobYearly(g, cmd, this.chain); this.afford(p.cost, yearly);
     const S = g.undoStack, oldest = S[0], r = this.journal.as(this.actor, () => g.exec(cmd)); if (!r.ok) this.refuse(r.error);
-    // the undo list is short and shared: when it overflows, the oldest step of the helper goes, not the person's
-    if (oldest && S[0] !== oldest && oldest.actor !== this.actor) { const k = S.findIndex((e, i) => e.actor === this.actor && i < S.length - 1); if (k >= 0) { S.splice(k, 1); S.unshift(oldest); } }
+    this.fair(oldest);
     if (this.chain?.next) this.chain.now = this.chain.next;
     const seq = S.at(-1)?.seq; this.guard.spend(this.s, r.cost, seq); if (yearly && !this.approved) { const { w } = this; let step = S.at(-1), sum = yearly; const b = this.w.buildingAt(cmd.x0, cmd.y0), site = TOOLS[cmd.tool].building && b && greatOf(b.type) && b.id; this.guard.commit(this.s, () => { if (step?.undone) sum = 0; if (!S.includes(step)) step = null; return site ? siteYearly(w.buildings.get(site)) : sum; }, { step: seq, ...(site ? { key: `site:${site}` } : {}) }); } return { ...r, yearly };
   }

@@ -13,6 +13,7 @@ import { METRICS } from './scenarios.js';
 import { cleanRegionState, cleanDeal } from './region.js';
 import { frameFor, WIDEST, UTMOST } from './frame.js';
 import { packSteps, unpackSteps, moveSteps } from './pack.js';
+import { moveLife, cleanLife, cleanBuilding } from './life/index.js';
 
 export const SAVE_FORMAT = 'poggiomare', SAVE_VERSION = 3; // 3: land that has grown. A town on its first land is still written as 2, byte for byte.
 const STORED = Object.keys(LAYERS).filter(k => k !== 'bld'); // bld is rebuilt from the buildings
@@ -133,7 +134,7 @@ function* rename(o, dx, dy, index, parts) {
   for (const k in s.units || {}) all(s.units[k]);
   for (const d of s.disasters || []) { move(d); for (const [a, b] of [['tx', 'ty'], ['sx', 'sy']]) if (Number.isFinite(d[a]) && Number.isFinite(d[b])) { d[a] = step(d[a], dx); d[b] = step(d[b], dy); } for (const k of ['flows', 'path']) if (Array.isArray(d[k])) d[k] = d[k].map(index); if (Array.isArray(d.trail)) d.trail = d.trail.map(q => (Array.isArray(q) ? [step(q[0], dx), step(q[1], dy)] : q)); }
   move(s.modern?.mem?.survey?.dataAt); all(s.edition?.articles); all(s.edition?.briefs); all(o.sim?.paper?.pool); for (const q of o.sim?.paper?.pool || []) move(q?.data);
-  const t = o.sim?.traffic; if (!t) return o; yield;
+  moveLife(s, dx, dy, index); const t = o.sim?.traffic; if (!t) return o; yield;
   for (const k of ['sink', 'left', 'jobs', 'flow', 'foot', 'footfall']) if (Array.isArray(t[k])) { for (let i = 0; i < t[k].length; i += 2) t[k][i] = index(t[k][i]); yield; }
   const [a, ax, ay, b, bx, by, w, h] = parts, part = (l, v) => { if (!Array.isArray(l)) return l; const r = new Array(b * b).fill(v); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = l[(ay + y) * a + ax + x]; if (q !== undefined) r[(by + y) * b + bx + x] = q; } return r; };
   for (const [k, v] of DISTRICTS) { const at = holder(t, k); yield; if (at) at[k] = part(at[k], v); }
@@ -146,7 +147,7 @@ export function* saveSteps(game, { live = false } = {}) { // live: for a change 
   // must come first: the simulation completes the running day before describing itself
   const raw = game.sim.serializeSteps ? yield* game.sim.serializeSteps() : game.sim.serialize?.() ?? null; yield; const sim = yield* plainSteps(raw, 0, dataOf(w.tiles)); yield;
   const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
-  if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
+  if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); if (w.district && s.districts) layers.district = yield* packSteps(w.district, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
   const buildings = []; for (const b of w.buildings.values()) { buildings.push(plain(b)); if (buildings.length % 1000 === 0) yield; }
   const out = {
     format: SAVE_FORMAT, version: w.grown ? 3 : 2,
@@ -208,6 +209,7 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
     if (k === 'growth') for (let y = w.y0; y < w.y1; y++) w.growth.fill(0, y * n + w.x0, y * n + w.x1);
     yield* read(src.layers?.[k], from?.[k], w[k], 0, caps[k] ?? 255, k); yield;
   }
+  if (from ? from.district : src.layers?.district !== undefined) { w.district = new Uint8Array(n * n); yield* read(src.layers?.district, from?.district, w.district, 0, 255, 'quartieri'); yield; }
   if (grown) { const own = w.own = new Uint8Array(n * n); if (!from || from.own) yield* read(src.layers?.own, from?.own, own, 0, 15, 'own'); for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (own[i]) { if (!w.net[i]) w.disown(i, 1); if (!(w.under[i] & UNDER.PIPE)) w.disown(i, 2); if (!(own[i] & 3)) own[i] = 0; } if ((y & 63) === 63) yield; } }
   yield; for (let y = w.y0; y < w.y1; y++) { for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) {
     if (!w.water[i]) continue;
@@ -236,7 +238,7 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
     if ('progress' in b && !(b.progress >= 0 && b.progress < 1)) b.progress = 0; if ('asked' in b && !(Number.isInteger(b.asked) && b.asked >= 0)) delete b.asked;
     if ('why' in b && typeof b.why !== 'string') delete b.why;
     if ('sector' in b && !INDUSTRY_SECTORS.includes(b.sector)) delete b.sector;
-    for (const k of ['abandoned', 'powered', 'watered']) b[k] = !!b[k];
+    for (const k of ['abandoned', 'powered', 'watered']) b[k] = !!b[k]; cleanBuilding(b);
     for (let yy = y; yy < y + b.h; yy++) for (let xx = x; xx < x + b.w; xx++) {
       const i = yy * n + xx;
       if (w.bld[i] || w.net[i] || (w.water[i] && w.water[i] !== SITE_WATER[def.terrain])) bad('edifici sovrapposti');
@@ -263,7 +265,7 @@ export function* loadSteps(obj, Game, { frame = 0, want = 0, max = 0, own = fals
   tidy(conform(s, fresh), fresh);
   const spot = u => u && typeof u === 'object' && Number.isFinite(u.x) && Number.isFinite(u.y);
   for (const k of ['police', 'fire', 'medic']) s.units[k] = (Array.isArray(s.units[k]) ? s.units[k] : []).filter(spot).slice(0, 200);
-  s.disasters = s.disasters.filter(d => spot(d) && validDisaster(d, w)).slice(0, 12);
+  s.disasters = s.disasters.filter(d => spot(d) && validDisaster(d, w)).slice(0, 12); yield* cleanLife(w, s);
 
   let rng;
   try { rng = new RNG(1).setState(obj.rng); } catch { bad('stato casuale'); }

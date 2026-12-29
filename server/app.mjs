@@ -12,6 +12,7 @@ import { WIDEST } from '../src/core/frame.js';
 import { heapFor } from './memory.mjs';
 import { Vault } from './vault.mjs';
 import { Pool } from './pool.mjs';
+import { Board } from './challenge.mjs';
 import { Cities } from './cities.mjs';
 import { cityHttp } from './city-http.mjs';
 import { startAgents } from './agents.mjs';
@@ -27,7 +28,7 @@ export async function startRegionServer({ mode = 'local', secret, origins = [], 
     const { server: kept, gulfs: read } = disk.open(checkGulf), vault = new Vault({ dir, log, now, ...limits.vault }), there = vault.open(); if (!kept && there.size) throw new Error('manca server.json, o non si legge: senza la sua chiave i sindaci perderebbero le città. Rimettilo da una copia.'); data = kept || {};
     let tail = Promise.resolve(); const save = () => { const p = tail.then(() => disk.saveServer(data)); tail = p.catch(e => log(`server.json non scritto: ${e.code || e.message}`)); return p; };
     auth = new Auth({ mode, secret, origins, data, save, log, now }); await save();
-    pool = new Pool({ size: workers, log, heap: heapFor(land), settings: { land }, ...limits.pool }); cities = new Cities({ vault, pool, unpack: unsqueeze, log, now, ceiling, limits: limits.cities, times: limits.times, importer: limits.importer, land });
+    pool = new Pool({ size: workers, log, heap: heapFor(land), settings: { land }, ...limits.pool }); cities = new Cities({ vault, pool, unpack: unsqueeze, log, now, ceiling, limits: limits.cities, times: limits.times, importer: limits.importer, land, board: new Board({ disk, log, now }).open() });
     gulfs = new Gulfs({ disk, gulfs: read, log, now, limits }); await gulfs.join(cities); await disk.backup();
   } catch (e) { await gulfs?.close(); await pool?.end(); disk.unlock(); throw e; }
   const files = statics(dist, { watch, log }), asks = new Buckets(limits.http?.rate ?? 20, limits.http?.burst ?? 80);
@@ -47,7 +48,7 @@ export async function startRegionServer({ mode = 'local', secret, origins = [], 
       let m; try { m = JSON.parse(await body(req)); } catch (e) { return no(req, res, e.status || 400, 'form', 'Richiesta non valida', { connection: 'close' }); }
       const r = await auth.enter(req, m); if (r.error) return reply(req, res, r.status, { error: r.error }); return reply(req, res, 200, { v: PROTOCOL_VERSION, you: r.you, pass: r.pass }, { 'set-cookie': r.cookie });
     }
-    if (path === '/region/cities' || path === '/region/city' || path.startsWith('/region/city/')) { if (!who) return no(req, res, 401, 'who', 'Identità mancante', read ? undefined : { connection: 'close' }); return void await cityHttp(cities, req, res, path, who, { reply: (s, v, h) => reply(req, res, s, v, h), same: req.headers.origin !== undefined && auth.originOk(req, who), headers: NO_STORE }); }
+    if (path === '/region/cities' || path === '/region/challenge' || path === '/region/city' || path.startsWith('/region/city/')) { if (!who) return no(req, res, 401, 'who', 'Identità mancante', read ? undefined : { connection: 'close' }); return void await cityHttp(cities, req, res, path, who, { reply: (s, v, h) => reply(req, res, s, v, h), same: req.headers.origin !== undefined && auth.originOk(req, who), headers: NO_STORE }); }
     if (path === '/region/gulfs' || path === '/region/gulf' || path.startsWith('/region/gulf/')) {
       if (!who) return no(req, res, 401, 'who', 'Identità mancante', read ? undefined : { connection: 'close' }); const gone = new AbortController(); res.on('close', () => gone.abort());
       return void await gulfHttp(gulfs, req, path, who, { reply: (s, v, h) => { if (!res.destroyed) reply(req, res, s, v, h); }, same: req.headers.origin !== undefined && auth.originOk(req, who), body: () => body(req), gone: gone.signal });

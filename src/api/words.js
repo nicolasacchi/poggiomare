@@ -44,4 +44,4 @@ const SAY = {
   land: ({ action, level }) => ({ regenerate: 'Rifare da capo il terreno', sea_level: `Portare il mare al livello ${level}`, found: 'Chiudere l\'editor e fondare la città' })[action],
   load: ({ id }) => `Lasciare questa città e aprire il salvataggio «${id}»`, ...REGION_SAY,
 };
-export function sentence(ctx, c, input) { const f = SAY[c.name]; return cleanText(f ? f(input, ctx) : `${c.title}${Object.keys(input).length ? `: ${Object.entries(input).map(([k, v]) => `${k} ${v !== null && typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ')}` : ''}`, 420); }
+export function sentence(ctx, c, input) { const f = c.say || SAY[c.name]; return cleanText(f ? f(input, ctx) : `${c.title}${Object.keys(input).length ? `: ${Object.entries(input).map(([k, v]) => `${k} ${v !== null && typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ')}` : ''}`, 420); }

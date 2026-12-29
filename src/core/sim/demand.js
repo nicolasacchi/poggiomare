@@ -4,6 +4,7 @@ import { defOf, capacityOf } from './shared.js';
 import { industryClimate } from './industry.js';
 import { outletOf, handsAcross } from '../region.js';
 import { clamp, clamp01, lerp, curve } from './util.js';
+import { pull as pulled, visitors as guests } from '../life/index.js';
 
 export function* demandTask(sim) {
   const { state, world } = sim, fx = sim.fx, year = state.year;
@@ -65,7 +66,7 @@ export function* demandTask(sim) {
   const lack = clamp01((vacC + vacI - W * (state.unemployment * 0.015 + 0.04) - handsAcross(state)) / (W * 0.06 + 100)) * clamp01(pop / 1500);
   C = cool(C, vacant(vacC + shutC, capC + shutC) + lack * 0.25); I = cool(I, vacant(vacI + shutI, capI + shutI) + lack * 0.5);
   const push = v => v > 0 ? v * D : v / D;
-  sim.pull = { R, C, I };                                                        // before ceilings and rounding, for checks and explanations
+  sim.pull = { R, C, I }; pulled(sim, sim.pull); ({ R, C, I } = sim.pull);                                                        // before ceilings and rounding, for checks and explanations
   R = Math.min(push(R), room(pop, limitR)); C = Math.min(push(C), room(capC, limitC)); I = Math.min(push(I), room(capI, limitI));
   if (state.commissioner) { R -= 0.1; C -= 0.1; I -= 0.1; }
   const q = state.demand;
@@ -81,5 +82,5 @@ export function* demandTask(sim) {
   const coast = sim.coastShare, wx = { summer: 1.35, spring: 1.05, autumn: 0.9, winter: 0.65 }[state.weather.season];
   const pull = tourism * (0.4 + 0.6 * clamp01(state.averages.value / 130)) * clamp(1.3 - state.averages.crime / 130 - state.averages.pollution / 200, 0.2, 1.3);
   const visitors = pull * 9 * (1 + coast) * wx * (state.spill > 0 ? 0.75 : 1) * (0.5 + 0.12 * links + Math.min(1.4, sim.airPower / 40)) * Math.max(0.2, 1 + fx.tourism) * curve([[1900, 0.25], [1950, 0.6], [1990, 1], [2100, 1.3]], year);
-  state.tourism = Math.round(state.tourism * 0.6 + visitors * 0.4);
+  state.tourism = Math.round(state.tourism * 0.6 + guests(sim, visitors) * 0.4);
 }

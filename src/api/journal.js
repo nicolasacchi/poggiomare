@@ -12,7 +12,7 @@ const books = new WeakMap();
 const ALARMS = new Set(['blackout', 'thirst', 'inTheRed', 'lastCall', 'commissionerIn', 'plantOld', 'plantExplodes', 'landfillSoon', 'landfillFull', 'roadCollapse', 'promiseBroken']), daysOf = d => d.year * 360 + d.month * 30 + d.day;
 /** Things a mayor would stop the clock for. */
 export const TURNING = new Set(['disaster', 'offer', 'honour', 'decision', 'scenario', 'gameover', 'strike']);
-export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato', council: 'settori e proposte' };
+export const KINDS = { command: 'lavori', undo: 'lavori annullati', policy: 'tasse, fondi e ordinanze', money: 'prestiti e contratti', game: 'comandi sulla partita', note: 'messaggi dell\'aiutante', news: 'notizie', disaster: 'disastri', offer: 'proposte sul tavolo', honour: 'lodi', decision: 'scelte nei cantieri', work: 'fasi delle grandi opere', achievement: 'traguardi', unlock: 'novità costruibili', scenario: 'esito dello scenario', link: 'collegamenti coi vicini', land: 'terra nuova', modern: 'novità della città contemporanea', strike: 'scioperi', toast: 'avvisi', gameover: 'fine del mandato', council: 'settori e proposte', life: 'quartieri, linee, città vecchia e vita politica' };
 export const PERSON = 'persona';
 const TAX = { R: 'case', C: 'botteghe', I: 'officine' };
 
@@ -63,6 +63,11 @@ export class Journal {
       const top = g.undoStack?.at(-1); if (top && !top.actor && !t.id.startsWith('dispatch_')) { top.actor = J.who; top.seq = e.seq; }
     });
     wrap('undo', Object.assign((ok, _, { top, funds }) => { const back = Math.round(g.state.funds - funds); if (ok && top) top.undone = true; if (ok && top) J.write('undo', `Annullato: ${J.list.find(e => e.seq === top.seq)?.text || 'ultimo lavoro'}`, { actor: J.who, of: top.seq, by: top.actor, cost: back ? -back : undefined }); }, { before: () => ({ top: g.undoStack?.at(-1), funds: g.state.funds }) }));
+    // changes of src/core/life: how.text says in Italian what was done, how.x and how.y (places) where
+    wrap('live', (r, [id, , how = {}]) => {
+      if (!r?.ok) return; const w = g.world, e = J.write('life', how.text || 'Cambiata una scelta della città', { actor: J.who, of: undefined, slot: id, cost: r.cost || undefined, ...(Number.isFinite(how.x) && Number.isFinite(how.y) ? { x: how.x - w.ox, y: how.y - w.oy } : {}) });
+      const top = how.undo === false ? null : g.undoStack?.at(-1); if (top?.life && !top.actor) { top.actor = J.who; top.seq = e.seq; }
+    });
   }
   listen() {
     const g = this.game, on = (e, f) => g.on(e, f), at = o => (Number.isFinite(o?.x) ? { x: Math.round(o.x) - g.world.ox, y: Math.round(o.y) - g.world.oy } : {}); // the book speaks in names: it outlives the frame

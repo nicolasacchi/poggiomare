@@ -7,14 +7,15 @@ import { obj, int, flag } from '../src/api/schema.js';
 import { placeIn } from '../src/api/names.js';
 import { concernOf } from '../src/api/region.js';
 import { hintFor } from '../src/api/hints.js';
-import { DEPARTMENTS, concerns } from '../src/core/council/departments.js';
-import { Council, purseOf } from '../src/core/council/council.js';
+import { DEPARTMENTS, concerns, touched } from '../src/core/council/departments.js';
+import { Council, purseOf, plotOf } from '../src/core/council/council.js';
+import { barred, ruleOf } from '../src/core/life/index.js';
 import { monthOf } from '../src/core/council/ledger.js';
 import { LIMITS } from '../src/net/city-protocol.js';
 
 /** Commands that belong outside a city. */
 const NOT_HERE = new Set(['new_game', 'start_scenario', 'load', 'save', 'saves']);
-/** The mayor's, whatever the seats, and never given to a key. */
+/** The mayor's, whatever the seats, and never given to a key. The land is of the owner; the pace of the days, of whoever governs too. */
 const MAYOR = new Set(['speed', 'land']);
 /** Commands that exist only around a table: they are carried out by the city itself (city.mjs). */
 export const TABLE = {
@@ -52,30 +53,44 @@ export function authorize(actor, name, input, { game, council, region, propose =
   if (NOT_HERE.has(name)) refuse('unavailable', 'La città vive sul server, che la salva da solo.', 'Città nuove, scenari e versioni si aprono dalla pagina del gioco.');
   const value = checked(command, input);
   if (name === 'build' || name === 'preview') within(value);
+  if ((name === 'paint_district' || name === 'create_district') && (value.points || value.x0 !== undefined)) within({ ...value, tool: value.points ? 'tree' : 'z_rl' }); // a stroke or a rectangle, as large as any other
   if (name === 'batch') { let all = 0; for (const j of value.jobs) all += within(j); if (all > LIMITS.stroke * 4) refuse('too_big', 'La serie di lavori è troppo grande.', 'Dividila in più serie.'); }
   if (actor.role === 'visitor') refuse('not_allowed', 'Sei in visita: qui puoi guardare, non cambiare.'); const free = { command, value, own: null, pays: null, zoned: 0, needs: [] };
   council ??= new Council(actor.role === 'mayor' ? { owner: actor.id, ownerName: actor.name } : {}); const key = actor.key ? council.key(actor) : null; if (actor.key ? !key : !council.isIn(actor.id)) refuse('not_allowed', 'Non fai parte di questa città.');
-  if (command.kind === 'read' || command.peek?.(value)) return free;
-  if (MAYOR.has(name)) { if (actor.key || actor.id !== council.owner.id) refuse('not_allowed', 'Questo lo decide solo il sindaco, dalla pagina del gioco.', name === 'speed' ? (actor.key ? 'Per far passare i giorni usa advance.' : 'Se hai un settore puoi mettere in pausa.') : undefined); return free; }
-  if (name === 'advance') { if (key ? key.mode !== 'agisce' : actor.id !== council.owner.id) refuse('not_allowed', 'I giorni li fa passare il sindaco.', key ? 'Una chiave può farlo solo in «agisce», quando in città non c\'è nessuno.' : undefined); return free; }
-  const power = council.power(actor), first = [...power][0]; if (!power.size && (!grant || key)) refuse('not_allowed', key ? 'Questa chiave non ha più nessun settore.' : 'Non hai ancora un settore.', key ? 'Chi l\'ha creata non li tiene più.' : 'Li affida il sindaco, in «Chi si occupa di che cosa». Intanto puoi guardare tutto.');
+  if (game) council.sit(game.state); if (command.kind === 'read' || command.peek?.(value)) return free;
+  if (MAYOR.has(name)) { if (actor.key || actor.id !== council.owner.id && !(name === 'speed' && council.governs(actor))) refuse('not_allowed', 'Questo lo decide solo il sindaco, dalla pagina del gioco.', name === 'speed' ? (actor.key ? 'Per far passare i giorni usa advance.' : 'Se hai un settore puoi mettere in pausa.') : undefined); return free; }
+  if (name === 'advance') { if (key ? key.mode !== 'agisce' : actor.id !== council.owner.id && !council.governs(actor)) refuse('not_allowed', 'I giorni li fa passare il sindaco.', key ? 'Una chiave può farlo solo in «agisce», quando in città non c\'è nessuno.' : undefined); return free; }
+  const power = council.power(actor), first = [...power][0], land = game ? council.areasOf(actor, game.state) : new Set(), mayBe = ruleOf(name)?.dept; if (!power.size && !land.size && mayBe !== 'person' && mayBe !== 'owner' && (!grant || key)) refuse('not_allowed', key ? 'Questa chiave non ha più nessun settore.' : 'Non hai ancora un settore.', key ? 'Chi l\'ha creata non li tiene più.' : 'Li affida il sindaco, in «Chi si occupa di che cosa». Intanto puoi guardare tutto.');
   if (key?.mode === 'guarda') refuse('not_allowed', 'Questa chiave può guardare, non agire.', 'Chi l\'ha creata può farne un\'altra.');
   if (name === 'note') return free; if (key?.mode === 'propone' && name === 'undo') refuse('not_allowed', 'Questa chiave può solo proporre.', 'Per togliere una tua proposta usa withdraw_proposal.');
   if (key?.mode === 'agisce' && !grant && !(typeof why === 'string' && why.trim())) refuse('invalid_input', 'Manca il perché.', 'Aggiungi why, accanto agli altri campi: una frase che le persone leggeranno nel registro.');
-  if (name === 'undo') return { ...free, pays: first };
+  if (name === 'undo') return { ...free, pays: first ?? null };
 
   if (name === 'batch' && !propose && !grant && key?.mode !== 'propone') return free; // each of its jobs will be asked about when its turn comes
 
   // whose business it is, and what it takes away from the others
   const place = game ? placeIn(game.world, name, value) : value, c = game ? concerns(game, name, place, concernOf(region, name, value)) : { own: null, depts: {}, zoned: 0 }; if (!c) refuse('not_allowed', 'Di questo non si occupa nessun settore: non si può fare.');
-  if (c.error && !c.own) refuse('refused', c.error, hintFor(c.error)); const mine = d => power.has(d) || !!grant?.(d), need = new Set(), foreign = (c.all ? [...c.all] : c.own ? [c.own] : []).filter(d => !mine(d));
+  if (c.who) return personal(c.who, name, { actor, council, game, key, propose, free, place });
+  if (c.error && !c.own) refuse('refused', c.error, hintFor(c.error)); const plot = inside(game, land, name, c), mine = d => plot || power.has(d) || !!grant?.(d), need = new Set(), foreign = (c.all ? [...c.all] : c.own ? [c.own] : []).filter(d => !mine(d));
   for (const d of foreign) need.add(d); if (foreign.length && !propose && key?.mode !== 'propone') theirs(council, foreign);
   if (c.error) refuse('refused', c.error, hintFor(c.error)); // the plan cannot be done: the reason of the game, and nothing else
-  if (c.plan?.action && 'sign' in c.plan.action) { const { x, y } = c.plan.action, w = game.world, old = w.signs.find(q => q.x === x && q.y === y), by = old && council.authorOf(x - w.ox, y - w.oy, old.text); if (old && by?.id !== actor.id && (actor.key || actor.id !== council.owner.id)) refuse('not_allowed', by ? `Questo cartello è di ${by.name}.` : 'Questo cartello non è tuo.', 'Lo può cambiare o togliere chi l\'ha scritto, oppure il sindaco.'); }
-  for (const d in c.depts) if (!mine(d)) need.add(d); const pays = c.own || first; let zoned = 0;
+  if (c.plan?.action && 'sign' in c.plan.action) { const { x, y } = c.plan.action, w = game.world, old = w.signs.find(q => q.x === x && q.y === y), by = old && council.authorOf(x - w.ox, y - w.oy, old.text); if (!power.size && !plot && !grant) refuse('not_allowed', 'Qui non è uno dei tuoi quartieri.'); if (old && by?.id !== actor.id && (actor.key || actor.id !== council.owner.id)) refuse('not_allowed', by ? `Questo cartello è di ${by.name}.` : 'Questo cartello non è tuo.', 'Lo può cambiare o togliere chi l\'ha scritto, oppure il sindaco.'); }
+  for (const d in c.depts) if (!mine(d)) need.add(d); const pays = c.own || first || Object.keys(c.depts)[0] || 'piano'; let zoned = 0; if (!power.size && !plot && !need.size && !c.own && !grant) need.add(pays); // the tools of everybody, outside one's districts
   if (c.zoned && !mine('piano')) { if (council.zoneLeft(pays, game.state) < c.zoned) need.add('piano'); else zoned = c.zoned; }
-  const danger = !!(command.danger || command.risky?.(value) || name === 'take_loan'); if (key && !grant && (key.mode === 'propone' || danger)) need.add(c.own || first); else if (propose && !grant && !need.size) need.add(c.own || first);
-  return { command, value, own: c.own, pays, zoned, needs: [...need], danger: danger && !!key, from: c.own && power.has(c.own) ? c.own : first };
+  const danger = !!(command.danger || command.risky?.(value) || name === 'take_loan'); if (key && !grant && (key.mode === 'propone' || danger)) need.add(c.own || first || pays); else if (propose && !grant && !need.size) need.add(c.own || first || pays);
+  const reason = barred(game, name, place); if (reason) refuse('refused', reason);
+  return { command, value, own: c.own, pays, zoned, needs: [...need], danger: danger && !!key, from: c.own && power.has(c.own) ? c.own : first ?? pays, ...(plot ? { plot: true } : {}) };
+}
+/** Does all that a command touches lie in the districts entrusted to who asks? What cannot be told tile by tile never does. Districts themselves are drawn by Urbanistica: only their rules are given with them. */
+function inside(game, land, name, c) {
+  if (!land.size) return false; if (c.areas) return c.areas.length > 0 && c.areas.every(d => land.has(d)); const tiles = c.plan ? (c.error ? null : touched(game, c.plan)) : c.tiles; if (!tiles) return false; const { district } = game.world; if (!district) return false;
+  let any = false; for (const i of tiles) { if (!land.has(district[i])) return false; any = true; } return any;
+}
+/** Commands that are not of a department. 'office': whoever governs now. 'owner': only the owner, never a program. 'person': any member; a program when the owner has allowed programs to stand. */
+function personal(who, name, { actor, council, game, key, propose, free, place }) {
+  if (who === 'owner' && (key || actor.id !== council.owner.id)) refuse('not_allowed', 'Questo lo decide solo chi ha fondato la città, dalla pagina del gioco.');
+  if (who === 'office' && !council.governs(actor)) refuse('not_allowed', `Questo lo decide ${council.mayor.name}, che governa ora la città.`); if (who === 'person' && key && !game.state.politics?.programs) refuse('not_allowed', 'In questa città i programmi non possono candidarsi.', 'Lo può permettere chi ha fondato la città.');
+  if (key && key.mode !== 'agisce' || propose) refuse('not_allowed', 'Questo non si può proporre: lo decide di persona chi ne ha il diritto.'); const reason = barred(game, name, place); if (reason) refuse('refused', reason); return free;
 }
 function checked(command, input) {
   const schema = typeof command.input === 'function' ? command.input() : command.input, { value, errors } = validate(schema, input);
@@ -111,6 +126,7 @@ export class Purse extends Guard {
   report(s) { const m = monthOf(s), key = this.pay.find(p => p.name[0] === '#') || this.pay[0], left = this.left(s), L = this.council.ledger; return { level: 'act', meaning: key?.label ? `Spesa ${key.label}` : 'Settori della città', enabled: true, paused: false, monthly_limit: key?.ceiling ?? null, spent_this_month: key ? Math.round(L.spent(key.name, m)) : 0, running_costs_added_per_year: key ? Math.round(L.yearly(key.name, m)) : 0, left_this_month: left === null ? null : Math.floor(left), may_advance_time: true }; }
 }
 /** Who pays for a command: the department and, when it is a program that decides, its key. */
-export function payers(council, dept, actor) {
-  const out = dept ? [{ name: dept, ceiling: council.ceilings[dept], label: `di ${DEPARTMENTS[dept].name}` }] : [], k = actor?.key && council.key(actor); if (k) out.push({ name: purseOf(k.id), ceiling: k.ceiling, label: 'della chiave' }); return out;
+export function payers(council, dept, actor, plot) {
+  const out = dept ? [{ name: dept, ceiling: council.ceilings[dept], label: `di ${DEPARTMENTS[dept].name}` }] : [], k = actor?.key && council.key(actor); if (k) out.push({ name: purseOf(k.id), ceiling: k.ceiling, label: 'della chiave' });
+  const person = k ? k.by : actor?.id, grant = plot && council.areas.get(person); if (grant) out.push({ name: plotOf(person), ceiling: grant.ceiling, label: 'per i suoi quartieri' }); return out;
 }

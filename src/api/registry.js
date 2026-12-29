@@ -2,4 +2,5 @@
 import { LOOK } from './look.js';
 import { ACT } from './act.js';
 import { REGION } from './region.js';
-export const REGISTRY = Object.fromEntries([...LOOK, ...ACT, ...REGION].map(c => [c.name, c]));
+import { LIFE } from './life/index.js';
+export const REGISTRY = Object.fromEntries([...LOOK, ...ACT, ...REGION, ...LIFE].map(c => [c.name, c]));

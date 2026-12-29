@@ -1,8 +1,9 @@
 // The monthly poll: what residents think and which problems they name first.
 import { clamp, clamp01 } from './util.js';
 import { MODERN_ISSUES } from '../modern/definitions.js';
+import { worries, LIFE_ISSUES } from '../life/index.js';
 export const ISSUES = {
-  ...MODERN_ISSUES,
+  ...MODERN_ISSUES, ...LIFE_ISSUES,
   power: 'Mancanza di corrente', water: 'Acqua insufficiente', taxes: 'Tasse troppo alte', jobs: 'Disoccupazione', crime: 'Criminalità', pollution: 'Aria inquinata', traffic: 'Traffico', commute: 'Lavoro lontano o irraggiungibile',
   health: 'Cure mediche carenti', school: 'Scuole insufficienti', fire: 'Pochi pompieri', waste: 'Rifiuti per strada', leisure: 'Pochi svaghi e verde', strikes: 'Scioperi nei servizi', homes: 'Case introvabili', blight: 'Edifici abbandonati', disaster: 'Danni e macerie',
 };
@@ -22,7 +23,7 @@ export function pollMonth(sim) {
     waste: clamp01(sim.wasteRatio * 2.5) * 1.2 * (0.55 + 0.45 * clamp01(pop / 4000)), leisure: (1 - clamp01((state.caps.R.limit - 9000) * sim.eff.parks / Math.max(2500, pop * 0.55))) * 0.4 * big,
     strikes: Object.keys(state.strikes).length * 0.3, homes: state.demand.R > 0.75 && pop > 500 ? 0.14 : 0, blight: clamp01((sim.abandonRate || 0) * 4) * 0.8, disaster: clamp01(sim.scars / 90) * 0.7,
   };
-  Object.assign(w, sim.modern?.worries());
+  Object.assign(w, sim.modern?.worries()); worries(sim, w);
   let total = 0; for (const k in w) total += w[k];
   const gifts = sim.goodwill, nice = clamp01((A.value - 70) / 110) * 7 + Math.max(0, 10 - state.taxes.R) * 0.9 + (state.commissioner ? -8 : 0);
   const target = clamp(82 + nice + gifts + sim.fx.approval * 100 - 62 * (1 - Math.exp(-total * 0.62)), 2, 99), before = state.approval;

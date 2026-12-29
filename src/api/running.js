@@ -15,7 +15,7 @@ export function books(game, { world, state } = {}) {
   let sites = 0; for (const b of fake.world.buildings.values()) sites += siteYearly(b); return { income: sum(fake.proj.income), expense: sum(fake.proj.expense) + sites };
 }
 /** yearly: what is added to the bill; cuts: income given up, negative when more comes in. */
-const against = (game, over) => { const a = books(game), b = books(game, over); return { yearly: b.expense - a.expense, cuts: a.income - b.income }; };
+export const against = (game, over) => { const a = books(game), b = books(game, over); return { yearly: b.expense - a.expense, cuts: a.income - b.income }; };
 
 const FREE = t => !t || t.zone || ['dezone', 'rubble', 'tree', 'sign', 'raise', 'lower', 'level', 'water'].includes(t.id) || t.id.startsWith('dispatch_');
 /** The yearly weight of another map. A demolition also gives up the taxes of who lived and worked there. chain: in a series, the books after one job are those before the next. */

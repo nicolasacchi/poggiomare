@@ -17,6 +17,9 @@ import { Horizon } from './horizon.js';
 import { frameFor, WIDEST } from './frame.js';
 import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
+import { change, revertLife, moveStep } from './life/index.js';
+import { founded } from './life/politics.js';
+import { challengeOf, begun } from './life/challenge.js';
 
 export const UNDO_LIMIT = 20, UNDO_DAYS = 30;
 const UTIL_PATIENCE = 250; // ms a refresh may be restarted by new edits before it is completed in one go
@@ -45,7 +48,8 @@ export class Game {
   static create(opts = {}) {
     const scenario = opts.scenario ? SCENARIOS.find(s => s.id === (opts.scenario.id ?? opts.scenario)) : null;
     if (opts.scenario && !scenario) throw new Error('Scenario sconosciuto');
-    const o = { ...opts, ...(scenario ? { size: scenario.size, year: scenario.year, difficulty: scenario.difficulty, seed: scenario.seed, terrain: scenario.terrain, name: opts.name || scenario.city, sandbox: false } : {}) };
+    const trial = opts.challenge ? challengeOf(opts.challenge) : null; if (opts.challenge && !trial) throw new Error('Sfida sconosciuta'); // challenge: 'YYYY-MM', docs/VITA.md 6; politics: true for a city with a political life, 4
+    const o = { ...opts, ...(trial ? { ...trial.options, name: opts.name || trial.options.name, sandbox: false } : {}), ...(scenario ? { size: scenario.size, year: scenario.year, difficulty: scenario.difficulty, seed: scenario.seed, terrain: scenario.terrain, name: opts.name || scenario.city, sandbox: false } : {}) };
     const size = SIZES[o.size] ? o.size : Object.keys(SIZES).find(k => SIZES[k] === o.size) || 'medium';
     const seed = o.seed === undefined || o.seed === null || o.seed === '' ? 1 : typeof o.seed === 'number' ? o.seed : String(o.seed).slice(0, 40);
     const era = scenario ? null : eraOf(o.era), year = Number.isInteger(o.year) ? Math.max(1900, Math.min(2300, o.year)) : era?.year ?? 1949;
@@ -57,6 +61,7 @@ export class Game {
     state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
     const game = new Game(world, state, new RNG('partita:' + seed));
     if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
+    if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
     game.clearUndo(); game.knowLinks();
@@ -123,14 +128,19 @@ export class Game {
       changed = entry.journal.count;
       this.touchUtilities();
     }
-    entry.cost = this.charge(p.cost);
-    this.undoStack.push(entry);
-    if (this.undoStack.length > (this.undoMost || UNDO_LIMIT)) this.undoStack.shift(); // undoMost: with several people at the table the server keeps twenty steps for each
+    entry.cost = this.charge(p.cost); this.keepStep(entry);
     this.emit('command', { tool: cmd.tool, cost: p.cost });
     const r = { ok: true, cost: p.cost, changed, error: null };
     if (p.warning) r.warning = p.warning;
     return r;
   }
+  /** One more step that can be taken back. */
+  keepStep(e) {
+    this.undoStack.push({ day: this.state.totalDays, cost: 0, year: this.state.year, journal: null, signs: null, tiles: false, ...e });
+    if (this.undoStack.length > (this.undoMost || UNDO_LIMIT)) this.undoStack.shift(); // undoMost: with several people at the table the server keeps twenty steps for each
+  }
+  /** A change of districts, lines, old town...: see life/index.js. */
+  live(id, fn, how) { return change(this, id, fn, how); }
   /** Reverts the last command of the past month and refunds it. False when there is nothing, or when the tiles it touched have changed since. */
   undo() {
     if (!this.canUndo()) return false;
@@ -144,7 +154,7 @@ export class Game {
       }
       this.toast('Non si può più annullare: da allora qualcosa è cambiato proprio lì', 'bad'); return false;
     }
-    if (e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter) { // only this step is lost: older ones have their own check
+    if (e.life ? !revertLife(this, e.life) : e.journal ? !revertJournal(this, e.journal) : JSON.stringify(this.world.signs) !== e.signsAfter) { // only this step is lost: older ones have their own check
       this.toast('Non si può più annullare: da allora qualcosa è cambiato proprio lì', 'bad'); return false;
     }
     if (e.signs) { this.world.signs = e.signs; this.emit('signs', e.signs); this.emit('tiles', { x0: 0, y0: 0, x1: 0, y1: 0 }); }
@@ -289,7 +299,7 @@ export class Game {
     if (!this.state.editor) return false;
     const w = this.world;
     for (const l of ['zone', 'net', 'under', 'hazard', 'hazardT']) w[l].fill(0);
-    w.signs.length = 0;
+    w.signs.length = 0; w.district = null; delete this.state.districts;
     this.state.terrain = generateTerrain(w, { ...this.state.terrain, ...options }, seed); this.state.seed = seed;
     this.clearUndo(); this.emit('terrain', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 }); this.emit('tiles', { x0: 0, y0: 0, x1: w.size - 1, y1: w.size - 1 });
     return true;
@@ -433,7 +443,7 @@ function moveIn(from, to) {
   for (let k = from.undoStack.length - 1; k >= 0; k--) {
     const e = from.undoStack[k], j = e.journal; let moved; try {
       moved = { ...e, signs: e.signs && signs(e.signs), journal: j && { ...j, cells: j.cells.map(([l, i, old, v]) => [l, tile(i), old, v]), heights: j.heights.map(([c, old, h]) => [corner(c), old, h]), touched: j.touched.map(tile), removed: j.removed.map(twin), added: j.added.map(twin) } };
-      if (e.signs) moved.signsAfter = JSON.stringify(signs(JSON.parse(e.signsAfter)));
+      if (e.life) moved.life = moveStep(e.life, dx, dy, tile); if (e.signs) moved.signsAfter = JSON.stringify(signs(JSON.parse(e.signsAfter)));
     } catch { break; }
     out.unshift(moved);
   }

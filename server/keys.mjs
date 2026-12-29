@@ -3,6 +3,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DEPT_IDS } from '../src/core/council/departments.js';
 import { MODES } from '../src/core/council/council.js';
+import { ready } from '../src/core/life/index.js';
 import { cleanLine } from '../src/net/city-protocol.js';
 
 export const DAY = 864e5, KEY_DAYS = 30, MOST_CEILING = 1e9;
@@ -10,12 +11,15 @@ export const mark = t => createHash('sha256').update(String(t)).digest('base64ur
 export const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b)), secret = () => randomBytes(16).toString('base64url');
 export const isFlorins = v => Number.isFinite(v) && v >= 0 && v <= MOST_CEILING;
 
-/** A new key from what the page asks, or a text that says what is wrong. held: departments its maker holds now. { key, kept }: the first is shown and forgotten, the second goes on disk. */
-export function newKey({ depts, mode = 'propone', ceiling, days = KEY_DAYS } = {}, { name, by, held, now, most }) {
+/** A new key from what the page asks, or a text that says what is wrong. held: departments its maker holds now; plots: districts entrusted to him, or true for whoever has them all (docs/VITA.md, 1.6). { key, kept }: the first is shown and forgotten, the second goes on disk. */
+export function newKey({ depts, areas, model, mode = 'propone', ceiling, days = KEY_DAYS } = {}, { name, by, held, plots = [], now, most }) {
   if (!Number.isInteger(days) || days < 1 || days * DAY > most) return 'Una chiave vale da 1 a 180 giorni.'; if (!MODES.includes(mode)) return 'Scegli guarda, propone o agisce.';
-  if (depts !== undefined && !(Array.isArray(depts) && depts.length && depts.every(d => DEPT_IDS.includes(d)))) return 'Indica almeno un settore.'; const list = depts ? DEPT_IDS.filter(d => depts.includes(d)) : [...held]; if (!list.length) return 'Non hai settori da affidare.'; if (list.some(d => !held.includes(d))) return 'Puoi affidare solo i settori che tieni tu.';
+  if (areas !== undefined && ready('districts')) {
+    if (!Array.isArray(areas) || !areas.length || areas.length > 32 || !areas.every(d => Number.isInteger(d) && d > 0 && d < 256)) return 'Indica almeno un quartiere.'; if (plots !== true && areas.some(d => !plots.includes(d))) return 'Puoi affidare solo i quartieri che tieni tu.'; depts ??= [];
+  } else areas = undefined; if (model !== undefined) { model = ready('challenge') && typeof model === 'string' ? cleanLine(model, 40) || undefined : undefined; }
+  if (depts !== undefined && !(Array.isArray(depts) && (depts.length || areas) && depts.every(d => DEPT_IDS.includes(d)))) return 'Indica almeno un settore.'; const list = depts ? DEPT_IDS.filter(d => depts.includes(d)) : [...held]; if (!list.length && !areas) return 'Non hai settori da affidare.'; if (list.some(d => !held.includes(d))) return 'Puoi affidare solo i settori che tieni tu.';
   if (ceiling !== undefined && ceiling !== null && !isFlorins(ceiling)) return 'Il tetto è un numero di fiorini al mese.'; if (mode === 'agisce' && !isFlorins(ceiling)) return 'Per agire da sola una chiave ha bisogno di un tetto di spesa al mese.';
-  const key = `pgm_${secret()}`; return { key, kept: { id: secret().slice(0, 8), mark: mark(key), by, name, depts: list, mode, ...(isFlorins(ceiling) ? { ceiling: Math.round(ceiling) } : {}), at: now, until: now + days * DAY } };
+  const key = `pgm_${secret()}`; return { key, kept: { id: secret().slice(0, 8), mark: mark(key), by, name, depts: list, ...(areas ? { areas: [...new Set(areas)] } : {}), ...(model ? { model } : {}), mode, ...(isFlorins(ceiling) ? { ceiling: Math.round(ceiling) } : {}), at: now, until: now + days * DAY } };
 }
 /** A key as the rest of the server sees it. Those made before the departments have all of them, and may only propose. */
 export const kept = ({ mark: _, ...k }) => ({ ...k, depts: Array.isArray(k.depts) ? k.depts : DEPT_IDS, mode: MODES.includes(k.mode) ? k.mode : 'propone' });

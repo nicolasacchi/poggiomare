@@ -1,0 +1,54 @@
+// The file of the film of a city (docs/VITA.md, 7): cities/<id>/film.reel, beside the saves and never inside them. It is added to once a month of the calendar and read whole.
+// What the records say is made and read by src/core/life/film.js: here they are bytes with a day.
+//   file    'PGFILM1\n', then records one after the other      record   length u32, crc32 u32, day i32, whole u8, bytes (little endian; the crc covers day, whole and bytes)
+// A record cut short by a crash is at the end, does not match its crc and is taken away at the next opening: it costs a month of film, never the city. For the same reason nothing here waits for the disk to confirm.
+import { open, readFile, rm, truncate } from 'node:fs/promises';
+import { crc32 } from 'node:zlib';
+import { writeWhole } from './disk.mjs';
+import * as codec from '../src/core/life/film.js';
+
+export const HEAD = Buffer.from('PGFILM1\n'), PLATE = 13, FILM_BYTES = 2 << 20, FRAME_BYTES = 1 << 20;
+/** One record, ready for the disk. */
+export function plate({ day, whole, bytes }) { const b = Buffer.alloc(PLATE + bytes.length); b.writeUInt32LE(bytes.length, 0); b.writeInt32LE(day, 8); b[12] = whole ? 1 : 0; b.set(bytes, PLATE); b.writeUInt32LE(crc32(b.subarray(8)), 4); return b; }
+/** The good records of a file, in order, and where they end. Works on whatever bytes: what does not fit is where reading stops. */
+export function plates(buf) {
+  const list = []; if (buf.length < HEAD.length || !buf.subarray(0, HEAD.length).equals(HEAD)) return { list, end: 0 }; let at = HEAD.length;
+  while (at + PLATE <= buf.length) { const n = buf.readUInt32LE(at), end = at + PLATE + n; if (n > FRAME_BYTES || end > buf.length || crc32(buf.subarray(at + 8, end)) !== buf.readUInt32LE(at + 4)) break; const day = buf.readInt32LE(at + 8); if (list.length && day <= list.at(-1).day) break; list.push({ day, whole: buf[at + 12] === 1, at, bytes: buf.subarray(at + PLATE, end) }); at = end; }
+  return { list, end: at };
+}
+
+export class Films {
+  /** most: bytes of one film; thin(records, bytes): which to give up, see film.js. */
+  constructor({ vault, log = () => {}, most = FILM_BYTES, thin = codec.thin }) { Object.assign(this, { vault, log, most, thin }); this.known = new Map(); }
+  file(id) { return this.vault.path(id, 'film.reel'); }
+  /** What is on the disk, brought back to the last good record. */
+  async look(id) {
+    const old = this.known.get(id); if (old) return old; let buf; try { buf = await readFile(this.file(id)); } catch (e) { if (e.code !== 'ENOENT') throw e; buf = Buffer.alloc(0); }
+    const { list, end } = plates(buf); if (end < buf.length) { this.log(`città ${id}: film tagliato all'ultima ripresa buona`); if (end) await truncate(this.file(id), end); else await rm(this.file(id), { force: true }); }
+    const k = { size: end, marks: list.map(({ day, at }) => ({ day, at })) }; this.known.set(id, k); return k;
+  }
+  /** Adds a record. A city that has gone back to an older version films again from there: what came after that day is dropped. */
+  append(id, { day, whole, bytes }) {
+    return this.vault.queue(async () => {
+      if (!this.vault.metas.has(id) || !Number.isInteger(day) || !(bytes?.length > 0) || bytes.length > FRAME_BYTES) return; const k = await this.look(id);
+      try {
+        const cut = k.marks.findIndex(m => m.day >= day); if (cut >= 0) { k.size = k.marks[cut].at; k.marks.length = cut; await truncate(this.file(id), k.size); }
+        const p = plate({ day, whole, bytes }), h = await open(this.file(id), 'a', 0o600); try { if (!k.size) { await h.write(HEAD); k.size = HEAD.length; } await h.write(p); } finally { await h.close(); }
+        k.marks.push({ day, at: k.size }); k.size += p.length; if (k.size > this.most) await this.shorten(id);
+      } catch (e) { this.known.delete(id); throw e; }
+    });
+  }
+  async shorten(id) {
+    const { list } = plates(await readFile(this.file(id))); let keep = this.thin(list, this.most * 0.75), size = l => l.reduce((n, q) => n + PLATE + q.bytes.length, HEAD.length);
+    if (size(keep) > this.most) { while (keep.length && (size(keep) > this.most * 0.75 || !keep[0].whole)) keep = keep.slice(1); } // whoever thins did not manage: the oldest go, and the film starts from a whole picture
+    await this.rewrite(id, keep);
+  }
+  async rewrite(id, list) { await writeWhole(this.file(id), Buffer.concat([HEAD, ...list.map(plate)])); this.known.delete(id); await this.look(id); }
+  /** The whole film as bytes, or null when there is none. */
+  read(id) { return this.vault.queue(async () => { const k = await this.look(id); if (!k.size) return null; return (await readFile(this.file(id))).subarray(0, k.size); }); }
+  /** A film that arrives with a city: only its good records. False when there are none. */
+  bring(id, buf) { return this.vault.queue(async () => { const { list } = plates(Buffer.from(buf)); while (list.length && !list[0].whole) list.shift(); if (!list.length || !this.vault.metas.has(id)) return false; await this.rewrite(id, list); if (this.known.get(id).size > this.most) await this.shorten(id); return true; }); }
+  /** Taken away, for good. With a deleted city the whole folder goes. */
+  remove(id) { return this.vault.queue(async () => { this.known.delete(id); await rm(this.file(id), { force: true }); }); }
+  forget(id) { this.known.delete(id); }
+}

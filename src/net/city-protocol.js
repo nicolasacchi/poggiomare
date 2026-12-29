@@ -70,6 +70,9 @@
 // A line follows one of two streams, each with its own rev: members, or visitors, who receive only what PUBLIC_STATE, PUBLIC_BUILDING and VISITOR_EVENTS name.
 // The page drops a line that skips a rev and asks for the whole picture.
 
+import { SHAPES, SLOTS } from '../core/life/shapes.js';
+import { open, reserved } from '../core/life/shape.js';
+
 /** Tiles beyond which layers travel as text and the server looks at the land a part at a time. */
 export const WIDE = 1024 * 1024;
 export const CITY_PROTOCOL = 1, SUBPROTOCOL = 'poggiomare.city.v1';
@@ -89,8 +92,10 @@ export const LIMITS = Object.freeze({
 export const CLOSE = Object.freeze({ RESTART: 1001, MISUSE: 1008, SLOW: 1013, RENEW: 4001, LINES: 4002, RELOAD: 4003, GONE: 4004 });
 
 // ------------------------------------------------------------------------------------------------ what a city is made of
-/** In every frame, as soon as it changes. `bld` is never sent: it follows from the buildings. `own` exists only once the land has grown. */
-export const MAP_LAYERS = Object.freeze(['height', 'water', 'trees', 'zone', 'net', 'under', 'hazard', 'own']);
+/** In every frame, as soon as it changes. `bld` is never sent: it follows from the buildings. `own` exists only once the land has grown, `district` once somebody has drawn a district. */
+export const MAP_LAYERS = Object.freeze(['height', 'water', 'trees', 'zone', 'net', 'under', 'hazard', 'own', 'district']);
+/** Layers that a city may not have: absent is the same as nothing on every tile. */
+export const MAY_LACK = new Set(['own', 'district']);
 /** Always sent too, every LIMITS.liveEvery: the renderer needs them with no map open. */
 export const LIVE_LAYERS = Object.freeze(['powered', 'watered', 'traffic', 'density', 'pollution', 'hazardT']);
 /** Only to who has that map open (`watch`). The last five live in the modern layer of the simulation. */
@@ -98,9 +103,9 @@ export const DATA_LAYERS = Object.freeze(['value', 'crime', 'police', 'fire', 'f
 export const MODERN_LAYERS = Object.freeze(['charge', 'fibre', 'mobile', 'heat', 'rent']);
 
 /** The record of a building, in this order. The rest of a building stays on the server: who inspects one asks for it. */
-export const BUILDING_FIELDS = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'site', 'fill', 'progress', 'output', 'dir', 'pick', 'pace', 'legacy']);
+export const BUILDING_FIELDS = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'site', 'fill', 'progress', 'output', 'dir', 'pick', 'pace', 'legacy', 'decay', 'guard', 'restored']);
 /** What a visitor sees of it; the others arrive as null. */
-export const PUBLIC_BUILDING = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'dir', 'pick', 'legacy']);
+export const PUBLIC_BUILDING = Object.freeze(['id', 'type', 'x', 'y', 'w', 'h', 'level', 'variant', 'built', 'builtDay', 'abandoned', 'powered', 'watered', 'people', 'sector', 'homes', 'dir', 'pick', 'legacy', 'decay', 'guard', 'restored']);
 /** Known, and deliberately not sent to anybody. */
 export const KEPT_BUILDING = Object.freeze(['stress', 'why', 'score', 'commute', 'freight', 'empty', 'stored', 'wear', 'warned', 'burn', 'clogged', 'asked', 'spent']);
 
@@ -118,6 +123,7 @@ export const PUBLIC_STATE = Object.freeze({
   neighbors: [{ name: true, side: true, population: true, links: { road: true, rail: true, wire: true, pipe: true, trade: true } }],
   history: { population: true, approval: true, unemployment: true, eq: true, health: true, tourism: true, pollution: true, traffic: true },
   modern: { version: true, evShare: true, ebusShare: true, chargeCover: true, fibreCover: true, mobileCover: true, remote: true, autoShare: true, parcels: true, roofSolar: true, heatPumps: true, heatwave: true, heatMean: true, digital: { outage: true } },
+  ...Object.fromEntries(SLOTS.map(k => [k, open(SHAPES[k])])), // docs/VITA.md: everything but what the shapes call closed
 });
 export const RESERVED_STATE = Object.freeze({
   seed: true, funds: true, taxes: true, funding: true, loans: true, creditRating: true, loanLimit: true, loanRate: true, budget: true, commissioner: true, monthsInRed: true, cityValue: true, strikes: true, settings: true,
@@ -126,11 +132,12 @@ export const RESERVED_STATE = Object.freeze({
   neighbors: [{ deals: true, links: { own: true } }],
   history: { funds: true, income: true, expense: true, demandR: true, demandC: true, demandI: true, jobsC: true, jobsI: true, crime: true, value: true, power: true, powerDemand: true, water: true, waste: true, transit: true, cityValue: true },
   modern: { grid: true, carbon: true, housing: true, warmed: true, online: true, firms: true, elderly: true, care: true, network: true, smart: true, fumes: true, noise: true, cars: true, fx: true, reasons: true, books: true, history: true, mem: true, digital: { load: true, capacity: true, used: true, away: true, attackRisk: true, faultRisk: true, cause: true, lost: true } },
+  ...Object.fromEntries(SLOTS.map(k => [k, reserved(SHAPES[k])]).filter(([, t]) => t !== undefined)),
 });
 
 /** Events of the game that travel. The others are worked out by the page from what changes: day month year funds speed weather news edition tiles terrain building signs fields disaster dispatch land. */
-export const MEMBER_EVENTS = Object.freeze(['toast', 'unlock', 'achievement', 'honour', 'work', 'offer', 'modern', 'link', 'scenario', 'gameover', 'region']);
-export const VISITOR_EVENTS = Object.freeze(['achievement']);
+export const MEMBER_EVENTS = Object.freeze(['toast', 'unlock', 'achievement', 'honour', 'work', 'offer', 'modern', 'link', 'scenario', 'gameover', 'region', 'life']);
+export const VISITOR_EVENTS = Object.freeze(['achievement', 'life']);
 
 export const ASKS = Object.freeze(['tile', 'council', 'quote', 'person', 'diagnosis', 'honours', 'works', 'digest', 'place', 'today', 'quotes']);
 export const PAGE_MESSAGES = Object.freeze(['hello', 'cmd', 'ask', 'seen', 'away', 'clock', 'watch', 'look']);
@@ -158,7 +165,7 @@ export function isPlain(v, depth = 8) {
   if (Array.isArray(v)) return v.every(q => isPlain(q, depth - 1)); return Object.keys(v).every(k => !FORBIDDEN.has(k) && isPlain(v[k], depth - 1));
 }
 const no = why => ({ ok: false, why }), yes = m => ({ ok: true, m });
-function open(raw, max) {
+function unwrap(raw, max) {
   if (typeof raw === 'string') { if (raw.length > max) return no('troppo lungo'); try { raw = JSON.parse(raw); } catch { return no('illeggibile'); } }
   const m = obj(raw); return m && typeof m.t === 'string' ? yes(m) : no('senza nome');
 }
@@ -190,7 +197,7 @@ const FROM_PAGE = {
 };
 /** A message of a page: { ok: true, m } with a fresh, checked copy, or { ok: false, why }. Whatever is not exactly as agreed is refused, unknown fields too: close the line with CLOSE.MISUSE. */
 export function fromPage(raw) {
-  const o = open(raw, LIMITS.fromPage); if (!o.ok) return o; const f = own(FROM_PAGE, o.m.t) ? FROM_PAGE[o.m.t] : null; if (!f) return no('messaggio sconosciuto');
+  const o = unwrap(raw, LIMITS.fromPage); if (!o.ok) return o; const f = own(FROM_PAGE, o.m.t) ? FROM_PAGE[o.m.t] : null; if (!f) return no('messaggio sconosciuto');
   const m = f(o.m); return m ? yes({ t: o.m.t, ...m }) : no(`messaggio non valido: ${o.m.t}`);
 }
 
@@ -210,7 +217,7 @@ const FROM_SERVER = {
 };
 /** A message of the server: { ok: true, m }, or { ok: false, why, unknown? }. unknown: a newer server says something this page does not know; it can be ignored. The inside of layers and records is checked by who applies them. */
 export function fromServer(raw) {
-  const o = open(raw, Infinity); if (!o.ok) return o; if (!own(FROM_SERVER, o.m.t)) return { ...no('messaggio sconosciuto'), unknown: true };
+  const o = unwrap(raw, Infinity); if (!o.ok) return o; if (!own(FROM_SERVER, o.m.t)) return { ...no('messaggio sconosciuto'), unknown: true };
   return FROM_SERVER[o.m.t](o.m) ? o : no(`messaggio non valido: ${o.m.t}`);
 }
 

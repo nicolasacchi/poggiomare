@@ -5,22 +5,23 @@ import { DEPARTMENTS, DEPT_IDS, COMMON_TOOLS, AUTHOR_LINES, COMMANDS, TABLES, co
 import { Ledger, monthOf } from '../src/core/council/ledger.js';
 import { Council } from '../src/core/council/council.js';
 import { TOOLS, BUILDINGS, ORDINANCES, OVERLAYS } from '../src/core/catalog.js';
-import { BUDGET_LINES } from '../src/core/sim/economy.js';
+import { LINE_NAMES } from '../src/core/sim/economy.js';
 import { DEPTS } from '../src/core/sim/state.js';
 import { NET } from '../src/core/constants.js';
 import { planCommand } from '../src/core/commands.js';
 import { REGISTRY } from '../src/api/registry.js';
 import { GOODS } from '../src/net/protocol.js';
+import { ruleOf } from '../src/core/life/index.js';
 import { Game } from '../src/core/game.js';
 import { buildDemoCity } from '../src/core/demo.js';
 
 /** Kinds of offers are not exported by the game: read from the source, so that a new one is noticed. */
 const src = readFileSync(new URL('../src/core/sim/offers.js', import.meta.url), 'utf8'), kinds = [...src.slice(src.indexOf('const KINDS'), src.indexOf('export function offerRescue')).matchAll(/^ {2}([a-z]+): \{/gm)].map(m => m[1]);
-const LISTS = [['tools', Object.keys(TOOLS), COMMON_TOOLS], ['laws', ORDINANCES.map(o => o.id), []], ['funds', DEPTS, []], ['deals', [...GOODS], []], ['offers', kinds, ['deal', 'service']], ['lines', Object.keys(BUDGET_LINES.expense), AUTHOR_LINES]];
+const LISTS = [['tools', Object.keys(TOOLS), COMMON_TOOLS], ['laws', ORDINANCES.map(o => o.id), []], ['funds', DEPTS, []], ['deals', [...GOODS], []], ['offers', kinds, ['deal', 'service']], ['lines', Object.keys(LINE_NAMES.expense), AUTHOR_LINES]];
 
 describe('test 4: the table is complete', () => {
   it.each(LISTS)('%s: nothing left out, nothing twice, nothing unknown', (key, real, common) => { const held = [...DEPT_IDS.flatMap(d => DEPARTMENTS[d][key]), ...common]; expect(real.length).toBeGreaterThan(2); expect([...held].sort()).toEqual([...real].sort()); });
-  it('every command has a rule, and every rule a command', () => { expect(Object.keys(COMMANDS).sort()).toEqual(Object.keys(REGISTRY).sort()); for (const [k, r] of Object.entries(COMMANDS)) if (REGISTRY[k].kind === 'read') expect(['all', 'gone'], k).toContain(r); else expect(r === 'all' && k !== 'note', k).toBe(false); });
+  it('every command has a rule, and every rule a command', () => { const life = Object.keys(REGISTRY).filter(k => ruleOf(k)); expect([...Object.keys(COMMANDS), ...life].sort()).toEqual(Object.keys(REGISTRY).sort()); for (const [k, r] of Object.entries(COMMANDS)) if (REGISTRY[k].kind === 'read') expect(['all', 'gone'], k).toContain(r); else expect(r === 'all' && k !== 'note', k).toBe(false); });
   it('every building has an owner, every first map exists, every petition finds who builds', () => { for (const k in BUILDINGS) expect(DEPT_IDS, k).toContain(deptOfBuilding(k)); for (const d of DEPT_IDS) for (const m of DEPARTMENTS[d].first) expect(OVERLAYS, m).toHaveProperty(m); expect(['s_clinic', 's_school', 's_police'].map(type => deptOfOffer({ kind: 'service', data: { type } }))).toEqual(['servizi', 'servizi', 'servizi']); expect(deptOfOffer({ kind: 'deal', data: { kind: 'waste' } })).toBe('acqua'); });
   it('for one to six people every department goes to one of them, and the mayor always builds something', () => { for (const n of [1, 2, 3, 4, 5, 6]) { const ids = Array.from({ length: n }, (_, k) => `p${k}`), s = suggest(ids); expect(Object.keys(s)).toEqual(DEPT_IDS); expect(new Set(Object.values(s))).toEqual(new Set(ids)); expect(s.sindaco).toBe('p0'); expect(TABLES[n].flat().length).toBe(7); expect(Object.values(s).filter(p => p === 'p0').length).toBeGreaterThan(1); } });
 });

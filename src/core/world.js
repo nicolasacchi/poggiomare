@@ -21,7 +21,7 @@ export class World {
     // `size` is the side of the frame, the stride of every index. The known land is x0 <= x < x1, y0 <= y < y1 inside it: it only ever grows, and what is
     // outside is empty and never read. (ox, oy) is the tile that saves, players and programs call (0, 0): names never change, wherever the frame puts them.
     this.first = size; // side of the first land
-    this.x0 = this.y0 = this.ox = this.oy = 0; this.x1 = this.y1 = size; this.grown = false; this.own = null; this.worked = null; this.town = null; this.hull = null; /* nothing has ever been laid outside it; null: anywhere */
+    this.x0 = this.y0 = this.ox = this.oy = 0; this.x1 = this.y1 = size; this.grown = false; this.own = null; this.district = null; /* number of the district of each tile, once there is one (life/districts.js) */ this.worked = null; this.town = null; this.hull = null; /* nothing has ever been laid outside it; null: anywhere */
     this.hills = null; // strength of the hills of the country around, fitted once on the border of the first land when the first strip is laid
   }
   /** A frame of side F with an empty land of w x h, whose first tile is called (lx, ly), in the middle of it. */
@@ -88,5 +88,6 @@ export const building = v => Object.assign({
   id: 0, type: '', x: 0, y: 0, w: 1, h: 1, level: 1, variant: 0, built: 0, builtDay: 0, abandoned: false, powered: false, watered: false, people: 0,
   sector: undefined, stress: undefined, why: undefined, score: undefined, commute: undefined, fill: undefined, freight: undefined, empty: undefined,
   output: undefined, stored: undefined, wear: undefined, warned: undefined, burn: undefined, clogged: undefined, legacy: undefined, homes: undefined, dir: undefined,
+  decay: undefined, guard: undefined, restored: undefined, // the old town, see BUILDING_LIFE in life/shapes.js
 }, v);
 export { MAX_HEIGHT, HEIGHT_SCALE };

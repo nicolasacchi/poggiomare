@@ -2,16 +2,17 @@
 // tests/council-table.test.js compares it with the real catalogue: a new tool, ordinance, fund, budget line, offer or command that belongs to nobody makes it fail.
 import { NET, UNDER } from '../constants.js';
 import { planCommand } from '../commands.js';
+import { ruleOf } from '../life/index.js';
 
 const words = t => t.trim().split(/\s+/);
 /** tools: buildings carry b_, as in the catalogue. laws: ordinances. funds: keys of set_funding. deals: goods of contracts. lines: rows of the budget it answers for. first: data maps to open with. says: told to who asks for something of theirs. */
 export const DEPARTMENTS = {
   piano: { name: 'Urbanistica', icon: 'house', col: '#9c4327', motto: 'Dove si abita, dove si lavora, che cosa resta libero.', says: 'Zone e terreno li decide Urbanistica.',
     tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical`),
-    laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: [], first: ['zones', 'growth', 'value', 'rent'] },
+    laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: ['districts', 'heritage'], first: ['zones', 'growth', 'value', 'rent'] },
   strade: { name: 'Trasporti', icon: 'road', col: '#5a4a6e', motto: 'Tutti arrivano al lavoro, e i pacchi a casa.', says: 'Le strade le traccia Trasporti.',
     tools: words(`road highway ramp rail tram bike tunnel metro b_t_bus b_t_rail b_t_metro b_t_junction b_t_ferry b_m_charge b_m_ebus b_m_mobility b_m_shore b_m_logistics b_m_locker b_m_droneport`),
-    laws: words(`passo_uomo orari_sfalsati biglietto_unico merci_alba aria_quieta bonus_spina ricarica_notte consegne_piedi navette_sole`), funds: ['transport'], offers: [], deals: [], lines: ['transport'], first: ['traffic', 'transit', 'charge'] },
+    laws: words(`passo_uomo orari_sfalsati biglietto_unico merci_alba aria_quieta bonus_spina ricarica_notte consegne_piedi navette_sole`), funds: ['transport'], offers: [], deals: [], lines: ['transport', 'lines'], first: ['traffic', 'transit', 'charge'] },
   energia: { name: 'Energia e reti', icon: 'bolt', col: '#946200', motto: 'Luce la sera, fibra la mattina.', says: 'Corrente e fibra le porta Energia e reti.',
     tools: words(`wire b_pp_coal b_pp_oil b_pp_gas b_pp_hydro b_pp_wind b_pp_solar b_pp_nuclear b_pp_tidal b_pp_geo b_pp_wave b_pp_fusion b_pp_deep b_pp_offshore b_pp_smr b_m_battery b_m_heat b_m_hydrogen b_m_capture b_m_exchange b_m_mast b_m_datacenter b_m_datasea b_m_control`),
     laws: words(`persiane tetti_vivi tetti_lucenti addio_caldaie conto_carbonio calore_reso scudo_rete`), funds: [], offers: [], deals: ['power'], lines: ['energy', 'rebuild', 'modern'], first: ['power', 'fibre', 'mobile'] },
@@ -37,6 +38,7 @@ export const AUTHOR_LINES = ['construction'];
 
 /**
  * Every command of the registry. A department: only that one. 'tool', 'jobs', 'fund', 'law', 'offer', 'goods', 'deal', 'contract': it depends on what is asked. 'all': whoever has a seat.
+ * The commands of districts, old town, lines and politics carry their rule beside them (src/core/life, docs/VITA.md 1.6), and three rules more: 'office', whoever governs now; 'owner'; 'person', any member.
  * 'own': works on the steps of the caller. 'clock': the rule of time. 'mayor': the mayor, whatever the seats. 'gone': not a command of a city that lives on the server.
  */
 export const COMMANDS = {
@@ -66,12 +68,22 @@ export function taken(game, plan) {
   return out;
 }
 
+/** Every tile a plan changes or stands on, whatever the tool: what is drawn, what is moved, what goes and what comes. A corner that moves shapes the four tiles around it. */
+export function touched(game, plan) {
+  const w = game.world, n = w.size, out = new Set(), d = plan.draft, foot = b => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) out.add(y * n + x); };
+  if (d) { for (const k in d.cells) for (const i of d.cells[k].keys()) out.add(i); if (d.ground) for (const c of d.ground.keys()) { const x = c % (n + 1), y = (c / (n + 1)) | 0; for (const [a, b] of [[x, y], [x - 1, y], [x, y - 1], [x - 1, y - 1]]) if (w.inb(a, b)) out.add(b * n + a); } for (const b of d.removed.values()) foot(b); for (const b of d.added) foot(b); }
+  for (const t of plan.tiles) if (w.inb(t.x, t.y)) out.add(t.y * n + t.x); const a = plan.action; if (a && w.inb(a.x, a.y)) out.add(a.y * n + a.x); return out;
+}
+
 /**
  * Which departments a command is about: { own, depts, zoned, error }. own: the department of the command itself, null for the tools of everybody; depts: whose things it takes away; error: the reason of the game when it cannot be done.
+ * For the commands of src/core/life also: tiles, the places it touches (null: not known, or not tied to the ground), areas, the districts it is about.
  * place: input in the places of the frame (names.js). region: { goods } read in the contract of the gulf, never in the message. Returns null when nobody is competent: that is always a refusal.
  */
 export function concerns(game, name, place, region) {
-  const rule = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null, s = game.state, one = own => (own ? { own, depts: {}, zoned: 0 } : null); if (!rule || rule === 'gone') return null; if (Object.hasOwn(DEPARTMENTS, rule)) return one(rule);
+  const rule = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null, s = game.state, one = own => (own ? { own, depts: {}, zoned: 0 } : null), life = rule ? null : ruleOf(name);
+  if (life) { const d = typeof life.dept === 'function' ? life.dept(game, place) : life.dept; if (!d) return null; return { own: Object.hasOwn(DEPARTMENTS, d) ? d : null, who: Object.hasOwn(DEPARTMENTS, d) ? undefined : d, depts: {}, zoned: 0, tiles: life.tiles?.(game, place) ?? null, areas: life.areas?.(game, place) ?? null }; }
+  if (!rule || rule === 'gone') return null; if (Object.hasOwn(DEPARTMENTS, rule)) return one(rule);
   switch (rule) {
     case 'tool': { const own = deptOfTool(place.tool); if (!own && !COMMON_TOOLS.includes(place.tool)) return null; const p = planCommand(game, place); return p.ok ? { own, ...taken(game, p), plan: p } : { own, depts: {}, zoned: 0, plan: p, error: p.error }; }
     case 'jobs': { const out = { own: null, all: new Set(), depts: {}, zoned: 0 }; for (const j of place.jobs) { const c = concerns(game, 'build', j); if (!c) return null; if (c.own) { out.own ??= c.own; out.all.add(c.own); } for (const d in c.depts) out.depts[d] = (out.depts[d] || 0) + c.depts[d]; out.zoned += c.zoned; } return out; }

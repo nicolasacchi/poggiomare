@@ -26,6 +26,7 @@ import { Honours, seaTask } from './honours.js';
 import { Works } from './works.js';
 import { weatherDay } from './weather.js';
 import { Modern } from '../modern/index.js';
+import * as life from '../life/index.js';
 
 export { createInitialState };
 const MARGIN = 24;                 // tiles worked on around a town in a wide land: more than any fume or station carries with force
@@ -190,7 +191,7 @@ export class Sim {
     run(() => struck || !turns || even ? this.traffic.graph() : null); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
     run(() => this.growth.tick(s.totalDays));
     const fields = { 4: coverageTask, 7: pollutionTask, 10: densityTask, 13: valueTask, 16: crimeTask, 19: wasteTask, 22: pollutionTask, 25: valueTask }[d];
-    if (fields) { run(() => fields(this)); run(() => { this.game.emit('fields', { day: d }); }); }
+    if (fields) { run(() => fields(this)); run(() => { life.field(this, FIELD_NAMES[d]); this.game.emit('fields', { day: d }); }); }
     if (d === 2) run(() => this.traffic.begin());
     if (d === 5 || d === 15 || d === 25) run(() => this.special.grow());
     if (d === 6 || d === 18) run(() => this.traffic.freight());
@@ -210,8 +211,8 @@ export class Sim {
       eco.publishBudget(this);
     });
     run(() => agePlants(this)); run(() => { eco.dealsMonth(this); this.works.month(); }); run(() => { eco.strikesMonth(this); eco.potholes(this); });
-    run(() => this.census()); run(() => this.modern.month()); run(() => seaTask(this));
-    run(() => { pollMonth(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); });
+    run(() => this.census()); run(() => this.modern.month()); run(() => seaTask(this)); run(() => life.month(this, { newYear }));
+    run(() => { pollMonth(this); this.stories(); offersMonth(this); }); run(() => this.honours.month()); run(() => { milestonesMonth(this); this.keepHistory(); }); run(() => life.verdict(this, { newYear }));
     if (newYear) run(() => techYear(this));
     run(() => { if (s.population > 0 && s.month % 3 === 0) this.paper.edition(); });
     run(() => { this.game.emit('month', { year: s.year, month: s.month }); if (newYear) this.game.emit('year', { year: s.year, budget: s.budget }); });
@@ -318,6 +319,7 @@ export class Sim {
     this.dirtyUtilities = false; yield; yield* this.modern.restoreSteps();
   }
 }
+const FIELD_NAMES = { 4: 'coverage', 7: 'pollution', 10: 'density', 13: 'value', 16: 'crime', 19: 'waste', 22: 'pollution', 25: 'value' };
 const sameBox = (a, b) => a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
 const KEEP = ['fx', 'eff', 'services', 'proj', 'lastIncome', 'lastExpense', 'workShare', 'wasteRatio', 'wasteEra', 'automation', 'eraEq', 'localTrade', 'quota', 'cycles', 'marketRef', 'boosts', 'anger', 'goodwill', 'crimeWave', 'lastOffer', 'offerSeq', 'leisure', 'editionNo', 'flags', 'scars', 'abandonRate', 'cultureReach', 'airPower', 'portPower', 'coastShare', 'popGrowth', 'oldPlants', 'treatment', 'freeLots', 'hasZones', 'blame', 'count'];
 const r2 = v => Math.round(v * 100) / 100;

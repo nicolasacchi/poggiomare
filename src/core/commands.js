@@ -7,6 +7,7 @@ import { FAMILIES, STREET, familyOf } from './networks.js';
 import { hash2 } from './rng.js';
 import { building } from './world.js';
 import { florins } from './sim/util.js';
+import { kept } from './life/index.js';
 
 const LINE_BITS = { road: NET.ROAD, highway: NET.HIGHWAY, rail: NET.RAIL, tram: NET.TRAM, bike: NET.BIKE, wire: NET.WIRE };
 const UNDER_BITS = { pipe: UNDER.PIPE, metro: UNDER.METRO };
@@ -80,6 +81,7 @@ export function planCommand(game, cmd) {
   }
   if (lock) { for (const t of p.tiles) t.ok = false; return p.fail(lock); }
   if (!p.ok) { p.error ??= p.firstError || 'Qui non si può'; return p; }
+  for (const b of p.draft.removed.values()) if (kept(game, b)) return p.fail(`${buildingDef(b.type).name}: è un edificio tutelato. Prima va tolta la tutela.`);
   p.error = null;
   p.cost = game.state.editor || game.state.sandbox ? 0 : Math.round(p.cost);
   if (p.cost > game.state.funds) return p.fail(`Fondi insufficienti: servono ${florins(p.cost)}`);

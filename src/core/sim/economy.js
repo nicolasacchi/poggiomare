@@ -7,12 +7,15 @@ import { defOf } from './shared.js';
 import { MODERN_LINES } from '../modern/definitions.js';
 import { clamp, clamp01, curve, florins, dec } from './util.js';
 import { realSide, wayOf, monthHere } from '../region.js';
+import { taxPoints, book, LIFE_LINES } from '../life/index.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
   income: { taxR: 'Tasse sulle case', taxC: 'Tasse sulle botteghe', taxI: 'Tasse sulle officine', ordinances: 'Entrate da ordinanze', fares: 'Biglietti dei trasporti', tourism: 'Turismo', trade: 'Porto e aeroporto', deals: 'Contratti con i vicini', grants: 'Contributi', ...MODERN_LINES.income },
   expense: { police: 'Polizia', fire: 'Pompieri', health: 'Sanità', school: 'Scuola', college: 'Università', culture: 'Cultura', transport: 'Trasporti', parks: 'Verde e svago', energy: 'Centrali e reti', water: 'Acqua', waste: 'Rifiuti', admin: 'Uffici comunali', living: 'Caro vita', ordinances: 'Costi delle ordinanze', deals: 'Contratti con i vicini', loans: 'Rate dei prestiti', rebuild: 'Impianti sostituiti', penalties: 'Penali', works: 'Grandi opere', ...MODERN_LINES.expense, construction: 'Costruzioni' },
 };
+/** The words for every row an account may have, also those of src/core/life. */
+export const LINE_NAMES = { income: { ...BUDGET_LINES.income, ...LIFE_LINES.income }, expense: { ...BUDGET_LINES.expense, ...LIFE_LINES.expense } };
 export const RATINGS = [['ottimo', 2.8], ['solido', 3.5], ['buono', 4.4], ['discreto', 5.4], ['incerto', 7], ['fragile', 9.2], ['pessimo', 12]];
 const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
 
@@ -20,7 +23,7 @@ export const fundingEffect = pct => pct >= 100 ? 1 + (pct - 100) * 0.005 : Math.
 
 // Yearly amounts for every line, given the city as it stands.
 export function* projectTask(sim) {
-  const { state, world, n } = sim, cur = sim.proj, inc = cur.income, exp = cur.expense;
+  const { state, world, n } = sim, local = state.districts !== undefined, game = !local || sim.game.state === state && sim.game.world === world ? sim.game : Object.create(sim.game, { state: { value: state }, world: { value: world } }) /* a rehearsal, see src/api/running.js */, cur = sim.proj, inc = cur.income, exp = cur.expense;
   for (const k in BUDGET_LINES.income) inc[k] = 0; for (const k in BUDGET_LINES.expense) exp[k] = 0;
   const price = curve([[1900, 0.86], [1950, 1], [2000, 1.08], [2150, 1.2]], state.year);
   let k = 0, value = 0;
@@ -31,9 +34,9 @@ export function* projectTask(sim) {
       if (b.abandoned) continue;
       const v = world.value[b.y * n + b.x] / 100, ppl = b.people || 0;
       value += (b.level || 1) * d.w * d.h * 40 * (0.5 + v) * (d.grow[1] === 'H' ? 2.2 : 1);
-      if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * tr;
-      else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * tc;
-      else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
+      if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
+      else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * (local ? rate(tc, taxPoints(game, b, 'C')) : tc);
+      else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (local ? Math.max(0, (state.taxes.industries[b.sector] ?? state.taxes.I) + taxPoints(game, b, b.sector ?? 'I')) : state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
     } else {
       const dep = deptOf(d); if (dep) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
       if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr;
@@ -63,11 +66,13 @@ export function* projectTask(sim) {
   inc.trade = sim.airPower * 26 + sim.portPower * 22;
   for (const nb of state.neighbors) for (const d of nb.deals) { if (d.region && !d.ok) continue; if (d.dir === 'sell') inc.deals += d.price; else exp.deals += d.price; }
   for (const l of state.loans) exp.loans += l.remaining > 0 ? l.payment ?? l.remaining * l.rate / 100 : 0;
+  book(sim, inc, exp);
   // Everything is quoted in the money of the day.
   for (const key of ['taxR', 'taxC', 'taxI', 'fares', 'tourism', 'trade']) inc[key] *= price;
   state.cityValue = Math.round(value);
   yield;
 }
+const rate = (r, points) => Math.max(0, r + points / 100 * TAX_BITE); // the rate of the city moved by what a district adds
 /** The region helps a young town, less every year; the amount and the years depend on the difficulty. */
 export function regionalAid(s) { const [first, years] = DIFFICULTY[s.difficulty].aid, t = s.totalDays / 360; return years && t < years && !s.scenario ? Math.round(first * (1 - t / years)) : 0; }
 const sum = o => { let t = 0; for (const k in o) t += o[k]; return t; };

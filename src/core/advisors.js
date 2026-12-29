@@ -2,7 +2,7 @@
 // portrait index follows src/ui/portraits.js: 0 accounts, 1 public works, 2 health and school, 3 land and environment, 4 safety.
 import { SECTOR_INFO } from './sim/industry.js';
 import { SECTOR_NAMES, DEPT_NAMES, DEPTS } from './sim/state.js';
-import { BUDGET_LINES, mandateLeft, waysOut } from './sim/economy.js';
+import { LINE_NAMES, mandateLeft, waysOut } from './sim/economy.js';
 import { landfillMonths } from './sim/waste.js';
 import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
@@ -31,7 +31,7 @@ export function councilReport(game) {
   const left = mandateLeft(sim), ways = s.funds < 0 ? waysOut(sim) : [], out1 = ways.length ? ` ${cap(ways.join('; '))}.` : '';
   if (s.commissioner) say(conti, 10, 'bad', `Il commissario resta finché il saldo non torna positivo: oggi siamo a ${florins(s.funds)}.${left === null || net > 0 ? '' : ` ${left <= 1 ? 'Il mandato finisce fra un mese' : `Il mandato finisce fra ${left} mesi`} se si continua a perdere.`}${out1}`, { panel: s.offers.some(o => o.kind === 'rescue') ? 'offers' : 'budget' });
   else if (s.monthsInRed > 0 && s.funds < 0) say(conti, 9, 'bad', `Siamo in rosso da ${s.monthsInRed === 1 ? 'un mese' : `${s.monthsInRed} mesi`}. A ${DIFFICULTY[s.difficulty].patience[0]} arriva il commissario.${out1}`, { panel: 'budget' });
-  if (net < 0 && pop > 100) { const [k, v] = worst(sim.proj.expense)[0] || []; const months = s.funds > 0 ? Math.floor(s.funds / (-net / 12)) : 0; say(conti, net < -income * 0.2 ? 8 : 6, 'bad', `Perdiamo ${florins(-net)} l'anno${s.funds > 0 ? ` ${months > 48 ? 'ma la cassa regge ancora per anni' : months < 2 ? 'e la cassa è quasi vuota' : `e la cassa dura circa ${months} mesi`}` : ''}.${k ? ` Voce più pesante: ${BUDGET_LINES.expense[k].toLowerCase()}, ${florins(v)}.` : ''}`, { panel: 'budget' }); }
+  if (net < 0 && pop > 100) { const [k, v] = worst(sim.proj.expense)[0] || []; const months = s.funds > 0 ? Math.floor(s.funds / (-net / 12)) : 0; say(conti, net < -income * 0.2 ? 8 : 6, 'bad', `Perdiamo ${florins(-net)} l'anno${s.funds > 0 ? ` ${months > 48 ? 'ma la cassa regge ancora per anni' : months < 2 ? 'e la cassa è quasi vuota' : `e la cassa dura circa ${months} mesi`}` : ''}.${k ? ` Voce più pesante: ${LINE_NAMES.expense[k].toLowerCase()}, ${florins(v)}.` : ''}`, { panel: 'budget' }); }
   const lean = DEPTS.filter(d => s.funding[d] < 90 && (sim.proj.expense[d] || 0) > 0); if (lean.length && !s.commissioner && s.funds > 0 && net > 0) say(conti, 4, 'neutral', `${lean.length === 1 ? 'Un settore lavora' : `${lean.length} settori lavorano`} ancora con i fondi ridotti: i conti di oggi permettono di rimetterli, un poco alla volta.`, { panel: 'budget' });
   if (s.taxes.R > 13) say(conti, 5, 'bad', `Le tasse sulle case ${at(s.taxes.R)}% frenano gli arrivi: sotto il 13% la domanda respira.`, { panel: 'budget' });
   else if (net < 0 && s.taxes.R <= NEUTRAL_TAX) say(conti, 4, 'neutral', `Un punto di tassa sulle case vale circa ${florins((sim.proj.income.taxR || 0) / Math.max(1, s.taxes.R))} l'anno.`, { panel: 'budget' });

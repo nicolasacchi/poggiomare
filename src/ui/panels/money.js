@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { lawIcon } from '../modern/glyphs.js';
 import { ORDINANCES } from '../../core/catalog.js';
 import { INDUSTRY_SECTORS, DIFFICULTY, NEUTRAL_TAX, MAX_TAX } from '../../core/constants.js';
-import { BUDGET_LINES, mandateLeft, waysOut } from '../../core/sim/economy.js';
+import { BUDGET_LINES, LINE_NAMES, mandateLeft, waysOut } from '../../core/sim/economy.js';
 import { DEPTS, DEPT_NAMES, SECTOR_NAMES } from '../../core/sim/state.js';
 export const tabset = (tabs, cur, onPick) => { const el = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, t]) => h('button', { type: 'button', role: 'tab', 'data-k': 'tab-' + id, 'aria-selected': String(id === cur), tabIndex: id === cur ? 0 : -1, onclick: () => onPick(id) }, t))); roving(el); return el; };
 export const statBox = items => h('div', { class: 'stats' }, items.filter(Boolean).map(([k, v, tone]) => h('div', null, h('small', null, k), h('b', { class: tone ? 'tone-' + tone : '' }, v))));
@@ -15,7 +15,7 @@ export function money(app) {
   const links = () => h('div', { class: 'actions left' }, btn('Tasse', () => W.show('taxes')), btn('Prestiti', () => W.show('loans')), btn('Ordinanze', () => W.show('ordinances')));
   // The sheet is built once and then only its numbers change: every live text is a node with the function that writes it. A different set of lines builds it again.
   const amount = (B, when, side, k) => B[when][side]?.[k] || 0, line = (side, k) => { const B = S().budget; return amount(B, 'current', side, k) || amount(B, 'last', side, k) || amount(B, 'ytd', side, k); };
-  const lines = side => { const names = { ...BUDGET_LINES[side] }, B = S().budget; for (const o of [B.ytd, B.current, B.last]) for (const k in o[side]) names[k] ||= 'Altre voci'; return Object.keys(names).filter(k => line(side, k)).map(k => [k, names[k]]); };
+  const lines = side => { const names = { ...BUDGET_LINES[side] }, B = S().budget; for (const o of [B.ytd, B.current, B.last]) for (const k in o[side]) names[k] ||= LINE_NAMES[side][k] || 'Altre voci'; return Object.keys(names).filter(k => line(side, k)).map(k => [k, names[k]]); };
   const shape = () => [lines('income').map(l => l[0]).join(), lines('expense').map(l => l[0]).join(), S().commissioner, S().funds < 0, Object.keys(S().strikes || {}).join(), S().sandbox, S().settings.autoBudget, S().settings.autoReplace].join('|');
   const option = async (key, value, inp, w) => { const r = await app.act('set_option', { option: key, value }); if (!r.ok || r.pending) inp.checked = !value; w.shape = shape(); };
   W.define('budget', {

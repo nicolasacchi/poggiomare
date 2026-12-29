@@ -6,6 +6,7 @@ import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
 import { clamp, clamp01, curve, wipe, copy, sameOver } from './util.js';
+import { felt, ways, rode } from '../life/index.js';
 
 const WALK = 0, ROAD = 1, HWY = 2, BUS = 3, TRAM = 4, RAIL = 5, METRO = 6, BIKE = 7, FERRY = 8, MODES = 9;
 export const MODE_NAMES = ['walk', 'car', 'car', 'bus', 'tram', 'rail', 'metro', 'bike', 'ferry'];
@@ -41,7 +42,7 @@ export class Traffic {
     this.origins = []; this.cum = []; 
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
-    this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; // every field from the start: the engine compiles search() once
+    this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; this.seen = null; /* the traffic a driver expects, when it is not the one on the map: see feel() */ // every field from the start: the engine compiles search() once
     this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; this.resize();
   }
   /**
@@ -58,6 +59,10 @@ export class Traffic {
   door(i) { const r = this.reached, x = i % this.n, y = (i / this.n) | 0; return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1 ? this.access[i] : -1; }
   /** The place of a tile in those arrays. */
   loc(i) { return (((i / this.n) | 0) - this.y0) * this.aw + i % this.n - this.x0; }
+  /** Something other than the map changed the ways: the graph is made again at the next look. */
+  stale() { this.era = -1; }
+  /** What drivers expect on the streets, after a change of the rules and at the start of a month. */
+  feel() { this.seen = felt(this.sim); }
   resetStats() { this.stat = { trips: 0, cost: 0, isolated: 0, jobless: 0, external: 0, modes: new Float64Array(MODES) }; }
 
   // Streets, tracks, tunnels, stops and the nearest door of every lot. Checked daily, rebuilt only when something changed,
@@ -112,7 +117,7 @@ export class Traffic {
         } else { mask[i] |= 1 << kind; board[i] |= 1 << kind; }
       }
     }
-    yield;
+    ways(this, sim); yield;
     // nearest door tile for every lot, up to three tiles away
     let from = 0, to = 0;
     for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, z = y * n + A.x1; i < z; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
@@ -152,7 +157,7 @@ export class Traffic {
   }
   // This month's workforce and job offers.
   *begin() {
-    yield* this.graph();
+    yield* this.graph(); this.feel();
     const { sim, n } = this, A = sim.area, { world, state } = sim, T = sim.eff.transport;
     wipe(this.jobs, n, A); wipe(this.sink, n, A); yield; wipe(this.flow, n, A); wipe(this.foot, n, A); yield;
     this.origins.length = this.cum.length = 0;
@@ -211,7 +216,7 @@ export class Traffic {
   // This is the hottest loop of the game: nodes enter the queue in place, and only for the rare changes of mode through push().
   search(origin, hasCar, want) {
     if (++this.g > 2e6) { this.g = 1; this.key = new Int32Array(this.key.length); }
-    const { L: N, aw: n, at, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane } = this, { net, traffic } = sim.world;
+    const { L: N, aw: n, at, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane } = this, { net } = sim.world, traffic = this.seen || sim.world.traffic;
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const road = sim.linkTile.road, rail = sim.linkTile.rail, tk = this.transitK, g0 = this.g * 1024;
@@ -280,7 +285,7 @@ export class Traffic {
   }
   // Settles about `count` nodes from cost c on; returns the cost to go on from. Every edge is crossed against its direction.
   spread(c, count) {
-    const { n, aw, L: N, at, mask, board, sim, head, nxt, val, link, key, lane } = this, { net, traffic } = sim.world, { road: roadStep, hwy: hwyStep } = this.haul, g0 = this.g * 1024, railAt = 58 * this.transitK | 0;
+    const { n, aw, L: N, at, mask, board, sim, head, nxt, val, link, key, lane } = this, { net } = sim.world, traffic = this.seen || sim.world.traffic, { road: roadStep, hwy: hwyStep } = this.haul, g0 = this.g * 1024, railAt = 58 * this.transitK | 0;
     for (; c <= MAXC; c++) for (let e = head[c]; e >= 0; e = head[c]) {
       if (count-- <= 0) return c;
       head[c] = nxt[e]; const node = val[e]; if (key[node] !== g0 + c) continue;
@@ -336,7 +341,7 @@ export class Traffic {
       else {
         const r = this.search(a, car && (this.mask[a] & (1 << ROAD)) !== 0, draw);
         if (r.end >= 0) {
-          const m = this.trace(r.end, weight * veh, weight);
+          const m = this.trace(r.end, weight * veh, weight); rode(this, sim, r.end, weight);
           stat.modes[m]++; stat.cost += r.cost; quality = clamp01(1.08 - r.cost / 700);
           if (r.ext >= 0) { this.ext[r.ext] = Math.max(0, this.ext[r.ext] - weight); stat.external++; }
           else { const t = this.at[r.end % this.L]; this.left[t] -= weight; }

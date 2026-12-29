@@ -2,7 +2,8 @@
 // places of its frame. A command is moved on its way in, its answer on its way out, and nobody in between has to think about it. In a city that never grew the two are the same.
 const EAST = new Set(['x', 'x0', 'x1']), SOUTH = new Set(['y', 'y0', 'y1']), PAIRS = new Set(['points', 'blocked_first']);
 /** Commands whose input names tiles. */
-export const ON_TILES = new Set(['build', 'preview', 'batch', 'dispatch', 'trigger_disaster', 'tile', 'sites', 'map', 'buildings', 'who', 'note']);
+export const ON_TILES = new Set(['build', 'preview', 'batch', 'dispatch', 'trigger_disaster', 'tile', 'sites', 'map', 'buildings', 'who', 'note',
+  'heritage', 'create_district', 'paint_district', 'preview_line', 'create_line', 'edit_line']); // of src/api/life: a command that names tiles must be here
 /** Commands whose answer comes from the logbook or from the gulf: those are never places. */
 const SPOKEN = /^(events|changes|advance|proposals|note|region.*)$/;
 /** A copy of plain data with every tile moved by (dx, dy): x, x0, x1 with their y, and the lists of pairs. */

@@ -11,6 +11,9 @@ import { Buckets, Bucket } from './limits.mjs';
 import { mark, same, secret, newKey, kept, holderIn, isFlorins } from './keys.mjs';
 import { Council } from '../src/core/council/council.js';
 import { DEPT_IDS, suggest } from '../src/core/council/departments.js';
+import { ready } from '../src/core/life/index.js';
+import { VERSION, challengeOf } from '../src/core/life/challenge.js';
+import { Films } from './film.mjs';
 export { mark };
 
 const MINUTE = 60000, DAY = 864e5, HOUR = 36e5;
@@ -47,7 +50,8 @@ class Line {
 }
 
 export class Cities {
-  constructor({ vault, pool, unpack, log = () => {}, now = Date.now, limits = {}, times = {}, ceiling = 1, importer, land = WIDEST }) {
+  constructor({ vault, pool, unpack, log = () => {}, now = Date.now, limits = {}, times = {}, ceiling = 1, importer, land = WIDEST, board = null }) {
+    this.films = new Films({ vault, log }); this.board = board; // docs/VITA.md, 6 and 7
     Object.assign(this, { vault, pool, unpack, log, now, ceiling, importer, land, gulfs: null, stopped: new Set(), live: new Map(), lines: new Map(), lineSeq: 0, closing: false, helloWithin: limits.helloWithin ?? LIMITS.helloWithin, holding: false }); this.times = { ...TIMES, ...times }; this.most = { ...MOST, ...limits };
     this.orders = new Buckets(limits.commandsPerSecond ?? LIMITS.commandsPerSecond, limits.commandsBurst ?? LIMITS.commandsBurst); this.imports = new Buckets(3 / 60, 3); this.births = new Buckets(6 / 60, 6); this.tail = Promise.resolve(); this.jobs = Promise.resolve(); this.queued = 0;
     pool.onmessage = (id, m) => this.told(id, m); pool.onfall = e => this.fell(e); this.beat = setInterval(() => this.tick(), limits.tick ?? 1000); this.beat.unref();
@@ -65,7 +69,7 @@ export class Cities {
   mine(id, who) { const m = this.meta(id); if (!m || m.owner !== who?.id) throw NOBODY(); return m; }
   card(id, who) {
     const m = this.meta(id), c = this.live.get(id), role = this.roleOf(m, who), k = c?.card || m.card, open = { id, ...k, role, awake: c?.state === 'awake', here: c ? new Set([...c.lines].map(l => l.who.id)).size : 0 };
-    if (role === 'visitor') { delete open.funds; return open; } return { ...open, visibility: m.visibility, saved: m.versions.find(v => v.n === m.current)?.at ?? null, ...(m.quarantine ? { quarantine: true } : {}), ...(this.gulfs?.of(id) ? { gulf: this.gulfs.of(id) } : {}), ...(role === 'mayor' ? { members: Object.entries(m.members).map(([q, p]) => ({ id: q, name: p.name, seats: this.council(m).seatsOf(q) })), alone: cleanAlone(m.alone), ...(m.handover ? { handover: m.handover.to } : {}) } : { owner: m.ownerName }), ...this.shares(m) };
+    if (role === 'visitor') { delete open.funds; return open; } return { ...open, visibility: m.visibility, saved: m.versions.find(v => v.n === m.current)?.at ?? null, ...(m.quarantine ? { quarantine: true } : {}), ...(this.gulfs?.of(id) ? { gulf: this.gulfs.of(id) } : {}), ...(role === 'mayor' ? { members: Object.entries(m.members).map(([q, p]) => ({ id: q, name: p.name, seats: this.council(m).seatsOf(q), ...(m.areas?.[q] ? { areas: m.areas[q] } : {}) })), alone: cleanAlone(m.alone), ...(m.handover ? { handover: m.handover.to } : {}) } : { owner: m.ownerName }), ...this.shares(m) };
   }
   list(who) {
     const cities = [], places = [], invites = []; for (const [id, m] of this.vault.metas) { const r = this.roleOf(m, who); if (r === 'mayor' || r === 'member') cities.push(this.card(id, who)); else if (r === 'visitor') places.push(this.card(id, who)); if (m.handover?.to === who.id) invites.push({ id, name: m.card.name, from: m.ownerName, handover: true }); }
@@ -90,12 +94,16 @@ export class Cities {
     } catch (e) { if (e.lost) throw new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); if (e.message === TOO_WIDE) { this.log(`città ${c.id}: non aperta, memoria libera insufficiente per la sua terra`); throw new Refused('memory', TOO_WIDE, 503, 60000); } last = e; this.log(`città ${c.id}: la copia ${v.n} non si apre (${e.message.slice(0, 120)})`); }
     throw new Refused('damaged', 'La città non si riesce ad aprire. Si può esportare o riportare a una versione precedente.', 409, last && undefined);
   }
-  forWorker(m) { return { id: m.id, owner: m.owner, ownerName: m.ownerName, alone: cleanAlone(m.alone), clock: m.clock, absence: m.absence, pendingEra: m.pendingEra, ceiling: this.ceiling, ...this.around(m), books: m.books }; }
+  forWorker(m) { return { id: m.id, owner: m.owner, ownerName: m.ownerName, alone: cleanAlone(m.alone), clock: m.clock, absence: m.absence, pendingEra: m.pendingEra, ceiling: this.ceiling, ...this.around(m), office: m.office, film: m.film, books: m.books }; }
   /** Who may come in now, with what they hold: a city closed to guests keeps their seats, but gives them back to the mayor as long as it is closed. */
-  around(m) { return { members: m.visibility === 'privata' ? {} : m.members, seats: m.seats, ceilings: m.ceilings, keys: (m.keys || []).map(kept) }; }
-  council(m) { return new Council({ owner: m.owner, ownerName: m.ownerName, ...this.around(m) }); }
+  around(m) { return { members: m.visibility === 'privata' ? {} : m.members, seats: m.seats, ceilings: m.ceilings, areas: m.areas, keys: (m.keys || []).map(kept) }; }
+  /** Has a vote given this person the powers of the mayor in the game? */
+  governs(id, who) { const m = this.meta(id); return !!m?.office && ['mayor', 'member'].includes(this.roleOf(m, who)) && this.council(m).governs({ id: who.id }); }
+  council(m) { return new Council({ owner: m.owner, ownerName: m.ownerName, ...this.around(m), office: m.office ?? null }); }
   shares(m) { const C = this.council(m); return { seats: Object.fromEntries(DEPT_IDS.map(d => [d, C.holder(d).id])), ceilings: C.ceilings }; }
   /** The mayor, or who holds a department; the others get the answer of a city that is not there. */
+  /** Districts this person may entrust to a key: true for whoever has them all. */
+  plots(id, who) { const m = this.meta(id), C = this.council(m); return m.owner === who.id || C.mayor.id === who.id ? true : C.areas.get(who.id)?.ids ?? []; }
   seated(id, who) { const m = this.meta(id), r = this.roleOf(m, who); if (r !== 'mayor' && r !== 'member') throw NOBODY(); return { m, mayor: r === 'mayor', held: this.council(m).seatsOf(who.id) }; }
   /** Keys that no longer open anything: their lines close at once (agents.mjs listens). */
   disarm(ids) { for (const k of ids) for (const f of this.stopped) f(k); }
@@ -126,7 +134,7 @@ export class Cities {
   told(id, m) {
     const c = this.live.get(id); if (!c) return;
     if (m.t === 'to') return this.lines.get(m.line)?.give(m); if (m.t === 'cast') { for (const l of c.lines) if (l.joined && (l.role === 'visitor') === (m.group === 'visitors') && (!m.lines || m.lines.includes(l.id))) l.give(m); return; }
-    if (m.t === 'photo' || m.t === 'gulfop') return this.gulfs?.told(id, m); if (m.t === 'touched') { c.touched ||= this.now(); return; } if (m.t === 'card') { c.card = m.card; c.days = m.card.days; c.runs = m.runs; if (!!this.meta(id)?.runs !== m.runs && !c.noting) { c.noting = true; this.vault.change(id, q => { q.runs = m.runs; q.clock = m.clock; }).catch(() => {}).finally(() => { c.noting = false; }); } return; }
+    if (ROOM[m.t]) return ROOM[m.t].call(this, id, m); if (m.t === 'photo' || m.t === 'gulfop') return this.gulfs?.told(id, m); if (m.t === 'touched') { c.touched ||= this.now(); return; } if (m.t === 'card') { c.card = m.card; c.days = m.card.days; c.runs = m.runs; if (!!this.meta(id)?.runs !== m.runs && !c.noting) { c.noting = true; this.vault.change(id, q => { q.runs = m.runs; q.clock = m.clock; }).catch(() => {}).finally(() => { c.noting = false; }); } return; }
     if (m.t === 'entry') { for (const f of c.listeners) f(m.entry); return; }
     if (m.t === 'broken') this.pool.close(id).catch(() => {}).then(() => this.fell({ why: `errore del gioco: ${m.why}`, culprit: id, ids: [id] }));
   }
@@ -176,7 +184,16 @@ export class Cities {
   /** One at a time, and only a short queue. */
   job(o) { if (this.queued >= 4) no('busy', 'Altre città si stanno aprendo: riprova fra poco.', 503, 5000); this.queued++; const run = this.jobs.then(() => oneJob({ ...o, opened: openedFor(this.land) }, { url: this.importer, within: this.times.import ?? 20000 + (o.gz?.length ?? 0) / 250, heap: this.land > 2048 ? 3000 : 512, log: this.log })).finally(() => { this.queued--; }); this.jobs = run.catch(() => {}); return run.catch(e => no('refused', e.message, 422)); }
   async add(who, r, more = {}) { this.room(who); const id = newId(); await this.vault.create({ id, owner: who.id, ownerName: who.name, born: this.now(), visibility: 'privata', members: {}, invites: [], keys: [], alone: cleanAlone(null), next: 0, ...more }, Buffer.from(r.gz), r.card).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); this.log(`nuova città ${id}`); return this.card(id, who); }
-  async found(who, options) { this.room(who); if (!this.births.take(who.id)) no('rate', 'Troppe città nuove: aspetta un minuto.', 429, 20000); const r = await this.job({ kind: 'found', options: { ...options, mayor: options?.mayor || who.name.slice(0, 32) } }); return this.add(who, r, r.pendingEra ? { pendingEra: r.pendingEra } : {}); }
+  async found(who, options) { this.room(who); if (!this.births.take(who.id)) no('rate', 'Troppe città nuove: aspetta un minuto.', 429, 20000); const trial = this.trial(who, options); const r = await this.job({ kind: 'found', options: { ...options, ...trial, mayor: options?.mayor || who.name.slice(0, 32) } }); return this.add(who, r, r.pendingEra ? { pendingEra: r.pendingEra } : {}); }
+  /** A challenge begins: which month it is and how many times this person has tried is said by the server, not by the page. */
+  trial(who, options) {
+    if (options?.challenge === undefined) return {}; const month = options.challenge; if (!ready('challenge') || !challengeOf(month)) no('form', 'Questa sfida non c’è.', 400); const d = new Date(this.now()), now = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    if (month > now) no('form', 'Questa sfida non è ancora cominciata.', 400); return { late: month < now, attempt: this.board?.attempt(who.id, month, VERSION) ?? 1 };
+  }
+  /** A city that is a challenge has one life: no older version, no gulf. */
+  onTrial(id) { return !!(this.live.get(id)?.card || this.meta(id).card)?.challenge; }
+  /** The film as bytes, for whoever may look at the city. */
+  async film(id, who) { if (!ready('film') || !this.roleOf(this.meta(id), who)) throw NOBODY(); const b = await this.films.read(id).catch(() => no('disk', 'Il film non si legge: riprova fra poco.', 503)); return b ?? no('empty', 'Di questa città non c’è ancora un film.', 404); }
   async bring(who, gz) {
     this.room(who); if (!this.imports.take(who.id)) no('rate', 'Al massimo tre città al minuto: aspetta.', 429, 20000); const r = await this.job({ kind: 'import', gz });
     for (const [id, m] of this.vault.metas) if (m.owner === who.id && m.origin === r.origin) return { ...this.card(id, who), known: true, digest: r.digest }; return { ...await this.add(who, r, { origin: r.origin, brought: true }), digest: r.digest };
@@ -197,14 +214,22 @@ export class Cities {
   }
 }
 
+/** What a city tells about docs/VITA.md, for its record. */
+const ROOM = {
+  office(id, { office }) { this.vault.change(id, m => { if (office) m.office = office; else delete m.office; }).catch(() => {}); },
+  /** Only these districts exist: whatever was entrusted of the others is over, or a new one with the same number would inherit it. */
+  areas(id, { alive }) { this.vault.change(id, m => { for (const p in m.areas) { m.areas[p].ids = m.areas[p].ids.filter(d => alive.includes(d)); if (!m.areas[p].ids.length) delete m.areas[p]; } for (const k of m.keys) if (k.areas) k.areas = k.areas.filter(d => alive.includes(d)); }).then(() => this.tellWorker(id), () => {}); },
+  film(id, { day, whole, bytes }) { if (this.meta(id)?.film !== false) this.films.append(id, { day, whole, bytes: Buffer.from(bytes) }).catch(e => this.log(`città ${id}: film non scritto (${e.code || e.message})`)); },
+  result(id, { row }) { const m = this.meta(id); if (m) this.board?.add({ ...row, city: id, owner: m.owner }); },
+};
 const invited = (m, t) => m.invites.filter(q => q.until > t);
 /** He is no longer in the city: neither his departments nor his keys are left, nor the offer to become its mayor. */
-const forget = (m, person) => { delete m.members[person]; if (m.handover?.to === person) delete m.handover; for (const d in m.seats) if (m.seats[d] === person) delete m.seats[d]; m.keys = m.keys.filter(k => k.by !== person); };
+const forget = (m, person) => { delete m.members[person]; if (m.handover?.to === person) delete m.handover; for (const d in m.seats) if (m.seats[d] === person) delete m.seats[d]; if (m.areas) delete m.areas[person]; m.keys = m.keys.filter(k => k.by !== person); };
 const ACTIONS = {
   /** A link for one person, valid a week. It opens the door; it does not give a department. */
   async invite(id, who) { this.mine(id, who); const code = secret(), until = this.now() + this.times.invite; await this.change(id, m => { m.invites = invited(m, this.now()); if (m.invites.length >= this.most.invites) no('full', 'Ci sono già dieci inviti in attesa.'); m.invites.push({ mark: mark(code), until }); if (m.visibility === 'privata') m.visibility = 'invitati'; }); this.tellWorker(id); return { code, until }; },
   async accept(id, who, b) {
-    const m = this.meta(id); if (m.handover?.to === who.id && b.handover === true) { const was = m.keys.map(k => k.id); this.room(who); await this.change(id, q => { if (q.handover?.to !== who.id) throw NOBODY(); q.members[q.owner] = { name: q.ownerName, at: this.now() }; delete q.members[who.id]; q.owner = who.id; q.ownerName = who.name; q.keys = []; delete q.handover; for (const d in q.seats) if (q.seats[d] === who.id) delete q.seats[d]; }); await this.gulfs?.owner(id, who); this.tellWorker(id); this.sift(id, was); return this.card(id, who); }
+    const m = this.meta(id); if (m.handover?.to === who.id && b.handover === true) { const was = m.keys.map(k => k.id); this.room(who); await this.change(id, q => { if (q.handover?.to !== who.id) throw NOBODY(); q.members[q.owner] = { name: q.ownerName, at: this.now() }; delete q.members[who.id]; q.owner = who.id; q.ownerName = who.name; q.keys = []; delete q.handover; for (const d in q.seats) if (q.seats[d] === who.id) delete q.seats[d]; if (q.areas) delete q.areas[who.id]; }); await this.gulfs?.owner(id, who); this.tellWorker(id); this.sift(id, was); return this.card(id, who); }
     if (typeof b.code !== 'string' || b.code.length > 60) throw NOBODY(); const k = mark(b.code); if (!invited(m, this.now()).some(q => same(q.mark, k))) throw NOBODY(); if (m.owner === who.id) no('own', 'Questa città è già tua: l’invito resta valido per un’altra persona.');
     await this.change(id, q => { const at = invited(q, this.now()).findIndex(z => same(z.mark, k)); if (at < 0) throw NOBODY(); if (Object.keys(q.members).length >= this.most.members) no('full', 'In questa città non c’è più posto.'); q.invites = invited(q, this.now()); q.invites.splice(at, 1); q.members[who.id] = { name: who.name, at: this.now() }; }); this.tellWorker(id); this.sift(id); return this.card(id, who);
   },
@@ -217,12 +242,12 @@ const ACTIONS = {
     if (a.speed > this.ceiling) no('ceiling', `Su questo server una città senza nessuno va al massimo a velocità ${this.ceiling}.`, 400); await this.change(id, m => { m.alone = a; delete m.clock; }); this.tellWorker(id); return { alone: a };
   },
   async versions(id, who, b) {
-    this.mine(id, who); if (b.name !== undefined) { const name = cleanName(b.name); if (!name) no('form', 'Serve un nome.', 400); if (this.meta(id).versions.filter(v => v.name).length >= NAMED) no('full', `Ci sono già ${NAMED} versioni con un nome: togline una.`); if (this.of(id).state === 'awake') await this.save(id, { name }).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); else await this.change(id, m => { const v = m.versions.find(q => q.n === m.current); if (v) v.name = name; }); }
+    this.mine(id, who); if (this.onTrial(id)) no('challenge', 'In una sfida non si torna indietro: vale la partita com’è andata.'); if (b.name !== undefined) { const name = cleanName(b.name); if (!name) no('form', 'Serve un nome.', 400); if (this.meta(id).versions.filter(v => v.name).length >= NAMED) no('full', `Ci sono già ${NAMED} versioni con un nome: togline una.`); if (this.of(id).state === 'awake') await this.save(id, { name }).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); else await this.change(id, m => { const v = m.versions.find(q => q.n === m.current); if (v) v.name = name; }); }
     if (b.drop !== undefined) await this.change(id, m => { const v = m.versions.find(q => q.n === b.drop); if (!v) no('unknown', 'Questa versione non c’è.', 404); delete v.name; }); const m = this.meta(id); return { current: m.current, versions: [...m.versions].sort((a, q) => q.n - a.n).map(({ bytes, ...v }) => v) };
   },
   /** The city goes back; who may enter, the keys and what was decided for when nobody is there do not. What it was a moment ago stays among the versions. */
   async restore(id, who, b) {
-    const m = this.mine(id, who); if (!m.versions.some(v => v.n === b.n)) no('unknown', 'Questa versione non c’è.', 404);
+    const m = this.mine(id, who); if (this.onTrial(id)) no('challenge', 'In una sfida non si torna indietro: vale la partita com’è andata.'); if (!m.versions.some(v => v.n === b.n)) no('unknown', 'Questa versione non c’è.', 404);
     if (this.gulfs?.of(id)) { this.room(who); const r = await this.job({ kind: 'import', gz: await this.vault.read(id, b.n) }); return { ...await this.add(who, r, m.brought ? { brought: true } : {}), copy: true }; } // its neighbours have gone on: the one of then starts a life of its own, with the neighbours of before
     const c = this.of(id); if (c.changing) no('busy', 'La città sta già tornando indietro.'); c.changing = true;
     try {
@@ -230,13 +255,13 @@ const ACTIONS = {
       await this.vault.save(id, gz, { card: { ...m.card, ...(v.date ? { year: v.date[0], month: v.date[1], day: v.date[2], population: v.population } : {}) }, more: q => { delete q.quarantine; delete q.falls; delete q.clock; delete q.absence; delete q.pendingEra; q.runs = false; q.restored = b.n; } }).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); c.card = null; c.runs = false;
     } finally { c.changing = false; } if (c.lines.size || c.listeners.size) await this.reopen(c, { alone: true }); return this.card(id, who);
   },
-  async delete(id, who, b) { this.mine(id, who); if (b.sure !== true) no('sure', 'Per cancellare la città serve una conferma.', 400); const c = this.of(id); if (c.changing) no('busy', 'La città sta cambiando versione.'); await this.gulfs?.bye(id); c.changing = true; this.hush(c); for (const l of [...c.lines]) l.ws.close(CLOSE.GONE, 'la città è stata cancellata'); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); } await this.tail; try { await this.vault.remove(id); } finally { c.changing = false; } this.live.delete(id); this.log(`città ${id} cancellata`); return { deleted: true }; },
+  async delete(id, who, b) { this.mine(id, who); if (b.sure !== true) no('sure', 'Per cancellare la città serve una conferma.', 400); const c = this.of(id); if (c.changing) no('busy', 'La città sta cambiando versione.'); await this.gulfs?.bye(id); c.changing = true; this.hush(c); for (const l of [...c.lines]) l.ws.close(CLOSE.GONE, 'la città è stata cancellata'); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); } await this.tail; try { await this.vault.remove(id); this.films.forget(id); } finally { c.changing = false; } this.live.delete(id); this.log(`città ${id} cancellata`); return { deleted: true }; },
   /** Keys for programs. Everybody makes his own, for the departments he holds; the mayor sees and stops all of them. */
   async keys(id, who, b) {
     const t = this.now(), { mayor, held } = this.seated(id, who), names = m => new Map([[m.owner, m.ownerName], ...Object.entries(m.members).map(([k, p]) => [k, p.name])]), show = (k, m) => ({ ...kept(k), byName: names(m).get(k.by) });
     if (b.revoke !== undefined) { let gone = false; await this.change(id, m => { const k = m.keys.find(q => q.id === b.revoke && (mayor || q.by === who.id)); if (!k) return; gone = true; m.keys = m.keys.filter(q => q !== k); }); if (gone) { this.tellWorker(id); this.disarm([b.revoke]); } }
     if (b.create !== undefined) {
-      if (!b.create || typeof b.create !== 'object' || Array.isArray(b.create)) no('form', 'Richiesta non valida', 400); const k = newKey(b.create, { name: cleanName(b.create.name) || 'programma', by: who.id, held, now: t, most: this.times.keyMost }); if (typeof k === 'string') no('form', k, 400);
+      if (!b.create || typeof b.create !== 'object' || Array.isArray(b.create)) no('form', 'Richiesta non valida', 400); const k = newKey(b.create, { name: cleanName(b.create.name) || 'programma', by: who.id, held, plots: this.plots(id, who), now: t, most: this.times.keyMost }); if (typeof k === 'string') no('form', k, 400);
       await this.change(id, m => { m.keys = m.keys.filter(q => q.until > t); if (m.keys.filter(q => q.by === who.id).length >= this.most.keys) no('full', `Al massimo ${this.most.keys} chiavi a testa per città: fermane una.`); m.keys.push(k.kept); }); this.tellWorker(id); return { key: k.key, ...show(k.kept, this.meta(id)) };
     }
     const m = this.meta(id); return { keys: m.keys.filter(k => k.until > t && (mayor || k.by === who.id)).map(k => show(k, m)) };
@@ -245,7 +270,7 @@ const ACTIONS = {
   async seats(id, who, b) {
     const m = this.mine(id, who), was = m.keys.map(k => k.id); if (b.seats !== undefined) {
       if (!b.seats || typeof b.seats !== 'object' || Object.keys(b.seats).some(d => !DEPT_IDS.includes(d))) no('form', 'Questo settore non c’è.', 400); for (const p of Object.values(b.seats)) if (p !== null && p !== m.owner && !(typeof p === 'string' && Object.hasOwn(m.members, p))) no('member', 'Un settore si affida solo a chi fa parte della città.', 400);
-      await this.change(id, q => { q.seats ??= {}; for (const [d, p] of Object.entries(b.seats)) if (p === null || p === q.owner || !Object.hasOwn(q.members, p)) delete q.seats[d]; else q.seats[d] = p; });
+      await this.change(id, q => { q.seats ??= {}; for (const [d, p] of Object.entries(b.seats)) if (p === null || p === q.owner || !Object.hasOwn(q.members, p)) delete q.seats[d]; else q.seats[d] = p; for (const [d, p] of Object.entries(b.seats)) if (p === q.owner && q.office) q.seats[d] = p; }); // after a vote what nobody holds is of who has won: the owner keeps what he takes for himself
     }
     if (b.forget !== undefined) { if (!Object.hasOwn(m.members, b.forget)) no('member', 'Questa persona non fa parte della città.', 400); await this.change(id, q => forget(q, b.forget)); }
     const now = this.meta(id); if (b.seats !== undefined || b.forget !== undefined) { this.tellWorker(id); this.sift(id, was); }
@@ -253,8 +278,18 @@ const ACTIONS = {
   },
   /** How much a department may spend in a month; null takes the ceiling away. */
   async ceiling(id, who, b) {
-    this.mine(id, who); if (b.ceilings !== undefined) { if (!b.ceilings || typeof b.ceilings !== 'object' || Object.entries(b.ceilings).some(([d, v]) => !DEPT_IDS.includes(d) || v !== null && !isFlorins(v))) no('form', 'Un tetto è un numero di fiorini al mese per un settore.', 400); await this.change(id, q => { q.ceilings ??= {}; for (const [d, v] of Object.entries(b.ceilings)) if (v === null) delete q.ceilings[d]; else q.ceilings[d] = Math.round(v); }); this.tellWorker(id); } return { ceilings: this.shares(this.meta(id)).ceilings };
+    if (!this.governs(id, who)) this.mine(id, who); if (b.ceilings !== undefined) { if (!b.ceilings || typeof b.ceilings !== 'object' || Object.entries(b.ceilings).some(([d, v]) => !DEPT_IDS.includes(d) || v !== null && !isFlorins(v))) no('form', 'Un tetto è un numero di fiorini al mese per un settore.', 400); await this.change(id, q => { q.ceilings ??= {}; for (const [d, v] of Object.entries(b.ceilings)) if (v === null) delete q.ceilings[d]; else q.ceilings[d] = Math.round(v); }); this.tellWorker(id); } return { ceilings: this.shares(this.meta(id)).ceilings };
   },
+  /** Districts entrusted to a member, with what he may spend there in a month: { areas: { person: { ids, ceiling? } or null } }. Only the owner. */
+  async areas(id, who, b) {
+    if (!ready('districts')) throw NOBODY(); const m = this.mine(id, who); if (b.areas !== undefined) {
+      if (!b.areas || typeof b.areas !== 'object' || Array.isArray(b.areas)) no('form', 'Richiesta non valida', 400);
+      for (const [p, a] of Object.entries(b.areas)) { if (!Object.hasOwn(m.members, p)) no('member', 'Un quartiere si affida solo a chi fa parte della città.', 400); if (a !== null && !(Array.isArray(a?.ids) && a.ids.length && a.ids.length <= 32 && a.ids.every(d => Number.isInteger(d) && d > 0 && d < 256) && (a.ceiling === undefined || a.ceiling === null || isFlorins(a.ceiling)))) no('form', 'Indica i quartieri e, se vuoi, un tetto in fiorini al mese.', 400); }
+      await this.change(id, q => { q.areas ??= {}; for (const [p, a] of Object.entries(b.areas)) if (a === null || !Object.hasOwn(q.members, p)) delete q.areas[p]; else q.areas[p] = { ids: [...new Set(a.ids)], ...(isFlorins(a.ceiling) ? { ceiling: Math.round(a.ceiling) } : {}) }; }); this.tellWorker(id);
+    } return { areas: this.meta(id).areas || {} };
+  },
+  /** The film of the city goes on, or stops and is thrown away: { on }. */
+  async film(id, who, b) { if (!ready('film')) throw NOBODY(); this.mine(id, who); if (typeof b.on !== 'boolean') no('form', 'Scegli se filmare la città.', 400); await this.change(id, m => { if (b.on) delete m.film; else m.film = false; }); if (!b.on) await this.films.remove(id); this.tellWorker(id); return { on: b.on }; },
 };
 /** Who holds this key now, or null: see keys.mjs. */
 export const holder = (cities, key) => holderIn(cities.vault.metas, key, cities.now(), (m, id) => cities.roleOf(m, { id }));

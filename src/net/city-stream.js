@@ -13,7 +13,9 @@ import { Told, rowsOf } from './told.js';
 import { frameFor, WIDEST } from '../core/frame.js';
 import { SIZES, SEA_LEVEL } from '../core/constants.js';
 import { createInitialState } from '../core/sim/state.js';
-import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS, WIDE } from './city-protocol.js';
+import { MAP_LAYERS, LIVE_LAYERS, DATA_LAYERS, MODERN_LAYERS, BUILDING_FIELDS, PUBLIC_BUILDING, KEPT_STATE, PUBLIC_STATE, MEMBER_EVENTS, VISITOR_EVENTS, LIMITS, WIDE, MAY_LACK } from './city-protocol.js';
+import { SHAPES, SLOTS } from '../core/life/shapes.js';
+import { move, placed } from '../core/life/shape.js';
 
 export class StreamError extends Error { constructor(m) { super('Quadro della città non valido: ' + m); this.name = 'StreamError'; } }
 const bad = m => { throw new StreamError(m); };
@@ -83,7 +85,7 @@ function fill(v, blank) { if (v === undefined) return blank; if (isObj(v) && !Ar
 
 // ------------------------------------------------------------------------------------------------ places and names
 /** Parts of the state that name a tile: the same ones rename() of src/core/save.js moves. A key missing here is caught by the test that compares the stream with a save. */
-const PLACED = new Set(['news', 'offers', 'pledges', 'scenario', 'units', 'disasters', 'modern', 'edition']);
+const MOVING = SLOTS.filter(k => placed(SHAPES[k])), PLACED = new Set(['news', 'offers', 'pledges', 'scenario', 'units', 'disasters', 'modern', 'edition', ...MOVING]);
 const step = (v, by) => { v += by; return Number.isInteger(v) ? v : Math.round(v * 1e6) / 1e6; }; // as in a save: sums of fractions leave crumbs
 const shift = (q, dx, dy) => { if (isObj(q) && Number.isFinite(q.x) && Number.isFinite(q.y)) { q.x = step(q.x, dx); q.y = step(q.y, dy); } return q; }, all = (l, dx, dy) => { if (Array.isArray(l)) for (const q of l) shift(q, dx, dy); };
 /** Moves one key of the state, in place. index: the new number of a tile. */
@@ -99,7 +101,8 @@ export function moveState(key, v, dx, dy, index) {
     case 'disasters': for (const d of v) {
       shift(d, dx, dy); for (const [a, b] of [['tx', 'ty'], ['sx', 'sy']]) if (Number.isFinite(d[a]) && Number.isFinite(d[b])) { d[a] = step(d[a], dx); d[b] = step(d[b], dy); }
       for (const k of ['flows', 'path']) if (Array.isArray(d[k])) d[k] = d[k].map(index); if (Array.isArray(d.trail)) d.trail = d.trail.map(([x, y]) => [step(x, dx), step(y, dy)]);
-    }
+    } break;
+    default: if (MOVING.includes(key)) move(v, SHAPES[key], dx, dy, index);
   }
   return v;
 }
@@ -122,7 +125,7 @@ function hashNumbers(l, a, b) { for (let i = 0; i < l.length; i++) { const c = l
 const sorted = v => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
 /** Two copies of the same picture have the same digest; a land that marks nothing as laid by the province (own) is like one without that layer, which appears only when the land grows. layer(k): the numbers of the land or null; records: buildings by id; state: in names. */
 function digestOf({ land, sea, layer, records, state, signs }) {
-  let h = hashText(JSON.stringify([land.x0, land.y0, land.w, land.h, sea, signs])); for (const k of [...MAP_LAYERS, ...LIVE_LAYERS]) { const l = layer(k); h = hashText(k, ...h); if (l && (k !== 'own' || l.some(v => v))) h = hashNumbers(l, ...h); }
+  let h = hashText(JSON.stringify([land.x0, land.y0, land.w, land.h, sea, signs])); for (const k of [...MAP_LAYERS, ...LIVE_LAYERS]) { const l = layer(k); h = hashText(k, ...h); if (l && (!MAY_LACK.has(k) || l.some(v => v))) h = hashNumbers(l, ...h); }
   for (const r of records) h = hashText(JSON.stringify(r), ...h); for (const k of Object.keys(state).sort()) h = hashText(k + JSON.stringify(sorted(state[k])), ...h); return hex(h[0]) + hex(h[1]);
 }
 
@@ -141,7 +144,7 @@ const tidy = v => (typeof v === 'number' ? (Number.isInteger(v) ? v : Number.isF
 /** The values of BUILDING_FIELDS, in that order. Written out because there are thousands of buildings to look at, and reading a field by a computed name takes ten times as long. */
 export function readBuilding(b, ox, oy, o) {
   o[0] = b.id; o[1] = b.type; o[2] = b.x - ox; o[3] = b.y - oy; o[4] = b.w; o[5] = b.h; o[6] = b.level; o[7] = b.variant; o[8] = b.built; o[9] = b.builtDay; o[10] = b.abandoned; o[11] = b.powered; o[12] = b.watered; o[13] = b.people;
-  o[14] = b.sector; o[15] = b.homes; o[16] = b.site; o[17] = b.fill; o[18] = b.progress; o[19] = b.output; o[20] = b.dir; o[21] = b.pick; o[22] = b.pace; o[23] = b.legacy; return o;
+  o[14] = b.sector; o[15] = b.homes; o[16] = b.site; o[17] = b.fill; o[18] = b.progress; o[19] = b.output; o[20] = b.dir; o[21] = b.pick; o[22] = b.pace; o[23] = b.legacy; o[24] = b.decay; o[25] = b.guard; o[26] = b.restored; return o;
 }
 const sheet = new Array(BUILDING_FIELDS.length), BAND = 1 << 20 /* tiles looked at in turn on a wide land, besides what the game says it has touched */, EVENTS = { members: new Set(MEMBER_EVENTS), visitors: new Set(VISITOR_EVENTS) }, MAX_EVENTS = 200;
 
@@ -254,7 +257,7 @@ export class CityStream {
 export function digestOfGame(game, audience = 'members') { const s = new CityStream(game, { epoch: 'confronto', audience }); s.dispose(); return s.digest(); }
 
 // ------------------------------------------------------------------------------------------------ the page side
-const VISIBLE = new Set(['type', 'x', 'y', 'w', 'h', 'level', 'variant', 'abandoned', 'sector', 'homes', 'site', 'dir', 'pick', 'pace'].map(k => AT[k])), FOOT = new Set([AT.x, AT.y, AT.w, AT.h]); // the game itself is silent about the others
+const VISIBLE = new Set(['type', 'x', 'y', 'w', 'h', 'level', 'variant', 'abandoned', 'sector', 'homes', 'site', 'dir', 'pick', 'pace', 'decay', 'guard', 'restored'].map(k => AT[k])), FOOT = new Set([AT.x, AT.y, AT.w, AT.h]); // the game itself is silent about the others
 const NEWS = 20, STRIP = 32;
 
 export class Mirror {
@@ -266,7 +269,7 @@ export class Mirror {
     this.broken = false;
     const l = m.land; if (m.most) this.max = m.most; this.land = { ...l }; this.grows = !!m.grows; this.rev = m.rev; this.epoch = m.epoch;
     this.world = this.frame(l, this.grows); const w = this.world; w.seaLevel = m.sea; this.fields = Object.fromEntries(MODERN_LAYERS.map(k => [k, new Uint8Array(w.size ** 2)]));
-    for (const k of MAP_LAYERS) if (k !== 'own' && !m.layers[k]) bad(`manca ${k}`);
+    for (const k of MAP_LAYERS) if (!MAY_LACK.has(k) && !m.layers[k]) bad(`manca ${k}`);
     for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = this.layer(k); this.unpack(m.layers[k], a, e); }
     this.raw = m.state; this.state = {}; this.blank = this.visitor ? quiet(m.state) : null; for (const k of new Set([...Object.keys(m.state), ...Object.keys(this.blank || {})])) this.derive(k);
     for (const r of m.buildings) this.add(r); this.order(); this.setSigns(m.signs); this.about();
@@ -280,7 +283,7 @@ export class Mirror {
   /** An empty world with this land in it. */
   frame(l, grows) { const square = l.w === l.h && !l.x0 && !l.y0; return !grows && square ? new World(l.w) : World.framed(frameFor(l.w, l.h, grows ? this.max : 0), l.w, l.h, l.x0, l.y0); }
   about() { const w = this.world, first = SIZES[this.state.size] || this.land.w; w.first = first; w.grown = this.land.w !== first || this.land.h !== first; }
-  layer(k) { const w = this.world; if (k === 'own' && !w.own) w.own = new Uint8Array(w.size ** 2); return MODERN.has(k) ? this.fields[k] : w[k]; }
+  layer(k) { const w = this.world; if (MAY_LACK.has(k) && !w[k]) w[k] = new Uint8Array(w.size ** 2); return MODERN.has(k) ? this.fields[k] : w[k]; }
   /** Copies a layer cut to the land into its place. */
   lay(a, from, e) { const w = this.world, W = w.x1 - w.x0 + e, n = w.size + e; for (let y = 0; y < w.y1 - w.y0 + e; y++) a.set(from.subarray(y * W, y * W + W), (w.y0 + y) * n + w.x0); }
   derive(k) {
@@ -371,10 +374,10 @@ export class Mirror {
   /** Another whole picture of the same city, after an absence: only what differs is touched, so that the drawing and the camera stay. When that is not possible the world is new, and `replaced` says so. */
   adopt(m) {
     const w = this.world, l = m.land, o = this.land, fits = l.x0 <= o.x0 && l.y0 <= o.y0 && l.x0 + l.w >= o.x0 + o.w && l.y0 + l.h >= o.y0 + o.h, inside = l.x0 + w.ox >= 0 && l.y0 + w.oy >= 0 && l.x0 + w.ox + l.w <= w.size && l.y0 + w.oy + l.h <= w.size;
-    if (this.broken || !fits || !inside || typeof m.layers.height === 'string' || m.sea !== w.seaLevel || m.state.size !== this.raw.size || (w.own && !m.layers.own)) { this.replace(m); this.emit('replaced', { why: 'picture', size: this.world.size }); return this; }
-    for (const k of MAP_LAYERS) if (k !== 'own' && !m.layers[k]) bad(`manca ${k}`);
+    if (this.broken || !fits || !inside || typeof m.layers.height === 'string' || m.sea !== w.seaLevel || m.state.size !== this.raw.size || [...MAY_LACK].some(k => w[k] && !m.layers[k])) { this.replace(m); this.emit('replaced', { why: 'picture', size: this.world.size }); return this; }
+    for (const k of MAP_LAYERS) if (!MAY_LACK.has(k) && !m.layers[k]) bad(`manca ${k}`);
     const f = { t: sameLand(l, o) ? 'f' : 'land', rev: m.rev, epoch: m.epoch, land: l, grows: m.grows, L: {}, r: [], a: [], c: [], S: {}, signs: m.signs }, box = { size: w.size, x0: l.x0 + w.ox, y0: l.y0 + w.oy, x1: l.x0 + w.ox + l.w, y1: l.y0 + w.oy + l.h };
-    for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = k === 'own' && !w.own ? null : this.layer(k), C = a?.constructor || Uint8Array, old = a ? crop(a, box, !!e).slice() : new C(l.w * l.h), q = diffLayer(old, unrun(m.layers[k], new C((l.w + e) * (l.h + e)))); if (q.length) f.L[k] = q; }
+    for (const k in m.layers) { if (!DRAWN.has(k)) continue; const e = k === 'height' ? 1 : 0, a = MAY_LACK.has(k) && !w[k] ? null : this.layer(k), C = a?.constructor || Uint8Array, old = a ? crop(a, box, !!e).slice() : new C(l.w * l.h), q = diffLayer(old, unrun(m.layers[k], new C((l.w + e) * (l.h + e)))); if (q.length) f.L[k] = q; }
     const had = new Set(w.buildings.keys()); for (const r of m.buildings) { const b = w.buildings.get(r[0]); had.delete(r[0]); if (!b) { f.a.push(r); continue; } const old = this.record(b), c = [r[0]]; for (let i = 1; i < BUILDING_FIELDS.length; i++) if (old[i] !== (r[i] ?? null)) c.push(i, r[i] ?? null); if (c.length > 1) f.c.push(c); } f.r = [...had];
     for (const k in m.state) { const d = Object.hasOwn(this.raw, k) ? diff(this.raw[k], m.state[k]) : [m.state[k]]; if (d !== undefined) f.S[k] = d; } for (const k in this.raw) if (!Object.hasOwn(m.state, k)) f.S[k] = 0;
     if (same(this.signs(), m.signs)) delete f.signs; this.apply(f, true); this.epoch = m.epoch; this.grows = !!m.grows; return this;

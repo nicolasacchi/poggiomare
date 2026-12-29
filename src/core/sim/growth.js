@@ -3,6 +3,7 @@ import { NET, ZONE, ZONE_SECTOR, HAZ, DIFFICULTY } from '../constants.js';
 import { defOf, capacityOf } from './shared.js';
 import { pickSector } from './industry.js';
 import { clamp, clamp01, curve } from './util.js';
+import { kept, maxLevel, sproutRate } from '../life/index.js';
 
 const DENSE = [false, false, true, false, true, false, true];
 const KIND = [null, 'RL', 'RH', 'CL', 'CH', 'IL', 'IH'];
@@ -82,7 +83,7 @@ export class Growth {
     if (sector !== 'R') p *= clamp((sim.traffic.labour(i) - 0.35) * 3, 0, 1);          // employers look for hands nearby
     if (sector === 'I') p *= clamp((Math.max(sim.traffic.recall('ship', i), sim.localTrade) - 0.1) * 6, 0, 1);   // and for a way out for their goods
     if (sector === 'R') p *= clamp((sim.traffic.recall('trip', i) - 0.14) * 8, 0, 1);  // families ask the neighbours how long the ride is
-    if (!rng.chance(clamp(p, 0, 0.75))) return;
+    p *= sproutRate(sim, sector, i); if (!rng.chance(clamp(p, 0, 0.75))) return;
     const kind = KIND[z];
     let w = 1;
     if (rng.chance(0.3) && this.buildable(x, y, 2, z)) w = 2;
@@ -128,7 +129,7 @@ export class Growth {
       if (pain < 0.2 && dem > 0.08 && rng.chance(0.12 + 0.3 * dem)) {
         b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; delete b.commute; delete b.freight; game.changeBuilding(b, { abandoned: false, level: Math.max(1, b.level - 1) });
         b.people = Math.round(capacityOf(b) * 0.4); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b)); this.mark(b, 30); sim.count.recovered++;
-      } else if (b.empty > 30 && rng.chance(0.1)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
+      } else if (b.empty > 30 && rng.chance(0.1) && !kept(game, b)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
       return;
     }
     if (b.stress > 15 && rng.chance(0.18 * pain)) {
@@ -142,9 +143,9 @@ export class Growth {
     b.people = Math.round(b.people + (goal - b.people) * 0.4 + (goal > b.people ? 0.4 : -0.4));
     if (b.people < 0) b.people = 0;
     // land promoted to high density is rebuilt house by house
-    if (d.grow[1] === 'L' && DENSE[world.zone[i]] && dem > 0.03 && pain < 0.3 && b.watered && sim.quota[sector] > 0 && rng.chance((0.05 + 0.25 * dem) * (0.5 + s))) { this.rebuild(b, d, cap); return; }
+    if (d.grow[1] === 'L' && !kept(game, b) && DENSE[world.zone[i]] && dem > 0.03 && pain < 0.3 && b.watered && sim.quota[sector] > 0 && rng.chance((0.05 + 0.25 * dem) * (0.5 + s))) { this.rebuild(b, d, cap); return; }
     // --- changing level
-    const top = this.ceiling(b, d, s);
+    const top = Math.min(this.ceiling(b, d, s), maxLevel(sim, b, i));
     if (b.level < top && sim.quota[sector] > 0 && dem > 0.03 && pain < 0.3 && b.people > cap * (sector === 'R' ? 0.6 : 0.5) && (sector === 'R' || sim.traffic.labour(i) > 0.5) && rng.chance((0.05 + 0.32 * dem) * sim.pace * (0.6 + s))) {
       const before = cap; game.changeBuilding(b, { level: b.level + 1 }); this.consume(sector, capacityOf(b, d) - before); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b, d) - before); this.mark(b, 34); sim.count.improved++;
     } else if (b.level > top && rng.chance(0.05 * (b.level - top))) { game.changeBuilding(b, { level: b.level - 1 }); b.people = Math.min(b.people, capacityOf(b, d)); this.mark(b, -30); }
@@ -166,7 +167,7 @@ export class Growth {
     const { sim } = this, { world, game, rng } = sim, dense = d.grow[1] === 'H', w = d.w + 1;
     if (w > (dense ? 3 : 2)) return;
     const zone = world.zone[i], lvl = b.level;
-    const own = o => { const od = defOf(o.type); return od.grow === d.grow && od.w < w && o.level <= lvl + 1; };
+    const own = o => { const od = defOf(o.type); return od.grow === d.grow && od.w < w && o.level <= lvl + 1 && !kept(game, o); };
     const k0 = rng.int(w * w);
     for (let k = 0; k < w * w; k++) {
       const c = (k + k0) % (w * w), x = b.x - c % w, y = b.y - ((c / w) | 0);

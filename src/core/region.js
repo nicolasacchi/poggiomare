@@ -62,7 +62,7 @@ export function crewsAway(state, crew) { const r = live(state); let t = 0; if (r
 export function monthHere(state, net) { const r = live(state); if (r?.stay) { r.stay.months++; r.stay.earned = Math.round((r.stay.earned + net) * 100) / 100; } }
 
 // ------------------------------------------------------------------------------------------------ following the region
-export function joinError(game) { const s = game.state; return s.scenario ? 'scenario' : s.sandbox ? 'sandbox' : s.editor || s.over ? 'bad_op' : null; }
+export function joinError(game) { const s = game.state; return s.scenario || s.challenge ? 'scenario' : s.sandbox ? 'sandbox' : s.editor || s.over ? 'bad_op' : null; }
 const news = (game, type, data, tone) => game.sim.report(type, data, tone);
 
 export function attachRegion(game, view, city) {
