@@ -7,7 +7,7 @@ import { LINE_MODES } from './shapes.js';
 import { follow } from './lines-seen.js';
 import { ROOM, costOf, stationAt, tilesOf, turnOf, waitOf, way, wayOf } from './lines-ways.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   lines: { dept: 'all' }, preview_line: { dept: 'all' },
   create_line: { dept: 'strade', tiles: ground }, edit_line: { dept: 'strade', tiles: ground }, delete_line: { dept: 'strade', tiles: ground }, suggest_lines: { dept: 'strade' },
