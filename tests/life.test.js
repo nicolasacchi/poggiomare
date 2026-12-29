@@ -11,6 +11,7 @@ import { ON_TILES } from '../src/api/names.js';
 import { CityStream, Mirror, digestOfGame } from '../src/net/city-stream.js';
 import { OVERLAYS } from '../src/core/catalog.js';
 import { LIFE_OVERLAYS } from '../src/core/life/overlays.js';
+import { figures } from '../src/core/life/areas.js';
 import { town, fill, lived, again, houses, street, plain, numberAt } from './life-town.js';
 
 let base, full; beforeAll(() => { const g = town(); base = plain(g.save()); full = plain(fill(g).save()); });
@@ -76,6 +77,16 @@ describe('saves nobody should trust', () => {
   it('a layer without its slot goes away, a slot without its layer lives', () => { const a = open(s => { delete s.state.districts; }), b = open(s => { delete s.world.layers.district; }); expect(a.world.district).toBeNull(); expect(b.state.districts.list.length).toBe(2); });
   it('a stop or a route out of the land goes', () => { const g = open(s => { s.state.lines.list[0].stops[0].x = 9e4; s.state.lines.list[0].route[0] = 1e9; }); expect(g.state.lines.list[0]).toMatchObject({ stops: [{ id: 2 }] }); expect(g.state.lines.list[0].route).toBeUndefined(); });
   it('a building with impossible years keeps the others', () => { const g = open(s => { s.world.buildings[0].decay = 1e9; s.world.buildings[1].guard = 'sì'; }); const [a, b] = houses(g); expect([a.decay, b.guard]).toEqual([undefined, undefined]); });
+});
+
+describe('the figures of an area', () => {
+  let g, was, all, half; const run = it => { let r; do r = it.next(); while (!r.done); return r.value; };
+  beforeEach(() => { g = bare(); g.runDays(35); was = JSON.stringify(g.save()); all = run(figures(g.sim, () => 0)); half = run(figures(g.sim, b => (b.x - g.world.ox < 32 ? 2 : 1))); });
+  it('only reads', () => { expect(JSON.stringify(g.save())).toBe(was); });
+  it('counts everybody once', () => { expect(all.get(0).people).toBeGreaterThan(1000); expect([...half.keys()]).toEqual([1, 2]); expect(Math.abs(half.get(1).people + half.get(2).people - all.get(0).people)).toBeLessThanOrEqual(1); });
+  it('the whole city has the mood the poll goes towards', () => { expect(Math.abs(all.get(0).mood - g.state.approval)).toBeLessThan(15); expect(all.get(0).why.length).toBeLessThanOrEqual(5); for (const q of [...half.values(), all.get(0)]) for (const k of ['value', 'traffic', 'mood']) expect(q[k] >= 0 && q[k] <= 100).toBe(true); });
+  it('fits what the slot of the districts keeps', () => { const { homes, ...f } = all.get(0); expect(clean({ tiles: 3, ...f }, SHAPES.districts.need.list.of.may.f, g.world)).toEqual({ tiles: 3, ...f }); });
+  it('leaves out who belongs to nobody', () => { expect(run(figures(g.sim, () => -1)).size).toBe(0); });
 });
 
 describe('every feature has what the common ground calls', () => {

@@ -10,8 +10,8 @@ import { SHAPES, SLOTS, BUILDING_LIFE } from './shapes.js';
 import { clean, move, decided, restored } from './shape.js';
 
 export { SHAPES, SLOTS, BUILDING_LIFE, clean };
-/** Plain copies: a hook that a feature does not have is simply undefined, also when a test puts another file in its place. */
-export const FEATURES = Object.freeze({ districts: { ...districts }, heritage: { ...heritage }, lines: { ...lines }, politics: { ...politics }, challenge: { ...challenge }, film: { ...film } });
+/** Plain copies, made at the first look and not while the files are loading: a feature may import any file of the simulation, which in turn comes here. A hook that a feature does not have is simply undefined, also in a test that puts another file in its place. */
+export const FEATURES = {}; for (const [id, file] of Object.entries({ districts, heritage, lines, politics, challenge, film })) { let copy; Object.defineProperty(FEATURES, id, { enumerable: true, get: () => (copy ??= Object.freeze({ ...file })) }); } Object.freeze(FEATURES);
 /** Is this feature offered? */
 export const ready = id => !!FEATURES[id]?.ready;
 /** Rows of the budget that appear only in a city that has the slot: they are not in BUDGET_LINES, or every city would get them. */

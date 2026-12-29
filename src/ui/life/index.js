@@ -16,7 +16,7 @@ const offered = id => (id === 'walk' ? walk.ready : ready(id));
  * What install(app) may give back, every field optional:
  *   menu      [{ group, id?, title, icon, badge?(), run?(), when?() }]   entries of «Registri»: group is one of 'I conti', 'La città', 'La gente e i numeri', 'La partita'; id opens that window, run does something else
  *   guests    [id]                             windows that a visitor may open
- *   keys      { KeyF: fn }                     shortcuts, by event.code. With shift: 'shift+KeyF'. Those of the game win.
+ *   keys      { KeyF: fn }                     shortcuts, by event.code. With shift: 'shift+KeyF', asked before those of the game; the letters alone are all taken. With a visitor in the city too: see app.visiting.
  *   inspect   (x, y, w) => node | null         a section of the window «Ispezione»
  *   founding  (o, redraw) => node | null       a section of «Nuova città»; o.life is kept with the rest of the form
  *   options   o => ({ ... })                   what goes with it to POST region/city
