@@ -141,10 +141,10 @@ Row of income `vocation` «Valore dei mestieri»; under zero it is written as an
 | Motori | most work in industry | pollution +.13, traffic +.025, homes -.012, mood -.008 |
 | Digitale | highest `gain`; schooling +.015 | homes -.042 (dear rents), mood -.012, power +.06 |
 | Mare | visitors +.05, mood +.006 | sea -.08, pollution +.03 |
-| Sapori | mood +.012, visitors +.07, health +.012 | water +.07, lowest `gain` but one |
+| Sapori | mood +.012, visitors +.07, health +.012 | water +.07, modest `gain` |
 | Salute | health +.04, schooling +.02 | waste +.05, water +.03; the dearest seed and the slowest craft |
 | Arte | visitors +.12, mood +.014 (-.014 when out of fashion) | crime +.035, homes -.014, the most nervous market |
-| Turismo | visitors +.28*min(1.2, m), shops +.02 | shops -.024 out of season, homes -.03, mood -.016, waste +.08, water +.05 |
+| Turismo | visitors +.28*min(1.2, m), shops +.02 | shops -.024 out of season, homes -.03, mood -.016, waste +.08, water +.05; lowest `gain` |
 | Energia | pollution -.08, power asked -.05 | visitors -.05, mood -.004; comes late |
 
 All are within `LIFE_LIMIT` of INSIEME 4. The first prototype added `pollution sea waste power` on those of the month before, which `modern` does not reset, and lost half of the inhabitants: `effects` starts from an empty record.
@@ -230,7 +230,7 @@ On the common desk. At least 180 days between two of J.
 |---|---|---|---|---|---|
 | `voc_lean` **[n]** | a vocation reaches level 2 and there is no direction | **Punta su questo**: direction with effort 1, cost a year on the card. **Lascia che cresca da sé** | Lascia che cresca da sé | sindaco, 1 | 25 years |
 | `voc_turn` | 3.8 | **Rinnova**: .25 florins a year for each worker of the vocation until the turn is done (about ten years). **Difendi**: .25 for 8 years, market +.12, then the same slump, later. **Lascia fare**: free, some fifty years between the old and the new | Lascia fare | piano, 1 | once for each vocation |
-| `voc_lead` | with a direction: market >= .85, strength >= .3, 3000 people, none now, 10 years from the last that left (`past`), `desk.free`, not in a recession of F; chance .03 a month; cash over 6.4 a job | **Offerta piena**: 3.2 for each job at once and .55 a year for each for ten years. **Offerta sobria**: half of both, chance -12 points **[n]**. **No, grazie** | No, grazie | sindaco, 2 | 4 years |
+| `voc_lead` | with a direction: market >= .85, strength >= .3, 3000 people, none now, 10 years from the last that left (`past`), `desk.free`, not in a recession of F; chance .03 a month; cash over 6.4 a job | **Offerta piena**: 3.2 for each job at once and .55 a year for each for ten years. **Offerta sobria**: half of both, chance -12 points **[n]**. **No, grazie** | No, grazie | sindaco, 1, `private` until answered (INSIEME 2.1) | 4 years |
 
 **The contest**: jobs = 6% of `W`, 60 to 1500. Chance = `clamp(.03 + .55 strength + .3 place + (piena .12), .08, .85)`, shown as «Probabilità 71%» with the names of the two other towns (neighbours of the gulf with their consent as names only, or invented). Only one draw, 30 days later; money is taken only if it is won.
 **If it comes**: it takes the largest building with a trade of the vocation of at most 1.5 times the jobs (`lead.id`), its trade sells better (hook `market` +.3 for three years on that sector; a vocation of offices: `fx.demandC` +.01). `mood` starts at 60 and moves each month by `1.6*(market - .75 + .5(strength - .4) - .02(tax I - 10) - (.12 after the ten years))`; jobs follow within 1% a month. Under 12, or with a small chance ten years after the end of the terms, it goes: announced 180 days before, no second question («Hanno trovato di meglio altrove. Restano 340 persone che sanno fare quel lavoro.»); name x.85, goodwill -3, and founders get +.02 of chance for two years **[n]**.
