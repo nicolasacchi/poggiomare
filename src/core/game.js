@@ -19,7 +19,7 @@ import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 import { change, revertLife, moveStep } from './life/index.js';
 import { founded } from './life/politics.js';
-import { challengeOf, begun } from './life/challenge.js';
+import { challengeOf, setupChallenge, begun, valueOf } from './life/challenge.js';
 
 export const UNDO_LIMIT = 20, UNDO_DAYS = 30;
 const UTIL_PATIENCE = 250; // ms a refresh may be restarted by new edits before it is completed in one go
@@ -61,7 +61,7 @@ export class Game {
     state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
     const game = new Game(world, state, new RNG('partita:' + seed));
     if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
-    if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
+    if (trial) state.challenge = (setupChallenge(game, trial), begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1, now: valueOf(game, trial) })); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
     game.clearUndo(); game.knowLinks();

@@ -37,6 +37,8 @@ export function remote({ url, key, patience = 20000 }) {
     url,
     /** The commands of this server, with their schemas: asked once. */
     async commands() { if (!list) { const b = await read(await get('/api/commands')); if (!Array.isArray(b.commands)) throw new Offline(`A ${url} non risponde un server di Poggiomare.`); list = b.commands; } return list; },
+    /** The challenge of a month and its board; without one, that of now. */
+    async challenge(month) { return read(await get(`/api/challenge${month ? `?month=${encodeURIComponent(month)}` : ''}`)); },
     async call(name, input, { signal } = {}) {
       const until = Date.now() + patience; for (;;) {
         const b = await read(await get(`/api/commands/${encodeURIComponent(name)}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(input ?? {}) })), wait = b.error?.code === 'busy' && b.error.wait;
