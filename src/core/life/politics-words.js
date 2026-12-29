@@ -54,10 +54,15 @@ const SAYS = {
 };
 const where = r => (r.place ? ` ${/^(Nord|Sud|Est|Ovest)/.test(r.place) ? 'a' : /^Centro$/.test(r.place) ? 'in' : 'dalle parti di'} ${r.place === 'Centro' ? 'centro' : /^(Nord|Sud|Est|Ovest)/.test(r.place) ? r.place.toLowerCase() : `«${r.place}»`}` : ''), LOCAL = new Set(['crime', 'pollution', 'traffic', 'health', 'school', 'fire', 'blight']);
 const nth = r => (r.id || 0) % 2, forMe = (r, t) => { const [f, m] = t.split('|'); return woman(r.name) || !m ? f : m; };
-/** What a rival says today: { open, about, end, still }. still: is his reason still among those people complain of? A mayor who has put it right takes the ground from under his feet. */
-export function speech(r, state) {
-  const t = Object.hasOwn(TRAITS, r.trait || '') ? TRAITS[r.trait] : null; if (!t) return null; const now = state.poll?.issues || [], still = !r.about || now.some(q => q.id === r.about) || !!(state.politics?.polls || []).some(q => q.why?.includes(r.about));
-  const about = !r.about ? 'Le cose vanno discretamente. Io dico che si possono far bene.' : still ? (SAYS[r.about]?.(state, LOCAL.has(r.about) ? where(r) : '') ?? `Si parla di ${TALK[r.about] || 'tante cose'}, e così non si va avanti.`) : `Quando ho cominciato parlavo di ${TALK[r.about] || 'altro'}. Oggi va meglio, lo riconosco: ma il mio programma resta.`;
+/** What a visitor's copy of the city does not hold: of these a stranger hears the subject, not the figure. */
+const PRIVATE = new Set(['taxes', 'jobs', 'traffic', 'commute', 'waste', 'power', 'water', 'strikes']);
+/** Is there something to count? People may still speak of what was put right this month: then the sentence goes without a figure. */
+const COUNT = { waste: s => s.waste?.uncollected, power: s => s.power?.unserved, water: s => s.water?.unserved, strikes: s => Object.keys(s.strikes || {}).length };
+const told = (id, s, guest) => Object.hasOwn(SAYS, id) && !(guest && PRIVATE.has(id)) && !(COUNT[id] && !(Math.round(COUNT[id](s)) >= 1));
+/** guest: the city is only visited. What a rival says today: { open, about, end, still }. still: is his reason still among those people complain of? A mayor who has put it right takes the ground from under his feet. */
+export function speech(r, state, guest = false) {
+  const t = Object.hasOwn(TRAITS, r.trait || '') ? TRAITS[r.trait] : null; if (!t) return null; const now = state.poll?.issues || [], still = guest || !r.about || now.some(q => q.id === r.about) || !!(state.politics?.polls || []).some(q => q.why?.includes(r.about));
+  const about = !r.about ? 'Le cose vanno discretamente. Io dico che si possono far bene.' : still ? (told(r.about, state, guest) ? SAYS[r.about](state, LOCAL.has(r.about) ? where(r) : '') : `Si parla di ${TALK[r.about] || 'tante cose'}, e così non si va avanti.`) : `Quando ho cominciato parlavo di ${TALK[r.about] || 'altro'}. Oggi va meglio, lo riconosco: ma il mio programma resta.`;
   return { open: forMe(r, t.open[nth(r)]), about, end: t.end[nth(r)], still };
 }
 /** What the winner says in the evening. */

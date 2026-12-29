@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Disk } from '../server/disk.mjs';
+import { SUBPROTOCOL } from '../src/net/city-protocol.js';
 import { Board } from '../server/challenge.mjs';
 import { townHall } from '../scripts/lib/town_hall.mjs';
 import { remote } from '../bin/lib/client.mjs';
@@ -23,6 +24,18 @@ describe('a challenge on a real server', () => {
   });
   it('the command line shows it, and says what a month looks like', async () => { const env = { POGGIOMARE_SERVER: t.url, POGGIOMARE_KEY: key }, a = await run(env, ['challenge']), j = await run(env, ['challenge', '--json']), x = await run(env, ['challenge', 'gennaio']); expect(a.code).toBe(0); expect(a.out).toContain(challengeOf(NOW).title); expect(a.out).toContain('Questa città gioca'); expect(JSON.parse(j.out).city.playing).toBe(true); expect(x.code).toBe(2); });
 }, 90000);
+
+/** The page of a person, that gives orders on its own line. */
+async function line(hall, user) {
+  const got = [], ws = new WebSocket(hall.ws, { protocols: [SUBPROTOCOL], headers: hall.as(user) }), until = async f => { for (let k = 0; k < 1500; k++) { const v = got.find(f); if (v) return v; await new Promise(r => setTimeout(r, 20)); } throw new Error('mai'); }; let n = 0; ws.onmessage = e => got.push(JSON.parse(e.data)); await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; }); ws.send(JSON.stringify({ t: 'hello', v: 1, city: hall.id, tab: `pagina-${user}` })); await until(m => m.t === 'city');
+  return { order: (name, input) => { const k = ++n; ws.send(JSON.stringify({ t: 'cmd', n: k, name, input })); return until(m => m.t === 'done' && m.n === k); }, close: () => ws.close() };
+}
+describe('a person and a program in the same city', () => {
+  let t, back, key; const months = async n => { for (let k = 0; k < n; k++) { const r = await back.call('advance', { days: 360, why: 'passa il tempo' }); if (!r.ok) throw new Error(r.error.message); if (r.data.days_left && (await back.call('challenge', {})).data.done) break; } };
+  beforeAll(async () => { t = await townHall({ city: { challenge: '2026-12' } }); const p = await line(t, 'anna'); await p.order('set_tax', { key: 'R', percent: 8 }); p.close(); key = await t.key('anna', { name: 'prova', mode: 'agisce', ceiling: 1e6, model: 'Regole 1' }); back = remote({ url: t.url, key }); await back.call('set_tax', { key: 'C', percent: 8, why: 'prova' }); for (let k = 0; k < 60 && !(await back.call('challenge', {})).data.done; k++) await months(1); }, 200000); afterAll(() => t?.close());
+  it('the board says both, with the model that the owner has declared', async () => { const d = (await back.call('challenge', {})).data, r = await (await fetch(`${t.url}/api/challenge?month=2026-12`, { headers: { authorization: `Bearer ${key}` } })).json(); expect(d.done).toBeTruthy(); expect(r.list).toHaveLength(1); expect(r.list[0]).toMatchObject({ who: 'mixed', score: d.done.score }); expect(JSON.stringify(r.list[0])).toContain('Regole 1'); });
+  it('a copy brought back is an ordinary city, and does not go on the board again', async () => { const { id } = await t.import('anna', await t.export()); expect(id).not.toBe(t.id); const r = await (await fetch(`${t.url}/api/challenge?month=2026-12`, { headers: { authorization: `Bearer ${key}` } })).json(); expect(r.list).toHaveLength(1); });
+});
 
 describe('the board', () => {
   let dir, open; const row = (n, more = {}) => ({ month: '2027-01', version: VERSION, city: `c${n}`, owner: 'io', score: 100 * n, won: n > 2, days: 900, who: 'people', name: 'Anna', attempt: 1, ...more });

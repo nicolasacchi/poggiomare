@@ -1,8 +1,10 @@
 // A player without a model, to try scripts/challenge_run.mjs: two or three simple styles that reach the city only through the door for programs, like anybody else.
 // usage: POGGIOMARE_SERVER=… POGGIOMARE_KEY=… node scripts/challenge_bot.mjs [idle | fixer | builder] [--months N]
 //   idle: lets the days go by. fixer: does what `problems` suggests, worst first. builder: the same, and opens a block of homes whenever they are wanted and there is money.
-import { remote, whereTo, ask } from '../bin/lib/client.mjs';
+import { remote, whereTo, ask as first } from '../bin/lib/client.mjs';
 const A = process.argv.slice(2), k = A.indexOf('--months'), months = k >= 0 ? +A.splice(k, 2)[1] : Infinity, style = A[0] || 'fixer', back = remote(whereTo({})), why = 'Regole semplici, nessun modello';
+/** The server gives everybody so much work a minute: who has asked too much waits, it is not a mistake. */
+const ask = async (...a) => { for (let k = 0; ; k++) { const r = await first(...a); if (r.error?.code !== 'busy' || k > 30) return r; await new Promise(ok => setTimeout(ok, 5000)); } };
 const call = async (name, input = {}) => ask(back, name, name === 'advance' || !['build', 'batch', 'set_tax', 'set_option', 'take_loan'].includes(name) ? input : { ...input, why }); await call('set_option', { option: 'autoBudget', value: true }); const waiting = new Map();
 for (let t = 0; t < months; t++) {
   const c = await call('challenge'); if (!c.ok || c.data.done) { console.log(c.ok ? `finita: ${c.data.score} punti` : c.error.message); break; }
