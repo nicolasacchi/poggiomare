@@ -14,17 +14,17 @@ export function split(P, at) {
   const A = [], B = [], C = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], ia = a[2] <= at, ib = b[2] <= at; (ia ? A : B).push(a); if (ia !== ib) { const t = (at - a[2]) / (b[2] - a[2]), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, at]; A.push(q); B.push(q); C.push(q); } } return [A, B, C];
 }
 /**
- * The street of one tile as triangles. m: arms N1 E2 S4 W8; close: [N, E, S, W], is there a wall or a street on that side, so that the pavement goes on to the edge?; Y(px, pz): height of the bare ground. add(p, n, d, k): one
+ * The street of one tile as triangles. m: arms N1 E2 S4 W8; Y(px, pz): height of the bare ground. add(p, n, d, k): one
  * point; p: place, n: normal, d: distance from the axis, k: 0 road, 1 pavement, 2 front of the kerb.
  */
-export function* tileStreet(m, close, Y, add, bridge = false) {
+export function* tileStreet(m, Y, add, bridge = false) {
   const straight = m === 5 || m === 10, n = straight ? 0 : 10, xs = straight ? (m === 5 ? [0, .06, .5 - HALF, .5, .5 + HALF, .94, 1] : [0, .25, .5, .75, 1]) : Array.from({ length: n + 1 }, (_, i) => i / n), zs = straight ? (m === 5 ? [0, .25, .5, .75, 1] : [0, .06, .5 - HALF, .5, .5 + HALF, .94, 1]) : xs;
   const D = (x, z) => axisAt(x, z, m), out = (P, lift, k) => { for (let i = 1; i + 1 < P.length; i++) for (const q of [P[0], P[i + 1], P[i]]) add([q[0], Y(q[0], q[1]) + lift, q[1]], [0, 1, 0], q[2], k); };
   for (let j = 0; j + 1 < zs.length; j++) { yield; for (let i = 0; i + 1 < xs.length; i++) {
     const x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, P = [[x0, z0, D(x0, z0)], [x1, z0, D(x1, z0)], [x1, z1, D(x1, z1)], [x0, z1, D(x0, z1)]]; const e = 1e-7; for (const p of P) if (Math.abs(p[2] - HALF) < 1e-5) p[2] = D(cx, cz) < HALF ? HALF - e : HALF + e;
     const [A, B, C] = split(P, HALF); if (A.length > 2) out(A, ROADBED, 0);
     if (C.length === 2 || straight && D(cx, cz) > HALF && P.some(p => Math.abs(p[2] - HALF) < 1e-5)) { const Q = C.length === 2 ? C : P.filter(p => Math.abs(p[2] - HALF) < 1e-5); if (Q.length === 2) kerb(Q[0], Q[1], cx, cz, D, Y, add); }
-    if (B.length > 2) { const s = Math.abs(cx - .5) > Math.abs(cz - .5) ? (cx > .5 ? 1 : 3) : cz > .5 ? 2 : 0, corner = Math.abs(cx - .5) > .4 && Math.abs(cz - .5) > .4; if (!bridge && (close[s] || corner && (close[(s + 1) % 4] || close[(s + 3) % 4]))) out(B, PAVE, 1); else { const [I] = split(B, EDGE); if (I.length > 2) out(I, PAVE, 1); } }
+    if (B.length > 2) { if (!bridge) out(B, PAVE, 1); /* to the edge even beside a field: the ground of the town is cut away under the whole tile */ else { const [I] = split(B, EDGE); if (I.length > 2) out(I, PAVE, 1); } }
   } }
 }
 function kerb(a, b, cx, cz, D, Y, add) {
@@ -108,8 +108,8 @@ export class Ground {
   stamp(cx, cy) { const w = this.w; let h = 7; for (let y = cy * SIDE - 1; y <= (cy + 1) * SIDE; y++) for (let x = cx * SIDE - 1; x <= (cx + 1) * SIDE; x++) if (w.inb(x, y)) { const i = y * w.size + x; h = Math.imul(h ^ (w.net[i] << 1 | (w.bld[i] ? 1 : 0)), 16777619); h = Math.imul(h ^ w.corner(x, y), 16777619); h ^= h >>> 13; } return h; }
   *steps(cx, cy) {
     const w = this.w, net = this.v.net, pos = [], nor = [], S = [], M = [], U = []; for (let y = cy * SIDE; y < (cy + 1) * SIDE; y++) for (let x = cx * SIDE; x < (cx + 1) * SIDE; x++) {
-      if (!paved(w, x, y)) continue; const i = y * w.size + x, m = net.masks(x, y), v = w.net[i], near = (a, b) => { if (!w.inb(a, b)) return false; const j = b * w.size + a; return !!w.bld[j] && !w.water[j] || !!(w.net[j] & NET.ROAD); }, lot = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([a, b]) => w.inb(x + a, y + b) && w.bld[(y + b) * w.size + x + a] > 0), close = [near(x, y - 1), near(x + 1, y), near(x, y + 1), near(x - 1, y)], id = (x - w.ox) * 31 + (y - w.oy) * 17;
-      yield* tileStreet(m.road, close, (px, pz) => net.surfaceY(x + Math.min(px, .99999), y + Math.min(pz, .99999)), (p, n, d, k) => { const over = q => q < 1e-6 ? -.027 : q > 1 - 1e-6 ? .027 : 0, side = Math.abs(p[0] - .5) > Math.abs(p[2] - .5) ? (p[0] > .5 ? 1 : 3) : p[2] > .5 ? 2 : 0; pos.push(x + p[0] + (k === 1 && lot[side] && side % 2 ? over(p[0]) : 0), p[1], y + p[2] + (k === 1 && lot[side] && side % 2 === 0 ? over(p[2]) : 0)); nor.push(n[0], n[1], n[2]); S.push(d, k, Math.max(Math.abs(p[0] - .5), Math.abs(p[2] - .5))); M.push(m.road, ((id % 997) + 997) % 997, v & NET.RAIL ? 2 : m.tram ? 1 : 0, v & NET.BIKE ? 1 : 0); U.push(p[0], p[2]); }, !!(v & NET.BRIDGE)); yield;
+      if (!paved(w, x, y)) continue; const i = y * w.size + x, m = net.masks(x, y), v = w.net[i], lot = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([a, b]) => w.inb(x + a, y + b) && !(w.net[(y + b) * w.size + x + a] & NET.ROAD) && (w.bld[(y + b) * w.size + x + a] > 0 ? .027 : .010)), id = (x - w.ox) * 31 + (y - w.oy) * 17;
+      yield* tileStreet(m.road, (px, pz) => net.surfaceY(x + Math.min(px, .99999), y + Math.min(pz, .99999)), (p, n, d, k) => { const side = Math.abs(p[0] - .5) > Math.abs(p[2] - .5) ? (p[0] > .5 ? 1 : 3) : p[2] > .5 ? 2 : 0, over = q => q < 1e-6 ? -lot[side] : q > 1 - 1e-6 ? lot[side] : 0; pos.push(x + p[0] + (k === 1 && lot[side] && side % 2 ? over(p[0]) : 0), p[1], y + p[2] + (k === 1 && lot[side] && side % 2 === 0 ? over(p[2]) : 0)); nor.push(n[0], n[1], n[2]); S.push(d, k, Math.max(Math.abs(p[0] - .5), Math.abs(p[2] - .5))); M.push(m.road, ((id % 997) + 997) % 997, v & NET.RAIL ? 2 : m.tram ? 1 : 0, v & NET.BIKE ? 1 : 0); U.push(p[0], p[2]); }, !!(v & NET.BRIDGE)); yield;
     } if (!pos.length) return null; return street(pos, nor, S, M, U);
   }
   put(k, g, stamp) { const old = this.pieces.get(k); if (old?.mesh) { old.mesh.geometry.dispose(); old.mesh.removeFromParent(); } let mesh = null; if (g) { mesh = new Mesh(g, this.mat); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.renderOrder = 2; this.group.add(mesh); } this.pieces.set(k, { mesh, stamp }); this.made++; }
