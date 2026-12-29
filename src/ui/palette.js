@@ -1,5 +1,5 @@
 // Tool index (thumb tabs), drawer with costs and locks, active tool chip, live cost tag, confirm bar.
-import { h, clear, money, isPhone, roving } from './dom.js';
+import { h, clear, money, fmt, isPhone, roving } from './dom.js';
 import { icon, toolIcon, toolMark } from './icons.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { GROUPS, SUBHEAD, headOf, isFar, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
@@ -74,7 +74,7 @@ export class Palette {
   turns(t) { const d = t?.building && BUILDINGS[t.building]; return !!d && d.w !== d.h; }
   size(cmd) { const t = this.app.tool; if (!['rect', 'line'].includes(t?.mode)) return ''; const w = Math.abs(cmd.x1 - cmd.x0) + 1, d = Math.abs(cmd.y1 - cmd.y0) + 1; return t.mode === 'rect' ? `${w}×${d}` : `${w + d - 1} caselle`; }
   tag(o) {
-    const el = this.tagEl; if (!o) { el.hidden = true; return; } const { r, cmd } = o, k = this.app.scale || 1, size = this.size(cmd); el.classList.toggle('bad', !r.ok); clear(el).append(this.app.editing ? (size || 'Gratis') : `${money(r.cost || 0)}${size ? ' · ' + size : ''}`, r.error ? h('small', null, r.error) : ''); el.hidden = false; const W = innerWidth / k, x = o.x / k; el.style.left = Math.min(x, W - el.offsetWidth - 22) + 'px'; el.style.top = Math.max(110, o.y / k) + 'px';
+    const el = this.tagEl; if (!o) { el.hidden = true; return; } const { r, cmd } = o, k = this.app.scale || 1, size = this.size(cmd); el.classList.toggle('bad', !r.ok); clear(el).append(this.app.editing || this.app.tool?.light ? (size || (this.app.tool?.light && r.tiles?.length > 1 ? `${fmt(r.tiles.length)} caselle` : 'Gratis')) : `${money(r.cost || 0)}${size ? ' · ' + size : ''}`, r.error ? h('small', null, r.error) : ''); el.hidden = false; const W = innerWidth / k, x = o.x / k; el.style.left = Math.min(x, W - el.offsetWidth - 22) + 'px'; el.style.top = Math.max(110, o.y / k) + 'px';
   }
   confirm(p) {
     const el = this.confirmEl; if (!p) { if (!el.hidden || this.chipEl.hidden) { el.hidden = true; this.chip(); } return; } if (isPhone()) this.close(); const r = p.result || {}, t = this.app.tool; this.chipEl.hidden = true; el.classList.toggle('bad', !r.ok); el.hidden = false;

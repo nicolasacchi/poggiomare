@@ -1,0 +1,36 @@
+/* Quartieri: list, rules, drawing bar, names over the city. */
+.d-sw{flex:none;display:inline-grid;place-items:center;border:1.5px solid var(--ink);border-radius:6px;background:var(--dc);overflow:hidden}
+.d-row{padding:0!important}.d-open{flex:1;min-width:0;min-height:56px;display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:7px 4px;border-radius:7px}.d-open:hover{background:var(--paper2)}.d-open small{display:block}.d-open .grow{flex:1;min-width:0}.d-open>.ic:last-child{transform:scaleX(-1);flex:none}
+.d-tags{display:flex!important;flex-wrap:wrap;gap:4px;margin-top:3px}.d-tags i{font-style:normal;border:1px solid var(--rule);border-radius:10px;padding:0 8px;background:var(--paper2);color:var(--ink)}
+.d-head{display:flex;align-items:center;gap:10px;margin-bottom:11px}.d-name{flex:1;min-width:0;font:700 19px/1.15 var(--display);overflow-wrap:anywhere}.d-back{padding:0 12px 0 8px}
+.d-why{margin:0 0 10px}
+.d-rule{padding:7px 0 9px;border-bottom:1px solid #c9b98f77}.d-rule .toggle{border-bottom:0;padding:0}.d-rule.is-on{box-shadow:inset 4px 0 0 var(--sea);padding-left:12px;margin-left:-6px}.d-rule .segmented{margin:0}.d-rule .segmented label{flex:1 1 52px}
+.d-pick{display:block}.d-pick small,.d-pick .tg-name{display:block}.d-pick .field{margin-top:5px}
+.d-sides p{display:flex;gap:7px;margin:5px 0 0;font-size:.93em;line-height:1.32}.d-sides .ic{margin-top:1px}.d-good .ic{color:var(--ok)}.d-bad .ic{color:var(--bad)}
+.d-ask>summary,.d-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--sea);font-weight:600;text-decoration:underline;text-underline-offset:3px}.d-ask>summary{min-height:36px;font-weight:400}.d-more{margin-top:14px;border-top:1px solid var(--rule)}
+.d-colours{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:3px;margin:5px 0 12px}.d-colours button{min-height:44px;border:2px solid transparent;border-radius:8px;background:none;display:grid;place-items:center;padding:0}.d-colours button:hover{background:var(--paper2)}.d-colours [aria-pressed=true]{border-color:var(--ink);background:var(--paper3)}
+.d-merge{display:grid;grid-template-columns:1fr auto;gap:9px;align-items:end;margin-bottom:6px}.d-inspect{border-top:1px solid var(--rule);margin-top:8px;padding-top:3px}
+
+/* the bar that stays while drawing */
+.d-bar{position:absolute;left:var(--mid,50%);bottom:calc(18px + var(--sab));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:14px;background:var(--grain),var(--paper);border:1.5px solid var(--ink);box-shadow:var(--sh);max-width:calc(100% - 24px)}
+.d-who{display:flex;align-items:center;gap:8px;min-width:0}.d-who select{min-width:120px;max-width:220px;font-weight:700}.d-set{display:flex;gap:3px}.d-set+.d-set{border-left:1px solid var(--rule);padding-left:10px}
+.d-b{min-width:44px;height:44px;border:1.5px solid transparent;border-radius:8px;background:none;display:grid;place-items:center;padding:0}.d-b:hover{background:var(--paper2)}.d-b[aria-pressed=true]{background:var(--sea);color:#fff;border-color:var(--ink)}.d-size i{border-radius:50%;background:currentColor}
+.d-wide{font-size:14px;padding:0 6px;border-color:var(--rule)}
+body.d-drawing .chip,body.d-drawing .minimap,body.d-drawing .legend{display:none!important}
+
+/* names over the city */
+#d-names{position:absolute;inset:0;overflow:hidden;pointer-events:none!important}
+.d-label{position:absolute;left:0;top:0;display:flex;align-items:center;gap:7px;padding:3px 11px 3px 8px;border-radius:15px;background:#fbf5e6ee;border:1.5px solid var(--ink);box-shadow:0 2px 7px -2px #0b223688;font:700 14px/1.2 var(--display);white-space:nowrap;max-width:200px;will-change:transform}.d-label span{overflow:hidden;text-overflow:ellipsis}.d-label i{flex:none;width:11px;height:11px;border-radius:50%;background:var(--dc);border:1.5px solid var(--ink)}
+@media (max-width:720px),(max-height:500px){
+  .d-bar{left:8px;right:8px;bottom:calc(66px + var(--sab));transform:none;flex-wrap:wrap;gap:5px 6px;padding:7px 8px;max-width:none}.d-who{flex:1 1 100%}.d-who select{flex:1;max-width:none}.d-set+.d-set{padding-left:6px}.d-end{margin-left:auto}.d-bar .btn{padding:0 12px}
+  .d-label{font-size:13px;padding:2px 9px 2px 6px;max-width:150px}
+}
+@media (max-width:720px) and (min-height:501px){.d-set{flex:0 0 auto}body.d-drawing #side{bottom:calc(184px + var(--sab))}.huge .d-bar{gap:4px}.huge .d-b{min-width:38px}}
+@media (max-height:500px){.d-who{flex:1 1 150px}}
+.huge .d-merge{grid-template-columns:1fr}.huge .d-head{flex-wrap:wrap}.huge .d-open{flex-wrap:wrap}.huge .d-open .grow{flex:1 1 100%;order:3}.huge .d-open>.ic:last-child{margin-left:auto}.huge .d-name{flex:1 1 100%;order:5}.huge .d-rule .segmented label{flex-basis:84px}
+/* Età e cura, Edifici storici */
+.h-care{border-top:1px solid var(--rule);margin-top:8px;padding-top:8px}.h-care h3{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:5px}.h-care .actions{margin-top:8px}
+.h-state{display:flex;align-items:center;gap:9px;margin:4px 0}.h-state .meter{flex:1}.h-mark{flex:none;width:30px;height:30px;border:1.5px solid var(--ink);border-radius:50%;display:grid;place-items:center;background:var(--paper2)}.h-mark.m-neglected{background:#7d3a2a;color:#fff}.h-mark.m-restored{background:#e8c65a}.h-mark.m-guard{background:#1d5f8f;color:#fff}.h-mark.m-worn{background:#c9a37a}
+.h-list .grow small{display:block}
+/* Quartieri affidati, nella finestra del consiglio */
+.co-plots{list-style:none;padding:0;margin:0}.co-plots>li{border-bottom:1px solid #c9b98f77}.co-plots summary{min-height:48px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;cursor:pointer}.co-plots summary small{flex:1 1 140px}.co-plots .pick{margin:0 0 8px}
