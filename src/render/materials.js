@@ -121,7 +121,17 @@ const FRAG_COLOR = /* glsl */`
   #ifdef CITY_BLD
     col*=mix(.74,1.,smoothstep(0.,.32,vLY)); // contact shading
     if(vSt.z>.5){ float n=texture2D(tNoise,vec2(wN.x*.8+wN.y*.35,wN.z*.8+wN.y*.6-uTime*.4)).g; float ch=texture2D(tNoise,vec2(wN.x+wN.y*.5,wN.z+wN.y*.4)*.35).g; col*=mix(.22,.75,smoothstep(.35,.65,ch)); emi+=vec3(.95,.19,.012)*smoothstep(.56,.74,n)*smoothstep(.62,.38,ch)*(1.+.3*sin(uTime*11.+wN.x*5.)); }
-    if(vInst.b>15.5) emi+=vec3(.25,.18,.04)*(.6+.4*sin(uTime*4.));
+    if(mod(floor(vInst.b*.0625),2.)>.5) emi+=vec3(.25,.18,.04)*(.6+.4*sin(uTime*4.));
+    if(vInst.b>31.5&&mid!=5&&mid!=6&&mid!=15&&mid!=7&&mid!=11){ // age, care and style of a building: src/render/life/heritage.js writes the bits
+      float lk=floor(vInst.b/32.), old=mod(lk,4.), bad=mod(floor(lk*.25),2.), neat=mod(floor(lk*.125),2.), kept=mod(floor(lk*.0625),2.), fam=mod(floor(lk/32.),8.), wallish=1.-smoothstep(.25,.5,abs(N.y)), px=length(fwidth(wN)), run=abs(N.x)>abs(N.z)?wN.z:wN.x; bool wall=mid==1||mid==0||mid==18;
+      if(fam>.5&&mid==1&&sty!=3&&sty!=2){ float g=dot(col,vec3(.3,.55,.15)); vec3 t=fam<1.5?vec3(.93,.90,.80):fam<2.5?vec3(.42,.145,.075)*(.85+.3*step(.5,fract(floor(vLY*26.)*.5+run*9.))*(1.-smoothstep(.01,.04,px))):fam<3.5?mix(mix(vec3(.80,.50,.40),vec3(.78,.68,.38),step(.33,fract(seed*7.7))),vec3(.47,.66,.62),step(.66,fract(seed*7.7))):vec3(.55,.45,.30)*(.8+.4*h21(floor(vec2(run*9.+floor(vLY*11.)*.5,vLY*11.)))*(1.-smoothstep(.02,.07,px))+.1); col=mix(col,t*(.45+g*.95),(1.-pt.r)*(1.-pt.a)*(fam<1.5?.82:.74)); if(fam<1.5) col=mix(col,vec3(.05,.21,.36),pt.b*.9); if(fam>3.5) col=mix(col,vec3(.05,.11,.075),pt.b*.85); }
+      if(fam>.5&&mid==2){ float g=dot(col,vec3(.4,.45,.15))*3.2; vec3 t=fam<1.5?vec3(.62,.27,.15):fam<2.5?vec3(.25,.065,.04):fam<3.5?vec3(.60,.20,.06):vec3(.20,.225,.235); col=mix(col,t*(.35+clamp(g,0.,1.6)*.65),.86); }
+      float st=texture2D(tNoise,vec2(run*1.15+seed*3.,vLY*.16+seed)).g, bl=texture2D(tNoise,vec2(run*.42+seed*5.,vLY*.46+seed*2.)).b, tp=texture2D(tNoise,wN.xz*.9+seed).g;
+      if(old>.5){ float k=old/3.; if(wall) col*=mix(vec3(1.),mix(vec3(.66,.56,.42),vec3(1.),smoothstep(.36,.62,st)),(.35+.5*k)*wallish); if(N.y>.25) col=mix(col,vec3(.20,.21,.11),smoothstep(.50,.72,tp)*(.30+.45*k)); col=mix(col,vec3(dot(col,vec3(.33)))*vec3(1.06,1.,.88),.12+.16*k); }
+      if(bad>.5){ float hole=smoothstep(.50,.56,bl)*wallish, damp=1.-smoothstep(.05,.75,vLY+(st-.5)*.7); col=mix(col,vec3(dot(col,vec3(.33)))*vec3(.98,.90,.74),.55)*.80; if(wall){ col=mix(col,vec3(.34,.13,.075)*(.75+.5*step(.12,fract(vLY*17.))),hole*.92*(1.-pt.r*.6)); col=mix(col,vec3(.085,.12,.04),damp*.62*wallish); } if(N.y>.25) col=mix(col,vec3(.10,.125,.045),smoothstep(.46,.54,tp)*.80); emi*=.35; }
+      if(neat>.5){ { float g=dot(col,vec3(.3,.55,.15)); col=max(vec3(0.),mix(vec3(g),pow(max(col,0.),vec3(.80)),1.12))*vec3(1.14,1.11,1.04); } if(wall) col=mix(col,vec3(.98,.95,.86),wallish*(smoothstep(.10,.085,vLY)+smoothstep(.02,.0,abs(vLY-.36))*(1.-pt.r)*.9)); }
+      if(kept>.5&&wall){ float in1=smoothstep(.175,.18,vLY)*(1.-smoothstep(.275,.28,vLY)), ck=step(.5,fract(floor(run*10.)*.5+floor((vLY-.18)*20.)*.5)); col=mix(col,mix(mix(vec3(.94,.91,.80),vec3(.03,.17,.38),ck),vec3(.42,.49,.56),smoothstep(.03,.09,px)),in1*wallish*.96); }
+    }
   #endif
   // snow settles on whatever faces the sky
   if(uSnow>0.&&mid!=4&&mid!=8&&mid!=11&&mid!=14) col=mix(col,vec3(.86,.90,.96),uSnow*smoothstep(.35,.75,N.y+(grain-.5)*.35)*.92);

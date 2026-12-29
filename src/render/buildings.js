@@ -48,7 +48,7 @@ export class Buildings {
   used() { return this.mesh._nextVertexStart; }
   prune() { for (const [k, m] of this.models) if (m.refs <= 0) { for (const g of m.g) if (g >= 0) this.mesh.deleteGeometry(g); this.models.delete(k); } this.mesh.optimize(); }
   eraFor(b) { return eraOf(this.startYear + (b.builtDay ?? b.built ?? 0) / 360); }
-  variantOf(b) { if (/^[RC]H_/.test(b.type)) return tallLook(b, this.world.ox, this.world.oy); if (!isDock(b.type)) return b.variant || 0; return !lowered(this.world, b) ? 0 : this.seaAhead(b) ? 1 | BASIN_OPEN : 1; }
+  variantOf(b) { if (/^[RC]H_/.test(b.type) && !(b.variant > 7)) return tallLook(b, this.world.ox, this.world.oy); if (!isDock(b.type)) return /^[RCI][LH]_/.test(b.type) ? (b.variant || 0) & 7 : b.variant || 0; /* from 8 up a look also names a style: life/heritage.js */ return !lowered(this.world, b) ? 0 : this.seaAhead(b) ? 1 | BASIN_OPEN : 1; }
   /** Does the front of the lot look on water for most of its length? */
   seaAhead(b) { const w = this.world, d = [2, 1, 0, 3][Math.round(this.facing(b) / (Math.PI / 2)) & 3], L = d % 2 ? b.h : b.w; let k = 0; for (let i = 0; i < L; i++) { const x = d === 1 ? b.x + b.w : d === 3 ? b.x - 1 : b.x + i, y = d === 0 ? b.y - 1 : d === 2 ? b.y + b.h : b.y + i; if (w.inb(x, y) && w.water[y * w.size + x]) k++; } return k * 2 >= L; }
   facing(b) {

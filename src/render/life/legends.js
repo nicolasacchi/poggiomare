@@ -3,6 +3,9 @@
 //   LIFE_PAINT    { id: (w, i, out) => {} }                     any other: writes r, g, b, a (0..255) of tile i into out
 //   LIFE_META     { id: { cat: [[name, css]] } or { field: true, lo, hi } }   the key beside the map. cat is read each time the key is drawn: a feature may keep its own list up to date
 //   LIFE_ICONS    { id: icon }                                  in the window of the maps
+import { tints, paint } from './districts-tint.js';
+import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
+
 export const LIFE_LEGENDS = {
   // A
 
@@ -11,18 +14,21 @@ export const LIFE_LEGENDS = {
 };
 export const LIFE_PAINT = {
   // A
+  districts: paint, heritage: paintOld,
 
   // C
 
 };
 export const LIFE_META = {
   // A
+  districts: { cat: tints.cat }, heritage: { cat: OLD },
 
   // C
 
 };
 export const LIFE_ICONS = {
   // A
+  districts: 'districts', heritage: 'heritage',
 
   // C
 
