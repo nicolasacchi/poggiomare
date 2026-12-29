@@ -1,0 +1,70 @@
+// Throwaway prototype of system F (docs/vita/F-tempi.md): economic seasons, big employer, epidemics, drought, snow, woods on fire, arrivals, civil protection. Fed by the real town. Not product code.
+import { SimRng, hashSeed, clamp, clamp01, curve } from '../src/core/sim/util.js';
+import { defOf } from '../src/core/sim/shared.js';
+import { INDUSTRY_SECTORS } from '../src/core/constants.js';
+export const SENSE = { conserve: .3, telai: .8, fornaci: 1.2, fonderie: 1.3, saponi: .4, cantieri: 1.3, officine: 1.1, strumenti: 1, alghe: .6 };
+const HARD = { easy: { gap: 1.6, deep: .7 }, normal: { gap: 1, deep: 1 }, hard: { gap: .7, deep: 1.2 } };
+/** Months [least, most] of each phase and where the level goes. */
+const PHASE = { up: [14, 30, .25], boom: [22, 46, 1], slow: [6, 12, -.1], down: [9, 22, -1] }, NEXT = { up: 'boom', boom: 'slow', slow: 'down', down: 'up' };
+/** r: people infected by one; days ill; grave: share that needs a bed; die: share that dies when there is a bed; wane: months of protection; vaccine: year it exists, strength, months of delay after the first case. */
+export const ILLS = {
+  pozzi: { r: 1.7, days: 10, grave: .06, die: .006, from: 1900, to: 1960, vaccine: null, name: 'Febbre dei pozzi' },
+  bambini: { r: 1.9, days: 12, grave: .03, die: .002, from: 1900, to: 1968, vaccine: [1956, .9, 1], name: 'Febbre dei bambini' },
+  influenza: { r: 1.75, days: 6, grave: .012, die: .0012, from: 1900, to: 2300, vaccine: [1948, .5, 3], name: 'Grande influenza' },
+  nuovo: { r: 2.2, days: 9, grave: .03, die: .003, from: 1955, to: 2300, vaccine: [1998, .8, 11], name: 'Virus sconosciuto' },
+};
+export class Times {
+  constructor(g, who = 'default', wear = null) { this.g = g; this.who = who; this.W = wear; const s = g.state; this.rng = new SimRng(hashSeed(s.seed + ':tempi')); this.phase = 'up'; this.until = s.totalDays + 360 * 3; this.level = 0; this.deep = .7; this.dear = 0; this.wages = 0; this.ready = 0; this.next = s.totalDays + 360 * 5; this.last = -9999; this.blow = null; this.asks = []; this.log = []; this.cost = 0; this.dead = 0; this.waves = 0; this.guests = 0; this.nextGuests = s.totalDays + 360 * this.rng.range(6, 10); this.lastShut = s.totalDays; this.immune = {}; this.queue = null; this.ld = 0; this.months = { boom: 0, up: 0, slow: 0, down: 0 }; }
+  get s() { return this.g.state; }
+  pick(o) { return this.who === 'care' ? o[0] : this.who === 'default' ? o[1] : o[2]; }
+  ask(kind, text) { this.asks.push([this.s.totalDays, kind]); this.log.push(`${this.s.year}/${this.s.month + 1} ${kind}: ${text}`); }
+  /** One question a month at most, over E and F together. */
+  free() { const d = this.s.totalDays; return !this.asks.length || d - this.asks.at(-1)[0] >= 30; }
+  month() {
+    const { s, rng, g } = this, sim = g.sim, H = HARD[s.difficulty], day = s.totalDays; this.cost = 0; let demandR = 0, demandC = 0, demandI = 0, tourism = 0, health = 0, approval = 0, idle = 1, water = 0, loans = 0;
+    // --- civil protection: what is prepared grows slowly and fades
+    const goal = { care: 85, default: 45, ignore: 0 }[this.who]; this.ready += clamp(goal - this.ready, -1.2, 1.6); this.cost += goal / 100 * (12 + s.population * .006) / 12 * 1.2;
+    // --- the season of business
+    if (day >= this.until) { this.phase = NEXT[this.phase]; const [a, b] = PHASE[this.phase]; this.until = day + 30 * (a + rng.int(b - a + 1)); if (this.phase === 'down') { const top = Math.max(...INDUSTRY_SECTORS.map(k => s.industries[k].size)) / Math.max(1, s.jobs.I); this.deep = clamp((.45 + .55 * rng.next()) * H.deep * (.85 + .4 * top), .3, 1.25); this.warned = 0; this.log.push(`${s.year}/${s.month + 1} recessione, profonda ${this.deep.toFixed(2)}`); if (s.population > 1200) this.ask('magra', 'cantieri pubblici, sconti o tenere duro'); this.prop = this.pick([.35, 0, 0]); } }
+    this.months[this.phase]++; const to = this.phase === 'down' ? -this.deep : PHASE[this.phase][2]; this.level += (to - this.level) * .16; const L = this.level, neg = Math.max(0, -L) * (1 - (this.prop || 0)), pos = Math.max(0, L);
+    if (this.prop && this.phase === 'down') this.cost += sim.lastIncome * .03 / 12; else if (this.phase !== 'down') this.prop = 0;
+    demandC += .035 * pos - .05 * neg; demandI += .045 * pos - .07 * neg; demandR += .02 * pos - .035 * neg; idle *= 1 - .15 * neg; tourism += .06 * pos - .12 * neg; const taxes = 1 + .03 * pos - .07 * neg; this.cost += (1 - taxes) * ((sim.proj.income.taxR || 0) + (sim.proj.income.taxC || 0)) / 12;
+    // --- prices: they run in a boom, wages and taxes catch up
+    const shock = curve([[1900, .5], [1965, .8], [1974, 1.7], [1984, 1], [2000, .5], [2150, .5]], s.year); this.dear = clamp(this.dear + (.0022 * pos * shock - .0011 * neg - this.dear * .045) + (rng.next() - .5) * .0012, 0, .09); const run = ['police', 'fire', 'health', 'school', 'college', 'culture', 'transport', 'parks', 'energy', 'water', 'waste'].reduce((a, k) => a + (sim.proj.expense[k] || 0), 0); this.cost += run * this.dear / 12; loans += this.dear * 25;
+    // --- a big employer wants to close: after a while in hard times, or when its trade dies
+    if (this.shut) { if (day >= this.shut.day) { const b = g.world.buildings.get(this.shut.id); if (b && !b.abandoned) { const k = this.pick(['aiuto', 'corsi', 'niente']); if (k === 'aiuto') this.cost += b.people * 1.6; else { if (k === 'corsi') { this.cost += b.people * .7; this.retrain = { until: day + 540, n: b.people }; } b.people = 0; b.empty = 0; g.changeBuilding(b, { abandoned: true }); approval -= .0; sim.goodwill -= k === 'corsi' ? 2 : 5; } } this.shut = null; this.lastShut = day; } }
+    else if (s.population > 1500 && day - this.lastShut > 360 * 7 * H.gap && this.free()) { let best = null; for (const b of g.world.buildings.values()) { const d = defOf(b.type); if (d.sector !== 'I' || b.abandoned || (b.people || 0) < 60 || b.people > Math.max(150, .1 * s.jobs.I)) continue; const q = (s.industries[b.sector]?.demand ?? 1); if (!best || b.people * (1.5 - q) > best.v) best = { b, v: b.people * (1.5 - q), q }; } if (best && rng.chance((L < -.2 ? .07 : 0) + (best.q < .6 ? .02 : 0))) { this.shut = { id: best.b.id, day: day + 180 }; this.ask('chiusura', `${best.b.people} posti su ${s.jobs.I}`); } }
+    // --- arrivals
+    if (this.guests > 0) { let room = 0; const homes = []; for (const b of g.world.buildings.values()) { const d = defOf(b.type); if (d.sector === 'R' && !b.abandoned) { const cap = d.g.people[Math.min(4, (b.level || 1) - 1)] * d.w * d.h, q = cap - (b.people || 0); if (q >= 2) { room += q; homes.push([b, q]); } } } let go = Math.min(this.guests, Math.ceil(room * .1), Math.ceil(this.came * .16)); this.housed += go; this.guests -= go; const f0 = go / Math.max(1, room); for (const [b, q] of homes) { const k = Math.min(q, Math.round(q * f0)); b.people += k; } this.cost += this.guests * .16 * this.pick([1.5, 1, .6]) / 1; if (day > this.gone) { this.left = this.guests; this.guests = 0; } demandR += .03 * clamp01(this.guests / Math.max(1, s.population) * 40); approval -= .03 * clamp01(this.guests / Math.max(1, s.population) * 25); if (!this.guests) this.log.push(`${s.year}/${s.month + 1} arrivi sistemati ${this.housed} su ${this.came}`); }
+    else if (day >= this.nextGuests && s.population > 800 && !this.blow && this.free()) { const n = Math.round(clamp(s.population * rng.range(.012, .04), 40, 2500) * this.pick([1.25, 1, .5])); this.came = this.guests = n; this.housed = 0; this.gone = day + 540; this.nextGuests = day + 360 * rng.range(8, 16) * H.gap; this.ask('arrivi', `${n} persone su ${s.population}`); }
+    // --- the director of the great blows: one at a time, not beside a disaster of the map, never within a year of another
+    if (this.blow) this.blowMonth(b => { if (b.water) water += b.water; if (b.tour) tourism += b.tour; if (b.C) demandC += b.C; if (b.I) demandI += b.I; if (b.idle) idle *= b.idle; if (b.health) health += b.health; if (b.mood) approval += b.mood; });
+    else if (day >= this.next && s.population > 600 && !s.disasters.length && this.free()) this.strike(H);
+    return { fx: { demandR, demandC, demandI, tourism, health, approval, water, loans, quake: -.25 * this.ready / 100, fire: -.2 * this.ready / 100, surge: .25 * this.ready / 100, slide: .25 * this.ready / 100 }, idle, cost: this.cost };
+  }
+  strike(H) {
+    const { s, rng, g } = this, day = s.totalDays, sim = g.sim, w = g.world, season = s.weather.season; let woods = 0; const A = sim.area; for (let k = 0; k < 600; k++) { const i = sim.nth(((k * 7919) % sim.lots)); if (w.trees[i]) woods++; }
+    const risk = 1.2 - .5 * clamp01(s.averages.health / 120) + .4 * clamp01((s.averages.density || 0) / 120), bag = { epidemia: risk, siccita: season === 'spring' ? 1.1 * curve([[1900, .6], [2000, .9], [2060, 1.6]], s.year) : 0, neve: season === 'winter' && s.month !== 11 || s.month === 11 ? .8 * curve([[1900, 1.2], [2000, .8], [2060, .35]], s.year) : 0, bosco: season === 'summer' && woods > 30 ? 1.3 : 0 }; for (const k in bag) if (k === this.prev) bag[k] *= .25; // not twice the same
+    const k = rng.weighted ? rng.weighted(Object.keys(bag), q => bag[q]) : (() => { let t = 0; for (const q in bag) t += bag[q]; let r = rng.next() * t; for (const q in bag) if ((r -= bag[q]) <= 0) return q; return 'epidemia'; })(); this.prev = k; this.waves++; this.next = day + 360 * rng.range(5, 11) * H.gap;
+    this.blow = { k, from: day, m: 0 }; if (k === 'epidemia') { const y = s.year, L = Object.entries(ILLS).filter(([, v]) => y >= v.from && y <= v.to), dirty = clamp01((s.water.shortage || 0) * 2 + (1 - (sim.treatment || 0)) * .5); const W = L.map(([id, v]) => [id, v, { pozzi: 1.4 * dirty, bambini: 1, influenza: 1, nuovo: clamp01((y - 1955) / 60) * 1 }[id] * (this.immune[id] && day - this.immune[id] < 3600 ? .15 : 1)]); let t = W.reduce((a, q) => a + q[2], 0) * rng.next(), it = W[0]; for (const q of W) if ((t -= q[2]) <= 0) { it = q; break; } Object.assign(this.blow, { id: it[0], v: it[1], S: 1 - rng.range(.03, .2), I: .0006, V: 0, D: 0, hurt: 0, peak: 0, over: 0, act: 0 }); }
+    else if (k === 'siccita') this.blow.len = 5 + rng.int(6); else if (k === 'neve') { this.blow.cm = 25 + rng.int(66); this.blow.len = 1; } else this.blow.len = 1;
+    if (k !== 'epidemia') this.ask(k, k === 'neve' ? `${this.blow.cm} cm` : k === 'siccita' ? `${this.blow.len} mesi, riserva ${Math.round(s.water.stored)}` : `boschi ${Math.round(woods / 6)}%`);
+  }
+  blowMonth(give) {
+    const { s, rng, g } = this, b = this.blow, sim = g.sim, day = s.totalDays, end = () => { this.blow = null; this.last = day; if (this.next < day + 720) this.next = day + 720; }, saved = this.ready / 100; b.m++;
+    if (b.k === 'epidemia') {
+      const v = b.v, N = Math.max(1, s.population), beds = (sim.services.healthCap || 0) * .0035 * (1 + .25 * saved), old = s.ages.slice(12).reduce((a, q) => a + q, 0) / N, T = s.transport.shares, crowd = clamp(.82 + (s.averages.density || 0) / 255 * .55 + .25 * (T.bus + T.tram + T.metro + T.rail || 0), .8, 1.25), winter = s.weather.season === 'winter' ? 1.12 : s.weather.season === 'summer' ? .88 : 1, dirty = b.id === 'pozzi' ? 1.25 - .5 * (sim.treatment || 0) : 1;
+      const know = clamp01((s.eq - 40) / 80); let dead = 0, over = 0, act = b.act;
+      for (let d = 0; d < 30; d++) {
+        const jab = v.vaccine && s.year >= v.vaccine[0] && b.m > v.vaccine[2] - 3 * saved; if (jab) { const k = Math.min(b.S, this.pick([.009, .004, .0015]) * v.vaccine[1]); b.S -= k; b.V += k; }
+        const R = v.r * crowd * winter * dirty * (1 - act) * (1 - .10 * saved - .06 * know), nw = Math.min(b.S, b.I * R / v.days * b.S), rec = b.I / v.days; b.S -= nw; b.I += nw - rec; const need = b.I * N * v.grave * (.6 + 2 * old), full = need > beds ? 1 - beds / need : 0; over = Math.max(over, full); dead += rec * v.die * (.4 + 4 * old) * (1 + 1.6 * full); b.peak = Math.max(b.peak, b.I);
+      }
+      b.D += dead * N; b.over = Math.max(b.over, over); if (!b.asked && b.I > .002 && this.free()) { b.asked = true; this.ask('epidemia', `${v.name}: i malati sono ${Math.round(b.I * N)}`); b.act0 = this.pick([.34, .12, 0]); }
+      b.closed = (b.closed || 0) + (b.act >= .3 ? 1 : 0); b.act = b.asked ? (b.I > .004 && b.closed < 6 ? b.act0 : Math.min(b.act0, .12)) : 0; const shut = b.act >= .3 ? 1 : b.act > .1 ? .25 : 0; give({ C: -.05 * shut - .6 * b.I, I: -.3 * b.I, idle: 1 - .9 * b.I - .05 * shut, tour: -.5 * shut - 2 * b.I, health: -.12 * clamp01(b.I * 25), mood: -.05 * clamp01(b.I * 30) - .03 * shut - .04 * over }); this.cost += N * (b.I * .2 + shut * .012 + (b.V > 0 && b.m < 14 ? .004 : 0));
+      if (b.m > 2 && b.I < Math.max(.0006, b.peak * .08)) { this.dead += b.D; this.immune[b.id] = day; this.log.push(`   ${v.name} finita dopo ${b.m} mesi: picco ${(b.peak * 100).toFixed(1)}%, contagiati ${Math.round((1 - b.S - b.V) * 100)}%, morti ${Math.round(b.D)} (${(b.D / N * 1000).toFixed(1)} per mille), letti pieni al ${Math.round(b.over * 100)}%, scuole e bar chiusi ${shut}`); end(); } else if (b.m > 30) end();
+    } else if (b.k === 'siccita') { const ration = this.pick([.2, .1, 0]) + .06 * saved, dry = .34 * Math.sin(Math.PI * Math.min(1, b.m / b.len)); s.weather.wetness = Math.min(s.weather.wetness, .48 - dry); give({ water: .16 * dry / .34 - ration, mood: -.02 - ration * .12, C: -ration * .05 }); b.worst = Math.max(b.worst || 0, s.water.shortage || 0); this.cost += s.population * .0015; if (b.m >= b.len) { this.log.push(`   siccità finita dopo ${b.m} mesi: manca al peggio ${Math.round(b.worst * 100)}% d'acqua`); end(); } }
+    else if (b.k === 'neve') { const days = Math.max(1, Math.round(b.cm / 12 * (1.3 - .9 * saved))); give({ C: -.004 * days, idle: 1 - .012 * days, mood: -.004 * days }); this.cost += b.cm * (2 + s.population * .0005) * .6; this.log.push(`   neve: ${days} giorni di strade chiuse`); end(); }
+    else { this.log.push(`   bosco: preparazione ${Math.round(this.ready)}`); this.cost += 60 + s.population * .004; end(); }
+  }
+  line() { return `${this.phase} ${this.level.toFixed(2)} caro ${(this.dear * 100).toFixed(1)}% pronti ${Math.round(this.ready)}`; }
+}
