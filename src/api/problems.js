@@ -1,4 +1,5 @@
 // What is going wrong, in order of importance, why, and which commands would help. Suggestions are tried with a preview before they are given.
+import { REASONS } from '../core/life/lines-look.js';
 import { NET, UNDER, HAZ, ZONE, ZONE_SECTOR, NEUTRAL_TAX } from '../core/constants.js';
 import { BUILDINGS, TOOLS, ORDINANCES, buildingDef } from '../core/catalog.js';
 import { conducts } from '../core/networks.js';
@@ -202,7 +203,10 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   // --- vita B: vote, challenge
 
   // --- vita C: lines
-
+  for (const l of s.lines?.list || []) {
+    const why = l.f?.why, R = REASONS[why], q = l.stops[0]; if (!R || !q || why === 'faster_by_car') continue; const at = { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, peak = l.fleet?.peak || 0;
+    add(`line_${l.id}`, { broken: 66, full: 52 }[why] ?? 22, `${l.name}: ${R[0].toLowerCase()}`, R[1], () => (why === 'full' || why === 'long_wait' ? [{ command: 'edit_line', input: { id: l.id, fleet: { peak: Math.min(60, Math.max(peak + 1, Math.ceil(peak * (why === 'full' ? l.f.load + 0.1 : 1.6)))) } }, why: 'più mezzi nelle ore di punta' }] : why === 'too_dear' ? [{ command: 'edit_line', input: { id: l.id, fare: 1 }, why: 'il biglietto solito' }] : [{ command: 'lines', input: { id: l.id }, why: 'vedere fermate e percorso' }]), at);
+  }
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };
 }

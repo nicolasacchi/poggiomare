@@ -3,5 +3,5 @@ export const LIFE_OVERLAYS = {
   // A: districts, heritage
 
   // C: lines
-
+  lines: 'Linee e fermate',
 };
