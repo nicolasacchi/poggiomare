@@ -63,7 +63,7 @@ export class City {
   /** Districts entrusted to somebody that are no longer there: at the start, after a return to an old version, and at the end of each month, when a deletion can no longer be undone. */
   plots() { const alive = new Set((this.game.state.districts?.list || []).map(d => d.id)), C = this.council, all = [...[...C.areas.values()].map(a => a.ids), ...[...C.keys.values()].map(k => k.areas || [])].flat(); if (all.some(d => !alive.has(d))) this.out({ t: 'areas', alive: [...alive] }); }
   /** The first district taken back leaves no slot, and numbers start again: a grant must not wait for the new one. */
-  fresh({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
+  sweep({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
   monthly() { this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
   /** A record of the film, in slices between two days. A film that fails is a month without film: the city goes on. */
   shoot(ms) {
@@ -79,7 +79,7 @@ export class City {
     this.off?.forEach(f => f()); if (this.game) carryBook(this.game, game); this.game = game; game.undoMost = STEPS * 40; this.surveys.clear(); this.journal = journalOf(game); for (const s of Object.values(this.streams)) s.stream.follow(game); const on = (e, f) => game.on(e, f), brake = (why, always) => { if (this.time.brake(why, always, this.clock())) { this.braked = game.state.totalDays; this.stopFast(WHY[why]); } };
     this.off = [
       on('disaster', ({ phase }) => { if (phase !== 'start') return; if (game.state.speed > 1) game.setSpeed(1); brake('disastro'); }), on('day', () => this.props.expire(game.state.totalDays)), on('offer', () => brake('scelta')), on('honour', () => brake('scelta')), on('work', e => { if (e.kind === 'choice') brake('scelta'); }),
-      on('life', e => this.fresh(e)), on('month', () => { this.monthEnd = true; const s = game.state, f = figures(game); if (!s.sandbox && (s.funds < 0 || s.funds + f.yearly_balance / 4 < 0)) brake('conti'); }), on('year', () => { if (!game.state.settings.autoBudget) { game.setSpeed(0); brake('bilancio', true); } }),
+      on('life', e => this.sweep(e)), on('month', () => { this.monthEnd = true; const s = game.state, f = figures(game); if (!s.sandbox && (s.funds < 0 || s.funds + f.yearly_balance / 4 < 0)) brake('conti'); }), on('year', () => { if (!game.state.settings.autoBudget) { game.setSpeed(0); brake('bilancio', true); } }),
       on('scenario', ({ status }) => { if (status === 'won' || status === 'lost') { game.setSpeed(0); brake('scenario', true); } }), on('gameover', () => { game.setSpeed(0); brake('mandato', true); }), on('frame', e => { this.widening = e?.size || 0; }), on('land', () => { this.next = Math.min(this.next, this.clock() + LIMITS.afterCommand); this.touch(); }),
       this.journal.subscribe(e => this.noted(e)), ribbons(game),
     ];
