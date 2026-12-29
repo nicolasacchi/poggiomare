@@ -9,7 +9,7 @@ import { nameKey } from './districts-draw.js';
 import { guarded, upkeepOf, liftedWeight, month as oldTown } from './heritage.js';
 
 /** true once the feature is finished: until then nothing of it is offered to people or programs. */
-export const ready = false;
+export const ready = true;
 /**
  * Whose business each command is and which ground it touches: see 1.6. dept: a department or f(game, input); areas: districts it is about; tiles: places it touches (null: not tied to the ground);
  * wider: districts that may get larger: when one of them is entrusted to somebody, whoever governs has to agree. */

@@ -5,7 +5,7 @@ import { clamp, clamp01 } from '../sim/util.js';
 import { TEMPLATES } from '../newspaper.js';
 import { byId, grain } from './districts.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   heritage: { dept: 'all' },
   protect_building: { dept: 'piano', tiles: (game, i) => footprint(game, i.building) }, restore_building: { dept: 'piano', tiles: (game, i) => footprint(game, i.building) }, set_heritage_fund: { dept: 'sindaco' },
