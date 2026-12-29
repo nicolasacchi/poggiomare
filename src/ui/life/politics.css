@@ -22,3 +22,4 @@
 .huge .pv-tabs{flex-direction:row;flex-wrap:nowrap;overflow-x:auto}.huge .pv-tabs button{flex:none}.huge .pv-evening .actions.sticky{position:static}.huge .is-over .nv-areas{grid-template-columns:minmax(0,1fr)}.huge .nv-name{flex-wrap:wrap}.huge .nv-list li{flex-wrap:nowrap}.huge .nv-list li,.huge .nv-areas li{overflow-wrap:anywhere;min-width:0}
 .huge .is-over .nv-map{display:none}
 @media (max-width:720px){.pv-who{flex-wrap:wrap;gap:6px 11px}.pv-who>.grow{flex:1 1 9.5em}.pv-who .portrait{width:52px;height:52px}.pv-poll{display:flex;gap:7px;align-items:baseline;margin-left:auto}.pv-areas>li{flex-wrap:wrap}.pv-areas>li>.grow{flex:1 1 13em}.pv-areas>li>.btn{margin-left:auto}}
+.huge .nv-name{flex-wrap:wrap}.huge .nv-name>span{flex:1 0 100%;overflow-wrap:break-word}.huge .nv-run .portrait{display:none}

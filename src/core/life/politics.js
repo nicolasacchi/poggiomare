@@ -10,7 +10,7 @@ import { SHAPES } from './shapes.js';
 import { clean } from './shape.js';
 import { reached, valueOf } from './politics-measures.js';
 
-export const ready = false;
+export const ready = true;
 /** office: whoever governs now (Council.mayor). owner: only the owner of the city. person: any member, and a program when state.politics.programs allows it. */
 export const commands = {
   politics: { dept: 'all' },

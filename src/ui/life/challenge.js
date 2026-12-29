@@ -35,7 +35,7 @@ export function install(app) {
     if (busy) return; const open = srv.cities.filter(c => c.challenge?.month === month && !c.challenge.done); if (open.length && !(await W.confirm({ title: 'Ricominciare da capo?', text: `Hai già ${open.length === 1 ? 'una partita' : `${open.length} partite`} in corso per questo mese. Quella nuova conta come un altro tentativo, e si legge accanto al risultato.`, ok: 'Ricomincia', cancel: 'Indietro' }))) return;
     busy = true; app.audio.play('fanfare'); W.close('challenge_month', false); try { await app.found({ challenge: month, name: challengeOf(month).options.name, mayor: srv.you?.name || 'Sindaco' }, { tutorial: false }); } finally { busy = false; }
   };
-  W.define('challenge_month', {
+  W?.define('challenge_month', {
     title: 'Sfida del mese', icon: 'challenge_month', modal: true, sticky: true, width: 760, help: 'challenge',
     async build(b, arg, w) {
       if (arg?.month) { w.month = arg.month; w.arg = null; } const month = w.month ||= now, d = told(month), days = daysLeft(month); if (!d) return b.append(h('p', { class: 'note' }, 'Questa sfida non c’è.')); const place = h('div', { class: 'cg-results' }, waiting()), playing = srv.cities.filter(c => c.challenge?.month === month && !c.challenge.done).sort((p, q) => (q.saved || 0) - (p.saved || 0))[0];
@@ -59,7 +59,7 @@ export function install(app) {
     const place = h('div', null, waiting()), fill = async () => { const l = (await board(v.month, true))?.list || [], row = l.find(r => r.city === app.city), r = resultOf(S()?.challenge, row); if (!r || !place.isConnected) return; const same = l.filter(q => !q.late === !v.late), pos = row ? same.indexOf(row) + 1 : 0, text = h('textarea', { class: 'field cg-text', readonly: true, rows: isPhone() ? 7 : 5, 'aria-label': 'Testo da copiare' }); text.value = shareText(r) || ''; place.replaceChildren(...[pos > 0 && h('p', null, h('b', null, `${pos}º posto su ${same.length} `), `fra ${v.late ? 'chi ha giocato dopo' : 'i risultati del mese'} su questo server.`), h('p', null, cap(about(r)) + '.'), text, h('div', { class: 'actions' }, btn('Tutti i risultati', () => W.show('challenge_month', { month: v.month }), '', { 'data-k': 'all' }), btn('Solo il codice', () => copy(codeOf(r), text), '', { 'data-k': 'copy-code' }), btn('Copia il testo', () => copy(text.value, text), 'btn-main', { 'data-k': 'copy' })), h('p', { class: 'q-note' }, 'Nel testo non c’è il tuo nome. Non parte da solo: lo incolli tu dove vuoi.')].filter(Boolean)); };
     fill(); return place;
   };
-  W.define('challenge', {
+  W?.define('challenge', {
     title: 'Sfida', icon: 'challenge_month', width: 540, live: 'month', help: 'challenge',
     build(b) {
       const v = app.game && view(app.game); if (!v) return; const D = v.done;

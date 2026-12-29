@@ -7,7 +7,7 @@ import { RESIDENT } from './challenge-people.js';
 import { VERSION, challengeOf, setupChallenge, wayOf } from './challenge-month.js';
 
 export { VERSION, challengeOf, setupChallenge };
-export const ready = false;
+export const ready = true;
 export const commands = { challenge: { dept: 'all' } };
 /** How it is counted (6.3). Calibrated with scripts/challenge_months.mjs. */
 export const RULES = { way: 1000, year: 40, approval: 120, solvency: 90, services: 90, hold: 6, mean: 12 };

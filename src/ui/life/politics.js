@@ -83,7 +83,7 @@ export function install(app) {
   };
   const PARTS = { vote, promises, groups, asked, past };
 
-  W.define('politics', {
+  W?.define('politics', {
     title: 'Vita politica', icon: 'politics_vote', width: 640, live: 'month', help: 'politics',
     build(b, arg, w) {
       if (!S()) return; if (arg?.tab) { w.part = arg.tab; w.arg = null; } const v = look(w.part === 'promises'), off = unfitCity(S()); if (w.of !== app.city) { w.of = app.city; w.plan = w.ask = w.metric = null; w.edit = false; }
