@@ -9,12 +9,13 @@ const DAYS = int(0, 4e6), MONEY = real(-1e12, 1e12), PERCENT = real(0, 100), COU
 export const MOST_DISTRICTS = 32, LAST_DISTRICT = 255;
 /** Building fields of the old town, all absent until they mean something: `decay` 0..100, `guard` 1 = protected one by one, `restored` total day of the last restoration. */
 export const BUILDING_LIFE = { decay: real(0, 100), guard: one(1), restored: int(0, 4e6) };
+const LIFTED = rec({ day: DAYS, n: int(1, 1e6) }); // when protection was last taken away and from how many buildings: people remember it for six months
 export const districts = rec({ next: figure(int(1, LAST_DISTRICT)), list: list(rec(
   { id: int(1, LAST_DISTRICT), name: text(40), color: int(0, 31) },
   { rules: rec({}, { tax_r: int(-5, 5), tax_c: int(-5, 5), tax_i: int(-5, 5), height: int(1, 5), calm: flag(), rentals: int(0, 100), style: word(/^[a-z_]{1,24}$/), quiet: flag(), green: int(1, 3), historic: flag() }),
-    f: figure(rec({ tiles: COUNT, people: COUNT, jobs: COUNT }, { value: PERCENT, mood: PERCENT, traffic: PERCENT, income: closed(MONEY), expense: closed(MONEY), why: list(word(/^[a-z_]{1,24}$/), 5) })) },
-), MOST_DISTRICTS, { key: 'id' }) });
-export const heritage = rec({ fund: int(0, 150) }, { f: figure(rec({}, { guarded: COUNT, restored: COUNT, neglected: COUNT, lost: COUNT, charm: real(0, 1e6), cost: closed(MONEY) })) });
+    f: figure(rec({ tiles: COUNT, people: COUNT, jobs: COUNT }, { value: PERCENT, mood: PERCENT, traffic: PERCENT, streets: COUNT, styled: PERCENT, income: closed(MONEY), expense: closed(MONEY), why: list(word(/^[a-z_]{1,24}$/), 5) })) },
+), MOST_DISTRICTS, { key: 'id' }) }, { lifted: LIFTED });
+export const heritage = rec({ fund: int(0, 150) }, { lifted: LIFTED, f: figure(rec({}, { old: COUNT, guarded: COUNT, restored: COUNT, neglected: COUNT, lost: COUNT, charm: real(0, 1e6), cost: closed(MONEY) })) });
 
 // ------------------------------------------------------------------------------------------------ B: politics, challenge
 const POLICY = { kind: one('tax', 'law', 'fund'), key: word(/^[A-Za-z_]{1,24}$/), value: real(-1e6, 1e6) }, GOAL = { metric: word(/^[a-zA-Z_]{1,24}$/), op: one('>=', '<='), value: real(-1e9, 1e9) };

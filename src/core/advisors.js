@@ -101,6 +101,10 @@ export function councilReport(game) {
 
   const calm = ['I conti sono in ordine.', 'Reti e strade reggono bene.', 'La città sta bene e studia.', 'I quartieri crescono con garbo.', 'Notte tranquilla, squadre pronte.'];
   // vita A: districts, old town
+  if (s.heritage?.f) { const f = s.heritage.f, cost = sim.proj?.expense?.heritage || 0;
+    if (f.neglected) say(terra, Math.min(8, 3 + Math.ceil(f.neglected / Math.max(4, f.old * 0.1))), 'bad', `${f.neglected === 1 ? 'Un edificio antico è trascurato' : `${fmt(f.neglected)} edifici antichi sono trascurati`}: ${s.heritage.fund < 95 ? 'il fondo per i restauri non basta' : 'serve un restauro'}, o prima o poi cadranno.`, { panel: 'heritage' });
+    else if (cost > 0 && net < 0 && cost > income * 0.03) say(terra, 4, 'neutral', `La cura delle case antiche costa ${florins(cost)} l'anno, e siamo in perdita.`, { panel: 'heritage' }); }
+  if (s.districts?.list.length > 1) { const L = s.districts.list.filter(d => d.f?.people > 200 && d.f.mood !== undefined), low = L.reduce((a, d) => (!a || d.f.mood < a.f.mood ? d : a), null); if (low && low.f.mood < 45 && low.f.mood < s.approval - 8) say(terra, 4, 'bad', `Nel quartiere «${low.name}» solo il ${low.f.mood}% è contento, meno che nel resto della città.`, { panel: 'districts' }); }
 
   // vita B: vote, challenge
 
