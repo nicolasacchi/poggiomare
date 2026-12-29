@@ -8,6 +8,7 @@ import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { politicsTips } from './life/politics-advice.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -103,6 +104,7 @@ export function councilReport(game) {
   // vita A: districts, old town
 
   // vita B: vote, challenge
+  politicsTips(game, say, { conti, terra });
 
   // vita C: lines
 

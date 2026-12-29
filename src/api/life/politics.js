@@ -2,7 +2,7 @@
 import { obj, int, real, str, pick, flag, list } from '../schema.js';
 import { look, act } from './common.js';
 import { view } from '../../core/life/politics-view.js';
-import { choiceText, holds, same, unfit } from '../../core/life/politics-choices.js';
+import { choiceText, holds, limitOf, same, unfit } from '../../core/life/politics-choices.js';
 import { askText, WORK } from '../../core/life/politics-groups.js';
 import { idle, promiseText, valueOf } from '../../core/life/politics-measures.js';
 import { fresh, officeOf, quiet, refuse, room, tidy, unfitCity, whenText, ASK_REST, ASK_WAIT, LAST_ASK, LAST_CALL, LAST_PROMISE, MOST_BINDS } from '../../core/life/politics.js';
@@ -13,7 +13,6 @@ const KIND = () => pick('Che cosa', ['tax', 'law', 'fund']), KEY = () => str('Qu
 export const person = ctx => ctx.host?.who?.() || { id: ctx.actor, name: ctx.actor, program: false, owner: false, governs: false, depts: [] };
 const OFF = 'La vita politica è spenta: la accende chi ha fondato la città, con set_politics.', still = 'Dopo, la risposta arriva con il voto.';
 const needs = ctx => { const p = ctx.s.politics; if (!p?.on) ctx.refuse(OFF); return p; }, told = (ctx, more = {}) => ({ ...more, politics: view(ctx.game, { me: person(ctx) }) }), once = { undo: false };
-const limitOf = (s, { kind, key, value }) => (kind === 'law' ? 'is' : kind === 'tax' ? (value > s.taxes[key] ? 'min' : 'max') : value < (s.funding[key] ?? 100) ? 'max' : 'min');
 /** What a referendum costs: ballots, tables, chalk on the blackboards. */
 export const ballots = s => Math.round(120 + s.population * 0.03);
 

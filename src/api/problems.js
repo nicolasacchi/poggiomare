@@ -12,6 +12,7 @@ import { monthsLeft } from '../core/scenarios.js';
 import { sitesFor, areasFor, distances, centreOf, homesOf, beside, quarter } from './sites.js';
 import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
+import { politicsProblems } from '../core/life/politics-advice.js';
 import { rehearse } from './running.js';
 import { todayProblems, thirstyMachines } from './today.js';
 
@@ -200,6 +201,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   // --- vita A: districts, old town
 
   // --- vita B: vote, challenge
+  politicsProblems(game, add, out);
 
   // --- vita C: lines
 

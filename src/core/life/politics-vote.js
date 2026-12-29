@@ -4,7 +4,7 @@ import { appeal, offers, relief, priceOf, programme } from './politics-choices.j
 import { newName, newTrait, TRAITS } from './politics-words.js';
 
 /** Calibrated with scripts/politics_run.mjs; the results are in docs/VITA.md 4.9. */
-export const TUNE = { centre: 58.5, slope: 44, low: 0.08, high: 0.92, kept: 4, broken: 7, dropped: 3.5, met: 6, refused: 4, crowd: 9, term: 2, worn: 8, still: 0.6, asleep: 14, wait: 12, useful: 2.5 };
+export const TUNE = { centre: 58, slope: 44, low: 0.08, high: 0.92, kept: 4, broken: 7, dropped: 3.5, met: 6, refused: 4, crowd: 6, term: 2, worn: 6, still: 0.6, asleep: 9, wait: 12, useful: 2.5 };
 /** What is remembered of who governs, the same everywhere: { kept, broken, dropped, word, term } in points. word: a yes given to a committee and not kept. still: a town hall that has opened no work for more than a year. */
 export function record(p) {
   const l = p.promises || [], n = s => l.filter(q => q.state === s).length, word = (p.groups || []).filter(g => g.state === 'refused' && g.yes).length, asked = (p.questions || []).filter(q => q.by === 'mayor' && q.state === 'passed').length;

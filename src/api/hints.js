@@ -15,6 +15,8 @@ const HINTS = [
   // vita A
 
   // vita B
+  [/hanno deciso le elezioni|ha deciso un referendum/, 'È vincolato dal voto fino a quella data: politics, alla voce bound, dice tutto ciò che è vincolato. Fino ad allora cerca un\'altra strada.'], [/Le liste sono chiuse|Mancano meno di \d+ mesi al voto/, 'I tempi sono in politics: next, promise_until, stand_until.'], [/vita politica è spenta/, 'Senza vita politica non ci sono voto, promesse e comitati: il resto del gioco è lo stesso.'],
+  [/non si guida con|In una sfida/, 'Le regole della sfida sono in challenge, alla voce rules: valgono uguali per tutti.'],
 
   // vita C
 

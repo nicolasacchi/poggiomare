@@ -18,6 +18,8 @@ export function choiceText({ kind, key, op, value }) {
   if (kind === 'law') return `«${LAWS.get(key)?.name || key}» ${value ? 'in vigore' : 'ritirata'}`;
   return `Fondi, ${DEPT_NAMES[key] || key}: ${op === 'max' ? 'non oltre' : op === 'min' ? 'almeno' : 'fermi a'} ${op === 'is' ? `${value}%` : pc(value)}`;
 }
+/** Which side of a figure the people would hold: a tax lower than today's becomes the most, a higher one the least; so with funds. */
+export const limitOf = (s, { kind, key, value }) => (kind === 'law' ? 'is' : kind === 'tax' ? (value > s.taxes[key] ? 'min' : 'max') : value < (s.funding[key] ?? 100) ? 'max' : 'min');
 /** Why it cannot be put in a programme or asked to the people, or null. */
 export function unfit(state, { kind, key, op, value }) {
   if (!Number.isFinite(value)) return 'Manca il valore.';

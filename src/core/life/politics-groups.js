@@ -56,7 +56,7 @@ function crowd(sim, need) { const { world: w } = sim, by = new Map(); for (const
 
 /** What they ask, in words that say when it is done. */
 export function askText(ask, { world } = {}) {
-  if (ask.kind) return choiceText({ op: ask.kind === 'law' ? 'is' : ask.kind === 'tax' ? 'max' : 'min', ...ask }); if (ask.building) { const b = world?.buildings.get(ask.building); return b ? `«${defOf(b.type)?.name}» va demolito o spostato` : 'Quell\'edificio deve andare via'; }
+  if (ask.kind) return choiceText({ op: ask.kind === 'law' ? 'is' : ask.kind === 'tax' ? 'max' : 'min', ...ask }); if (ask.building) { const b = world?.buildings.get(ask.building); return b ? `Togliere «${defOf(b.type)?.name}» da qui` : 'Togliere quell\'edificio da qui'; }
   if (ask.build) return `Costruire «${defOf(ask.build)?.name}» entro ${REACH_OF(ask.build)} caselle da qui`; if (ask.rule) return 'Togliere quella regola dal quartiere'; if (ask.tool === 'bulldoze') return 'Per un anno non abbattere altre case'; if (ask.tool) return `Per un anno non costruire altro con «${TOOLS[ask.tool]?.name || ask.tool}»`; return 'Essere ascoltati';
 }
 const REACH_OF = type => Math.max(6, Math.min(13, defOf(type)?.radius || 10));
