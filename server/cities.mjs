@@ -198,9 +198,11 @@ export class Cities {
   async film(id, who) { if (!ready('film') || !this.roleOf(this.meta(id), who)) throw NOBODY(); const b = await this.films.read(id).catch(() => no('disk', 'Il film non si legge: riprova fra poco.', 503)); return b ?? no('empty', 'Di questa città non c’è ancora un film.', 404); }
   async bring(who, gz) {
     this.room(who); if (!this.imports.take(who.id)) no('rate', 'Al massimo tre città al minuto: aspetta.', 429, 20000); const r = await this.job({ kind: 'import', gz });
-    for (const [id, m] of this.vault.metas) if (m.owner === who.id && m.origin === r.origin) return { ...this.card(id, who), known: true, digest: r.digest }; return { ...await this.add(who, r, { origin: r.origin, brought: true }), digest: r.digest };
+    for (const [id, m] of this.vault.metas) if (m.owner === who.id && m.origin === r.origin) return { ...this.card(id, who), known: true, digest: r.digest }; const card = await this.add(who, r, { origin: r.origin, brought: true }); await this.withFilm(card.id, r.film); return { ...card, digest: r.digest };
   }
-  // vita D: export and import of a city with its film (Films.read and Films.bring)
+  // vita D: export and import of a city with its film (Films.read and Films.bring). The page puts the two together in the file it saves (src/ui/life/film.js); here the film of a file that comes in
+  /** The city is there already: a film that cannot be used costs only itself. */
+  async withFilm(id, film) { if (film && ready('film')) await this.films.bring(id, Buffer.from(film, 'base64')).catch(e => this.log(`città ${id}: film del file non preso (${e.code || e.message})`)); }
 
   /** The bytes of the save, as the page has always exported it. A city that cannot be opened is given as it is on the disk. */
   async export(id, who) { this.mine(id, who); const c = this.of(id); if (c.state === 'awake' && (c.touched || c.days !== c.savedDays)) await this.save(id).catch(() => {}); const m = this.mine(id, who); if (m.lost) no('lost', 'Di questa città non è rimasta una copia integra.'); return { gz: await this.vault.read(id), card: m.card }; }
