@@ -3,6 +3,7 @@
 import { Mesh, Group, InstancedMesh, InstancedBufferAttribute, DynamicDrawUsage, DoubleSide } from 'three';
 import { NET, WATER, HEIGHT_SCALE as HS } from '../../core/constants.js';
 import { cityMaterial } from '../materials.js';
+import { Press } from './walk-press.js';
 import { Builder, M, W, shade } from '../builder.js';
 import { P } from '../palette.js';
 import { SPECIES } from '../flora.js';
@@ -38,11 +39,13 @@ export function relief(b, style, w, h, acc, col, R, year, row, shut = false) {
   else if (style === W.GATE) { bar(.05, .10, 0, .82, .012, 0xb9ab8e); bar(.90, .95, 0, .82, .012, 0xb9ab8e); bar(.05, .95, .80, .86, .014, 0xb9ab8e); }
   else if (style === W.ARCADE) for (const s of [0, 1]) { bar(s ? .84 : .10, s ? .90 : .16, 0, .60, .012, TR); bar(s ? .825 : .085, s ? .915 : .175, .58, .63, .016, TR); }
 }
+/** Windows that differ in nothing one can see are one plate: the number that stands for all those with the same extras. */
+const like = (style, R, row) => style === W.SHUTTER ? (R < .30 && row ? .1 : .9) : style === W.ARCH || style === W.BALCONY && R > .8 ? (R > .82 && row || style === W.BALCONY && row ? .9 : .75) : style === W.SHOP ? (R * 6 | 0) / 6 + .05 : style === W.SMALL ? (R < .4 ? .1 : .9) : style === W.BALCONY ? (R < .2 ? .1 : R < .45 ? .3 : .6) : .5;
 /** One house: every painted wall gets its relief, and its foot what a street has. put in map coordinates. */
-export function* dressWalls(b, it, L, ox, oz, year, top = 1.25, own = true) {
+export function* dressWalls(b, press, it, L, ox, oz, year, top = 1.25, own = true) {
   const c = Math.cos(it.rot), s = Math.sin(it.rot), [sx, sy, sz] = it.sc, id = it.b.x - ox, ie = it.b.y - oz; const dye = dyes(it.seed || 0); let n = 0, k = 0; for (const f0 of L) {
     k++; const f = { ...f0, acc: dye.acc(f0.acc), col: dye.wall(f0.col) }; const x = f.o[0] * sx, z = f.o[2] * sz, rx = f.r[0] * sx, rz = f.r[1] * sz, X = it.cx + x * c + z * s, Z = it.cz - x * s + z * c, Rx = rx * c + rz * s, Rz = -rx * s + rz * c, wide = Math.hypot(Rx, Rz), yaw = Math.atan2(-Rz, Rx), y0 = it.y + f.o[1] * sy, tall = f.tall * sy, cw = wide / f.cols, ch = tall / f.rows, foot = f.o[1] < .07; b.push(X, y0, Z, yaw);
-    for (let r = 0; r < f.rows && y0 + r * ch - it.y < top; r++) for (let q = 0; q < f.cols; q++) { b.push(cw * (q + .5), r * ch, 0); relief(b, f.style, cw, ch, f.acc, f.col, h3(id * 7 + q + k * 31, ie * 5 + r, 71), year, foot ? r : 1, f.style === W.SHUTTER && h21(f.u + q + (it.seed || 0) * 91, f.v + r + (it.seed || 0) * 91) < .22); b.pop(); if (++n % 10 === 0) yield; }
+    for (let r = 0; r < f.rows && y0 + r * ch - it.y < top; r++) for (let q = 0; q < f.cols; q++) { const row = foot ? r : 1, shut = f.style === W.SHUTTER && h21(f.u + q + (it.seed || 0) * 91, f.v + r + (it.seed || 0) * 91) < .22, R = like(f.style, h3(id * 7 + q + k * 31, ie * 5 + r, 71), row), e = cw * (q + .5), key = [f.style, cw.toFixed(4), ch.toFixed(4), f.acc, f.col, R, !!row, shut].join(); press.put(press.plate(key, B => relief(B, f.style, cw, ch, f.acc, f.col, R, year, row, shut)), X + Rx / wide * e, y0 + r * ch, Z + Rz / wide * e, yaw); if (++n % 24 === 0) yield; }
     if (own && foot && wide > .22 && tall > .16) {
       const H = a => h3(id + k * 13, ie, a), bw = f.style === W.CURTAIN ? 0 : 1; if (bw && f.style !== W.SHOP && f.style !== W.ARCADE) b.box(wide / 2, 0, .002, wide, .026, .006, shade(f.col, .72), STONEY); if (bw && f.rows > 1) b.box(wide / 2, ch - .006, .003, wide + .006, .010, .008, TR); if (bw && tall < top) b.box(wide / 2, tall - .010, .004, wide + .010, .013, .012, TR);
       if (bw && tall > .3 && H(1) < .75) { const e = H(2) < .5 ? .010 : wide - .010, col = year < 1960 ? 0x8a6a4a : 0x9aa0a0; b.cyl(e, .006, .009, .0042, .0042, tall - .012, 6, col, { noTop: true }); for (let y = .05; y < tall; y += .16) b.box(e, y, .006, .013, .004, .009, shade(col, .8)); }
@@ -107,8 +110,8 @@ export class Dress {
   }
   geo(it, best = true) { const B = this.v.buildings.mesh, i = best && it.m.g[0] >= 0 ? it.m.g[0] : it.m.g[1] >= 0 ? it.m.g[1] : it.m.g[0]; if (i < 0) return null; const q = B._geometryInfo[i], A = B.geometry.attributes; return q && { pos: A.position.array, idx: B.geometry.index.array, uv: A.uv.array, col: A.aCol.array, acc: A.aAcc.array, from: q.start, to: q.start + q.count }; }
   *dressHouse(it) {
-    const g = this.geo(it); if (!g) return null; let L = this.shapes.get(it.key); if (!L) { L = walls(g); if (this.shapes.size > 90) this.shapes.clear(); this.shapes.set(it.key, L); yield; } const b = new Builder(0), w = this.w; yield* dressWalls(b, it, L, w.ox, w.oy, this.v.year); const t = stairOf(w, it.b); if (t) stairs(b, t); yield;
-    const k = /^I/.test(it.b.type) ? 1 : /^(R|p_|hw_)/.test(it.b.type) ? 0 : 2, ground = yard(g, it, k); yield; return { ground, relief: b.i.length ? yield* b.geometrySteps((X, Y) => Y - it.y) : null };
+    const g = this.geo(it); if (!g) return null; let L = this.shapes.get(it.key); if (!L) { L = walls(g); if (this.shapes.size > 90) this.shapes.clear(); this.shapes.set(it.key, L); yield; } const b = new Builder(0), press = new Press(), w = this.w; yield* dressWalls(b, press, it, L, w.ox, w.oy, this.v.year, this.o.top); const t = stairOf(w, it.b); if (t) stairs(b, t); yield;
+    const k = /^I/.test(it.b.type) ? 1 : /^(R|p_|hw_)/.test(it.b.type) ? 0 : 2, ground = yard(g, it, k); yield; return { ground, relief: press.geometry(b, it.y) };
   }
   /** The green of a whole lot, shared out among its tiles. */
   *lawn(id, want, rnd) {

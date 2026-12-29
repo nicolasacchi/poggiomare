@@ -17,8 +17,8 @@ export const WALK = .075 * 4, RUN = 2.2, FOV = 62, NEARBY = 12;
 const TURN = 1.9, UP = 1.15, DOWN = -1.05, D = 10;
 /** What each quality draws near: tiles of ground, of relief, of leaves, of grass, of close people; how many leaves and tufts; pixels of the drawings; levels of detail of houses and trees. The fourth is for who has no strength left. */
 export const LEVELS = {
-  high: { ground: 9, relief: 5, leaves: 4.5, blades: 3.2, close: 7, nLeaves: 13000, nBlades: 7000, res: 512, lod: [12, 44], flora: [9, 34], rain: 1500 }, medium: { ground: 7, relief: 4, leaves: 3.4, blades: 2.6, close: 5, nLeaves: 7500, nBlades: 4200, res: 256, lod: [8, 34], flora: [6, 26], rain: 1000 },
-  low: { ground: 5, relief: 2.6, leaves: 2.2, blades: 1.8, close: 3.5, nLeaves: 2600, nBlades: 1600, res: 256, lod: [5, 24], flora: [3, 18], rain: 500 }, least: { ground: 3.5, relief: 1.6, leaves: 0, blades: 0, close: 2.2, nLeaves: 0, nBlades: 0, res: 256, lod: [2.5, 14], flora: [0, 10], rain: 300 },
+  high: { ground: 9, relief: 5, leaves: 4.5, blades: 3.2, close: 7, nLeaves: 13000, nBlades: 7000, res: 512, lod: [12, 44], flora: [9, 34], rain: 1500, far: 105, top: 1.25 }, medium: { ground: 7, relief: 4, leaves: 3.4, blades: 2.6, close: 5, nLeaves: 7500, nBlades: 4200, res: 256, lod: [8, 34], flora: [6, 26], rain: 1000, far: 78, top: .8 },
+  low: { ground: 5, relief: 2.6, leaves: 2.2, blades: 1.8, close: 3.5, nLeaves: 2600, nBlades: 1600, res: 256, lod: [5, 24], flora: [3, 18], rain: 500, far: 56, top: .5 }, least: { ground: 3.5, relief: 1.6, leaves: 0, blades: 0, close: 2.2, nLeaves: 0, nBlades: 0, res: 256, lod: [2.5, 14], flora: [0, 10], rain: 300, far: 40, top: .3 },
 };
 const ORDER = ['high', 'medium', 'low', 'least'];
 /** Where one sits: height of the eye over the wheels, ahead of the middle, to the left; how near one must be to get on. */
@@ -59,7 +59,9 @@ export class Walker {
     this.v = view; this.x = at.x; this.z = at.z; this.yaw = at.yaw || 0; this.pitch = 0; this.solid = at.solid || new Solid(view); this.y = this.solid.floor(this.x, this.z); this.eyeY = this.y + EYE; this.level = null; this.down = 0; this.tier = null; this.go = { x: 0, z: 0, run: false, turn: 0, tilt: 0 }; this.speed = 0; this.pace = 0; this.ride = null; this.calm = false; this.events = []; this.slow = 0; this.t = 0; this.list = []; this.still = 0; this.gone = false; this.sum = 0; this.n = 0; this.dirX = 0; this.dirZ = 0; this.arrive = 1;
     this.fov = 0; this.parts(); this.setLevel(); this.prime();
   }
-  parts() { const v = this.v, L = LEVELS[v.tier] || LEVELS.medium; this.group = new Group(); this.group.name = 'walk'; v.scene.add(this.group); this.ground = new Ground(v, L.ground); this.dress = new Dress(v, this.solid, L, this.ground.mat); this.near = new Near(v, L.close); this.drops = new Drops(v); this.cabinMat = cityMaterial(v.U, 'INST'); }
+  parts() { const v = this.v, L = LEVELS[v.tier] || LEVELS.medium; this.group = new Group(); this.group.name = 'walk'; v.scene.add(this.group); this.ground = new Ground(v, L.ground); this.dress = new Dress(v, this.solid, L, this.ground.mat); this.near = new Near(v, L.close); this.drops = new Drops(v); this.cabinMat = cityMaterial(v.U, 'INST');
+    // what is fully in the haze is not drawn; at the lower levels the haze is nearer, so nothing jumps out of nowhere
+    v.scene.onBeforeRender = () => { const f = v.scene.fog; if (f) { f.near = Math.min(f.near, this.L.far * .12); f.far = Math.min(f.far, this.L.far); } }; }
   /** What must be there in the first picture. */
   prime() { const X = Math.floor(this.x), Y = Math.floor(this.z); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (this.v.world.inb(X + a, Y + b)) this.solid.now(X + a, Y + b); this.ground.pump(this.x, this.z, 30); this.near.eye = { x: this.x, z: this.z }; this.dress.pump(this.x, this.z, 12); }
   get wanted() { return ORDER[Math.min(ORDER.length - 1, Math.max(0, ORDER.indexOf(this.v.tier)) + this.down)]; }
@@ -113,7 +115,7 @@ export class Walker {
   look(dt, rig) {
     this.t += dt; this.still = 0; const v = this.v, px = this.x, pz = this.z, py = this.eyeY, cam = rig.cam; if (v.tier !== this.tier) { this.down = 0; this.setLevel(); } this.measure(dt); this.arrive = Math.min(1, this.arrive + dt * 2.2); this.step(dt); if (this.ride) this.follow(dt); if (!this.ride) { const to = this.y + EYE; this.eyeY += (to - this.eyeY) * (1 - Math.exp(-dt * 13)); } this.yield_(dt);
     this.make(dt); if ((this.beat = ((this.beat || 0) + 1) % 30) === 0) this.dress.check();
-    const w = v.w || 1, h = v.h || 1, tall = h > w, fov = tall ? 72 : FOV, ty = this.eyeY, cp = Math.cos(this.pitch), s = Math.sin(this.yaw), c = Math.cos(this.yaw); cam.fov = fov; cam.near = .0115; cam.far = 230; cam.updateProjectionMatrix(); cam.position.set(this.x, ty, this.z); cam.up.set(0, 1, 0); cam.lookAt(this.x + s * cp, ty + Math.sin(this.pitch), this.z + c * cp); if (this.ride?.roll) cam.rotateZ(this.ride.roll); cam.updateMatrixWorld(true);
+    const w = v.w || 1, h = v.h || 1, tall = h > w, fov = tall ? 72 : FOV, ty = this.eyeY, cp = Math.cos(this.pitch), s = Math.sin(this.yaw), c = Math.cos(this.yaw); cam.fov = fov; cam.near = .0115; cam.far = Math.min(this.L.far, v.scene.fog?.far || 105) + 1; cam.updateProjectionMatrix(); cam.position.set(this.x, ty, this.z); cam.up.set(0, 1, 0); cam.lookAt(this.x + s * cp, ty + Math.sin(this.pitch), this.z + c * cp); if (this.ride?.roll) cam.rotateZ(this.ride.roll); cam.updateMatrixWorld(true);
     const lead = 3.4; rig.cur.x = this.x + s * lead; rig.cur.z = this.z + c * lead; rig.cur.d = D; rig.cur.yaw = Math.PI + this.yaw; rig.cur.pitch = .3; rig.ty = this.y; this.near.eye = { x: this.x, z: this.z }; v.sky.density = 0; this.drops.update(cam.position, v.sky.wx, this.L.rain); return Math.hypot(this.x - px, this.z - pz, this.eyeY - py) + Math.abs(this.go.turn) * .01;
   }
   /** The land has other borders, or another frame: every number moves with it. */
@@ -127,7 +129,7 @@ export class Walker {
     const D = v.modern?.details; if (D) { const E = D.mesh._matricesTexture.image.data, X = Math.floor(this.x / 8), Y = Math.floor(this.z / 8); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const C = D.chunks[(Y + b) * D.nc + X + a]; if (!C?.n) continue; for (let i = 0; i < C.n; i++) { const k = D.kindList[C.kind[i]]; if (!/^(walker|walkerfar|couple|dogwalk|pram|jogger|sitter|cafe)$/.test(k.name)) continue; const q = (C.pages[i / 16 | 0] * 16 + i % 16) * 16, x = E[q + 12], y = E[q + 13], z = E[q + 14], m = k.moves ? stroll(D, x, z, [v.world.ox || 0, v.world.oy || 0], k, E, q) : [0, 0, 1]; if (!m) continue; test(x + m[0], y, z + m[1], k.name === 'cafe' ? .11 : .03, .09, { x: Math.floor(x), y: Math.floor(z), who: Math.floor(x * 53) * 31 + Math.floor(z * 53), side: sideOf(x, z), like: k.name }); } } } return best;
   }
   dispose() {
-    this.unride(); const v = this.v; this.ground.dispose(); this.dress.dispose(); this.near.dispose(); this.patterns?.dispose(); this.drops.dispose(); this.cabinMat.dispose(); this.group.removeFromParent(); this.solid.dispose(); if (v.scene && v.sky?.sun) { v.sky.density = TIERS[v.tier].rain; v.applyTier(); if (v.rig) { v.rig.cam.up.set(0, 1, 0); } }
+    this.unride(); const v = this.v; if (v.scene) delete v.scene.onBeforeRender; this.ground.dispose(); this.dress.dispose(); this.near.dispose(); this.patterns?.dispose(); this.drops.dispose(); this.cabinMat.dispose(); this.group.removeFromParent(); this.solid.dispose(); if (v.scene && v.sky?.sun) { v.sky.density = TIERS[v.tier].rain; v.applyTier(); if (v.rig) { v.rig.cam.up.set(0, 1, 0); } }
   }
 }
 const _v = new Vector3(), fract = x => x - Math.floor(x), crossing = (v, c) => { const m = v.traffic.bits('road', c.i); return (m & 1) + (m >> 1 & 1) + (m >> 2 & 1) + (m >> 3 & 1) > 2 || c.d !== c.e; };
