@@ -30,6 +30,7 @@ import { cardOf } from './card.mjs';
 import { ready } from '../src/core/life/index.js';
 import * as filming from '../src/core/life/film.js';
 import { running } from '../src/core/life/challenge.js';
+import { onlyThose } from '../src/core/life/politics.js';
 
 const BACKLOG = 1000, WINDOW = 5000, WAITING = 60, TABS = 40, PATIENCE = 45000, HEAVY = 320 << 20; // letters of a save: beyond this the land stops, because a text has a longest length
 export const SEATS = DEPT_IDS;
@@ -64,7 +65,7 @@ export class City {
   plots() { const alive = new Set((this.game.state.districts?.list || []).map(d => d.id)), C = this.council, all = [...[...C.areas.values()].map(a => a.ids), ...[...C.keys.values()].map(k => k.areas || [])].flat(); if (all.some(d => !alive.has(d))) this.out({ t: 'areas', alive: [...alive] }); }
   /** The first district taken back leaves no slot, and numbers start again: a grant must not wait for the new one. */
   fresh({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
-  monthly() { this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
+  monthly() { onlyThose(this.game.state, id => (id[0] === 'k' && this.council.keys.has(id.slice(1)) ? !!this.council.key({ key: id.slice(1) }) : this.council.isIn(id))); this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
   /** A record of the film, in slices between two days. A film that fails is a month without film: the city goes on. */
   shoot(ms) {
     const t = this.clock(); try { do { const { done, value: r } = this.shooting.next(); if (!done) continue; this.shooting = null; this.shot = this.journal.seq; if (r) { this.reel = r.last; this.out({ t: 'film', day: this.game.state.totalDays, whole: !!r.whole, bytes: r.bytes }); } return true; } while (this.clock() - t < ms); } catch (e) { console.error(`città ${this.id}: ripresa del film non riuscita`, e); this.shooting = null; this.reel = undefined; /* the next one is a whole picture */ } return true;
@@ -168,8 +169,10 @@ export class City {
   /** The voice of an actor: a ceiling and a count of his own, one logbook for everybody. */
   voice(actor) {
     let v = this.actors.get(actor.id); if (v) return v; let name = actor.name, k = 1; const taken = new Set([...this.actors.values()].map(q => q.name)); while (taken.has(name)) name = `${actor.name} (${++k})`;
-    if (this.actors.size > 200) this.actors.delete(this.actors.keys().next().value); const room = new Room({ getGame: () => this.game, host: { kind: 'server', region: () => this.region(name), commands: listed }, guard: new Purse(this.council) }), api = new CityApi(null, { room, actor: name }); this.actors.set(actor.id, v = { name: api.actor, api, guard: room.guard, purse: new Allowance({ clock: this.clock }) }); return v;
+    if (this.actors.size > 200) this.actors.delete(this.actors.keys().next().value); const room = new Room({ getGame: () => this.game, host: { kind: 'server', region: () => this.region(name), commands: listed, who: () => this.person(actor) }, guard: new Purse(this.council) }), api = new CityApi(null, { room, actor: name }); this.actors.set(actor.id, v = { name: api.actor, api, guard: room.guard, purse: new Allowance({ clock: this.clock }) }); return v;
   }
+  /** Who is asking, for what a person does in his own name (standing for election, promising): never a name typed by somebody. */
+  person(actor) { const C = this.council; return { id: actor.id, name: actor.name, program: !!actor.key, owner: actor.id === C.owner.id, governs: C.governs(actor), depts: [...C.power(actor)] }; }
   /** Puts a command in line. reply(result, undo) is called once. */
   order({ actor, name, input, why, propose, tag, step, once, reply }) {
     if (this.jobs.filter(j => j.actor.id === actor.id).length >= WAITING) return reply(failed(name, 'busy', 'Troppi comandi in attesa.', 'Aspetta le risposte prima di mandarne altri.', 1000)); this.jobs.push({ actor, name, input, why, propose, tag, step, once, reply: actor.key ? q => reply(this.toProgram(actor, name, q)) : reply, begun: false });
