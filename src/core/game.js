@@ -72,11 +72,11 @@ export class Game {
   on(event, fn) { return this.events.on(event, fn); }
   emit(event, payload) { this.events.emit(event, payload); }
   toast(text, tone = 'neutral') { this.emit('toast', { text, tone }); }
-  /** Adds an entry to the news feed and emits it. */
-  news({ headline, body = '', tone = 'neutral', x, y }) {
+  /** Adds an entry to the news feed and emits it. type: what it is about, for whoever has to tell it to who was away (src/api/journal.js). */
+  news({ headline, body = '', tone = 'neutral', x, y, type }) {
     const s = this.state, list = (s.news ??= []);
     s.newsSeq = Math.max(s.newsSeq || 0, 0) + 1;
-    const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone };
+    const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone, ...(type ? { type } : {}) };
     if (Number.isFinite(x) && Number.isFinite(y)) { const w = this.world; n.x = Math.max(w.x0, Math.min(w.x1 - 1, x)); n.y = Math.max(w.y0, Math.min(w.y1 - 1, y)); }
     list.push(n); // newest last, like the newspaper
     if (list.length > 200) list.splice(0, list.length - 200);

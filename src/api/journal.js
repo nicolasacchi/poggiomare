@@ -75,8 +75,8 @@ export class Journal {
     on('policy', ({ kind, key, value }) => this.write('policy', kind === 'tax' ? `Tassa ${TAX[key] || SECTOR_NAMES[key] || key} al ${value}%` : kind === 'funding' ? `Fondi ${DEPT_NAMES[key] || key} al ${value}%` : `${ORDINANCES.find(o => o.id === key)?.name || key}: ${value === true ? 'in vigore' : value === false ? 'ritirata' : value}`, { actor: g.decreed ? undefined : this.who }));
     on('news', n => {
       if (this.told(n.headline)) return; // the paper repeats what a goal or the modern city has just announced
-      // the same trouble told again month after month is an alarm only the first time
-      const alarm = ALARMS.has(n.type) && !this.game.state.news.some(q => q !== n && q.type === n.type && q.x === n.x && daysOf(n.date) - daysOf(q.date) < 180); this.write('news', alarm && n.body ? `${n.headline}. ${n.body}` : n.headline, { tone: n.tone, ...(alarm ? { alarm: true } : {}), ...at(n) });
+      // the same trouble told again month after month is an alarm only the first time; the outcome of a vote always is
+      const alarm = n.type === 'vote' || ALARMS.has(n.type) && !this.game.state.news.some(q => q !== n && q.type === n.type && q.x === n.x && daysOf(n.date) - daysOf(q.date) < 180); this.write('news', alarm && n.body ? `${n.headline}. ${n.body}` : n.headline, { tone: n.tone, ...(alarm ? { alarm: true } : {}), ...at(n) });
     });
     on('disaster', ({ phase, d }) => { if (phase !== 'move') this.write('disaster', `${d.name || d.type}: ${phase === 'start' ? 'in corso' : 'cessato allarme'}`, { phase, ...at(d) }); });
     on('offer', o => this.write('offer', o.title, { id: o.id, ...at(o) }));
