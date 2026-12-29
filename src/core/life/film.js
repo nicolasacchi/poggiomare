@@ -38,8 +38,8 @@ export function frameOf(w, was) {
 }
 
 // ------------------------------------------------------------------------------------------------ headlines
-const WEIGHT = { gameover: 12, scenario: 11, disaster: 10, life: 9, work: 9, achievement: 8, honour: 8, strike: 7, modern: 6, news: 5, unlock: 4, link: 4, land: 2 }, MONEY = /fiorin|\bcass[ae]\b|debit|prestit|bilanci|\d[\d. ]*\s*ƒ|ƒ\s*\d/i;
-/** The three lines of a month worth remembering: nothing that somebody ordered, nothing about money. */
+const WEIGHT = { gameover: 12, scenario: 11, disaster: 10, life: 9, work: 9, achievement: 8, honour: 8, strike: 7, modern: 6, news: 5, unlock: 4, link: 4 }, MONEY = /scegli|si può costruire|fiorin|\bcass[ae]\b|debit|prestit|bilanci|\d[\d. ]*\s*ƒ|ƒ\s*\d/i;
+/** The three lines of a month worth remembering: nothing that somebody ordered, nothing about money, no invitation to do something. */
 export function headlinesOf(list) {
   const seen = new Set(), l = []; for (const [k, e] of (Array.isArray(list) ? list : []).entries()) {
     if (!e || e.actor || !WEIGHT[e.kind] || e.phase === 'end' || typeof e.text !== 'string' || MONEY.test(e.text)) continue; let t = e.text.replace(/: in corso$/, '').replace(/\s+/g, ' ').trim(); const first = /^(.{8,60}?)[.:;!?](\s|$)/.exec(t); if ([...t].length > 60) t = first ? first[1] : [...t].slice(0, 59).join('').replace(/\s+\S*$/, '') + '…'; if (!t || seen.has(t)) continue; seen.add(t); l.push({ t, k, w: WEIGHT[e.kind] + (e.alarm ? 2 : 0) });
@@ -110,7 +110,7 @@ const blank = box => ({ ...box, tiles: new Uint16Array(box.w * box.h), ground: n
 function lay(S, H, touch) { if (H.first) { S.tiles.fill(0); S.ground.fill(0); S.district = null; S.lines = []; S.vote = null; } const r = new C.In(H.bytes); C.readHead(r); const q = C.readBody(r, H, S, touch); if (q.lines) S.lines = q.lines; if (q.vote) S.vote = q.vote; return q; }
 
 /** Seconds of thought between two pictures kept in memory: units of work of readBody. 60 ms on a slow telephone. */
-const KEY = 3e6, KEYS = 40 << 20;
+const KEY = 5e5, KEYS = 40 << 20;
 export class Reel {
   constructor(list, box) {
     this.list = list.map(({ bytes, ...q }) => q); this.records = list; this.box = box; this.from = list[0].day; this.to = list.at(-1).day; this.duration = this.to - this.from; this.S = blank(box); this.k = -1; this.keys = []; const one = box.w * box.h * 3 + box.w * 2; this.most = Math.max(1, Math.floor(KEYS / one)); this.since = 0; this.total = list.reduce((s, q) => s + q.work, 0); this.gap = Math.max(KEY, this.total / this.most);
