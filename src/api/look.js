@@ -19,6 +19,7 @@ import { TILE } from './schema.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { switchedOff } from '../core/commands.js';
 import { deskBrief } from './life/desk.js';
+import { countryBrief } from '../core/life/country-view.js';
 
 const r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, r2 = v => Math.round((v || 0) * 100) / 100, pctOf = v => Math.round((v || 0) * 100);
 export const dateOf = s => ({ day: s.day, month: s.month + 1, year: s.year, total_days: s.totalDays });
@@ -49,7 +50,7 @@ function statusOf({ game, s, w, guard, room }) {
     funds: f.funds, yearly_income: r0(game.sim.lastIncome), yearly_expense: r0(game.sim.lastExpense), debt: r0(s.loans.reduce((a, l) => a + l.remaining, 0)),
     demand_percent: { R: f.demand_R, C: f.demand_C, I: f.demand_I }, free_lots: free, power: { capacity: r0(P.capacity), demand: r0(P.demand), unserved: r0(P.unserved) }, water: { supply: r0(s.water.supply), demand: r0(s.water.demand), unserved: r0(s.water.unserved) }, waste: { capacity: r0(s.waste.capacity), produced: r0(s.waste.produced), uncollected: r0(s.waste.uncollected) },
     traffic: { congestion_percent: pctOf(T.congestion), average_commute_min: r0(T.avgCommute), without_route_percent: pctOf(T.failed) }, averages_0_255: Object.fromEntries(['pollution', 'crime', 'value', 'health', 'education', 'police', 'fire'].map(k => [k, r0(s.averages[k])])),
-    weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s),
+    weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s), ...countryBrief(s),
     // vita E, F, G, H, I, J: one line each, ...(s.wear ? { wear: ... } : {}): never what is dark
     pending: { offers: offersOf(s).length, honours: s.honours?.proposals.length || 0 }, ...(s.scenario ? { scenario: { name: s.scenario.name, status: s.scenario.status, months_left: monthsLeft(game), goals: s.scenario.goals.map(g => ({ label: g.label, current: g.current, target: g.target, done: g.done })) } } : {}),
     ...(s.modern ? { modern: todayBrief(s) } : {}),

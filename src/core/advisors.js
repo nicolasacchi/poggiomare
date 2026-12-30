@@ -10,6 +10,7 @@ import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
 import { fmt, florins, elide, at } from './sim/util.js';
 import { politicsTips } from './life/politics-advice.js';
+import { countryTips } from './life/country-view.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -128,6 +129,7 @@ export function councilReport(game) {
   // vita H: legality
 
   // vita I: country
+  if (s.country) countryTips(game, say, { conti, terra });
 
   // vita J: vocation
 

@@ -15,6 +15,7 @@ export const LIFE_OVERLAYS = {
   // H: legality
 
   // I: country
+  crops: 'Campi e colture',
 
   // J: vocation
 

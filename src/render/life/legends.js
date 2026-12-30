@@ -7,6 +7,7 @@ import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 const PAINTS = SEEN.map(([, , c]) => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16))); // of the map of the lines
 import { tints, paint } from './districts-tint.js';
 import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
+import { paint as paintCrops, KEY as CROPS } from './country-tint.js';
 
 export const LIFE_LEGENDS = {
   // A
@@ -42,6 +43,7 @@ export const LIFE_PAINT = {
   // H
 
   // I
+  crops: paintCrops,
 
   // J
 
@@ -62,6 +64,7 @@ export const LIFE_META = {
   // H
 
   // I
+  crops: { cat: CROPS },
 
   // J
 
@@ -82,6 +85,7 @@ export const LIFE_ICONS = {
   // H
 
   // I
+  crops: 'crops',
 
   // J
 

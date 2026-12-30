@@ -1,4 +1,5 @@
 // Pure: why does this place, or the whole town, not grow? A checklist in the order in which things must be put right, each with the tool or the register that helps.
+import { troubles } from '../core/life/country-view.js';
 import { NET, ZONE, ZONE_SECTOR, HAZ, NEUTRAL_TAX, DIFFICULTY } from '../core/constants.js';
 import { GROW, buildingDef } from '../core/catalog.js';
 import { eachSet } from '../core/scan.js';
@@ -85,6 +86,7 @@ export function whyCity(g) {
   // vita H: legality
 
   // vita I: country
+  if (st.country) for (const t of troubles(g)) if (t.id === 'dry_fields' || t.id === 'no_feasts') add(t.id, 'warn', t.title, t.cause, panel('country', 'Campagna e feste'));
 
   // vita J: vocation
 

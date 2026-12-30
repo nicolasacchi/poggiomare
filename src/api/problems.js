@@ -17,6 +17,7 @@ import { politicsProblems } from '../core/life/politics-advice.js';
 import { rehearse } from './running.js';
 import { ISSUES } from '../core/sim/approval.js';
 import { H, restoreCost, nameOf } from '../core/life/heritage.js';
+import { troubles } from '../core/life/country-view.js';
 import { todayProblems, thirstyMachines } from './today.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { deskProblem } from './life/desk.js';
@@ -228,6 +229,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   // --- vita H: legality
 
   // --- vita I: country
+  if (s.country) for (const t of troubles(game)) add(t.id, t.severity * 7, t.title, t.cause, () => [...(t.fix ? [{ command: 'set_country', input: t.fix, why: { water: 'dare più acqua ai campi', land: 'tutelare quelli che restano', feasts: 'riportare le feste al solito' }[Object.keys(t.fix)[0]] }] : []), ...(t.sea && !s.ordinances.fermo_pesca ? [{ command: 'set_ordinance', input: { id: 'fermo_pesca', active: true }, why: 'lasciare al pesce il tempo di nascere' }] : []), { command: 'country', input: { part: t.id === 'no_feasts' ? 'town' : 'land' }, why: 'vedere le cifre' }]);
 
   // --- vita J: vocation
 

@@ -33,6 +33,7 @@ const HINTS = [
   // vita H: legality
 
   // vita I: country
+  [/campagna e le feste|non è ancora in uso/, 'Le parti nuove della città si accendono con set_life; matters dice quali sono accese.'], [/un anno nei campi|sui campi|ai contadini/, 'country dice quali campi ci sono e quanto costa costruirci sopra; map con il livello crops dice dove.'],
 
   // vita J: vocation
 
