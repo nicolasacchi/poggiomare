@@ -35,6 +35,7 @@ const HINTS = [
   // vita I: country
 
   // vita J: vocation
+  [/vocazione è spenta|fa parte di «Vocazione»/, 'Chi ha fondato la città la accende con set_life, system vocation.'], [/scelto una direzione da poco/, 'Impegno e corsi si cambiano quando si vuole con lo stesso mestiere; togliere la direzione, con nessuna, si può sempre.'], [/Prima scegli il mestiere del quartiere/, 'Con set_district_rule, rule trade, si sceglie il mestiere; poi relief è lo sconto sulle tasse di chi lo fa.'], [/Qui non c’è mare/, 'vocation dice quali mestieri sono adatti a questa terra: fit good, hard o no.'],
 
 ];
 export const hintFor = error => HINTS.find(([re]) => re.test(error || ''))?.[1] || 'Guarda la casella con tile e prova prima con preview, che non costa nulla.';

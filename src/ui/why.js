@@ -3,6 +3,7 @@ import { NET, ZONE, ZONE_SECTOR, HAZ, NEUTRAL_TAX, DIFFICULTY } from '../core/co
 import { GROW, buildingDef } from '../core/catalog.js';
 import { eachSet } from '../core/scan.js';
 import { mandateLeft } from '../core/sim/economy.js';
+import { vocationReasons, firmReason } from '../core/life/vocation-advice.js';
 const NAME = { R: 'di case', C: 'di botteghe', I: 'di officine' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
 const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
 const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
@@ -43,6 +44,7 @@ export function whyHere(g, x, y) {
   if (s !== 'R' && st.population > 0) { const hands = far ? far.labour ?? 1 : g.sim.traffic?.labour?.(i) ?? 1; if (b ? (b.fill ?? 1) < 0.4 : hands < 0.5) add('workers', 'bad', 'Non si trovano lavoratori', 'Servono case da cui si arrivi qui in un tempo ragionevole.', tool('z_rl', 'Case basse')); }
   if (s === 'R' && b && trip !== undefined && trip !== null && trip < 0.25) add('commute', trip < 0.14 ? 'bad' : 'warn', 'Il lavoro è troppo lontano', 'Avvicina negozi e fabbriche, oppure offri autobus, tram o treni.', map('transit', 'Mappa trasporti'));
   if (s === 'I' && b && goods !== undefined && goods !== null && Math.max(goods, (far ? far.localTrade : g.sim.localTrade) || 0) < 0.25) add('freight', 'warn', 'Le merci non trovano sbocco', 'Collega la zona a un vicino, a una ferrovia con stazione o a un porto.', panel('neighbors', 'Vicini'));
+  const firm = b && firmReason(st, b); if (firm) add('trade', 'warn', firm.title, firm.text, panel('vocation', 'Vocazione'));
   const F = [['pollution', s !== 'I' && w.pollution[i] > 60, w.pollution[i] > 120, w.pollution[i] > 120 ? 'Aria inquinata' : 'L’aria potrebbe essere più pulita', 'Allontana le fabbriche, pianta alberi, limita le emissioni.', map('pollution', 'Mappa inquinamento')], ['crime', at('crime') > 70, at('crime') > 130, at('crime') > 130 ? 'Zona poco sicura' : 'Potrebbe essere più sicura', 'Un posto di polizia vicino cambia le cose.', tool('b_s_police', 'Posto di polizia')], ['waste', at('waste') > 80, at('waste') > 120, 'Rifiuti in strada', 'Aumenta la capacità di smaltimento.', { group: 'water', label: 'Acqua e rifiuti' }], ['value', known && s !== 'I' && at('value') < 75, false, 'Luogo di poco pregio', 'Giardini, piazze e servizi lo rendono più ambito.', tool('b_p_garden', 'Giardinetto')]];
   for (const [id, on, hard, t, txt, act] of F) if (on) add(id, hard ? 'bad' : 'warn', t, txt, act);
   if (s === 'R' && b?.level >= 3 && known && at('education') < 40) add('school', 'warn', 'La scuola è lontana', 'Senza scuola le case si fermano al terzo livello.', tool('b_s_school', 'Scuola'));
@@ -87,6 +89,7 @@ export function whyCity(g) {
   // vita I: country
 
   // vita J: vocation
+  for (const [id, title, text] of vocationReasons(st)) add(id, 'warn', title, text, id === 'rents' ? tool('z_rh', 'Palazzi') : panel('vocation', 'Vocazione'));
 
   if (st.funds < 0) { const left = mandateLeft(g.sim); add('red', 'warn', st.commissioner ? 'La città è commissariata' : 'Cassa in rosso', st.commissioner ? `Fra ${left <= 1 ? 'un mese' : `${left} mesi`} il mandato finisce, se la gestione è ancora in perdita.` : `Dopo ${DIFFICULTY[st.difficulty].patience[0]} mesi arriva il commissario.`, panel('budget', 'Bilancio')); }
   const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]); const bad = items.some(q => q.state === 'bad'), stop = !st.speed && !bad;

@@ -2,11 +2,13 @@
 import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 import { byId } from '../../core/life/districts.js';
 import { guarded, isOld, stateOf } from '../../core/life/heritage.js';
+import { TRADES, VOC, VOCATIONS } from '../../core/life/vocation-table.js';
 
 /** One sign for each district, by its number: 1-9, letters, then letters with accents. No sign has a meaning of its own: it is told in the legend. */
 const SIGNS = [...'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ...Array.from({ length: 0x24f - 0xc0 }, (_, k) => String.fromCharCode(0xc0 + k)).filter(c => /\p{L}/u.test(c) && c.normalize('NFD').length)];
 const signOf = id => SIGNS[(id - 1) % SIGNS.length];
 const OLD = { '.': 'nessun edificio antico', o: 'edificio recente', a: 'antico', s: 'segnato dagli anni', t: 'trascurato', r: 'restaurato', A: 'tutelato', S: 'tutelato, segnato dagli anni', T: 'tutelato, trascurato', R: 'tutelato e restaurato' };
+const TRADE_SIGN = { motori: 'M', digitale: 'D', mare: 'B', sapori: 'S', salute: 'R', arte: 'A', turismo: 'T', energia: 'E' };
 export const LIFE_LAYERS = {
   // A: districts, heritage. sign and legend also get the game
   districts: { title: 'Quartieri', sign: (w, i) => (w.district?.[i] ? signOf(w.district[i]) : w.water[i] ? '~' : '.'), heavy: c => (c === '.' ? 0 : c === '~' ? 1 : 2), legend: (c, game) => { if (c === '.') return 'nessun quartiere'; if (c === '~') return 'acqua'; const d = game.state.districts?.list.find(q => signOf(q.id) === c); return d ? `${d.name} (district ${d.id})` : undefined; } },
@@ -26,5 +28,6 @@ export const LIFE_LAYERS = {
   // I: country
 
   // J: vocation
+  vocation: { title: 'Mestieri', sign: (w, i) => { const b = w.bld[i] && w.buildings.get(w.bld[i]); return b?.trade ? TRADE_SIGN[TRADES[b.trade]?.k] ?? 'o' : b ? 'o' : w.water[i] ? '~' : '.'; }, heavy: c => (c === '.' ? 0 : c === '~' ? 1 : c === 'o' ? 2 : 3), legend: c => ({ '.': 'nessun edificio', '~': 'acqua', o: 'edificio senza un mestiere della città' })[c] ?? VOCATIONS[VOC.find(k => TRADE_SIGN[k] === c)]?.name },
 
 };

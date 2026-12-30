@@ -154,7 +154,7 @@ export const marketAt = (k, year, turn = 0) => chapter(k, 'old', year) * (1 - tu
 export function outlook(k, year, turn = 0) {
   const v = VOCATIONS[k], a = marketAt(k, year, turn), b = marketAt(k, year + 10, turn), c = marketAt(k, year + 20, turn), mid = turn > .5 ? v.second : v.first; let text;
   if (a < .35 && c < .45) text = 'Per vent’anni non ci sarà quasi mercato: è troppo presto.'; else if (c - a > .2) text = a < .5 ? 'Oggi si vende poco, ma tra dieci o vent’anni sarà un’altra cosa.' : 'Per vent’anni tira sempre di più.';
-  else if (a - c > .2) text = turn > .5 || chapter(k, 'neu', year + 20) < .3 ? `Tra vent’anni ${mid} si venderanno molto meno di oggi.` : `Tra vent’anni ${v.first} li vorranno in pochi: cresceranno ${v.second}.`; else text = a > .95 ? 'Per vent’anni il mercato resta buono.' : a > .7 ? 'Per vent’anni si vende, senza miracoli.' : 'Per vent’anni il mercato resta magro.';
+  else if (a - c > .2) text = turn > .5 || chapter(k, 'neu', year + 20) < .3 ? `Tra vent’anni ${mid} si venderanno molto meno di oggi.` : `Tra vent’anni ${v.first} non basteranno più: si passerà ad altro, ${v.second}.`; else text = a > .95 ? 'Per vent’anni il mercato resta buono.' : a > .7 ? 'Per vent’anni si vende, senza miracoli.' : 'Per vent’anni il mercato resta magro.';
   return { now: a, soon: b, then: c, text };
 }
 export const LAND = { hill: .12, coast: .05 };
