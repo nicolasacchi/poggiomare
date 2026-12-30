@@ -33,6 +33,11 @@ describe('who walks and who rides', () => {
     const s = Math.sin(me.yaw), c = Math.cos(me.yaw); view.cars.push(bus); expect(me.board(me.offer())).toBe(true); const n = view.cars.length; run(me, 2, () => { bus.o.x += s * .006; bus.o.z += c * .006; }); expect(Math.hypot(me.x - bus.o.x, me.z - bus.o.z)).toBeLessThan(.2); expect(me.eyeY).toBeCloseTo(bus.o.y + SEATS.bus.y, 1); expect(view.cars.length).toBe(n);
     me.leaveRide(); run(me, .2); expect(me.ride).toBeTruthy(); bus.still = true; run(me, .3); expect(me.ride).toBe(null); expect(me.solid.free(me.x, me.z)).toBe(true); expect(me.eyeY).toBeCloseTo(me.y + EYE, 4);
   });
+  describe('with the calendar stopped', () => {
+    let was; beforeEach(() => { was = view.game.state.speed; view.game.state.speed = 0; view.cars.push(bus); me.board(me.offer()); }); afterEach(() => { view.game.state.speed = was; });
+    it('who asks to get off gets off at once: nothing would ever pull up', () => { me.ride.off = true; run(me, 1); expect(me.ride).toBe(null); expect(me.events.at(-1)).toMatchObject({ type: 'off' }); });
+    it('who does not ask stays in the seat', () => { run(me, 1); expect(me.ride).not.toBe(null); });
+  });
   it('gets off by itself when the vehicle is gone', () => { view.cars.push(bus); me.board(me.offer()); run(me, .5); view.cars.length = 0; run(me, .1); expect(me.ride).toBe(null); expect(me.solid.free(me.x, me.z)).toBe(true); expect(me.events.at(-1)).toMatchObject({ type: 'off', why: 'end' }); });
   it('finds another place when a house grows where it stands', () => { const T = me.solid.now(Math.floor(me.x), Math.floor(me.z)); T.b.fill(1); expect(me.solid.free(me.x, me.z)).toBe(false); expect(me.settle()).toBe(true); expect(me.solid.free(me.x, me.z)).toBe(true); });
   it('says that there is nowhere left instead of falling', () => { vi.spyOn(me.solid, 'free').mockReturnValue(false); vi.spyOn(me.solid, 'nearest').mockReturnValue(null); expect(me.settle()).toBe(false); expect(me.gone).toBe(true); });
