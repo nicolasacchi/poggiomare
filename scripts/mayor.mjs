@@ -4,6 +4,8 @@ import { NET, UNDER, WATER, HAZ, DIRS } from '../src/core/constants.js';
 import { BUILDINGS, ORDINANCES } from '../src/core/catalog.js';
 import { greatOf, GREAT } from '../src/core/great.js';
 import { placeNear, wireTo } from '../src/core/scenarios.js';
+import { labelPower } from '../src/core/networks.js';
+import { offers } from '../src/core/life/desk.js';
 
 const L = 6, ZK = [null, 'R', 'R', 'C', 'C', 'I', 'I', 'P', 'A'];
 export class Mayor {
@@ -199,7 +201,7 @@ export class Mayor {
   // ------------------------------------------------------------------ month
   month() {
     const { g, w } = this, s = this.s, sim = g.sim, y = s.year, pop = s.population, inc = sim.lastIncome, exp = sim.lastExpense, net = inc - exp, o = this.o, D = s.demand;
-    for (const q of [...s.offers]) g.answerOffer(q.id, q.kind === 'deal' ? q.data.dir === 'buy' && s.funds > q.data.price : ['film', 'forest', 'rescue'].includes(q.kind) || (['rebate', 'gulf'].includes(q.kind) && s.funds > q.data.cost * 6 + 4000) || (['regatta', 'shore'].includes(q.kind) && s.funds > 5000));
+    for (const q of [...offers(s)]) g.answerOffer(q.id, q.kind === 'deal' ? q.data.dir === 'buy' && s.funds > q.data.price : ['film', 'forest', 'rescue'].includes(q.kind) || (['rebate', 'gulf'].includes(q.kind) && s.funds > q.data.cost * 6 + 4000) || (['regatta', 'shore'].includes(q.kind) && s.funds > 5000));
     for (const id of o.laws || []) if (!s.ordinances[id] && pop > 600 && (net > 200 || o.lawsFirst)) g.setOrdinance(id, true);
     if (s.disasters.length || this.hurt) this.rescue();
     if (s.month % 3 === 0) this.repair();
@@ -212,6 +214,7 @@ export class Mayor {
     const saving = P.unserved > 3 && P.demand > P.capacity;                 // a dark city saves for its next plant and does nothing else
     for (let k = 0; k < 2 + pop / 8000 && W.demand > W.supply * (W.storage ? 0.9 : 0.82) && this.cash > 500; k++) if (!this.water()) break;
     if (pop > 20000 && this.count('w_tower') < pop / 15000 && this.cash > 3000) this.serve('w_tower');
+    if (this.minds) { this.relink(); this.dumps(); }
     if (pop > 900 && s.waste.uncollected + (s.waste.produced > s.waste.capacity * 0.95 ? 5 : 0) > 3) this.far(y >= 1973 ? (this.cash > 3500 ? 'g_recycle' : 'g_landfill') : 'g_landfill', 400) || (y >= 1973 && this.far('g_landfill', 300));
     if (pop > (o.reckless ? 4000 : 500) && !saving) this.civic(net);
     if (o.reckless) while (s.loans.length < 3 && s.funds < 3000 && s.loanLimit >= 5000 && g.takeLoan(5000).ok);
@@ -335,6 +338,31 @@ export class Mayor {
       const at = placeNear(g, id, Math.round(this.home.a * L) + 3, Math.round(this.home.b * L) + 3, this.span, { access: false }); if (!at) continue;
       this.reach(at.x, at.y, at.w, at.h); this.join(at); this.note.push(`${id} ${s.year}`); if (!g.sim.hasRoad(g.world.buildingAt(at.x, at.y))) { this.ex('bulldoze', at.x, at.y); this.note.push(id + ' senza strada'); continue; } return;
     }
+  }
+  /** Outside the scenarios the mayor also does what any person would: nobody leaves half a town in the dark, or among rubbish, with the till full. What a long game measures is then the city, not this script. */
+  get minds() { return !this.s.scenario && !this.s.sandbox && !this.o.reckless; }
+  /** Parts of the town that hang on no plant, with current to spare elsewhere: the shortest line from the largest of them to a net that has some. `repair` looks only for the largest net, which may well be the dark one. */
+  relink() {
+    const { g, w, n } = this, P = this.s.power; if (P.unserved < 1 || P.capacity < P.demand * 0.9 || this.cash < 60) return; const { label, count } = labelPower(w), have = new Float64Array(count + 1), dark = new Float64Array(count + 1);
+    for (const b of w.buildings.values()) { const d = BUILDINGS[b.type], k = label[b.y * n + b.x]; if (d?.power > 0 && !b.abandoned) have[k] += b.output ?? d.power; else if (!b.powered && !b.abandoned) dark[k] += 1 + (b.people || 0); }
+    let live = 0; for (let k = 1; k <= count; k++) if (have[k] > have[live]) live = k; if (!live) return; const done = [...dark.keys()].filter(k => k && dark[k] > 0 && have[k] < have[live] * 0.5).sort((a, b) => dark[b] - dark[a]).slice(0, 3).filter(k => this.line(label, k, live)); if (done.length) g.refreshUtilities();
+  }
+  /** The shortest wire over dry ground from the net `from` to the net `to`; streets are crossed straight. */
+  line(label, from, to, limit = 60) {
+    const { w, n } = this, WAYS = [NET.ROAD | NET.TRAM | NET.BIKE, NET.RAIL, NET.HIGHWAY], ANY = WAYS[0] | WAYS[1] | WAYS[2], prev = new Int32Array(n * n).fill(-2), q = []; for (let i = 0; i < n * n; i++) if (label[i] === from) { prev[i] = -1; q.push(i); }
+    const open = (x, y, dx, dy) => { const v = w.net[y * n + x]; if (v & (NET.RAMP | NET.BRIDGE | NET.TUNNEL)) return false; const over = WAYS.filter(f => v & f); return !over.length || over.length === 1 && ![[x + dx, y + dy], [x - dx, y - dy]].some(([a, b]) => w.inb(a, b) && w.net[b * n + a] & over[0]); };
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h], x = i % n, y = (i / n) | 0; if (label[i] === to) { const path = []; for (let j = prev[i]; j >= 0 && prev[j] !== -1; j = prev[j]) path.push([j % n, (j / n) | 0]); if (!path.length || path.length > limit) return false; return (path.length === 1 ? this.g.exec({ tool: 'wire', x0: path[0][0], y0: path[0][1] }) : this.g.exec({ tool: 'wire', points: path })).ok; }
+      for (const [dx, dy] of DIRS) { const X = x + dx, Y = y + dy, j = Y * n + X; if (!w.inb(X, Y) || prev[j] !== -2 || w.water[j] || w.hazard[j] || !open(X, Y, dx, dy) || w.net[i] & ANY && prev[i] >= 0 && j - i !== i - prev[i]) continue; prev[j] = i; q.push(j); }
+    } return false;
+  }
+  /** Where the rubbish goes: a dump in time, before the last one closes. In a block if there is one, otherwise on open ground out of town with a street to it; with no ground at all the oldest full dump is cleared and begins again. */
+  dumps() {
+    const { g, w } = this, s = this.s, W = s.waste, y = s.year; if (s.population < 900 || !this.settled) return; let going = 0, full = null; for (const b of w.buildings.values()) if (b.type === 'g_landfill' && (b.fill || 0) > 0.88) { going += BUILDINGS.g_landfill.waste; if (!full || b.fill > full.fill) full = b; }
+    if (W.capacity - going > W.produced * 1.08 && W.uncollected < 3) return; const ids = y >= 1973 && this.cash > 3500 ? ['g_recycle', 'g_landfill'] : ['g_landfill']; if (this.wasted === s.year * 12 + s.month >> 1) return; this.wasted = s.year * 12 + s.month >> 1;
+    for (const id of ids) if (this.far(id, 300)) return; const hx = Math.round((this.home.a + this.side[0] * 3) * L) + 3, hy = Math.round((this.home.b + this.side[1] * 3) * L) + 3;
+    for (const id of ids) { const d = BUILDINGS[id]; if (this.cash < d.cost + 500) continue; const at = placeNear(g, id, hx, hy, Math.min(this.span, 60), { access: false }); if (!at) continue; this.reach(at.x, at.y, d.w, d.h); if (g.sim.hasRoad(w.buildingAt(at.x, at.y))) { this.note.push(`${id} fuori città ${y}`); return; } this.ex('bulldoze', at.x, at.y); }
+    if (full && this.cash > 800) { const { x, y: Y } = full; if (this.ex('bulldoze', x, Y) && this.ex('b_g_landfill', x, Y)) this.note.push(`discarica rifatta ${y}`); }
   }
   clearRubble(c) { const { w, n } = this; for (let y = c.Y; y <= c.Y + L; y++) for (let x = c.X; x <= c.X + L; x++) if (w.hazard[y * n + x] === HAZ.RUBBLE) this.ex('bulldoze', x, y); }
   // Streets out of town on each side, cheapest first.
