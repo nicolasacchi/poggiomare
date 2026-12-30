@@ -95,6 +95,26 @@ Accanto a ogni cifra c'è che cosa si può fare: un edificio da costruire, un'or
 
 Regole e numeri sono in [`docs/MODERN.md`](docs/MODERN.md).
 
+## La vita della città
+
+Oltre a costruire, si governa. Ogni parte va avanti da sola con scelte ragionevoli: chiede qualcosa solo quando c'è una vera decisione, una alla volta, e dice sempre che cosa succede se non rispondi.
+
+| Che cosa | Tasto | In breve |
+| --- | --- | --- |
+| Quartieri | `Maiusc U` | si disegnano con il dito o con il mouse; ognuno ha le sue regole: tasse, altezze, strade calme, affitti brevi, stile |
+| Edifici storici | menu | le case invecchiano: si tutelano, si restaurano, o si perdono |
+| Vita politica | `Maiusc P` | si vota ogni quattro anni, per quartieri. Promesse, comitati, referendum |
+| Linee | `Maiusc L` | bus, tram e metro disegnati fermata per fermata, con la mappa della rete |
+| La cura della città | `Maiusc B` | manutenzione, protezione civile, casa e cura, regole e controlli |
+| Campagna e feste | `Maiusc K` | campi, vigne, ulivi e pesca intorno alla città; mercati, feste, la squadra, un grande evento |
+| Vocazione | `Maiusc O` | la città può diventare famosa per un mestiere: motori, digitale, mare, sapori, salute, cinema, turismo, energia pulita |
+| Film della città | `Maiusc V` | tutta la storia dall'alto, anno dopo anno, da rivedere e salvare |
+| Scendi in strada | `Maiusc J` | si cammina fra la gente, si parla con chi passa, si sale su auto, bus e tram |
+
+Dalla pagina iniziale si gioca anche la **Sfida del mese**: la stessa città con lo stesso problema per tutti, persone e programmi. Alla fine un codice racconta il risultato e si può passare agli amici.
+
+Cura, tempi che cambiano, campagna e vocazioni si accendono fondando una città nuova. In una città di prima, o in uno scenario, il sindaco li accende da **Calendario**, uno al mese. I contratti sono in [`docs/VITA.md`](docs/VITA.md) e [`docs/VITA2.md`](docs/VITA2.md).
+
 ## Comandi
 
 | Azione | Tocco | Mouse e tastiera |
@@ -162,6 +182,7 @@ Per provare in fretta: `?demo=1` apre una città già fatta, `?autostart=1` una 
 | --- | --- |
 | `src/core` | il gioco vero e proprio: mondo, comandi, simulazione, disastri, scenari, salvataggi. Non conosce né la pagina né la grafica e gira anche in Node |
 | `src/render` | la vista 3D con three.js. Ciò che sta fermo si ridisegna solo quando cambia (`panes.js`); a inquadratura in moto si riporta l’ultima immagine finita, un pezzo per fotogramma (`glide.js`) |
+| `src/*/life` | la vita della città: quartieri, elezioni, linee, cura, tempi, campagna, vocazioni, film, strada. Un fascicolo del salvataggio per ognuna, assente finché non serve |
 | `src/ui` | finestre, comandi, gesti, manuale (`guide.js`), diagnosi (`why.js`) |
 | `src/api`, `bin` | i comandi della città per nome, usati da pagina e programmi; riga di comando, MCP |
 | `src/net`, `server` | la lingua fra pagina e server, le regole del golfo; il server delle città, senza pacchetti |

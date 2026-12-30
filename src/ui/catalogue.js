@@ -12,11 +12,11 @@ export const GROUPS = [
   { id: 'inspect', name: 'Osserva', icon: 'lens', col: '#4a5f6f', groups: ['inspect'] },
 ];
 export const FAR = 10; // tools further away than this many years wait folded at the end of their drawer
-export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore', vocation: 'Mestieri della città', lodge: 'Case comunali', care: 'Cura delle persone', hall: 'Il Comune' };
+export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore', vocation: 'Mestieri della città', country: 'Campagna e feste', lodge: 'Case comunali', care: 'Cura delle persone', hall: 'Il Comune' };
 /** The heading a tool goes under inside its drawer. */
-export const headOf = t => { const b = t.building && BUILDINGS[t.building]; return b?.system === 'vocation' ? 'vocation' : b?.modern ? 'modern' : b?.social ? 'lodge' : b?.system && t.group === 'service' ? (Array.isArray(b.system) ? 'hall' : 'care') : t.group; };
+export const headOf = t => { const b = t.building && BUILDINGS[t.building]; return b?.system === 'vocation' || b?.system === 'country' ? b.system : b?.modern ? 'modern' : b?.social ? 'lodge' : b?.system && b.system !== 'times' && t.group === 'service' ? (Array.isArray(b.system) ? 'hall' : 'care') : t.group; };
 /** Headings a small town has no use for yet: it reads their name and how many there are (docs/vita/INSIEME.md, 6). */
-export const LATE = Object.freeze(['care', 'lodge', 'hall', 'vocation']);
+export const LATE = Object.freeze(['care', 'lodge', 'hall', 'vocation', 'country']);
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
 /** The tools of a drawer; with a city, without those of a part of the game that is off in it. */

@@ -11,6 +11,6 @@ export default t => {
     create_line: [{ mode: 'bus', stops, name: 'Seconda' }, sure(d => d.id === 1 && d.cost > 0 && t.game().state.lines.list[0].route.length === 19), street],
     edit_line: [() => ({ id, fleet: { peak: 7 }, name: 'Linea del porto' }), sure(d => d.fleet.peak === 7 && d.name === 'Linea del porto'), line],
     delete_line: [() => ({ id }), sure(d => d.id === id && t.game().state.lines.list.length === 0), line],
-    suggest_lines: [{ mode: 'bus', count: 2, dry_run: true }, sure(d => d.created === false && d.lines.length >= 1 && d.lines[0].stops.length >= 2 && !t.game().state.lines), () => { buildDemoCity(t.game()); }],
+    suggest_lines: [{ mode: 'bus', count: 2, dry_run: true }, sure(d => d.created === false && d.lines.length >= 1 && d.lines[0].stops.length >= 2 && !t.game().state.lines), () => { buildDemoCity(t.game()); t.game().runDays(120); }], // just built, nobody has settled yet and no line would be worth its money
   };
 };

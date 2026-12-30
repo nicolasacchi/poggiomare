@@ -1,16 +1,16 @@
-// «Make the lines for me» (docs/VITA.md, 5.5). The journeys are those of the model: some hundreds of workers followed through the city as it is today, with every free network it has. Lines are sought where many go the same way
+// «Make the lines for me» (docs/VITA.md, 5.5). The journeys are those of the model: some hundreds of workers followed through the city as it is today, with the usual service. Lines are sought where many go the same way
 // and would arrive sooner, one after the other, each for who has none yet; then all of them are tried together (lines-try.js), vehicles are given to who fills them, and a line that would stay empty is taken off.
 // Nothing is drawn by lot and nothing is written: asking twice gives the same answer.
 import { defOf } from '../sim/shared.js';
 import { NET } from '../constants.js';
 import { MOST_LINES } from './shapes.js';
 import { costOf, fleetFor, snap, turnOf, waitOf, way, wayOf } from './lines-ways.js';
-import { ALL_TILES, LAYER, PACE, daily, enough, fleetOf, incomeOf, levelOf, runs, slowOf, tollOf } from './lines.js';
+import { ALL_TILES, PACE, USUAL_LAYER, daily, enough, fleetOf, incomeOf, levelOf, runs, slowOf, tollOf } from './lines.js';
 import { draft, fill } from './lines-edit.js';
 import { Trial, between, copies } from './lines-try.js';
 
 const C = 4, WALK = 30, REACH = 6;                    // side of a square of the count; cost of a tile on foot; tiles one walks to a stop
-const GET_ON = { bus: 55, tram: 38, metro: 42 }, RAIL = 3, FOLLOWED = 600, TRIED = 450; // workers followed through the whole city, and near the lines at each trial
+const GET_ON = { bus: 55, tram: 38, metro: 42 }, RAIL = 3, GIVEN_UP = 1.15, FOLLOWED = 600, TRIED = 450; // who rides the usual service of the mode leaves it for a line that saves a little, or even nothing, because the plan looks for the ways where many go already; workers followed through the whole city, and near the lines at each trial
 const SURE = 0.75;                                    // a line is proposed only if it would be a good one with this part of the people expected
 const GAP = { bus: [4, 6, 8], tram: [4, 6, 8] }, SQUARE = 8;
 /** Stops along a way, four to eight tiles apart, where most people live and work: the best sum over all the choices, kept tile by tile. */
@@ -35,13 +35,13 @@ function gains(J, n, c, on, get, keep) {
 /**
  * The lines this city needs, at most `count`. { lines: [{ stops, route, fleet, riders, low, high, cars, load, turn, wait }], why, today, then, dropped }.
  * today, then: { riders of the mode, cars, minutes } without these lines and with them, from the same workers. why: when there is none, or when the city would be worse off: 'no_way' (no street, track or station to use), 'no_flow' (nobody would take it),
- * 'worse' (the free network carries more). dropped: how many were tried and left out because empty.
+ * 'worse' (they would only carry who rides the usual service already). dropped: how many were tried and left out because empty.
  */
 export function plan(game, mode, count) {
   const { sim, world: w, state } = game, n = w.size, D = squares(sim), old = state.lines?.list || [], mine = old.filter(l => l.mode === mode), out = [], made = new Map(), room = Math.min(count, MOST_LINES - old.length); let tiles = ALL_TILES - old.reduce((s, l) => s + (l.route?.length || 0), 0);
   // the journeys of today
-  const T = new Trial(game), J = [], base = copies(state), me = LAYER[mode]; T.put(base); const now = T.go(null, FOLLOWED, (from, to, people, cost, m) => J.push({ from, to, people, cost, m, was: cost })), tk = T.S.transitK, jam = 1 + 1.2 * (state.averages.traffic / 255) ** 2, on = mode === 'metro' ? 3 : mode === 'bus' ? PACE.bus * jam : PACE.tram;
-  const free = !mine.length; if (free) for (const j of J) if (j.m === me) j.cost *= 1.15; // who rides the free network of this mode loses it: that journey is there to be taken
+  const T = new Trial(game), J = [], base = copies(state), me = USUAL_LAYER[mode]; T.put(base); const now = T.go(null, FOLLOWED, (from, to, people, cost, m) => J.push({ from, to, people, cost, m, was: cost })), tk = T.S.transitK, jam = 1 + 1.2 * (state.averages.traffic / 255) ** 2, on = PACE[mode] * (mode === 'bus' ? jam : 1);
+  if (!mine.length) for (const j of J) if (j.m === me) j.cost *= GIVEN_UP;
   const at = (x, y) => { const k = ((y / C) | 0) * D.m + ((x / C) | 0); return (D.homes.get(k) || 0) + (D.jobs.get(k) || 0) * 0.6; }, worth = i => { const x = i % n, y = (i / n) | 0; return at(x, y) + 0.5 * (at(Math.max(0, x - C), y) + at(Math.min(n - 1, x + C), y) + at(x, Math.max(0, y - C)) + at(x, Math.min(n - 1, y + C))); };
   const stations = mode === 'metro' ? [...w.buildings.values()].filter(b => (b.type === 't_metro' || b.type === 't_junction') && b.powered && !b.abandoned).map(b => snap(w, mode, b.x, b.y, 2)).filter(Boolean).sort((a, b) => a.y - b.y || a.x - b.x) : null, halt = stations && new Set(stations.map(q => q.i));
   /** The places most journeys of who has no line yet begin or end at. */
@@ -75,10 +75,10 @@ export function plan(game, mode, count) {
     if (turn < 15) for (const l of L) { const f = fleetOf(l, l.turn, R.get(l.id).load); if (f.peak > l.fleet.peak) { l.fleet = f; l.f = undefined; more = true; } } if (!bye.length && !more) break;
   }
   if (!L.length) return none('no_flow'); R = T.ask(L, 2 * TRIED, true).lines; const then = sum(T.go(null, FOLLOWED)), lines = L.map(l => { const r = R.get(l.id); return { stops: l.stops.map(({ x, y }) => ({ x, y })), route: l.route, fleet: l.fleet, riders: Math.round(r.riders), ...between(T, r.riders), cars: Math.round(r.cars), load: r.load, turn: l.turn, wait: waitOf(l.turn, l.fleet.peak) }; }).sort((a, b) => b.riders - a.riders);
-  return { lines, today, then, dropped: all - L.length, ...(free && !better(today, then) ? { why: 'worse' } : {}) };
+  return { lines, today, then, dropped: all - L.length, ...(!mine.length && !better(today, then, lines) ? { why: 'worse' } : {}) };
 }
-/** Is the city better off than with the free network? Fewer cars and nobody later, or everybody sooner and no more cars. */
-const better = (a, b) => (b.cars < a.cars * 0.98 && b.minutes < a.minutes + 0.3) || (b.minutes < a.minutes - 0.2 && b.cars < a.cars * 1.03);
+/** Are the first lines of a mode worth it? The usual service stays, so they never do harm: but they cost money, and must bring something for it. Everybody arrives a minute sooner, or one in three of who rides them leaves the car; otherwise they mostly carry who had a ride already. */
+const better = (a, b, lines) => a.minutes - b.minutes >= 1 || a.cars - b.cars >= 0.35 * lines.reduce((v, l) => v + l.riders, 0);
 /** Only the lines. */
 export const suggest = (game, mode, count) => plan(game, mode, count).lines;
 
@@ -92,7 +92,7 @@ export function advise(game, l) {
   const now = test('now', {}, { route }), seen = l.f?.n > 0 ? levelOf(l, { mean: daily(l), load: l.f.load || 0 }, now.room) : null, level = seen ?? levelOf(l, { mean: now.riders, load: now.load }, now.room), sick = level === 'thin' || level === 'empty', was = now.gap, fleet = (peak, day = Math.max(1, Math.ceil(peak * 0.6))) => ({ peak, day, night: Math.min(l.fleet.night || 0, peak) }), peak = l.fleet?.peak || 0, base = fleetFor(turn).peak, tries = [];
   if (now.load > 0.9 || level === 'full' || peak < base) { const n = Math.min(60, Math.max(base, Math.ceil(peak * Math.max(1.2, now.load / 0.75)))); if (n > peak) tries.push(['fleet', { fleet: { peak: n, day: Math.max(l.fleet.day || 0, Math.ceil(n * 0.6)) } }]); }
   if (sick) {
-    const few = enough(l, turn, Math.max(now.load, l.f?.n > 0 ? l.f.load || 0 : 0)); if (peak > few) tries.push(['fleet', { fleet: fleet(few) }]); else if (peak > 2) tries.push(['fleet', { fleet: fleet(Math.max(1, Math.round(peak * 0.6))) }]); if ((l.fare ?? 1) > 1) tries.push(['fare', { fare: 1 }]);
+    const few = enough(l, turn, Math.max(now.load, l.f?.n > 0 ? l.f.load || 0 : 0)); if (peak > few) { tries.push(['fleet', { fleet: fleet(few) }]); if (peak > 3 * few) tries.push(['fleet', { fleet: fleet(2 * few) }]); } else if (peak > 2) tries.push(['fleet', { fleet: fleet(Math.max(1, Math.round(peak * 0.6))) }]); if ((l.fare ?? 1) > 1) tries.push(['fare', { fare: 1 }]);
     const full = fill(w, l.mode, l.stops, l.loop); if (full.added) tries.push(['stops', { stops: full.stops.map(({ x, y, name }) => ({ x, y, ...(name ? { name } : {}) })) }]); if (!l.loop) for (const stops of longer(game, l, route)) tries.push(['longer', { stops }]);
   }
   for (let k = 0; k < tries.length; k++) {

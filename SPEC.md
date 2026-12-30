@@ -58,6 +58,8 @@ weather{type,temp,wind,season}, active disasters[], units{police,fire,medic: [{x
 12. **Scenari** (≥6 originali con obiettivi e scadenza), partita libera, sandbox. Tutorial breve.
 13. **Interfaccia**: mappa dati, minimappa, grafici storici, finestra popolazione, industrie, vicini, statistiche, ispeziona, cartelli, annulla, salvataggi multipli+autosalvataggio+export/import, scorciatoie, vista sotterranea, foto, impostazioni qualità/audio/accessibilità.
 14. **Mobile**: tocco un dito = strumento o pan, due dita = pan/zoom/rotazione, conferma prima di costruire, bersagli ≥44px, safe-area, verticale e orizzontale.
+15. **Vita della città** ([`docs/VITA.md`](docs/VITA.md)): quartieri con regole, centro storico, elezioni e comitati, linee di trasporto, sfida del mese, film, discesa in strada.
+16. **Sei sistemi** ([`docs/VITA2.md`](docs/VITA2.md)): manutenzione, tempi che cambiano, casa e cura, regole e controlli, campagna e feste, vocazione. Accesi nelle città nuove, spenti in quelle di prima; una sola domanda alla volta, con una risposta gratuita se nessuno risponde.
 
 ## Prestazioni
 Mappa 128² con città piena: ≤250 draw call, istanze per i modelli, qualità adattiva; tick di simulazione mai >8 ms per frame (lavoro spezzato).
