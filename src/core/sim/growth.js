@@ -130,7 +130,7 @@ export class Growth {
     if (b.abandoned) {
       b.empty = (b.empty || 0) + 1;
       if (pain < 0.2 && dem > 0.08 && rng.chance(0.12 + 0.3 * dem)) {
-        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; delete b.commute; delete b.freight; game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, b.level - 1) });
+        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; b.fill = b.commute = b.freight = undefined; game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, b.level - 1) });
         b.people = Math.round(capacityOf(b) * 0.4); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b)); this.mark(b, 30); sim.count.recovered++;
       } else if (b.empty > 30 && rng.chance(0.1) && !kept(game, b)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
       return;
@@ -154,7 +154,7 @@ export class Growth {
     } else if (b.level > top && !kept(game, b) && rng.chance(0.05 * (b.level - top))) { game.changeBuilding(b, { level: b.level - 1 }); b.people = Math.min(b.people, capacityOf(b, d)); this.mark(b, -30); }
     else if (dem > 0.05 && pain < 0.3 && b.level >= 2 && b.people > cap * 0.65 && rng.chance(0.09)) this.merge(b, d, i, n);
     // an industry whose market died retools for something else
-    if (sector === 'I' && this.sectorPull(b) < 0.55 && rng.chance(0.02)) { const was = b.sector; b.sector = pickSector(sim, d.grow === 'IH'); if (b.sector !== was) delete b.trade; }
+    if (sector === 'I' && this.sectorPull(b) < 0.55 && rng.chance(0.02)) { const was = b.sector; b.sector = pickSector(sim, d.grow === 'IH'); if (b.sector !== was) b.trade = undefined; }
   }
   rebuild(b, d, cap) {
     const { sim } = this, { game, rng } = sim, keep = { people: b.people, commute: b.commute, fill: b.fill, freight: b.freight }, craft = held(game, [b.id]);

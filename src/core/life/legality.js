@@ -43,7 +43,7 @@ export function leaving(game) {
   if (shut) l.push(shut === 1 ? 'L’edificio che aspettava di aprire apre subito.' : `I ${fmt(shut)} edifici che aspettavano di aprire aprono subito.`); l.push('Si torna a costruire senza gara, al prezzo di listino.'); return l;
 }
 function zoned(game, b) { const w = game.world; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) w.zone[y * w.size + x] = ZONE.R_LOW; game.emit('tiles', { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }); }
-const opens = (game, b) => { game.changeBuilding(b, { shut: undefined }); delete b.shut; game.touchUtilities(); };
+const opens = (game, b) => { game.changeBuilding(b, { shut: undefined }); game.touchUtilities(); };
 
 // ------------------------------------------------------------------------------------------------ how much is looked at
 /** How the offices are set now: the least, and nothing more, while the city saves. */
@@ -97,7 +97,7 @@ export function rain(sim) {
 // ------------------------------------------------------------------------------------------------ hooks (docs/VITA2.md, 3)
 export function check(L, { world, state }) {
   const t = state.totalDays, at = id => world.buildings.get(id); if (L.works) L.works = L.works.filter(q => at(q.id) || q.wait !== undefined && t - q.wait <= 35); /* whether it is still the same building is looked at by the month */ if (L.known) L.known = L.known.filter(q => at(q.id));
-  const open = []; for (const b of world.buildings.values()) if (b.shut) { if (b.shut <= t || b.shut > t + 800 || open.length >= H.open) { delete b.shut; continue; } open.push({ id: b.id, at: { x: b.x, y: b.y }, until: b.shut, ...(L.open?.find(o => o.id === b.id)?.late ? { late: true } : {}) }); } if (open.length || L.open) L.open = open;
+  const open = []; for (const b of world.buildings.values()) if (b.shut) { if (b.shut <= t || b.shut > t + 800 || open.length >= H.open) { b.shut = undefined; continue; } open.push({ id: b.id, at: { x: b.x, y: b.y }, until: b.shut, ...(L.open?.find(o => o.id === b.id)?.late ? { late: true } : {}) }); } if (open.length || L.open) L.open = open;
   for (const k in L.shield || {}) if (L.shield[k] > t + H.shield) delete L.shield[k]; if (L.boost > t + 1080) delete L.boost; if (L.amnesty > t) delete L.amnesty; if (L.traces) L.traces = L.traces.filter(q => q.day <= t); if (L.trust && (L.trust.from > t || L.trust.until <= L.trust.from)) delete L.trust; return L;
 }
 export function effects(sim, fx) { const L = slot(sim); fx.demandC -= H.demand * (L.sum?.grip || 0); fx.approval += H.thanks * keen(L); }
@@ -196,7 +196,7 @@ export const kinds = {
     }; },
     answer: (sim, m, c) => {
       const { game, state } = sim, L = slot(sim), l = illegal(sim.world); if (c === 'leave') { L.seen = l.length; return; } L.seen = 0;
-      if (c === 'allow') { for (const b of l) { zoned(game, b); game.changeBuilding(b, { illegal: undefined, slope: undefined }); delete b.illegal; delete b.slope; } L.kept = Math.min(400, (L.kept || 0) + l.length); L.amnesty = day(sim); sim.earn('grants', l.length * H.houses.up); desk.news(sim, 'legalityAmnesty', { n: l.length }, 'neutral'); if (L.sum) L.sum = { ...L.sum, houses: 0, slopes: 0 }; return; }
+      if (c === 'allow') { for (const b of l) { zoned(game, b); game.changeBuilding(b, { illegal: undefined, slope: undefined }); } L.kept = Math.min(400, (L.kept || 0) + l.length); L.amnesty = day(sim); sim.earn('grants', l.length * H.houses.up); desk.news(sim, 'legalityAmnesty', { n: l.length }, 'neutral'); if (L.sum) L.sum = { ...L.sum, houses: 0, slopes: 0 }; return; }
       let out = 0; for (const b of l) { out += b.people || 0; game.removeBuilding(b.id, { rubble: false }); } if (state.margins) { for (const b of sim.world.buildings.values()) { if (!out) break; if (!defOf(b.type)?.social || b.shut || !b.powered) continue; const take = Math.min(out, Math.max(0, capacityOf(b) - (b.people || 0))); b.people = (b.people || 0) + take; out -= take; } state.margins.street = ratio(Math.min(state.population * .025, (state.margins.street || 0) + out * .05), 100); }
       desk.thank(sim, -3); if (L.sum) L.sum = { ...L.sum, houses: 0, slopes: 0 };
     },

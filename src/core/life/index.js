@@ -44,7 +44,7 @@ export function* cleanLife(world, state) {
   for (const k of SLOTS) if (state[k] !== undefined) { const v = FEATURES[k].check(state[k], { world, state }); if (v === undefined || v === null) delete state[k]; else state[k] = v; yield; }
   // a desk is there when one of the six is, and only then; what they write on tiles and buildings goes with them
   if (!SYSTEMS.some(k => state[k] !== undefined)) delete state.desk; else state.desk ??= { next: 1, since: Object.fromEntries(SYSTEMS.filter(k => state[k] !== undefined).map(k => [k, state.totalDays])) };
-  if (!state.legality || !state.vocation) { let k = 0; for (const b of world.buildings.values()) { if (!state.legality) { delete b.illegal; delete b.slope; delete b.shut; } if (!state.vocation) delete b.trade; if ((++k % 5000) === 0) yield; } }
+  if (!state.legality || !state.vocation) { let k = 0; for (const b of world.buildings.values()) { if (!state.legality) b.illegal = b.slope = b.shut = undefined; if (!state.vocation) b.trade = undefined; if ((++k % 5000) === 0) yield; } }
   if (!state.country) world.farm = null; else if (!world.farm) world.farm = new Uint8Array(world.size ** 2); else { const f = world.farm, n = world.size; for (let y = world.y0; y < world.y1; y++) { for (let i = y * n + world.x0, to = y * n + world.x1; i < to; i++) if (f[i]) f[i] = covered(world, i) ? 0 : tilled(f[i]); if ((y & 255) === 255) yield; } }
   const d = world.district; if (d && !state.districts) world.district = null; else if (d) { const known = new Uint8Array(256); for (const q of state.districts.list) known[q.id] = 1; const n = world.size; for (let y = world.y0; y < world.y1; y++) { for (let i = y * n + world.x0, to = y * n + world.x1; i < to; i++) if (d[i] && !known[d[i]]) d[i] = 0; if ((y & 255) === 255) yield; } }
 }
@@ -55,7 +55,7 @@ export const farmable = (w, i) => !w.bld[i] && !w.zone[i] && !w.water[i] && !w.t
 /** Is there something laid on this tile? Only then does opening a save clear its field, as laying it would have done. Fire, rubble and the trees that grow on it come by themselves, and the city that goes on keeps the number under them until I's month: so must the one opened again. */
 const covered = (w, i) => !!(w.bld[i] || w.zone[i] || w.water[i] || w.net[i] & ~NET.WIRE);
 /** Takes from the buildings the fields of the systems that are off, as opening the save would do. */
-export function bareBuildings(game) { const S = game.state, off = [...(S.legality ? [] : ['illegal', 'slope', 'shut']), ...(S.vocation ? [] : ['trade'])]; for (const b of game.world.buildings.values()) { let patch = null; for (const k of off) if (b[k] !== undefined) { delete b[k]; (patch ??= {})[k] = undefined; } if (patch) game.emit('building', { op: 'change', b, patch }); } }
+export function bareBuildings(game) { const S = game.state, off = [...(S.legality ? [] : ['illegal', 'slope', 'shut']), ...(S.vocation ? [] : ['trade'])]; for (const b of game.world.buildings.values()) { let patch = null; for (const k of off) if (b[k] !== undefined) { b[k] = undefined; (patch ??= {})[k] = undefined; } if (patch) game.emit('building', { op: 'change', b, patch }); } }
 /** The fields appear and go with their system. */
 export function laid(game, on) { const w = game.world; if (!!w.farm === on) return; w.farm = on ? new Uint8Array(w.size ** 2) : null; game.emit('tiles', { x0: w.x0, y0: w.y0, x1: w.x1 - 1, y1: w.y1 - 1 }); }
 /** The fields of a building that belong to "vita": dropped when they make no sense. */
