@@ -41,6 +41,6 @@ export function milestonesMonth(sim) {
 export function techYear(sim) {
   const { state, game } = sim, y = state.year, names = [];
   for (const t of Object.values(TOOLS)) if (t.year === y && y > state.startYear) { const b = t.building && BUILDINGS[t.building]; if (state.ahead.includes(t.building || t.id) || (b?.merits && state.honours.merits < b.merits) || switchedOff(state, b)) continue; names.push(t.name); game.emit('unlock', { what: t.building || t.id, kind: t.building ? 'building' : 'tool', name: t.name }); sim.report('tech', { name: t.name, what: t.building || t.id }, 'good'); }
-  for (const o of ORDINANCES) if (o.year === y && !state.ahead.includes(o.id)) { names.push(o.name); game.emit('unlock', { what: o.id, kind: 'ordinance', name: o.name }); sim.report('techLaw', { name: o.name }, 'neutral'); }
+  for (const o of ORDINANCES) if (o.year === y && !state.ahead.includes(o.id)) { names.push(`ordinanza «${o.name}»`); game.emit('unlock', { what: o.id, kind: 'ordinance', name: o.name }); sim.report('techLaw', { name: o.name }, 'neutral'); }
   if (names.length) game.emit('toast', { text: `Novità del ${y}: ${names.join(', ')}.`, tone: 'good' });
 }

@@ -9,6 +9,7 @@ import { heldWords } from '../src/ui/panels/opere.js';
 import { courseWords } from '../src/ui/life/margins.js';
 import { STEPS, planFor } from '../src/ui/tutorial.js';
 import { newName } from '../src/core/life/politics-words.js';
+import { found } from '../src/core/life/politics-groups.js';
 import { RNG } from '../src/core/rng.js';
 
 const systems = () => ({ times: {}, wear: {}, margins: {}, legality: {}, country: {}, vocation: {} }), world = { signs: [] };
@@ -48,5 +49,6 @@ describe('words', () => {
   it('a praise that waits for its turn is not «24 months out of 19»', () => { expect(heldWords({ grade: 1.2, months: 24, need: 19 })).toMatch(/^Meritata/); expect(heldWords({ grade: 1.2, months: 5, need: 19 })).toBe('Tiene da 5 mesi su 19'); expect(heldWords({ grade: 1, months: 1, need: 19 })).toBe('Tiene da un mese su 19'); expect(heldWords({ grade: .5, months: 24, need: 19 })).toBe('Vacilla: 24 mesi su 19'); });
   it('streets that lose value with every home full are not emptying', () => { expect(courseWords({ course: 'si svuota' })).not.toMatch(/svuota/); expect(courseWords({ course: 'si svuota', empty_buildings: 3 })).toMatch(/svuota/); expect(courseWords({ course: 'sempre più caro' })).toMatch(/caro/); });
   it('two rivals share neither the first name nor the last', () => { const rng = new RNG('nomi'), taken = []; for (let k = 0; k < 9; k++) taken.push(newName(rng, taken)); for (const k of [0, 1]) expect(new Set(taken.map(n => n.split(' ')[k])).size).toBe(taken.length); });
+  it('two committees never ask for the same building at the same time', () => { const sim = { state: { totalDays: 900 }, rng: new RNG('x') }, open = { id: 1, name: 'Genitori a piedi', cause: 'commute', state: 'open', born: 0, ask: { build: 's_school' } }; expect(found(sim, { seq: 2, groups: [open] }, { cause: 'school', at: { x: 1, y: 1 }, touched: 50, ask: { build: 's_school' } })).toBeNull(); });
   it('the guide asks to look at the city with empty hands', () => { expect(STEPS.find(q => q.id === 'ask').free).toBe(true); expect(planFor({ rubble: 0, roads: 0, r: 0, i: 0, c: 0, powered: 0, dark: 0, pumps: 0, pipes: 0 }).map(q => q.id)).toContain('ask'); });
 });
