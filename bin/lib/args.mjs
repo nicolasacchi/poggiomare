@@ -11,7 +11,7 @@ export function parse(argv, spec) {
 const NEVER = new Set(['__proto__', 'constructor', 'prototype']);
 const typed = (s, v) => {
   if (!s) { try { return JSON.parse(v); } catch { return v; } } const t = s.type; if (t === 'integer' || t === 'number') return v.trim() !== '' && Number.isFinite(+v) ? +v : v; if (t === 'boolean') return { true: true, si: true, 'sì': true, 1: true, on: true, false: false, no: false, 0: false, off: false }[v.toLowerCase()] ?? v; if (t === 'string') return v;
-  if (t === 'array' && !/^\s*\[/.test(v)) return v.split(',').filter(q => q !== '').map(q => typed(s.items, q)); try { return JSON.parse(v); } catch { if (t === undefined && !/^\s*[[{]/.test(v)) return v; /* a field of more than one kind: a word is a word */ throw new Usage(`Non capisco «${v.slice(0, 60)}»: qui serve JSON`); }
+  if (t === 'array' && !/^\s*\[/.test(v)) return v.split(',').filter(q => q !== '').map(q => typed(s.items, q)); try { return JSON.parse(v); } catch { if ((t === undefined || Array.isArray(t) && t.includes('string')) && !/^\s*[[{]/.test(v)) return v; /* a field of more than one kind: a word is a word */ throw new Usage(`Non capisco «${v.slice(0, 60)}»: qui serve JSON`); }
 };
 /** ['tool=road','x0=3'] or ['{"tool":…}'] -> object. near.x=3 reaches inside an object. */
 export function inputFrom(words, schema) {

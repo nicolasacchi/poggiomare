@@ -2,7 +2,6 @@
 /** A part of the city that is off. No command of a key turns it on, so no command is named. */
 export const DARK = 'La accende chi ha fondato la città, dalla pagina del gioco: registro Calendario, «Vita della città». Una chiave non può, e in una sfida resta com\'è. matters, alla voce systems, dice quali parti sono accese: usa quelle.';
 const HINTS = [
-  [/«Regole e controlli» non è acces/, `${DARK} Per costruire togli tender: il lavoro costa il prezzo di listino.`],
   [/spent[aoe] in questa città|In questa città .*(spent[ae]|non (è|sono) acces|non si consumano|non cambiano)|«Casa e cura» non è acceso|vocazione è spenta|fa parte di «Vocazione»|campagna e le feste|non è ancora in uso/, DARK],
   [/Fondi insufficienti|Servono ƒ|Non ci sono fondi/, 'Guarda finances. Aspetta che entrino soldi o scegli qualcosa di più piccolo. Tasse e prestiti (set_tax, take_loan) sono di chi tiene i conti: se non sei tu, si chiedono con propose: true.'],
   [/Disponibile dal/, 'Quella tecnica non esiste ancora: catalog con available=true mostra solo ciò che si può costruire oggi.'],
@@ -57,4 +56,5 @@ const HINTS = [
 ];
 /** command: whose refusal it is. A place is looked at with tile; for all the rest the way out is the card of the command. */
 const PLACED = new Set([undefined, 'build', 'batch', 'preview', 'dispatch', 'sites', 'tile']);
-export const hintFor = (error, command) => HINTS.find(([re]) => re.test(error || ''))?.[1] || (PLACED.has(command) ? 'Guarda la casella con tile e prova prima con preview, che non costa nulla.' : `I campi e un esempio sono nella scheda: help {"command":"${command}"}.`);
+const TENDER = `${DARK} Per costruire togli tender: il lavoro costa il prezzo di listino.`;
+export const hintFor = (error, command) => (/«Regole e controlli» non è acces/.test(error || '') ? (PLACED.has(command) ? TENDER : DARK) : null) || HINTS.find(([re]) => re.test(error || ''))?.[1] || (PLACED.has(command) ? 'Guarda la casella con tile e prova prima con preview, che non costa nulla.' : `I campi e un esempio sono nella scheda: help {"command":"${command}"}.`);
