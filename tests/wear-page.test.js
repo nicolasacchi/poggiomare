@@ -38,7 +38,7 @@ describe('who speaks of it', () => {
   let g, api; beforeEach(() => { g = worst(again(base)); api = new CityApi(g, { actor: 'prova' }); });
   it('advisors, problems, status and the two registers have no hole, whatever is going on', async () => {
     for (const b of [undefined, ...BLOWS]) { if (b) g.state.times.blow = { ...b, m: 1, from: g.state.totalDays - 5 }; else delete g.state.times.blow; for (const f of [councilReport, whyCity]) expect(JSON.stringify(f(g))).not.toMatch(/undefined|NaN|\[object/); for (const c of ['problems', 'status', 'upkeep', 'times']) { const r = await api.call(c, {}); expect(r.ok, c).toBe(true); expect(JSON.stringify(r.data), c).not.toMatch(/undefined|NaN|\[object/); } }
-    const ids = (await api.call('problems', {})).data.problems.map(p => p.id); expect(ids.some(k => /^wear_bridge/.test(k)) && ids.some(k => /^wear_streets/.test(k))).toBe(true);
+    const ids = (await api.call('problems', { limit: 30 })).data.problems.map(p => p.id); expect(ids.some(k => /^wear_bridge/.test(k)) && ids.some(k => /^wear_streets/.test(k))).toBe(true);
   });
   it('every piece of news has its headline', () => { const paper = readFileSync('src/core/newspaper.js', 'utf8'), src = ['wear', 'times'].map(f => readFileSync(`src/core/life/${f}.js`, 'utf8')).join(''); const kinds = new Set([...src.matchAll(/'((?:wear|times)[A-Z]\w+)'/g)].map(m => m[1])); expect(kinds.size).toBeGreaterThan(18); for (const k of kinds) expect(paper, k).toMatch(new RegExp(`\\b${k}\\b`)); });
   it('every question has at most four answers, a free default and no hole', () => {

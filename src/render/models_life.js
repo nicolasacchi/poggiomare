@@ -31,7 +31,7 @@ export const LIFE_MODELS = {
   f_hall(b) {
     lot(b, 2, 1, P.paving); b.block(-.28, .02, -.1, 1.1, .56, .56, 0xefe3cc, { style: W.SHUTTER, acc: 0x9c4327, cw: .22, ch: .28, noTop: true }); b.hip(-.28, .58, -.1, 1.1, .17, .56, P.roofs[0]); b.block(.42, .02, -.1, .32, .34, .5, 0xe4d3b2, { style: W.GATE, acc: 0xb4472a, cw: .3, ch: .34, top: 0x8c8578 });
     b.block(-.72, .02, -.24, .24, .92, .24, 0xf5ecd9, { style: W.SMALL, acc: 0x5f6b66, cw: .24, ch: .46, noTop: true }); b.box(-.72, .94, -.24, .3, .03, .3, P.trim); for (const [x, z] of [[-.1, 0], [.1, 0], [0, -.1], [0, .1]]) b.box(-.72 + x, .97, -.24 + z, .06, .06, .06, 0xc8503a); antenna(b, -.72, 1.0, -.24, .42); antenna(b, .1, .72, -.1, .3); b.lathe(.5, .37, -.18, [[.02, 0], [.09, .05], [.11, .09]], 10, P.white);
-    b.box(-.28, .02, .2, .22, .22, .03, 0x6b3f2a).box(-.28, .3, .19, .5, .09, .02, 0x1d5f8f); b.at(.68, .02, .26, .2, k => k.box(0, .02, 0, .13, .11, .3, 0xf0c14d).box(0, .08, .11, .12, .04, .06, 0x35474f).box(0, .05, 0, .134, .02, .31, 0xb4472a).box(0, .13, .06, .05, .02, .03, 0x4f8fd0, { mat: M.BEACON })); flag(b, .9, .02, -.36, .62); hedge(b, -.6, .42, .6, .06, .07); lamp(b, .3, .42);
+    b.box(-.28, .02, .2, .22, .22, .03, 0x6b3f2a).box(-.28, .3, .19, .5, .09, .02, 0x1d5f8f); b.at(.68, .02, .26, .2, k => k.box(0, .02, 0, .13, .11, .3, 0xf0c14d).box(0, .08, .11, .12, .04, .06, 0x35474f).box(0, .05, 0, .134, .02, .31, 0xb4472a).box(0, .13, .06, .05, .02, .03, 0x4f8fd0, { mat: M.BEACON })); flag(b, .76, .02, -.36, .62); hedge(b, -.6, .42, .6, .06, .07); lamp(b, .3, .42);
   },
   // F: a low house round a yard, long tables under the trees, a small bell
   f_shelter(b) {
