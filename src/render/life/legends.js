@@ -7,6 +7,7 @@ import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 const PAINTS = SEEN.map(([, , c]) => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16))); // of the map of the lines
 import { tints, paint } from './districts-tint.js';
 import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
+import { PURSE, paintIncomes, paintRules, rulesKey } from './margins-tint.js';
 
 export const LIFE_LEGENDS = {
   // A
@@ -38,8 +39,10 @@ export const LIFE_PAINT = {
   // F
 
   // G
+  incomes: paintIncomes,
 
   // H
+  legality: paintRules,
 
   // I
 
@@ -58,8 +61,10 @@ export const LIFE_META = {
   // F
 
   // G
+  incomes: { cat: PURSE },
 
   // H
+  legality: rulesKey,
 
   // I
 
@@ -78,8 +83,10 @@ export const LIFE_ICONS = {
   // F
 
   // G
+  incomes: 'purse',
 
   // H
+  legality: 'rules',
 
   // I
 

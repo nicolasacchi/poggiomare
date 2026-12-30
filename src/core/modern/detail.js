@@ -82,7 +82,7 @@ export class Detail {
   opinions(b, seed = 0, who = null) {
     const { state: s, world: w } = this.g, M = this.M, st = M.st, i = b.y * w.size + b.x, d = defOf(b.type), home = d.sector === 'R', out = [], a = M.sim.traffic?.door?.(i) ?? -1, jam = a >= 0 ? w.traffic[a] : 0;
     const say = (cause, value, weight, tone, ...texts) => { if (weight > .12) out.push({ cause, value: Math.round(value * 100) / 100, weight, tone, text: texts[(this.h(b.id, seed + s.year, cause.length * 17 + texts.length) * texts.length) | 0] }); };
-    if (d.power < 0 && !b.powered) say('power', 0, 3, 'bad', 'Siamo al buio: si cucina a lume di candela.', 'Manca la corrente e nessuno sa dire fino a quando.');
+    if (d.power < 0 && !b.powered && !b.shut) say('power', 0, 3, 'bad', 'Siamo al buio: si cucina a lume di candela.', 'Manca la corrente e nessuno sa dire fino a quando.');
     if (!b.watered && d.water < 0) say('water', 0, 1.1, 'bad', 'Dal rubinetto esce solo aria.', 'L\'acqua la portiamo su con le taniche.');
     say('pollution', w.pollution[i], (w.pollution[i] - 55) / 70, 'bad', 'Stendo i panni bianchi e li ritiro grigi.', 'Con quest\'aria teniamo le finestre chiuse.');
     say('crime', w.crime[i], (w.crime[i] - 60) / 70, 'bad', 'Dopo cena non si scende volentieri.', 'Hanno forzato tre portoni in un mese.');

@@ -95,7 +95,7 @@ export function rain(sim) {
 
 // ------------------------------------------------------------------------------------------------ hooks (docs/VITA2.md, 3)
 export function check(L, { world, state }) {
-  const t = state.totalDays, at = id => world.buildings.get(id); if (L.works) L.works = L.works.filter(q => { const b = at(q.id); return b ? same(b)(q) : q.wait !== undefined && t - q.wait <= 35; }); if (L.known) L.known = L.known.filter(q => at(q.id));
+  const t = state.totalDays, at = id => world.buildings.get(id); if (L.works) L.works = L.works.filter(q => at(q.id) || q.wait !== undefined && t - q.wait <= 35); /* whether it is still the same building is looked at by the month */ if (L.known) L.known = L.known.filter(q => at(q.id));
   const open = []; for (const b of world.buildings.values()) if (b.shut) { if (b.shut <= t || b.shut > t + 800 || open.length >= H.open) { delete b.shut; continue; } open.push({ id: b.id, at: { x: b.x, y: b.y }, until: b.shut, ...(L.open?.find(o => o.id === b.id)?.late ? { late: true } : {}) }); } if (open.length || L.open) L.open = open;
   for (const k in L.shield || {}) if (L.shield[k] > t + H.shield) delete L.shield[k]; if (L.boost > t + 1080) delete L.boost; if (L.amnesty > t) delete L.amnesty; if (L.traces) L.traces = L.traces.filter(q => q.day <= t); if (L.trust && (L.trust.from > t || L.trust.until <= L.trust.from)) delete L.trust; return L;
 }

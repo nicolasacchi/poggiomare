@@ -2,6 +2,7 @@
 // Whatever changes the city goes through act() or run(), which wait for the server; the page never changes it by itself.
 import { TOOLS, BUILDINGS, OVERLAYS, DISASTERS } from '../core/catalog.js';
 import { DATA_LAYERS } from '../net/city-protocol.js';
+import { LIFE_NEEDS } from '../core/life/overlays.js';
 import { shifted, placeIn, ON_TILES } from '../api/names.js';
 import { h, cleanText, isPhone, fmt, money } from './dom.js';
 import { loadSettings, saveSettings, sanitizeSettings, download, fileSlug, loadView, saveView } from './store.js';
@@ -247,7 +248,7 @@ export class App {
   /** How fast the calendar really goes now: 0 while somebody has stopped it. */
   get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return !c || c.running === undefined ? this.game?.state.speed || 0 : c.running ? this.game.state.speed : 0; }
   /** Data maps the server has to send: the one on screen, and those the goals are measured on. */
-  layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc])].filter(k => DATA_LAYERS.includes(k))); }
+  layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc, ...(LIFE_NEEDS[this.overlay] || [])])].filter(k => DATA_LAYERS.includes(k))); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.layers(); this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }
   setUnderground(v) { this.underground = v; this.view?.setUnderground(v); this.hud.bUnder.setAttribute('aria-pressed', v); }
   setPanMode(v) { this.panMode = v; this.hud.bPan.setAttribute('aria-pressed', v); }

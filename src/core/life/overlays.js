@@ -11,11 +11,16 @@ export const LIFE_OVERLAYS = {
   // F: times
 
   // G: margins
+  incomes: 'Redditi',
 
   // H: legality
+  legality: 'Regole',
 
   // I: country
 
   // J: vocation
 
 };
+
+/** The layers of figures a map is worked out from, when it is not one of them: the page asks the server for those (App.layers). */
+export const LIFE_NEEDS = Object.freeze({ incomes: ['value'] });

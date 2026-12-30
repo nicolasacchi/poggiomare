@@ -63,7 +63,8 @@ const kept = new WeakMap(); // of the month in progress: the second of the two s
 export function* survey(sim) { const t = sim.state.totalDays, old = kept.get(sim); if (old && old.day === t && old.world === sim.world) return old.S; const S = yield* walk(sim.world, sim.state); kept.set(sim, { day: t, world: sim.world, S }); return S; }
 /** For the page: the squares as they are now, worked out at most once for a day of the calendar. */
 const seen = new WeakMap();
-export function now(world, state) { const old = seen.get(world); if (old && old.day === state.totalDays && old.state === state) return old.S; const it = walk(world, state); let r; do r = it.next(); while (!r.done); seen.set(world, { day: state.totalDays, state, S: r.value }); return r.value; }
+export function fresh(world, state) { const it = walk(world, state); let r; do r = it.next(); while (!r.done); return r.value; }
+export function now(world, state) { const old = seen.get(world); if (old && old.day === state.totalDays && old.state === state) return old.S; const S = fresh(world, state); seen.set(world, { day: state.totalDays, state, S }); return S; }
 /** In the order of their names, so that nothing depends on which building was looked at first. */
 export const inOrder = S => [...S.by.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 

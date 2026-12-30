@@ -2,11 +2,16 @@
 import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 import { byId } from '../../core/life/districts.js';
 import { guarded, isOld, stateOf } from '../../core/life/heritage.js';
+import { now, keyOf } from '../../core/life/squares.js';
+import { courseOf } from '../../core/life/margins.js';
 
 /** One sign for each district, by its number: 1-9, letters, then letters with accents. No sign has a meaning of its own: it is told in the legend. */
 const SIGNS = [...'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ...Array.from({ length: 0x24f - 0xc0 }, (_, k) => String.fromCharCode(0xc0 + k)).filter(c => /\p{L}/u.test(c) && c.normalize('NFD').length)];
 const signOf = id => SIGNS[(id - 1) % SIGNS.length];
 const OLD = { '.': 'nessun edificio antico', o: 'edificio recente', a: 'antico', s: 'segnato dagli anni', t: 'trascurato', r: 'restaurato', A: 'tutelato', S: 'tutelato, segnato dagli anni', T: 'tutelato, trascurato', R: 'tutelato e restaurato' };
+const PURSES = { '.': 'nessuno ci abita', '~': 'acqua', 1: 'quasi tutti con poco', 2: 'soprattutto vie di mezzo', 3: 'molti con tanto', '+': 'sempre più caro: molti spendono troppo per l\'affitto', '-': 'si svuota' };
+// The same for everybody: how strong the blackmail of the shops is by square is told by the command legality, which knows who asks
+const RULE = { '.': 'niente da segnalare', '~': 'acqua', c: 'costruito e non ancora aperto', L: 'casa senza licenza', P: 'casa senza licenza su un pendio' };
 export const LIFE_LAYERS = {
   // A: districts, heritage. sign and legend also get the game
   districts: { title: 'Quartieri', sign: (w, i) => (w.district?.[i] ? signOf(w.district[i]) : w.water[i] ? '~' : '.'), heavy: c => (c === '.' ? 0 : c === '~' ? 1 : 2), legend: (c, game) => { if (c === '.') return 'nessun quartiere'; if (c === '~') return 'acqua'; const d = game.state.districts?.list.find(q => signOf(q.id) === c); return d ? `${d.name} (district ${d.id})` : undefined; } },
@@ -20,8 +25,10 @@ export const LIFE_LAYERS = {
   // F: times
 
   // G: margins
+  incomes: { title: 'Redditi', sign: (w, i, game) => { if (w.water[i]) return '~'; if (!game.state.margins) return '.'; const a = now(w, game.state).by.get(keyOf(w, i % w.size, (i / w.size) | 0)); if (!a?.people) return '.'; const c = courseOf(game.state.margins, a); return c === 'dear' ? '+' : c === 'emptying' ? '-' : a.low >= a.people * .45 && a.low >= a.high ? '1' : a.high >= a.people * .34 ? '3' : '2'; }, heavy: c => '.~213-+'.indexOf(c), legend: c => PURSES[c] },
 
   // H: legality
+  legality: { title: 'Regole', sign: (w, i) => { const b = w.bld[i] && w.buildings.get(w.bld[i]); return b?.shut ? 'c' : b?.illegal ? (b.slope ? 'P' : 'L') : w.water[i] ? '~' : '.'; }, heavy: c => '.~cLP'.indexOf(c), legend: c => RULE[c] },
 
   // I: country
 
