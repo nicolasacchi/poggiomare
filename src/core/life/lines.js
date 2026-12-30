@@ -85,14 +85,21 @@ export function lay(T, town, list, told) {
   const paid = town.eff.transport > 0, shut = i => { const h = w.hazard[i]; return h && h !== 6; }, L = T.lines = [], { aw, x0, y0 } = T, ah = T.L / aw; let room = ALL_TILES; T.chains ??= []; T.told = (T.told || 0) + ALL_TILES + 100; if (T.told > 2e9) { T.chains = []; T.told = 0; }
   for (const l of list) {
     if (l.stops.length < 2 || !l.route && l.still) continue; const route = room > 0 ? wayOf(w, l) : null, lost = !route || (room -= route.length) < 0; told?.(l, lost); if (lost || !runs(l) || !paid) continue;
-    const m = LAYER[l.mode], bit = 1 << m, M = L[m] ??= { lines: [], stops: [], ways: [], first: chain(T, m), next: [-1], line: [-1], tile: [-1] /* the ways one after the other, with a -1 before and after each: the tile before and the one after are the neighbours in the list */ }, k = M.lines.length; M.lines.push({ id: l.id, key: String(l.id), took: `${l.id}:t`, cars: `${l.id}:c`, loop: !!l.loop, wait: timesOf(l, route).wait, slow: slowOf(l.stops.length, route.length - 1) }); M.ways.push(route);
-    for (let p = 0; p < route.length; p++) { const i = route[p]; tiles.push(i); if (!shut(i)) mask[i] |= bit; const x = i % n - x0, y = ((i / n) | 0) - y0, inside = x >= 0 && y >= 0 && x < aw && y < ah, q = y * aw + x; M.next.push(inside ? Math.max(-1, M.first[q] - T.told - 1) : -1); M.line.push(k); M.tile.push(i); if (inside) M.first[q] = T.told + M.tile.length; } M.next.push(-1); M.line.push(-1); M.tile.push(-1);
+    const m = LAYER[l.mode], bit = 1 << m, M = L[m] ??= { lines: [], stops: [], ways: [], first: chain(T, m), next: [-1], line: [-1], tile: [-1], at: [-1], order: null, whole: null /* the ways one after the other, with a -1 before and after each: the tile before and the one after are the neighbours in the list */ }, k = M.lines.length; M.lines.push({ id: l.id, key: String(l.id), took: `${l.id}:t`, cars: `${l.id}:c`, loop: !!l.loop, wait: timesOf(l, route).wait, slow: slowOf(l.stops.length, route.length - 1) }); M.ways.push(route);
+    for (let p = 0; p < route.length; p++) { const i = route[p]; tiles.push(i); if (!shut(i)) mask[i] |= bit; const x = i % n - x0, y = ((i / n) | 0) - y0, inside = x >= 0 && y >= 0 && x < aw && y < ah, q = y * aw + x; M.next.push(inside ? Math.max(-1, M.first[q] - T.told - 1) : -1); M.line.push(k); M.tile.push(i); M.at.push(inside ? q : -1); if (inside) M.first[q] = T.told + M.tile.length; } M.next.push(-1); M.line.push(-1); M.tile.push(-1); M.at.push(-1);
     M.stops.push(l.stops.map(q => {
       const i = q.y * n + q.x, b = l.mode === 'metro' ? stationAt(w, i) : null, at = `${l.id}:${q.id.toString(36)}`; if (!b) { tiles.push(i); if (mask[i] & 1 && !shut(i)) board[i] |= bit; return { i, b: 0, on: at + 'a', off: at + 'b' }; }
       if (b.powered && !b.abandoned) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const j = y * n + x; tiles.push(j); mask[j] |= bit | 1; board[j] |= bit; if (link[j]) link[j] = 3; } return { i, b: b.id, on: at + 'a', off: at + 'b' };
     }));
   }
-  tolls(T, town);
+  for (const M of L) if (M) wholes(M, T.told + 1); tolls(T, town);
+}
+/** Which way a step goes, from tile a to tile b beside it: 0..3. */
+const headed = (a, b) => (b - a === 1 ? 0 : a - b === 1 ? 1 : b < a ? 2 : 3);
+/** For each tile of the ways and each step out of it, the lines that ride it back to where one came from, a bit for each in the order in which they are preferred: a stretch that one line covers whole, which is nearly all of them, is told by a few ANDs. */
+function wholes(M, told) {
+  M.order = M.lines.map((q, k) => k).sort((a, b) => M.lines[a].wait - M.lines[b].wait || M.lines[a].id - M.lines[b].id); const rank = []; M.order.forEach((k, r) => { rank[k] = r; }); const { tile, at, line, first } = M, B = M.whole = new Uint32Array(8 * tile.length);
+  const put = (e, to, r) => { if (at[e] >= 0) B[8 * (first[at[e]] - told) + 2 * headed(tile[e], tile[to]) + (r >> 5)] |= 1 << (r & 31); }; for (let e = 2; e < tile.length; e++) if (tile[e] >= 0 && tile[e - 1] >= 0) { const r = rank[line[e]]; put(e, e - 1, r); if (!M.lines[line[e]].loop) put(e - 1, e, r); }
 }
 /** The price of getting on at every stop, from what the lines were like last month. Row 0 of T.tolls is nothing more. */
 function tolls(T, sim) {
@@ -104,6 +111,12 @@ function tolls(T, sim) {
 const cover = new Float64Array(80);
 /** The line of these that covers most of the stretch counted in `cover`; the same for two: the shorter wait, then the lower number. */
 function winner(M) { let best = -1, top = 0; for (let k = 0; k < M.lines.length; k++) { const q = M.lines[k], v = cover[2 * k] + cover[2 * k + 1] * (q.loop ? 0.5 : 1); if (v > 0 && (v > top || (v === top && (q.wait < M.lines[best].wait || (q.wait === M.lines[best].wait && q.id < M.lines[best].id))))) { top = v; best = k; } } return best; }
+/** The same for a stretch that no line covers whole, tile by tile. */
+function ofMost(M, T, node, base, told) {
+  const { first, next, line, tile } = M, { at, par, L } = T; cover.fill(0);
+  for (let prev = node, k = par[node]; k >= base && k < base + L; prev = k, k = par[k]) { const a = at[k - base]; for (let e = first[prev - base] - told; e >= 0; e = next[e]) if (tile[e - 1] === a) cover[2 * line[e]]++; else if (tile[e + 1] === a) cover[2 * line[e] + 1]++; }
+  return winner(M);
+}
 /** The stop of line k at this tile, or that of another line: one can get on one and be carried most of the way by the other. */
 function stopOf(M, k, i, w) { const b = w.bld[i], S = M.stops[k]; for (let q = 0; q < S.length; q++) if (S[q].i === i || (S[q].b && S[q].b === b)) return S[q]; for (let j = 0; j < M.stops.length; j++) if (j !== k) { const Z = M.stops[j]; for (let q = 0; q < Z.length; q++) if (Z[q].i === i || (Z[q].b && Z[q].b === b)) return Z[q]; } return null; }
 /** A worker has arrived: T.par leads back from `end` to the door of the house. people: how many this trip stands for. T.use still holds the tiles of each mode, counted by trace(). */
@@ -112,12 +125,10 @@ export function rode(T, sim, end, people) {
   let long = 0, key = null;
   for (let node = end; node >= 0;) {
     const m = (node / L) | 0, M = m < G.length ? G[m] : undefined; if (!M) { node = par[node]; continue; }
-    const { first, next, line, tile } = M; let prev = node, k = par[node], len = 0; cover.fill(0);
-    for (; k >= 0 && ((k / L) | 0) === m; prev = k, k = par[k], len++) {
-      const a = at[k - m * L]; for (let e = first[prev - m * L] - told; e >= 0; e = next[e]) if (tile[e - 1] === a) cover[2 * line[e]]++; else if (tile[e + 1] === a) cover[2 * line[e] + 1]++;
-    }
+    const { first, whole } = M, base = m * L; let prev = node, k = par[node], len = 0, lo = -1, hi = -1;
+    for (; k >= base && k < base + L; prev = k, k = par[k], len++) { const e = first[prev - base] - told; if (e < 0) lo = hi = 0; else { const z = 8 * e + 2 * headed(at[prev - base], at[k - base]); lo &= whole[z]; hi &= whole[z + 1]; } }
     if (len) {
-      const last = at[node - m * L], from = at[prev - m * L]; let j = winner(M); if (j < 0) { const e = first[prev - m * L] - told; j = e >= 0 ? M.line[e] : 0; } // on foot from one way to the next beside it: whose stop it is
+      const last = at[node - m * L], from = at[prev - m * L]; let j = lo ? M.order[31 - Math.clz32(lo & -lo)] : hi ? M.order[63 - Math.clz32(hi & -hi)] : ofMost(M, T, node, base, told); if (j < 0) { const e = first[prev - m * L] - told; j = e >= 0 ? M.line[e] : 0; } // on foot from one way to the next beside it: whose stop it is
       const on = stopOf(M, j, from, w), off = stopOf(M, j, last, w); if (on) run[on.on] = (run[on.on] || 0) + people; if (off) run[off.off] = (run[off.off] || 0) + people; const q = M.lines[j]; run[q.took] = (run[q.took] || 0) + people; if (m === main && len > long) { long = len; key = q; }
     }
     node = k;
