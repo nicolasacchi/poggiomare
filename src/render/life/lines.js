@@ -52,12 +52,12 @@ export class Lines {
 
   // ---- the lines as they are now
   scan() {
-    this.dirty = false; this.key = ''; const g = this.v.game, w = g.world, list = this.state?.list || [], old = new Map(this.lines.map(q => [q.l.id, q])), has = { bus: false, tram: false, metro: false }; this.lines = [];
+    this.dirty = false; this.key = ''; const g = this.v.game, w = g.world, list = this.state?.list || [], old = new Map(this.lines.map(q => [q.l.id, q])); this.lines = [];
     for (const l of list) {
-      has[l.mode] = true; const route = wayOf(w, l), was = old.get(l.id), tag = route ? `${l.loop ? 'o' : ''}${l.stops.map(q => q.y * w.size + q.x)}|${route.length}|${route.reduce((h, i) => (Math.imul(h, 31) + i) | 0, 7)}` : ''; let c = null;
+      const route = wayOf(w, l), was = old.get(l.id), tag = route ? `${l.loop ? 'o' : ''}${l.stops.map(q => q.y * w.size + q.x)}|${route.length}|${route.reduce((h, i) => (Math.imul(h, 31) + i) | 0, 7)}` : ''; let c = null;
       if (route) c = was?.tag === tag ? was.c : circuit(w.size, route, l.loop && l.stops.length > 2, new Set(l.stops.map(q => q.y * w.size + q.x)), l.mode, l.mode === 'metro' ? undefined : i => this.crossing(i)); this.lines.push({ l, route, c, tag, hex: colorOf(l), tint: hexOf(colorOf(l)), goes: !!c && runs(l), sides: null });
     }
-    this.v.traffic.drawn = has; const keep = new Map(this.lines.map(q => [q.l.id, q])); this.cars = this.cars.filter(a => { const q = keep.get(a.q.l.id); if (q?.goes && q.tint === a.q.tint && q.c === a.q.c) { a.q = q; return true; } this.v.movers.put(a.id); return false; }); this.setPosts(); this.next = 0;
+    const keep = new Map(this.lines.map(q => [q.l.id, q])); this.cars = this.cars.filter(a => { const q = keep.get(a.q.l.id); if (q?.goes && q.tint === a.q.tint && q.c === a.q.c) { a.q = q; return true; } this.v.movers.put(a.id); return false; }); this.setPosts(); this.next = 0;
   }
   /** Three streets or more meet on this tile. */
   crossing(i) { const n = this.v.game.world.size; if (!this.v.world.inb(i % n, (i / n) | 0)) return false; const m = this.v.traffic.bits('road', i); return !!(m & 1) + !!(m & 2) + !!(m & 4) + !!(m & 8) > 2; }
@@ -141,5 +141,5 @@ export class Lines {
   }
   /** What somebody in the street may get on: as Traffic.rides(), with the number of the line. */
   rides(out = []) { out.length = 0; if (this.hid) return out; const w = this.v.world; for (const a of this.cars) if (a.id >= 0 && a.j < a.q.V && Number.isFinite(a.o.x) && !(w.net[a.i] & NET.TUNNEL)) out.push({ key: a, kind: a.q.l.mode, x: a.o.x, y: a.o.y, z: a.o.z, yaw: a.o.yaw, still: a.still, line: a.q.l.id }); return out; }
-  dispose() { this.dropAll(); this.ribbons?.dispose(); this.beads?.dispose(); this.ribbons = this.beads = null; if (this.v.traffic) { this.v.traffic.drawn = null; this.v.traffic.extra = null; } }
+  dispose() { this.dropAll(); this.ribbons?.dispose(); this.beads?.dispose(); this.ribbons = this.beads = null; if (this.v.traffic) this.v.traffic.extra = null; }
 }

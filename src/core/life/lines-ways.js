@@ -2,6 +2,8 @@
 import { NET, UNDER, DIRS } from '../constants.js';
 import { spanAt } from '../networks.js';
 
+/** [c] Units a tile on board of a line: the speed of its timetable, stops included. The usual service stops wherever somebody asks, or at every station, and goes slower: 11, 7 and 3 (traffic.js). */
+export const PACE = { bus: 7, tram: 4, metro: 2 };
 export const SPEED = { bus: 2.2, tram: 2.6, metro: 4.5 }, HALT = 0.4;                       // tiles a minute; minutes at each stop
 export const ROOM = { bus: 60, tram: 130, metro: 420 }, PRICE = { bus: 14, tram: 26, metro: 70 }; // people in a vehicle; florins a year for one at the peak
 export const BANDS = { peak: 1, day: 0.45, night: 0.25 };                                    // what a vehicle costs in each band, in parts of the peak

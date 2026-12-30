@@ -317,10 +317,10 @@ export function felt(sim) {
   }
   const floor = slot.when === 'notte' ? W.night : W.busy; for (const o of slot.works || []) for (const i of o.tiles || []) if (out[i] < floor) out[i] = floor; for (const s of slot.spans || []) if (s.state === 'limit') { const q = spanOn(w, s); if (q) for (const i of q.tiles) if (out[i] < W.oneWay) out[i] = W.oneWay; } return out;
 }
-const BUS = 1 << 3, TRAM = 1 << 4, BOAT = 1 << 8;
-/** A limited bridge takes neither buses nor trams, a closed one nobody; the boats below go on. The expected traffic is read again here, so that a street laid in the middle of a month is the same for who opens the save. */
+const BUS = 1 << 3 | 1 << 9, TRAM = 1 << 4 | 1 << 10, BOAT = 1 << 8; // the usual service and the lines of the player (lines.js)
+/** A limited bridge takes neither buses nor trams, a closed one nobody; the boats below go on. T.light: these tiles, for who tries lines on a copy of the ways. The expected traffic is read again here, so that a street laid in the middle of a month is the same for who opens the save. */
 export function ways(T, sim) {
-  const slot = sim.state.wear, w = sim.world; for (const s of slot.spans || []) if (s.state === 'shut' || s.state === 'limit') { const q = spanOn(w, s); if (q) for (const i of q.tiles) { const keep = s.state === 'shut' ? BOAT : 65535 ^ (BUS | TRAM); T.mask[i] &= keep; T.board[i] &= keep; } } T.feel();
+  const slot = sim.state.wear, w = sim.world; for (const s of slot.spans || []) if (s.state === 'shut' || s.state === 'limit') { const q = spanOn(w, s); if (q) for (const i of q.tiles) { const keep = s.state === 'shut' ? BOAT : 65535 ^ (BUS | TRAM); T.mask[i] &= keep; T.board[i] &= keep; (T.light ??= new Set()).add(i); } } T.feel();
 }
 /** Streets that are looked after are worth more, and so are the homes along them; where they fall to pieces, or the water has been, less. */
 export function field(sim, name) {
