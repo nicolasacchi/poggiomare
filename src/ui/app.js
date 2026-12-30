@@ -11,7 +11,7 @@ import { Server } from './server.js';
 import { toApi } from './command.js';
 import { OnMap } from './onmap.js';
 import { Status } from './status.js';
-import { pickNotices } from './notices.js';
+import { pickNotices, slowed, overFilm } from './notices.js';
 import { waiting as onDesk } from '../core/life/desk.js';
 import { AudioEngine, soundForTool } from '../audio/audio.js';
 import { Windows } from './windows.js';
@@ -145,7 +145,7 @@ export class App {
   listen(g) {
     const on = (e, f) => this.off.push(g.on(e, f)), T = (kind, t) => this.notice(kind, t);
     on('toast', p => { T('toast', p); if (p.tone === 'bad') this.audio.play('error'); }); on('news', n => T('news', { text: n.headline, tone: n.tone, x: n.x, y: n.y }));
-    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play({ sirocco: 'gust', bloom: 'water', adrift: 'horn' }[d.type] || 'boom'); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', ...(this.heaps() > 2 ? { action: 'Sgombera le macerie', onAction: () => this.clearRubble(), ms: 12000 } : { x: d.x, y: d.y }) }); if (phase !== 'move') this.hud.pins(); });
+    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play({ sirocco: 'gust', bloom: 'water', adrift: 'horn' }[d.type] || 'boom'); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!${this.lastSpeed > 1 && this.speed ? ' Il calendario rallenta.' : ''}`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', ...(this.heaps() > 2 ? { action: 'Sgombera le macerie', onAction: () => this.clearRubble(), ms: 12000 } : { x: d.x, y: d.y }) }); if (phase === 'end' && this.governs) { const q = slowed(this.lastSpeed, g.state.speed, g.state.disasters.length); if (q) this.toast({ slot: 'clock', tone: 'info', ms: 14000, text: q.text, action: q.action, onAction: () => this.setSpeed(this.lastSpeed) }); } if (phase !== 'move') this.hud.pins(); });
     on('offer', o => { this.windows.refresh('offer'); if (this.windows.open.has('offers')) return; this.audio.play('bell'); T('offer', { slot: 'offer', text: o.title, action: 'Leggi', onAction: () => this.windows.show('offers'), ms: 12000 }); }); on('unlock', u => { this.audio.play('good'); const t = this.unlockName(u); if (t) T('unlock', { text: `Novità: ${t}`, name: t, tone: 'good' }); this.palette.open && this.palette.render(); });
     on('achievement', a => { this.audio.play('fanfare'); T('achievement', { text: `Traguardo raggiunto: ${a.name}`, name: a.name, tone: 'good', action: 'Vedi', onAction: () => this.windows.show('achievements') }); });
     on('honour', p => { const q = QUALITY[p.quality]; this.audio.play('lode'); this.windows.refresh('works'); T('honour', { slot: 'honour', text: `${q.name}: ${p.level > 1 ? `è la ${LEVEL_NAMES[p.level].toLowerCase()}` : 'il paese ha meritato una lode'}. Scegli un’opera fra tre.`, name: q.name, tone: 'good', action: 'Scegli', onAction: () => this.windows.show('honours'), ms: 14000 }); });
@@ -194,7 +194,7 @@ export class App {
    * draws: true: it draws by itself and the town is not drawn meanwhile. What it adds to the page goes in an element with class `stage`.
    */
   enter(stage) { this.leaveStage(); this.setPhoto(false); this.windows.closeAll(); this.palette.close(); this.setTool(null); this.input.reset(); this.stage = stage; document.body.classList.add('staged'); this.emit('stage', stage.id); }
-  leaveStage() { const s = this.stage; if (!s) return false; this.stage = null; document.body.classList.remove('staged'); s.leave?.(); this.last = performance.now(); this.view?.wake(1); this.canvas.focus({ preventScroll: true }); this.emit('stage', null); return true; }
+  leaveStage() { const s = this.stage; if (!s) return false; this.stage = null; document.body.classList.remove('staged'); s.leave?.(); const l = this.heldSlips || []; this.heldSlips = null; if (this.playing) l.forEach(t => this.toast(t)); this.last = performance.now(); this.view?.wake(1); this.canvas.focus({ preventScroll: true }); this.emit('stage', null); return true; }
   heaps() { let n = 0; for (const v of this.game.world.hazard) if (v === HAZ.RUBBLE) n++; return n; }
   /** Every heap in town at once: there is nothing to aim at, so it asks and does. */
   async clearRubble() {
@@ -293,7 +293,7 @@ export class App {
   set(k, v) { this.settings[k] = v; this.applySettings(); }
   /** Something folded has been opened, or folded again: remembered in this browser. */
   unfold(key, on = true) { if (this.settings.folds[key] === on) return; this.settings.folds = { ...this.settings.folds, [key]: on }; saveSettings(this.settings); }
-  toast(t) { this.hud.toast(t); } say(t) { this.hud.live.textContent = t; }
+  toast(t) { if (this.stage?.id === 'film') { const q = overFilm(this.heldSlips ||= [], t); this.heldSlips = q.later; if (!q.now) return; } this.hud.toast(t); } say(t) { this.hud.live.textContent = t; }
 
   hour() { const v = this.view; return HOURS[this.settings.dayNight] ?? v?.hour ?? v?.timeOfDay ?? 12; }
   frame(now) {

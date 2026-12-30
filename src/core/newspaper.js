@@ -16,7 +16,7 @@ export const TEMPLATES = {
   wearWarn: [['{name}: i tecnici scrivono ancora', 'La struttura è aperta contro il loro parere. Una riparazione oggi costa meno di un crollo domani.'], ['Terza lettera sullo stesso argomento', '{name}: le crepe si allargano, e in municipio la pratica è sempre in cima alla pila.']],
   wearLimit: [['{name}: si passa uno alla volta', 'La struttura è stanca. Per prudenza autobus e tram girano al largo, e davanti si fa la coda.'], ['Un cartello, una fila', '{name}: passaggio alternato finché non arrivano i lavori.']],
   wearFall: [['{name}: il crollo all\'alba', 'La struttura ha ceduto dopo mesi di avvisi. I soccorsi sono sul posto; adesso manca una strada.']],
-  wearFlood: [['Acqua alta in {place}', 'Le fogne non hanno tenuto la pioggia: {tiles} tratti di strada sono sott\'acqua. Domani si asciuga, dicono.'], ['Stivali in vendita in {place}', 'Un\'ora di pioggia e la strada è diventata un canale. Tombini e vasche di pioggia sono l\'argomento del giorno.']],
+  wearFlood: [['Acqua alta in {place}', 'Le fogne non hanno tenuto la pioggia: {tiles} tratti di strada sono sott\'acqua. Domani si asciuga, dicono.'], ['Strade allagate in {place}', 'Un\'ora di pioggia e la via è diventata un canale. Si vendono stivali, e si parla solo di tombini e di vasche di pioggia.']],
 
   // vita F: times
   timesUp: [['Si riaprono i cancelli', 'Gli affari riprendono: poche assunzioni, molti sospiri di sollievo.'], ['Il peggio è passato', 'Le ditte tornano a chiamare e le vetrine a cambiare.']],
