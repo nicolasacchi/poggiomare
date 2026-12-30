@@ -249,6 +249,7 @@ gulfs/<id>.json                map, contracts, works, messages, invitations, led
 ```
 
 - **When:** 60 s after a person or agent changed something, otherwise every 5 minutes while time runs, on falling asleep, on SIGTERM. Always between two days. One file at a time, from the main thread.
+- **Closing:** nothing that has been answered may be missing from the save. Whoever comes while a city is falling asleep keeps it awake. When a city people play in has to close (it moves to the worker of its gulf, it goes back to a version), what had arrived is carried out and answered first; what comes later waits until the city is open again.
 - **Order:** the version, then `meta.json` naming it. A crash leaves the previous one valid and loses at most about 60 s.
 - **Versions:** last 3 automatic, one a day for 7 days, 10 with a name.
 - **Restoring** brings back the city, never seats, ceilings or keys. A gulf city is restored as a **separate copy outside the gulf**.
@@ -261,7 +262,7 @@ gulfs/<id>.json                map, contracts, works, messages, invitations, led
 
 | What | Limit |
 |---|---|
-| Processor | each actor earns 100 ms of worker time a second, up to 1 s; every command and read is charged its real time; below zero the answer is `busy` with a wait |
+| Processor | each actor earns 100 ms of worker time a second, up to 1 s; every command and read is charged the time its thread has worked for it (not the clock on the wall, which on a busy computer also counts the work of others); below zero the answer is `busy` with a wait |
 | Commands | 20 a second, burst 60; 64 KB each |
 | Brush stroke | path length x brush area at most 60,000 tiles; 20,000 for `raise` and `lower` |
 | Rectangle | 16,384 tiles; `level` 2,304 |
