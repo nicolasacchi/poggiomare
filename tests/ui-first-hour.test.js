@@ -51,6 +51,12 @@ describe('taking the guide up again', () => {
     app = { on() {}, ui: node(), city: 'c1', settings: { tutorialDone: false }, set(k, v) { this.settings[k] = v; }, game: Game.create({ seed: 42, size: 'small', year: 1950 }), view: null }; guide = new Tutorial(app); guide.render = () => {}; start = again => guide.start(again);
   });
   it('looking around is asked once only', () => { start(); expect(ids()[0]).toBe('camera'); start(true); expect(ids()).not.toContain('camera'); expect(ids().length).toBeGreaterThan(3); });
+  describe('the tool it lights up in an open drawer', () => {
+    let lit;
+    const tool = id => { const on = new Set(); return { dataset: { tool: id }, on, classList: { contains: c => on.has(c), toggle: (c, v) => (v ? on.add(c) : on.delete(c)) } }; };
+    beforeEach(() => { const L = ['b_pp_oil', 'wire'].map(tool); app.palette = { drawer: { querySelectorAll: () => L } }; lit = () => L.filter(b => b.on.has('pulse')).map(b => b.dataset.tool); guide.steps = [{ id: 'power', tools: c => [c.plants ? 'wire' : 'b_pp_oil'], prog: () => 0 }]; guide.step = 0; guide.say = { textContent: '' }; guide.now = {}; guide.show = {}; guide.bar = { firstChild: { style: {} } }; });
+    it('follows what is missing now: the plant, then the wire', () => { guide.paint({ plants: 0 }); expect(lit()).toEqual(['b_pp_oil']); guide.paint({ plants: 1 }); expect(lit()).toEqual(['wire']); });
+  });
   it('the city it belongs to is remembered', () => { start(); expect(app.settings.guide).toBe('c1'); });
 });
 
