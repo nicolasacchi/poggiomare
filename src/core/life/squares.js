@@ -16,7 +16,7 @@ export const cornerOf = (w, key) => { const [a, b] = key.split('_').map(Number);
 /** The middle of a square, brought inside the town. */
 export const middleOf = (w, key) => { const { x, y } = cornerOf(w, key); return { x: clamp(x + SIDE / 2, w.x0, w.x1 - 1), y: clamp(y + SIDE / 2, w.y0, w.y1 - 1) }; };
 /** The buildings whose corner is in a square, by number. */
-export function inSquare(w, key) { const out = []; for (const b of w.buildings.values()) if (keyOf(w, b.x, b.y) === key) out.push(b); return out.sort((a, b) => a.id - b.id); }
+export function inSquare(w, key) { const out = [], { x, y } = cornerOf(w, key); for (let j = Math.max(w.y0, y); j < Math.min(w.y1, y + SIDE); j++) for (let i = Math.max(w.x0, x); i < Math.min(w.x1, x + SIDE); i++) { const id = w.bld[j * w.size + i], b = id && w.buildings.get(id); if (b && b.x === i && b.y === j) out.push(b); } return out.sort((a, b) => a.id - b.id); }
 
 /** What a home earns against the middle one: low, high. The middle is 1. */
 export const LOW = .55, HIGH = 2;

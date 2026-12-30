@@ -186,7 +186,7 @@ export const kinds = {
       const rng = rngOf(sim.state, L), law = [...sim.world.buildings.values()].some(b => b.type === 'c_law' && working(b) === 1), won = rng.next() < H.sueWin[0] + H.sueWin[1] * (L.sum?.k ?? H.even) + (law ? H.sueWin[2] : 0); L.rng = rng.s; if (won) q.fixed = true; else delete q.known; forget(); desk.news(sim, won ? 'legalityWon' : 'legalityLost', { name: nameOf(sim.world.buildings.get(q.id)), x: q.at.x, y: q.at.y }, won ? 'good' : 'neutral'); },
   },
   houses: {
-    needs: ['houses'], valid: sim => illegal(sim.world).length > 0,
+    needs: ['houses'], valid: sim => { for (const b of sim.world.buildings.values()) if (b.illegal) return true; return false; },
     card: game => { const l = illegal(game.world), n = l.length, s = l.filter(b => b.slope).length; return {
       title: 'Case senza licenza', text: `${n === 1 ? 'Una casa è venuta su' : `${fmt(n)} case sono venute su`} di notte, un muro per volta, dove le case costano meno di un affitto.${s ? ` ${s === 1 ? 'Una sta' : `${fmt(s)} stanno`} su un pendio che può franare.` : ''} Dentro ci vive gente vera, e non paga tasse.`, def: 'leave',
       choices: [{ id: 'down', label: 'Demolisci', price: n * H.houses.down, then: 'Prima si offre una casa comunale, poi arrivano le ruspe. Il terreno torna libero, qualcuno resta senza casa.' }, { id: 'allow', label: 'Regolarizza', then: `Entrano ${florins(n * H.houses.up)} di multe e da domani pagano le tasse. Per dieci anni altri ci proveranno.` }, { id: 'leave', label: 'Lascia stare', then: 'Restano dove sono: niente tasse, e quando piove forte si guarda il pendio.' }],
