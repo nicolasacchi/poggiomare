@@ -26,15 +26,37 @@ export const SEATS = { car: { y: .0715, z: -.006, x: .017, near: .42 }, bus: { y
 
 /** How far one sees along a way before something stands in front of the eyes. */
 const clear = (solid, x, z, yaw) => { const s = Math.sin(yaw), c = Math.cos(yaw), y = solid.floor(x, z); for (let d = .04; d < .8; d += .04) for (const k of d < .3 ? [0, .055, -.055] : [0]) if (!solid.free(x + s * d + c * k, z + c * d - s * k, y)) return k && d < .1 ? 0 : d; return .8; };
-/** A person that comes down must not open the eyes on a pole: a few steps along the pavement, or a look the other way, are enough. */
-function seen(solid, p, yaw, t) {
-  const s = Math.sin(yaw), c = Math.cos(yaw); let best = null; for (const m of [0, .14, -.14, .28, -.28, .4, -.4]) { const x = p.x + s * m, z = p.z + c * m; if (Math.floor(x) !== t.x || Math.floor(z) !== t.y || !solid.free(x, z)) continue; for (const a of [yaw, yaw + Math.PI]) { const v = clear(solid, x, z, a) - Math.abs(m) * .2 - (a === yaw ? 0 : .05); if (!best || v > best.v) best = { v, x, z, y: solid.floor(x, z), yaw: a }; } if (best.v > .7) break; }
-  return best ? { x: best.x, z: best.z, y: best.y, yaw: best.yaw } : { ...p, yaw };
+/** How far a street or an open space goes on that way before a house closes it: tiles, up to `far`. */
+const avenue = (w, x, z, yaw, far = 7) => { const s = Math.sin(yaw), c = Math.cos(yaw); for (let d = .5; d < far; d += .5) { const X = Math.floor(x + s * d), Y = Math.floor(z + c * d); if (!w.inb(X, Y) || w.bld[Y * w.size + X]) return d; } return far; };
+const FAN = 16, SEE = 1.4;
+/** How good a view opens to somebody who stands at p and looks one of these ways: { v, yaw }, v from 0 to about 1. What counts: nothing close ahead or beside the view, a long street, no wall at the elbow. */
+export function outlook(solid, w, p, yaws) {
+  const y = solid.floor(p.x, p.z), near = solid.wall(p.x, p.z, y, .16)?.d ?? .16; let best = null; for (const yaw of yaws) {
+    const r = [0, 1, -1, 2, -2].map(k => solid.sight(p.x, p.z, y, yaw + k * Math.PI * 2 / FAN, SEE)), ahead = Math.min(r[0], ...[.05, -.05].map(o => solid.sight(p.x + Math.cos(yaw) * o, p.z - Math.sin(yaw) * o, y, yaw, SEE))); if (ahead < .3) { const v = ahead * .2; if (!best || v > best.v) best = { v, yaw }; continue; }
+    const v = .30 * ahead / SEE + .20 * (Math.min(r[1], .8) + Math.min(r[2], .8)) / 1.6 + .10 * (Math.min(r[3], .5) + Math.min(r[4], .5)) + .20 * avenue(w, p.x, p.z, yaw) / 7 + .10 * near / .16 + .10 * clear(solid, p.x, p.z, yaw) / .8; if (!best || v > best.v + .02) best = { v, yaw };
+  } return best;
 }
-/** The nearest place to come down to: { x, z, y, yaw, kind } in map coordinates, or null when nothing is near enough. */
+/** A person that comes down must not open the eyes on a pole or on a shop window: a few steps along the pavement, the other side of the street or a look the other way are enough. */
+function seen(solid, w, t, s0) {
+  const cx = t.x + .5, cz = t.y + .5, s = Math.sin(s0.yaw), c = Math.cos(s0.yaw), off = (s0.x - cx) * c - (s0.z - cz) * s, turn = [s0.yaw, s0.yaw + Math.PI], cross = Math.abs((s0.x - cx) * s + (s0.z - cz) * c) > .2; if (cross) turn.push(s0.yaw + Math.PI / 2, s0.yaw - Math.PI / 2); let best = null;
+  for (const o of cross ? [off] : [off, -off, off * .84, -off * .84]) for (const m of [0, .16, -.16, .32, -.32, .44, -.44]) { const x = cross ? s0.x + s * m : cx + c * o + s * m, z = cross ? s0.z + c * m : cz - s * o + c * m; if (Math.floor(x) !== t.x || Math.floor(z) !== t.y || !solid.free(x, z)) continue; const q = outlook(solid, w, { x, z }, turn), v = q.v - Math.abs(m) * .06 - (o === off ? 0 : .02); if ((!best || v > best.v) && solid.roomy(x, z)) best = { v, x, z, y: solid.floor(x, z), yaw: q.yaw }; if (best?.v > .9) return best; }
+  return best;
+}
+/** The best place to stand inside a lot one can walk in, a park or a square. */
+function within(solid, w, b, x, y) {
+  const good = (a, c) => a >= b.x && a < b.x + b.w && c >= b.y && c < b.y + b.h, yaws = Array.from({ length: 8 }, (_, k) => k * Math.PI / 4), L = [[x + .5, y + .5], [b.x + .12, b.y + .12], [b.x + b.w - .12, b.y + .12], [b.x + .12, b.y + b.h - .12], [b.x + b.w - .12, b.y + b.h - .12], [b.x + b.w / 2, b.y + b.h - .12], [b.x + b.w / 2, b.y + .12], [b.x + .12, b.y + b.h / 2], [b.x + b.w - .12, b.y + b.h / 2]]; let best = null;
+  for (const [X, Z] of L) { const p = solid.nearest(X, Z, .5, good); if (!p) continue; const q = outlook(solid, w, p, yaws), v = q.v - .03 * Math.hypot(p.x - x - .5, p.z - y - .5); if (!best || v > best.v) best = { ...p, v, yaw: q.yaw }; } return best;
+}
+const HOMES = /^[RCI][LH]_/;
+/** The nearest place to come down to: { x, z, y, yaw, kind } in map coordinates, or null when nothing is near enough. Before a house it is its street; a park or a square is entered. */
 export function landing(view, solid, x, y, reach = NEARBY) {
-  const w = view.world; if (!w.inb(x, y)) return null; const b = w.buildingAt(x, y); if (b && !w.water[y * w.size + x]) { const q = solid.now(x, y), F = solid.lots.get(b.id); if (q && F && F.open > .45) { const p = solid.nearest(x + .5, y + .5, 1.5, (a, c) => a >= b.x && a < b.x + b.w && c >= b.y && c < b.y + b.h); if (p) return { ...p, yaw: view.buildings.items.get(b.id)?.rot || 0, kind: 'square' }; } }
-  let tries = 0; for (const t of landings(w, x, y, reach)) { if (tries++ > 14) break; const s = t.kind === 'street' ? stand(view.net, t.x, t.y) : { x: t.x + .5, z: t.y + .5, yaw: seaward(w, t.x, t.y) }, p = solid.nearest(s.x, s.z, 1, (a, c) => a === t.x && c === t.y); if (p) return { ...(t.kind === 'street' ? seen(solid, p, s.yaw, t) : { ...p, yaw: s.yaw }), kind: t.kind }; } return null;
+  const w = view.world; if (!w.inb(x, y)) return null; const b = w.buildingAt(x, y); let lot = null, tries = 0, best = null, bd = 0; const done = (p, kind) => ({ x: p.x, z: p.z, y: p.y, yaw: wrap(p.yaw), kind });
+  if (b && !w.water[y * w.size + x]) { const q = solid.now(x, y), F = solid.lots.get(b.id); if (q && F && F.open > .45) { lot = within(solid, w, b, x, y); if (lot && !HOMES.test(b.type) && lot.v > .35) return done(lot, 'square'); } }
+  for (const t of landings(w, x, y, reach)) {
+    if (tries++ > 14 || best && (t.d > bd + 1.6 || tries > 7)) break; if (t.kind !== 'street') { if (best) continue; const p = solid.nearest(t.x + .5, t.y + .5, 1, (a, c) => a === t.x && c === t.y); if (p) return done({ ...p, yaw: seaward(w, t.x, t.y) }, t.kind); continue; }
+    const s = stand(view.net, t.x, t.y); let p = seen(solid, w, t, s); if (!p) { p = solid.nearest(s.x, s.z, 1, (a, c) => a === t.x && c === t.y); if (p) p = { ...p, yaw: s.yaw, v: 0 }; } if (!p) continue; if (!best) bd = t.d; p.v -= (t.d - bd) * .05; if (!best || p.v > best.v) best = p; if (best.v > .62) break;
+  }
+  if (lot && (!best || lot.v > best.v + .25 || bd > 3)) return done(lot, 'square'); return best && done(best, 'street');
 }
 const seaward = (w, x, y) => { for (const [a, b, r] of [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]]) if (w.inb(x + a, y + b) && w.water[(y + b) * w.size + x + a] === WATER.SEA) return r; return 0; };
 const wrap = a => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
@@ -90,8 +112,15 @@ export class Walker {
   step(dt) {
     const g = this.go; if (g.turn || g.tilt) this.turn(-g.turn * TURN * dt, g.tilt * TURN * .6 * dt); const l = Math.min(1, Math.hypot(g.x, g.z)); if (this.ride) return; const want = l * WALK * (g.run ? RUN : 1), k = 1 - Math.exp(-dt * (want > this.speed ? 9 : 14)); this.speed += (want - this.speed) * k; if (this.speed < .002 && !want) this.speed = 0; if (l > .01) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = Math.hypot(g.x, g.z); this.dirX = (s * g.z - c * g.x) / f; this.dirZ = (c * g.z + s * g.x) / f; }
     if (this.speed) {
-      const p = { x: this.x, z: this.z, y: this.y }, d = this.speed * dt; let went = 0; const a = this.around; if (a && (a.t -= dt) > 0) { const c = Math.cos(a.a), q = Math.sin(a.a); went = this.solid.move(p, (this.dirX * c - this.dirZ * q) * d, (this.dirX * q + this.dirZ * c) * d); } else { this.around = null; went = this.solid.move(p, this.dirX * d, this.dirZ * d); if (went < d * .3) this.around = this.way(); } this.x = p.x; this.z = p.z; this.y = p.y; this.walked = went / Math.max(dt, .001); const was = Math.floor(this.pace); this.pace += went / (g.run ? .047 : .036); if (Math.floor(this.pace) !== was) this.events.push({ type: 'step', on: this.under(), run: !!g.run }); if (went < this.speed * dt * .25) this.speed *= .8; } else this.walked = 0;
+      const p = { x: this.x, z: this.z, y: this.y }, d = this.speed * dt; let went = 0; const a = this.around; if (a && (a.t -= dt) > 0) { const c = Math.cos(a.a), q = Math.sin(a.a); went = this.solid.move(p, (this.dirX * c - this.dirZ * q) * d, (this.dirX * q + this.dirZ * c) * d); } else { this.around = null; const [ux, uz, k] = this.apart(p); went = k > .02 ? this.solid.move(p, ux * d * k, uz * d * k) : 0; if (went < d * k * .3) this.around = this.way(); this.lean(p, d); } this.x = p.x; this.z = p.z; this.y = p.y; this.walked = went / Math.max(dt, .001); const was = Math.floor(this.pace); this.pace += went / (g.run ? .047 : .036); if (Math.floor(this.pace) !== was) this.events.push({ type: 'step', on: this.under(), run: !!g.run }); if (went < this.speed * dt * .25) this.speed *= .8; } else this.walked = 0;
   }
+  /** Nobody walks with the nose on a wall: towards one the step gets shorter and turns along it, and stops a step and a half away. Where one can pass straight on, a gate or a lane, nothing changes. Gives the way to go and how much of the step. */
+  apart(p) {
+    const n = this.solid.wall(p.x, p.z, p.y), dx = this.dirX, dz = this.dirZ, to = n ? -(dx * n.x + dz * n.z) : 0; if (to <= .05) return [dx, dz, 1]; let min = .036 + .044 * to * to; if (n.d >= min + .035 || this.solid.straight(p.x, p.z, p.y, dx, dz)) return [dx, dz, 1];
+    const side = this.solid.sight(p.x, p.z, p.y, this.yaw + Math.PI / 2, .2) + this.solid.sight(p.x, p.z, p.y, this.yaw - Math.PI / 2, .2); if (side < .2) min = .026; const f = Math.max(0, Math.min(1, (n.d - min) / .035)), x = dx + n.x * to * (1 - f), z = dz + n.z * to * (1 - f), l = Math.hypot(x, z); return l < 1e-3 ? [dx, dz, 0] : [x / l, z / l, l];
+  }
+  /** Who walks along a wall drifts away from it a little, if there is room on the other side. */
+  lean(p, d) { const n = this.solid.wall(p.x, p.z, p.y, .062); if (!n) return; const q = { ...p }, k = Math.min(.062 - n.d, d * .4); this.solid.move(q, n.x * k, n.z * k); if ((this.solid.wall(q.x, q.z, q.y, .062)?.d ?? .062) > n.d + k * .3) Object.assign(p, q); }
   /** Something thin straight ahead, a post, a flowerpot: which side to pass it on. Null in front of a wall. */
   way() { for (const k of [.10, .17]) for (const s of [1, -1]) { const a = s * 1.35, c = Math.cos(a), q = Math.sin(a), p = { x: this.x, z: this.z, y: this.y }, w = this.solid.move(p, (this.dirX * c - this.dirZ * q) * k, (this.dirX * q + this.dirZ * c) * k); if (w < k * .8) continue; const e = { ...p }, go = this.solid.move(e, this.dirX * .14, this.dirZ * .14); if (go > .12 && (e.x - p.x) * this.dirX + (e.z - p.z) * this.dirZ > .11) return { a, t: k / WALK * 1.15 }; } return null; }
   /** What is under the feet: sound and words follow it. */
@@ -152,7 +181,7 @@ const _v = new Vector3(), fract = x => x - Math.floor(x), crossing = (v, c) => {
 const sideOf = (x, z) => { const u = fract(x) - .5, v = fract(z) - .5; return Math.abs(u) > Math.abs(v) ? [Math.sign(u) || 1, 0] : [0, Math.sign(v) || 1]; };
 /** Where the shader has taken a stroller (modern/details.js, dPose), or null if he is not out. */
 function stroll(D, x, z, org, k, E, q) { const U = D.own, a = fract((x - org[0]) * 17 * .1031), b = fract((z - org[1]) * 17 * .1031), c = a, s = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33), h = fract((a + s + b + s) * (c + s)); if (h > U.uCrowd.value) return null; const L = k.by === 4 ? .43 : 1.4, v = k.by === 4 ? .085 + .04 * h : .13 + .05 * h, u = fract(U.uMove.value * v / (4 * L) + h * 7), w = u < .5 ? u * 4 - 1 : 3 - u * 4, l = Math.hypot(E[q + 8], E[q + 10]) || 1;  return [E[q + 8] / l * w * L, E[q + 10] / l * w * L]; }
-function inside(it, solid, x, y, z) { const F = solid.lots.get(it.b.id); if (!F) return y < it.y + it.h * .8; const a = Math.floor((x - F.x0) * 32), b = Math.floor((z - F.z0) * 32); return a >= 0 && b >= 0 && a < F.w && b < F.h && (F.b[b * F.w + a] === 1 || y < F.y[b * F.w + a]); }
+function inside(it, solid, x, y, z) { const F = solid.lots.get(it.b.id); if (!F) return y < it.y + it.h * .8; const a = Math.floor((x - F.x0) * 32), b = Math.floor((z - F.z0) * 32); return a >= 0 && b >= 0 && a < F.w && b < F.h && (F.b[b * F.w + a] || y < F.y[b * F.w + a]); }
 
 /** at: { x, y }, a place, or { x, z, yaw } in map coordinates when it is known where to stand. Null: there is no street, square or shore near. */
 export function guide(view, at) {

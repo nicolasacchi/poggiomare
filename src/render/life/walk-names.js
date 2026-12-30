@@ -21,6 +21,9 @@ const NARROW = /[ilI’.,\s]/, WIDE = /[mwMWOQGDNHAUVCRB]/; export const ratio =
 /** The corner of the sheet where a line is: [u0, v0, u1, v1], v upwards. */
 export function region(t) { const k = AT.get(t); if (k === undefined) return null; const x = k % ACROSS, y = (k / ACROSS) | 0, w = ratio(t) / 8; return [x / ACROSS, 1 - (y + .96) / DOWN, (x + w) / ACROSS, 1 - (y + .04) / DOWN]; }
 
+/** A place of the sheet where nothing is written. */
+export const BLANK = [.985 / ACROSS, 1 - .5 / DOWN];
+
 /** The shop of a house: n is a number of it, 0..1. */
 export function shopOf(n, year) { const l = SHOPS.filter(s => !s.from || year >= s.from), s = l[Math.min(l.length - 1, Math.floor(n * l.length))], k = Math.floor(n * l.length * 97) % s.names.length; return { word: s.word, name: s.names[k], goods: s.goods }; }
 
