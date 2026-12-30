@@ -32,7 +32,7 @@ export class Plan {
   mark(x, y, ok = true, error = null) {
     const k = y * this.game.world.size + x, at = this.seen.get(k);
     if (at) { if (!ok) this.tiles[at - 1].ok = false; } else this.seen.set(k, this.tiles.push({ x, y, ok }));
-    if (error && !this.firstError) this.firstError = error;
+    if (error) { this.firstError ||= error; (this.reasons ??= {})[error] = (this.reasons[error] || 0) + 1; }
     return ok;
   }
   fail(error) { this.ok = false; this.error = error; return this; }

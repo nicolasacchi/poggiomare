@@ -111,6 +111,7 @@ export class Game {
     const p = planCommand(this, cmd), r = { ok: p.ok, cost: p.cost, tiles: p.tiles, error: p.ok ? null : p.error };
     if (p.warning) r.warning = p.warning;
     if (p.size) Object.assign(r, p.size);
+    if (p.reasons) r.reasons = p.reasons; // why some tiles are left out: { reason: how many }
     return r;
   }
   exec(cmd) {
