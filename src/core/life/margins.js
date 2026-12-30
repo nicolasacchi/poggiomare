@@ -104,7 +104,7 @@ export function* month(sim, { newYear }) {
   const helped = clamp01(G.helped * n('s_desk') / Math.max(1, m.street || 0)); let street = S.people < G.few ? 0 : clamp((m.street || 0) + lost * G.onStreet + S.people * G.drift - (m.street || 0) * (aid.out + G.helpedOut * helped), 0, S.people * G.most);
   yield;
   // --- the homes of the Comune: half of those that are given go to who has none, the others to the families that wait
-  let waiting = Math.round(G.waiting * S.strained + street), free = 0, own = 0; const list = waiting;
+  let waiting = Math.round(G.waiting * S.strained + street), free = 0, own = 0;
   for (const b of S.lodges) {
     const room = capacityOf(b); let p = b.people || 0; if (b.shut) { b.people = 0; continue; } if (!b.powered) p -= Math.ceil(p * .03); // nobody stays long in the dark
     else if (p < room && waiting > 0) { const give = Math.min(room - p, Math.ceil(room * G.fill), waiting), poor = Math.min(Math.floor(street), Math.ceil(give * G.half)); street -= poor; waiting -= give; p += give; const a = S.by.get(keyOf(w, b.x, b.y)); a.people += give; a.own += give; }
@@ -116,7 +116,7 @@ export function* month(sim, { newYear }) {
   if (alive.length > 2048) { alive.sort((a, b) => b.people - a.people || (a.key < b.key ? -1 : 1)); alive.length = 2048; alive.sort((a, b) => (a.key < b.key ? -1 : 1)); } const next = {};
   for (const a of alive) { const old = was[a.key] ?? a.value; next[a.key] = ratio(old + (a.value - old) / G.slow, 100); if (ownShare(a) <= G.mixedTo) mixed += a.own; const c = courseOf(m, a); if (c === 'dear' && !(pact[a.key] > t) && (!rising || trendOf(m, a) > trendOf(m, rising))) rising = a; if (c === 'emptying' && a.empty > 0 && (!falling || a.empty > falling.empty)) falling = a; }
   m.was = next; const share = own / Math.max(1, S.people);
-  m.sum = { out, strain: ratio(clamp01(S.strained / pop)), own, share: ratio(clamp01(share)), mixed: ratio(own ? clamp01(mixed / own) : 0), nursery: ratio(nursery), elders: ratio(elders), left, homes: { free, asked: list }, ...(rising ? { rising: rising.key } : {}), ...(falling ? { falling: falling.key } : {}) };
+  m.sum = { out, strain: ratio(clamp01(S.strained / pop)), own, share: ratio(clamp01(share)), mixed: ratio(own ? clamp01(mixed / own) : 0), nursery: ratio(nursery), elders: ratio(elders), left, homes: { free, asked: waiting }, ...(rising ? { rising: rising.key } : {}), ...(falling ? { falling: falling.key } : {}) };
   yield;
   // --- one question at a time, the one that has waited longest
   const asks = [], evicted = year.reduce((a, b) => a + b, 0), homes = evicted / 2.4;

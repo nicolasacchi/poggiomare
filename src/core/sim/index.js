@@ -283,7 +283,7 @@ export class Sim {
         if (b.type === 'g_landfill') add('Riempimento', `${Math.round((b.fill || 0) * 100)}%`, b.fill > 0.9 ? 'bad' : undefined);
         if (d.housing) add('Residenti', `${b.people || 0} su ${cap}`); if (d.jobs) add('Impieghi', d.jobs); if (d.upkeep) add('Gestione annua', florins(d.upkeep));
       }
-      if (b.shut) add('Apertura', opening(state, b.shut)); else if (d.power < 0) add('Corrente', b.powered ? 'collegata' : 'assente', b.powered ? 'good' : 'bad'); if (d.water < 0) add('Acqua', b.watered ? 'collegata' : 'assente', b.watered ? 'good' : d.g ? undefined : 'bad');
+      if (b.illegal) add('Licenza', 'nessuna', 'bad'); if (b.shut) add('Apertura', opening(state, b.shut)); else if (d.power < 0) add('Corrente', b.powered ? 'collegata' : 'assente', b.powered ? 'good' : 'bad'); if (d.water < 0) add('Acqua', b.watered ? 'collegata' : 'assente', b.watered ? 'good' : d.g ? undefined : 'bad');
     } else if (world.zone[i] && world.zone[i] < 7) {
       if (!world.powered[i]) notes.push('Per crescere manca la corrente.'); if (this.traffic.door(i) < 0) notes.push('Serve una strada entro tre caselle.'); if (state.demand[ZONE_SECTOR[world.zone[i]]] <= 0.02) notes.push('Al momento non c\'è domanda per questa zona.');
     }

@@ -374,6 +374,7 @@ export class Game {
       if (g) {
         row('Livello', `${b.level} di 5`);
         row(g.sector === 'R' ? 'Residenti' : 'Posti di lavoro', `${nf(b.people || 0)} su ${nf(g.people[Math.max(0, Math.min(4, b.level - 1))] * n)}`);
+        if (b.illegal) row('Licenza', 'Nessuna', 'bad');
         if (b.sector) row('Settore', b.sector[0].toUpperCase() + b.sector.slice(1));
       } else if (def.jobs) row('Addetti', nf(def.jobs));
       if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(b.homes || def.housing)}`);

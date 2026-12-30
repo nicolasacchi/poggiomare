@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('what is sent without being asked', () => {
   it('nothing dark goes to any line, whoever is behind it', () => { for (const who of [bea, leo, eva, ivo]) expect(heard(who), who.name).not.toMatch(DARK); expect(out.length).toBeGreaterThan(5); });
   it('the page of the mayor gets no more than the others, but for the letter on his desk', () => { const t = out.filter(m => m.text && !/"t":"answer"/.test(m.text)).map(m => m.text).join('\n'); expect(t).not.toMatch(DARK); });
-  it('a visitor does not even know how strong the blackmail is, on the mean', () => { const t = JSON.stringify(new CityStream(g, { epoch: 'e', audience: 'visitors' }).whole()), m = JSON.stringify(new CityStream(g, { epoch: 'e' }).whole()); expect(t).not.toMatch(/"leak"/); expect(m).toMatch(/"leak"/); for (const q of [t, m]) { expect(q).not.toMatch(DARK); expect(q).not.toMatch(/"grip":\{/); expect(q).not.toMatch(/"known":\[/); } });
+  it('a visitor does not even know how strong the blackmail is, on the mean', () => { const t = JSON.stringify(new CityStream(g, { epoch: 'e', audience: 'visitors' }).whole()), m = JSON.stringify(new CityStream(g, { epoch: 'e' }).whole()); expect(t).not.toMatch(/"leak"|"grip"/); expect(m).toMatch(/"leak"/); for (const q of [t, m]) { expect(q).not.toMatch(DARK); expect(q).not.toMatch(/"grip":\{/); expect(q).not.toMatch(/"known":\[/); } });
   it('the letter is «private» for all the others', () => { for (const who of [bea, leo, eva]) { expect(heard(who)).toMatch(/private/); expect(heard(who)).not.toMatch(/favour|riservata per|Una ditta di costruzioni/); } });
 });
 
