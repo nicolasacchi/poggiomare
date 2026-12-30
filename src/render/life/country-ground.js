@@ -21,6 +21,8 @@ export function lookOf(crop, month) {
 /** The field as one colour, seen from afar: for the strip of the window. */
 export function shadeOf(crop, month) { const q = lookOf(crop, month), k = crop === 4 || crop === 5 ? .45 : q.cover; return `rgb(${[0, 1, 2].map(i => Math.round(255 * mix(q.soil[i], q.plant[i], k))).join(' ')})`; }
 
+/** Do the rows of this square of four by four tiles (numbered from the origin of the names) run along x instead of along z? Whole numbers only, so that the card and this page always agree. */
+export const turned = (X, Y) => (((X * 3 + Y * 5 + Math.floor(Y / 4) * 3 + Math.floor(X / 2) * 2) % 8) + 8) % 8 < 4;
 /** What the program of the ground asks: written by `setMonth`. Flat lists, as the card wants them. */
 export const FIELD_UNIFORMS = { uCropP: { value: new Float32Array(27) }, uCropS: { value: new Float32Array(27) }, uCropK: { value: new Float32Array(27) }, uCropV: { value: new Float32Array(18) } };
 let last = -9;
@@ -33,20 +35,21 @@ setMonth(5.5);
 /** vec3 fieldCol(number of the tile, place by name, size of a pixel in tiles, two readings of the noise). Rows, crowns and paths fade into their mean before they can shimmer. */
 export const FIELD_GLSL = /* glsl */`
 uniform vec3 uCropP[9],uCropS[9],uCropK[9]; uniform vec2 uCropV[9];
+float speckle(vec2 p,float part){ vec2 c=floor(p); float h=h21(c+3.); return step(1.-part,h)*(1.-smoothstep(.26,.44,length(p-c-.5-(vec2(fract(h*91.),fract(h*57.))-.5)*.3))); }
 vec3 fieldCol(float z,vec2 p,float px,vec4 a,vec4 b){
-  int c=int(mod(z,16.)+.5); float old=step(31.5,z); vec2 cell=floor(p*.25); float h=h21(cell+.5); bool turn=h>.5; vec2 q=turn?p.yx:p; float wide=fract(h*5.31)<.6?2.:4., s=h21(vec2(floor(q.x/wide)+(turn?37.:0.),floor(q.y*.25)));
+  int c=int(mod(z,16.)+.5); float old=step(31.5,z); vec2 cell=floor(p*.25); float h=h21(cell+.5); bool turn=mod(cell.x*3.+cell.y*5.+floor(cell.y*.25)*3.+floor(cell.x*.5)*2.,8.)<3.5; /* turned() below says the same */ vec2 q=turn?p.yx:p; float wide=fract(h*5.31)<.6?2.:4., s=h21(vec2(floor(q.x/wide)+(turn?37.:0.),floor(q.y*.25)));
   vec3 P=lin(uCropP[c]),S=lin(uCropS[c]),K=lin(uCropK[c]),col; float cover=uCropV[c].x,speck=uCropV[c].y,near=1.-smoothstep(.05,.16,px); S*=.84+.32*a.g; P*=.80+.40*b.g;
   if(c==4||c==5){ // crowns on a grid, with the shade they make: close by, real trees stand on them
-    vec2 g=p*2.; vec2 id=floor(g); vec2 o=fract(g)-.5-(vec2(h21(id),h21(id+9.7))-.5)*.22; float r=c==4?mix(.26,.36,old):mix(.24,.31,old), d=length(o), sh=1.-smoothstep(r,r+.14+px,length(o-vec2(.10,.07))), cr=1.-smoothstep(r-.05,r+.04+px*1.6,d); float f=smoothstep(.22,.6,px); cr=mix(cr,r*r*3.1,f); sh=mix(sh,r*r*3.6,f);
-    col=mix(S*(1.-.42*sh),P*(.78+.5*smoothstep(r,-.1,d)*near+.12*near),cr); if(near>0.&&speck>.01){ float k=step(1.-speck*.34,h21(floor(p*17.)))*cr*near; col=mix(col,K,k*.9); }
+    vec2 g=p*2.; vec2 id=floor(g); vec2 o=fract(g)-.5-(vec2(h21(id),h21(id+9.7))-.5)*.08; float r=c==4?mix(.26,.36,old):mix(.24,.31,old), d=length(o), sh=1.-smoothstep(r,r+.14+px,length(o-vec2(.10,.07))), cr=1.-smoothstep(r-.05,r+.04+px*1.6,d); float f=smoothstep(.22,.6,px); cr=mix(cr,r*r*3.1,f)*mix(.18,1.,smoothstep(.06,.15,px)); sh=mix(sh,r*r*3.6,f);
+    col=mix(S*(1.-.42*sh),P*(.78+.5*smoothstep(r,-.1,d)*near+.12*near),cr); 
   } else if(c==6){ // tunnels of glass with a path every four tiles
-    float u=fract(q.x*1.5), r=abs(u-.5)*2., g=1.-smoothstep(.80,.80+.06+px*2.,r), rib=smoothstep(.40,.5,abs(fract(q.y*3.)-.5))*(1.-smoothstep(.05,.2,px)), end=step(.10,min(fract(q.y*.25),1.-fract(q.y*.25))*4.); g=mix(g,.8,smoothstep(.2,.5,px))*end; col=mix(S,mix(P*(.62+.42*(1.-r*r)),lin(vec3(.42,.58,.40)),.22+.16*a.g)*(1.-.18*rib),g);
+    float u=fract(q.x), r=abs(u-.5)*2., g=1.-smoothstep(.72,.72+.06+px*2.,r), rib=smoothstep(.40,.5,abs(fract(q.y*3.)-.5))*(1.-smoothstep(.05,.2,px)), end=step(.10,min(fract(q.y*.25),1.-fract(q.y*.25))*4.); g=mix(g,.8,smoothstep(.2,.5,px))*end; col=mix(S,mix(P*(.62+.42*(1.-r*r)),lin(vec3(.42,.58,.40)),.22+.16*a.g)*(1.-.18*rib),g);
   } else if(c>=7){ // grass: lighter where it has been mown, rough and spotted where nobody does
-    float m=c==7?.5+.5*sign(sin(q.x*3.14159)):a.r; col=mix(S,P,clamp(cover*(.65+.7*a.g)+.10*(m-.5)*(c==7?1.:3.),0.,1.)); if(c==8) col=mix(col,S*.8,smoothstep(.52,.66,b.g)*.5); float k=step(1.-speck*(c==8?.085:.05),h21(floor(p*13.)+3.))*(1.-smoothstep(.02,.07,px)); col=mix(col,K,k*.9);
+    float m=c==7?.5+.5*sign(sin(q.x*3.14159)):a.r; col=mix(S,P,clamp(cover*(.65+.7*a.g)+.10*(m-.5)*(c==7?1.:3.),0.,1.)); if(c==8) col=mix(col,S*.8,smoothstep(.52,.66,b.g)*.5); float k=speckle(p*19.,speck*(c==8?.10:.06)*smoothstep(.25,.7,b.b+.25*a.r))*(1.-smoothstep(.02,.07,px)); col=mix(col,K,k*.9);
   } else { // rows: grain fine, vegetables in beds, vines far apart
-    float f=c==1?7.:c==2?4.:2.5, r=abs(fract(q.x*f)-.5)*2., w=.10+px*f*1.4; if(c==2){ float t=h21(vec2(floor(q.x*2.),s*61.)); P=mix(P,P*(t<.33?vec3(1.45,1.22,.72):t<.62?vec3(.70,.86,.92):t<.78?vec3(1.35,.62,1.25):vec3(1.)),.8*(1.-smoothstep(.2,.5,px))); }
+    float f=c==1?7.:c==2?4.:3., r=abs(fract(q.x*f)-.5)*2., w=.10+px*f*1.4; if(c==2){ float t=h21(vec2(floor(q.x*2.),s*61.)); P=mix(P,P*(t<.33?vec3(1.45,1.22,.72):t<.62?vec3(.70,.86,.92):t<.78?vec3(1.35,.62,1.25):vec3(1.)),.8*(1.-smoothstep(.2,.5,px))); }
     if(c==3) cover*=.86+.28*a.g; float g=1.-smoothstep(cover-w,cover+w,r); g=mix(g,cover,smoothstep(.10,.30,px*f*.5)); if(c==1) g=max(g,step(.93,cover)); if(c==3) S*=1.-.34*(1.-smoothstep(cover,cover+.34,r))*near; col=mix(S,P*(c==1?.90+.20*b.b:c==3?.74+.5*g:.86+.24*g),g);
-    if(speck>.01){ float k=step(1.-speck*(c==1?.05:.16),h21(floor(p*(c==1?15.:19.))+5.))*g*(1.-smoothstep(.025,.08,px)); col=mix(col,K,k*.85); }
+    if(speck>.01){ float k=speckle(p*21.,speck*(c==1?.05:.18))*g*(1.-smoothstep(.025,.08,px)); col=mix(col,K,k*.85); }
   }
   col*=.90+.20*s; // no two strips are the same green
   { vec2 e2=min(fract(p*.25),1.-fract(p*.25))*4.; float e=min(e2.x,e2.y), t=min(fract(q.x/wide),1.-fract(q.x/wide))*wide, k=h21(cell+(e2.x<e2.y?vec2(floor(fract(p.x*.25)+.5),.3):vec2(.7,floor(fract(p.y*.25)+.5)))*1.); vec3 way=lin(vec3(.78,.68,.47))*(.8+.4*a.g), hedge=lin(vec3(.36,.47,.22))*(.7+.6*b.g); float x=1.-smoothstep(.05,.09+px*1.3,e), y=(1.-smoothstep(.015,.04+px,t))*.55; col=mix(col,mix(S,hedge,.6),y); col=mix(col,k<.5?way:hedge,x*(.85-.35*smoothstep(.15,.5,px))); }

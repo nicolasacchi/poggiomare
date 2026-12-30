@@ -4,7 +4,7 @@
 import { HEIGHT_SCALE as HS } from '../core/constants.js';
 
 export const BASIN_OPEN = 2, DEEPEST = 3;
-const DOCK = /^(p_marina|pp_tidal|t_ferry|hw_vasche|gw_laguna_.+)$/, LOW = /^(p_beach|pp_wave|hw_vivaio|gw_laguna)$/, known = new Map();
+const DOCK = /^(p_marina|pp_tidal|t_ferry|hw_vasche|gw_laguna_.+)$/, LOW = /^(p_beach|k_landing|pp_wave|hw_vivaio|gw_laguna)$/, known = new Map();
 const kind = t => { let v = known.get(t); if (v === undefined) known.set(t, v = DOCK.test(t) ? 2 : LOW.test(t) ? 1 : 0); return v; };
 export const isDock = t => kind(t) === 2;
 /** 0 = an ordinary lot, 1 = cut down to sea level, 2 = and dug for the sea. Lots under water or on a cliff stay as they are. */
