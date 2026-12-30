@@ -299,7 +299,7 @@ export class App {
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const dt = Math.min(100, Math.max(0, now - this.last)); this.last = now; if (!this.playing) return;
     const st = this.stage; if (st) { st.frame?.(dt); if (this.stage && !st.draws) this.view.update(dt); if ((this.t.slow += dt) > 1000) { this.t.slow = 0; this.audio.follow(this.game.state, this.hour()); } return; }
-    this.input.frame(dt); this.view.setWork(this.building); this.view.update(dt); this.onmap.frame(); this.palette.frame(); const t = this.t;
+    this.input.frame(dt); this.view.setWork(this.building); this.view.setCables(this.palette.open === 'power' || this.tool?.group === 'power'); this.view.update(dt); this.onmap.frame(); this.palette.frame(); const t = this.t;
     if ((t.hud += dt) > 200) { t.hud = 0; this.hud.update(); } if ((t.map += dt) > 600) { t.map = 0; this.hud.paint(); } if ((t.slow += dt) > 1000) { t.slow = 0; this.audio.follow(this.game.state, this.hour()); this.windows.refresh('live'); this.tutorial.tick(); this.eye(); }
   }
   /** Once a second, in company: where I am looking, for the others. */

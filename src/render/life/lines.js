@@ -21,7 +21,7 @@ MOVE.line_plate ??= b => { b.box(.085, 0, .02, .062, .05, .012, 0xfaf3e0).box(.0
 const hexOf = c => parseInt(c.slice(1), 16);
 const VERT = 'attribute vec2 aN; attribute vec4 aC; uniform float uW; varying vec4 vC; void main(){ vC=aC; vec3 p=position; p.xz+=aN*uW; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }', FRAG = 'varying vec4 vC; void main(){ gl_FragColor=vC;\n#include <colorspace_fragment>\n}';
 /** Drawing of ribbons: every point is a place on the ground and a push sideways, which grows as the eye goes up so that a line is always seen. */
-class Ribbons {
+export class Ribbons {
   constructor(view, order) { this.v = view; this.mat = new ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide, uniforms: { uW: { value: 1 } } }); this.mesh = new Mesh(new BufferGeometry(), this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; this.mesh.visible = false; this.mesh.name = 'lines'; view.scene.add(live(this.mesh)); this.clear(); }
   clear() { this.p = []; this.n = []; this.c = []; this.x = []; }
   dot(x, y, r, c, ox = 0, oy = 0, turns = 14) { const k = this.p.length / 3, h = this.v.net.surfaceY(x, y) + .06; this.p.push(x, h, y); this.n.push(ox, oy); this.c.push(...c); for (let j = 0; j <= turns; j++) { const t = j / turns * 6.28319; this.p.push(x, h, y); this.n.push(ox + Math.cos(t) * r, oy + Math.sin(t) * r); this.c.push(...c); if (j) this.x.push(k, k + j, k + j + 1); } }
@@ -30,7 +30,9 @@ class Ribbons {
   done() { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('aN', new BufferAttribute(new Float32Array(this.n), 2)); g.setAttribute('aC', new BufferAttribute(new Float32Array(this.c), 4)); g.setIndex(new BufferAttribute(new Uint32Array(this.x), 1)); this.mesh.geometry.dispose(); this.mesh.geometry = g; this.mesh.visible = this.x.length > 0; this.clear(); }
   dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); this.mesh.removeFromParent(); }
 }
-const _c = new Color(), rgba = (hex, a = 1, pale = 0) => { _c.set(hex); const m = v => v + (0.86 - v) * pale; return [m(_c.r), m(_c.g), m(_c.b), a]; }, PALE = rgba('#fbf5e6'), INK = rgba('#17324a');
+const _c = new Color();
+export const rgba = (hex, a = 1, pale = 0) => { _c.set(hex); const m = v => v + (0.86 - v) * pale; return [m(_c.r), m(_c.g), m(_c.b), a]; };
+const PALE = rgba('#fbf5e6'), INK = rgba('#17324a');
 
 export function create(view) { return view.world ? new Lines(view) : null; }
 export class Lines {
