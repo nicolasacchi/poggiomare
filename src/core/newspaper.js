@@ -9,8 +9,33 @@ const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' }
 // Each event has several headline/body pairs. {x} placeholders come from the event data plus city, mayor, year.
 export const TEMPLATES = {
   // vita E: wear
+  wearMended: [['{name}: si torna a passare', 'Travi nuove e asfalto liscio. Per qualche settimana resta il cantiere, poi autobus e carri passano come prima.'], ['{name} rimesso a nuovo', 'La squadra dei lavori ha finito prima del previsto e si è fermata a mangiare sul posto.']],
+  wearGood: [['Strade che si fanno guardare', 'Una buca ogni tanto, tappata il giorno dopo: le strade di {city} stanno a {streets} su 100. Le case lungo la via valgono di più.'], ['Il selciato che non fa rumore', 'Chi arriva da fuori rallenta per guardare le strade: stanno a {streets} su 100. In municipio qualcuno arrossisce.']],
+  wearShut: [['{name}: non passa più nessuno', 'I tecnici hanno messo le sbarre. Il traffico cerca un\'altra strada, finché non arriva la riparazione.'], ['Sbarre bianche e rosse', '{name} chiude al traffico: la struttura non è più sicura. I pescatori ci vanno a piedi.']],
+  wearWarn: [['{name}: i tecnici scrivono ancora', 'La struttura è aperta contro il loro parere. Una riparazione oggi costa meno di un crollo domani.'], ['Terza lettera sullo stesso argomento', '{name}: le crepe si allargano, e in municipio la pratica è sempre in cima alla pila.']],
+  wearLimit: [['{name}: si passa uno alla volta', 'La struttura è stanca. Per prudenza autobus e tram girano al largo, e davanti si fa la coda.'], ['Un cartello, una fila', '{name}: passaggio alternato finché non arrivano i lavori.']],
+  wearFall: [['{name}: il crollo all\'alba', 'La struttura ha ceduto dopo mesi di avvisi. I soccorsi sono sul posto; adesso manca una strada.']],
+  wearFlood: [['Acqua alta in {place}', 'Le fogne non hanno tenuto la pioggia: {tiles} tratti di strada sono sott\'acqua. Domani si asciuga, dicono.'], ['Stivali in vendita in {place}', 'Un\'ora di pioggia e la strada è diventata un canale. Tombini e vasche di pioggia sono l\'argomento del giorno.']],
 
   // vita F: times
+  timesUp: [['Si riaprono i cancelli', 'Gli affari riprendono: poche assunzioni, molti sospiri di sollievo.'], ['Il peggio è passato', 'Le ditte tornano a chiamare e le vetrine a cambiare.']],
+  timesBoom: [['Ordini fino a Natale', 'Gli affari corrono in tutta la regione. Davanti a tutti: {who}. I prezzi salgono un poco.'], ['Anni buoni', 'Si assume, si costruisce, si brinda. Chi è prudente mette da parte qualcosa.']],
+  timesSlow: [['Il telefono squilla meno', 'Gli affari rallentano: non è ancora una crisi, ma in fabbrica se ne parla.'], ['Aria di fiacca', 'Le ditte rimandano gli acquisti. Le prime a sentirlo: {who}.']],
+  timesDown: [['Tempi magri', 'Gli affari vanno male in tutta la regione. Chi soffre di più: {who}.'], ['La crisi bussa alle porte', 'Meno ordini, meno assunzioni. Di solito dura un anno o due, poi passa.']],
+  timesClosing: [['{name}: voci di chiusura', 'In {place} {n} persone aspettano di sapere. Se gli affari tornano, la fabbrica resta.'], ['L\'ultimo turno, forse', 'La direzione di uno stabilimento in {place} parla di chiudere fra sei mesi: {n} posti di lavoro.']],
+  timesClosed: [['{name}: spente le luci', 'In {place} hanno chiuso i cancelli: {n} persone cercano un altro posto. L\'edificio resta, e aspetta qualcuno.']],
+  timesStays: [['Ci hanno ripensato', '{name}: gli ordini sono tornati e la fabbrica in {place} resta aperta.']],
+  timesArrive: [['Valigie alla stazione', '{n} persone arrivano da fuori in cerca di casa e lavoro. Qualcuno ha portato una pentola di minestra.'], ['Facce nuove in piazza', 'Arrivano in {n}. Cercano una stanza, un mestiere e il forno migliore.']],
+  timesArrived: [['Hanno trovato casa', 'Delle {came} persone arrivate da fuori {n} vivono ormai qui. I bambini hanno già l\'accento di {city}.']],
+  timesRumour: [['Si parla di una febbre', 'Dalle città vicine arrivano notizie di malati: {ill}. I medici contano i letti.'], ['I medici guardano fuori', '{ill}: per ora è altrove. Lavarsi le mani, dicono, non è mai stato di troppo.']],
+  timesIll: [['{ill}: i primi casi in città', 'Tosse in tram, banchi vuoti a scuola. Gli ambulatori restano aperti fino a tardi.']],
+  timesIllOver: [['Le finestre si riaprono', '{ill}: è finita dopo {months} mesi. {dead} {ready}']],
+  timesDry: [['Non piove', 'I pozzi scendono e i campi si spaccano. Se continua così, l\'estate sarà lunga.'], ['Un cielo troppo bello', 'Da settimane non cade una goccia. I giardinieri guardano le nuvole che non ci sono.']],
+  timesDryOver: [['Finalmente piove', 'La siccità è finita dopo {months} mesi. {how} {ready}']],
+  timesSnow: [['Neve in arrivo', 'Fra {days} giorni ne cadrà molta. Pale, sale e candele spariscono dai negozi.']],
+  timesSnowOver: [['{cm} centimetri, poi il sole', 'Strade di nuovo libere dopo {days}.{spared} Nei cortili restano pupazzi di ogni statura.']],
+  timesWoods: [['Boschi secchi', 'In {place} basta una scintilla: caldo, vento e foglie secche a due passi dalle case.']],
+  timesWoodsSpared: [['Il bosco è ancora lì', '{how} {ready}']],
 
   // vita G: margins
 

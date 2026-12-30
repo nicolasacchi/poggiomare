@@ -7,6 +7,7 @@ import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 const PAINTS = SEEN.map(([, , c]) => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16))); // of the map of the lines
 import { tints, paint } from './districts-tint.js';
 import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
+import { STEPS, DRAINS, paintWear, paintDrains } from '../../core/life/wear-seen.js';
 
 export const LIFE_LEGENDS = {
   // A
@@ -34,6 +35,7 @@ export const LIFE_PAINT = {
   lines: (w, i, out) => { const v = seenAt(w, i), c = PAINTS[v]; out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; out[3] = v ? 235 : 90; },
 
   // E
+  wear: paintWear, drains: paintDrains,
 
   // F
 
@@ -54,6 +56,7 @@ export const LIFE_META = {
   lines: { cat: SEEN.slice(1).map(([, name, colour]) => [name, colour]) },
 
   // E
+  wear: { cat: STEPS.slice(1).map(([, name, colour]) => [name, colour]) }, drains: { cat: DRAINS.slice(1).map(([, name, colour]) => [name, colour]) },
 
   // F
 
@@ -74,6 +77,7 @@ export const LIFE_ICONS = {
   lines: 'lines_net',
 
   // E
+  wear: 'pick', drains: 'drop',
 
   // F
 

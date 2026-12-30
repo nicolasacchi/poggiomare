@@ -245,3 +245,15 @@ One pass over the worked area, one over the buildings, then arithmetic over 10 t
 11. 4096 squares and 200 bridges: slot under 200 kB, a hostile slot opens.
 12. Questions: never two open, at least 30 days apart, at most 1 a year from E over 100 years with Normale.
 13. Time of a month within 3% on the demo city.
+
+# 16. As built
+The code is in `src/core/life/wear.js` (what happens), `wear-table.js` (constants and formulas that need only the slot: window, commands and simulation read the same ones), `wear-seen.js` (the two maps), `src/api/life/wear.js`, `src/ui/life/wear.js` and `src/render/life/wear.js`. Where it differs from the above:
+- **Attention pays back.** Streets over 68 give goodwill every month (0.3 at 82 and over, which stands at about five points of approval) and up to five points of value to the homes along them. The row says it, with the points of today.
+- A bridge that is mended is a work of three months, not a closure. There is no choice of a wider one. On a limited bridge lorries are slowed with the cars: they share the same mask.
+- A closed bridge asks nothing more. The fund mends it when it can, or who governs does from its page or with `set_upkeep {mend}`.
+- Doubled drains are paid at once and laid in twenty months.
+- Two floods are at least 90 days apart (45 above), and low ground weighs 0.35 (0.5 above): with the first figures old towns by the sea were under water too often.
+- `calma` counts in squares with at least thirty tiles of street.
+- The two maps have no hatching: each step is clearly darker than the one before, and hatching read as one more class.
+- The forecast gives the condition as the average of the second half of its years. The last year alone said that putting off made better streets, whenever it fell just after a repair.
+- The warnings about a bridge kept open come every 120 days, so that three come before it may fall.

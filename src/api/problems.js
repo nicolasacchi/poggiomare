@@ -22,6 +22,8 @@ import { H, restoreCost, nameOf } from '../core/life/heritage.js';
 import { todayProblems, thirstyMachines } from './today.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { deskProblem } from './life/desk.js';
+import { wearProblems } from './life/wear.js';
+import { timesProblems } from './life/times.js';
 
 const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const SERVICE = { health: ['s_clinic', 's_hospital'], education: ['s_school', 's_library'], police: ['s_police'], fire: ['s_fire'], waste: ['g_recycle', 'g_landfill'], transit: ['t_bus'], traffic: ['t_bus'], pollution: ['p_big'], crime: ['s_police'], fireRisk: ['s_fire'] };
@@ -222,8 +224,10 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   }
 
   // --- vita E: wear
+  wearProblems(game, add);
 
   // --- vita F: times
+  timesProblems(game, add);
 
   // --- vita G: margins
 

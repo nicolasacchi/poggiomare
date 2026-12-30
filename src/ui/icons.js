@@ -77,8 +77,13 @@ const P = {
   walk: ['~M12.500 3a2 2 0 1 0 .1 0z', 'M12.500 3a2 2 0 1 0 .1 0z', 'M12.500 8.500 11 14l3 2.500 1 4.500', 'M11 14l-1.500 3.500L6.500 20.500', 'M12.500 8.500 8.500 10.500 7.500 14M12.500 8.500l2.500 3 3 .8'], walkrun: ['~M15 3a2 2 0 1 0 .1 0z', 'M15 3a2 2 0 1 0 .1 0z', 'M13.500 8.500 10.500 13.500l4 2.500-1 5', 'M10.500 13.500 8.500 17H4', 'M13.500 8.500 8.500 8 6.500 11.500M13.500 8.500l2.500 3.500h3.500'], walkride: ['~M5 6.500h14v9H5z', 'M5 6.500h14v9H5z', 'M5 11h14M12 6.500V11', 'M8 15.500v2.500M16 15.500v2.500', 'M12 21.500v-2M9.500 21.500 12 19l2.500 2.500'], walkoff: ['~M4 6.500h9v11H4z', 'M13 6.500H4v11h9', 'M9.500 12h11M16.500 8l4 4-4 4'],
 
   // vita E: wear
+  wear_yard: ['~M3.500 20V11l6-4 6 4v9z', 'M3.500 20V11l6-4 6 4v9', 'M2.500 20h19', 'M7 20v-5.500h5V20', 'M15.500 20l3.200-5.500L21.500 20', 'M7.500 11h4'],
+  wear_basin: ['~M3 13.500c2 5 5 6.500 9 6.500s7-1.500 9-6.500z', 'M3 13.500c2 5 5 6.500 9 6.500s7-1.500 9-6.500', 'M2 13.500h3.500M18.500 13.500H22', 'M7.500 15.500c1.500-1 3-1 4.500 0s3 1 4.500 0', 'M8 4.500 7 8M12.500 4.500l-1 3.500M17 4.500 16 8'],
+  wear_silo: ['~M4 4.500h11V20H4z', 'M4 4.500h11V20H4z', 'M4 8.500h11M4 12.300h11M4 16.200h11', 'M15 9.500c4 0 5.500 1.500 5.500 3s-1.500 2.800-5.500 2.800', 'M15 15.300c4 0 5.500 1.200 5.500 2.500S19 20 15 20', 'M2.500 20h19'],
 
   // vita F: times
+  times_hall: ['~M3.500 20.500V11h12v9.500z', 'M3.500 20.500V11h12v9.500', 'M2.500 20.500h19', 'M8 20.500v-5h3.500v5', 'M18.500 20.500V6', 'M16.500 6h4', 'M15 3.500c-1 1.500-1 3.500 0 5M22 3.500c1 1.500 1 3.500 0 5', 'M6 11V8h7v3'],
+  times_house: ['~M3 12 12 5l9 7v8.500H3z', 'M3 12 12 5l9 7v8.500H3z', 'M12 11.200c1.200-1.800 4-.8 3.400 1.400-.4 1.500-2.200 2.600-3.400 3.700-1.200-1.100-3-2.200-3.400-3.700C8 10.400 10.800 9.400 12 11.200z', 'M2 20.500h20'],
 
   // vita G: margins
 
@@ -98,7 +103,7 @@ const TOOL_ICON = {
   dispatch_police: 'shield', dispatch_fire: 'flame', dispatch_medic: 'cross',
 };
 const CAT_ICON = { power: 'bolt', water: 'drop', waste: 'bin', service: 'columns', transport: 'bus', leisure: 'leaf', honour: 'laurel', great: 'terraces' };
-const BLD_ICON = { ...BUILDING_ICON, pp_wind: 'wind', pp_wave: 'wave', pp_tidal: 'wave', pp_geo: 'steam', pp_deep: 'steam', w_fog: 'fog', g_reuse: 'crate', gw_gradoni: 'terraces', gw_laguna: 'reeds', gw_saline: 'salt', gw_deriva: 'raft', hw_scalinata: 'terraces', hw_vasche: 'wave', hw_loggia: 'fish', hw_teatro: 'cup', hw_orto: 'leaf', hw_voci: 'shell', hw_soccorso: 'cross', hw_belvedere: 'eye', hw_cassa: 'bank', hw_vivaio: 'reeds', hw_ruota: 'wheel', hw_officina: 'works', pp_solar: 'sun', pp_nuclear: 'atom', pp_fusion: 'atom', w_tower: 'tower', w_pump: 'pipe', s_police: 'shield', s_prison: 'lock', s_fire: 'flame', s_hospital: 'cross', s_clinic: 'cross', s_school: 'book', s_college: 'cap', s_library: 'book', t_rail: 'rail', t_metro: 'metro', t_junction: 'ramp', t_ferry: 'ferry', p_marina: 'anchor', p_beach: 'sun', p_plaza: 'drop' };
+const BLD_ICON = { ...BUILDING_ICON, e_yard: 'wear_yard', e_basin: 'wear_basin', e_silo: 'wear_silo', f_hall: 'times_hall', f_shelter: 'times_house', pp_wind: 'wind', pp_wave: 'wave', pp_tidal: 'wave', pp_geo: 'steam', pp_deep: 'steam', w_fog: 'fog', g_reuse: 'crate', gw_gradoni: 'terraces', gw_laguna: 'reeds', gw_saline: 'salt', gw_deriva: 'raft', hw_scalinata: 'terraces', hw_vasche: 'wave', hw_loggia: 'fish', hw_teatro: 'cup', hw_orto: 'leaf', hw_voci: 'shell', hw_soccorso: 'cross', hw_belvedere: 'eye', hw_cassa: 'bank', hw_vivaio: 'reeds', hw_ruota: 'wheel', hw_officina: 'works', pp_solar: 'sun', pp_nuclear: 'atom', pp_fusion: 'atom', w_tower: 'tower', w_pump: 'pipe', s_police: 'shield', s_prison: 'lock', s_fire: 'flame', s_hospital: 'cross', s_clinic: 'cross', s_school: 'book', s_college: 'cap', s_library: 'book', t_rail: 'rail', t_metro: 'metro', t_junction: 'ramp', t_ferry: 'ferry', p_marina: 'anchor', p_beach: 'sun', p_plaza: 'drop' };
 export const toolIcon = t => t.life && t.icon || TOOL_ICON[t.id] || BLD_ICON[t.building] || CAT_ICON[t.group] || 'pin';
 export const iconNames = Object.keys(P);
 export function icon(name, size = 24, title) {

@@ -88,8 +88,13 @@ export const BUILDINGS = Object.fromEntries([
   G('z_crane','Gru portuale','port',1,{power:-2,jobs:12}),
   G('z_cargo','Deposito container','port',2,{power:-1,jobs:26}),
   // vita E: wear
+  B('e_yard','Magazzino comunale','transport',{system:'wear',power:-1,landValue:-3,desc:'Ghiaia, tubi e un rullo a vapore: tre cantieri in più per volta, e ogni lavoro costa un po\' meno. Ne servono al massimo due.'}),
+  B('e_basin','Vasca di pioggia','water',{system:'wear',landValue:5,desc:'Un prato più basso della strada: quando piove forte tiene l\'acqua, poi la lascia andare. Serve la sua zona e un poco quelle accanto.'}),
+  B('e_silo','Autosilo','transport',{system:'wear',power:-1,landValue:-2,desc:'Quattrocento macchine su cinque piani, una rampa a chiocciola e i marciapiedi di nuovo liberi.'}),
 
   // vita F: times
+  B('f_hall','Sala della protezione civile','service',{system:'times',power:-1,dept:'fire',desc:'Mappe, radio e un furgone sempre col pieno. Prepara la città a neve, siccità, malattie e terremoti.'}),
+  B('f_shelter','Casa di quartiere','service',{system:'times',power:-1,landValue:7,dept:'parks',desc:'Tavoli, giochi di carte e una campanella. Se serve, duecentocinquanta letti in un pomeriggio.'}),
 
   // vita G: margins
 

@@ -25,8 +25,10 @@ const HINTS = [
   [/linee (sono|al massimo)|40 linee|percorso è troppo lungo/, 'Accorcia o togli una linea: lines le elenca con i passeggeri di ognuna.'],
 
   // vita E: wear
+  [/non si consumano|Questo ponte non c'è più|non c'è niente da riparare/, 'Lo stato di strade, tubi ed edifici, con il numero di ogni ponte, è in upkeep.'], [/fogne si stanno già|fogne da raddoppiare/, 'In upkeep, alla voce separate_drains_percent, si vede a che punto sono le fogne separate.'],
 
   // vita F: times
+  [/i tempi non cambiano|non c'è un'epidemia|La misura si cambia una volta al mese|già stati chiusi sei mesi/, 'times dice se c\'è un\'emergenza, da quanto, e come andrebbe con ogni misura.'],
 
   // vita G: margins
 
