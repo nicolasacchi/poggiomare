@@ -74,3 +74,12 @@ describe('more messages than a line keeps while its city is closed', () => {
     const c = await page(), l = [...cities.lines.values()][0]; l.held = true; const all = Array.from({ length: 90 }, () => c.command('set_tax', { key: 'R', percent: 11 }).answer); await wait(50); l.free(); const r = await Promise.all(all.map(p => soon(p))); expect(r.filter(q => q === 'nessuna risposta')).toEqual([]); for (const q of r) expect(q.ok || q.error.code === 'busy').toBe(true); expect(r.some(q => q.ok)).toBe(true);
   });
 });
+
+describe('an input as deep as a well', () => {
+  const deep = (n, v = 1) => { for (let k = 0; k < n; k++) v = [v]; return v; };
+  it('is refused at the door of the programs, as at that of the pages, and leaves nothing behind', async () => {
+    agents = await startAgents({ cities, port: 0, log: t => log.push(t) }); const { key } = await cities.act(id, 'keys', ANNA, { create: { name: 'modello', depts: DEPT_IDS, mode: 'agisce', ceiling: 5000, days: 5 } });
+    for (const n of [9, 5000, 30000]) { const r = await fetch(`http://127.0.0.1:${agents.port}/api/commands/set_tax`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: `{"why":"prova","key":${'['.repeat(n)}${']'.repeat(n)},"percent":9}` }); expect(r.status).toBe(400); expect((await r.json()).error.code).toBe('invalid_input'); } expect(log.filter(t => /^errore/.test(t))).toEqual([]); expect(pool.waiting.size).toBe(0);
+  });
+  it('that no worker can be sent is forgotten', async () => { await cities.wake(id); const free = pool.waiting.size; await expect(pool.ask(id, { t: 'call', actor: KEY, name: 'note', input: deep(200000) })).rejects.toThrow(); expect(pool.waiting.size).toBe(free); });
+});

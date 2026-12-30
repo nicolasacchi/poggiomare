@@ -47,7 +47,7 @@ export class Pool {
   forget(id) { this.where.get(id)?.cities.delete(id); this.where.delete(id); this.groups?.delete(id); }
   has(id) { return this.where.has(id); }
   send(id, m) { const r = this.where.get(id); if (!r) return false; r.post({ ...m, city: id }); return true; }
-  ask(id, m) { return new Promise((ok, no) => { const re = ++this.seq; if (!this.where.has(id)) return no(new Lost('La città dorme')); this.waiting.set(re, { ok, no, city: id }); this.send(id, { ...m, re }); }); }
+  ask(id, m) { return new Promise((ok, no) => { const re = ++this.seq; if (!this.where.has(id)) return no(new Lost('La città dorme')); this.waiting.set(re, { ok, no, city: id }); try { this.send(id, { ...m, re }); } catch (e) { this.waiting.delete(re); no(e); /* what cannot be copied has no answer */ } }); }
   /** Whoever comes back while the city is closing may have opened it again, even in another worker: that one stays. */
   async close(id) {
     const room = this.where.get(id), slot = room?.cities.get(id), last = this.seq + 1; try { return await this.ask(id, { t: 'close' }); } finally {
