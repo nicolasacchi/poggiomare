@@ -215,6 +215,16 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
 | Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
 | Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
+| Istituto tecnico | 4×3 | 860 | 125 |  | 46 |  |  |  |  | 1900 |
+| Fondo per le imprese | 2×1 | 185 | 120 |  | 12 |  |  |  |  | 1958 |
+| Pista di prova | 5×4 | 1.000 | 100 |  | 24 |  |  |  |  | 1917 |
+| Centro di calcolo | 2×2 | 1.300 | 95 |  | 24 |  |  |  |  | 1963 |
+| Scalo dei maestri d’ascia | 4×2 | 980 | 100 |  | 30 |  |  |  |  | 1900 |
+| Scuola di cucina | 3×2 | 650 | 95 |  | 26 |  |  |  |  | 1904 |
+| Polo della ricerca | 4×3 | 2.150 | 230 |  | 58 |  |  |  |  | 1950 |
+| Teatri di posa | 5×4 | 1.450 | 145 |  | 40 |  |  |  |  | 1916 |
+| Palazzo dei convegni | 4×3 | 1.550 | 110 |  | 30 |  |  |  |  | 1954 |
+| Campo prove del vento e del sole | 4×3 | 1.300 | 105 |  | 26 |  |  |  |  | 1910 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

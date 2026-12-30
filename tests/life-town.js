@@ -23,7 +23,7 @@ export function fill(g) {
   };
   // the second group (docs/VITA2.md): every field of every shape is written at least once
   const t = s.totalDays, spot = at(way[0]), sq = '1_2'; w.farm = new Uint8Array(n * n); for (let k = 0, y = w.y0; y < w.y1 && k < 40; y++) for (let x = w.x0; x < w.x1 && k < 40; x++) if (farmable(w, y * n + x)) w.farm[y * n + x] = 1 + k++ % 8 + (k % 6 << 4);
-  a.illegal = 1; a.slope = 1; b.trade = 7; c.shut = t + 40;
+  a.illegal = 1; a.slope = 1; [...w.buildings.values()].find(q => /^C/.test(q.type)).trade = 7; c.shut = t + 40;
   s.times = {
     ready: 60, rng: 77, phase: 'slow', until: t + 90, level: -0.4, deep: 1.5, prop: 'works', dear: 0.03, prep: 55, blow: { kind: 'flu', from: t, m: 2, len: 90, cm: 4.5, at: spot, ill: 'flu', S: 900, I: 40, V: 60, dead: 2, peak: 80, shut: t + 5, act: 'schools' }, next: t + 400, last: t, prev: 'snow',
     shut: { id: a.id, day: t, choice: 'help' }, lastShut: t, guests: { came: 200, left: 40, until: t + 300, choice: 'houses' }, nextGuests: t + 800, immune: { flu: t }, retrain: { until: t + 100, n: 120 }, past: [{ kind: 'snow', day: t, figure: -300, at: spot }],

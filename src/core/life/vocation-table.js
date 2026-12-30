@@ -164,6 +164,13 @@ const fits = (c, f) => !c || (c === 'late' ? f.year >= 2030 : f[c] > LAND[c]);
 export function titleFor(k, f, dice) { const l = VOCATIONS[k].titles.map((t, i) => i).filter(i => fits(VOCATIONS[k].titles[i][1], f)); if (VOCATIONS[k].titles[0][1] && l[0] === 0) return 0; return l[dice % l.length]; }
 export const titleText = (k, n) => VOCATIONS[k].titles[n]?.[0] ?? VOCATIONS[k].titles[0][0];
 
+/** One sentence on what the city is becoming. */
+export function becoming(state) {
+  const V = state.vocation, l = V?.v ? VOC.filter(k => V.v[k].level) : []; if (!V?.v) return 'I mestieri della città si contano dal mese prossimo.'; const best = l.sort((a, b) => V.v[b].level - V.v[a].level || V.v[b].power * V.v[b].share - V.v[a].power * V.v[a].share)[0], top = Math.max(0, ...VOC.map(k => V.v[k].share || 0));
+  if (!best) return `Un po’ di tutto: nessun mestiere supera ${Math.round(top * 100) < 1 ? 'un posto' : `${Math.max(2, Math.ceil(top * 100))} posti`} su cento. È una scelta anche questa: una crisi qui non fa cadere tutto.`; const q = V.v[best], c = VOCATIONS[best].city;
+  return q.title !== undefined ? `${state.name}, «${titleText(best, q.called)}»: una città ${c}.` : q.level >= 3 ? `${state.name} è ormai una città ${c}, e nel golfo si sa.` : q.level === 2 ? `${state.name} sta diventando una città ${c}.` : `${state.name} ha qualche bottega in più ${c === 'di scena' ? 'di gente di scena' : c}: può diventare un mestiere, o restare un’abitudine.`;
+}
+
 // ------------------------------------------------------------------------------------------------ names that nobody has
 const A = ['Bre', 'Cal', 'Dor', 'Fal', 'Gar', 'Lam', 'Mor', 'Ner', 'Or', 'Pel', 'Ros', 'Sar', 'Tor', 'Ul', 'Zen'], Z = ['bandra', 'cellea', 'demmo', 'finza', 'gorna', 'lustra', 'marnea', 'nedda', 'pandrea', 'querza', 'rinduno', 'sbella', 'tilvo', 'vescola', 'zurlo'];
 const KIND = { motori: 'Officine', digitale: 'Calcolo', mare: 'Cantieri', sapori: 'Dispense', salute: 'Laboratori', arte: 'Teatri', turismo: 'Alberghi', energia: 'Turbine' };
