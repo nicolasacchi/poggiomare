@@ -1,0 +1,10 @@
+/* Rows «Manutenzione» and «Protezione civile» of «La cura della città», and what they add to «Ispezione». */
+.w-kinds{list-style:none;padding:0;margin:0 0 10px;display:grid;gap:7px}.w-kinds li{display:grid;grid-template-columns:minmax(96px,34%) 1fr minmax(92px,auto);gap:3px 10px;align-items:center}.w-kinds span{font-weight:600}.w-kinds .meter{height:9px}.w-kinds small{text-align:right;color:var(--ink2);line-height:1.2}
+.w-mark{position:relative}.meter.w-s2 i{background:#d9a43b}.meter.w-s3 i,.meter.w-s4 i{background:repeating-linear-gradient(135deg,var(--bad) 0 5px,#d98a7c 5px 8px)}.meter.w-s1 i{background:#5a9a72}
+.w-table{margin:0 0 9px}.w-table td,.w-table th{white-space:normal}.w-table tr.is-now th,.w-table tr.is-now td{font-weight:700;background:var(--sea2)}
+.w-bridges li{flex-wrap:wrap}.w-gain{border-left:4px solid var(--ok);background:var(--ok2);padding:7px 11px;border-radius:0 5px 5px 0;margin:0 0 10px}.w-gain.is-off{border-color:var(--rule);background:var(--paper2)}
+.t-years{display:flex;align-items:flex-end;height:44px;margin:4px 0 2px;border-bottom:1.5px solid var(--ink)}.t-years i{display:block;min-width:1px;border-right:1px solid var(--paper)}.t-years .up{height:50%;background:#7fae8f}.t-years .boom{height:100%;background:var(--ok)}.t-years .slow{height:34%;background:#d9a43b}.t-years .down{height:14%;background:var(--bad)}
+.t-blow{border:1.5px solid var(--terra);border-radius:8px;padding:10px 12px;margin:0 0 12px;background:var(--paper2)}.t-blow h4{margin:0 0 4px;font:700 17px/1.25 var(--display)}.t-blow p{margin:0 0 6px}.t-blow .segmented{margin:6px 0 0}.t-spare{list-style:none;padding:0;margin:0 0 10px}.t-spare li{padding:3px 0}
+.huge .w-kinds li{grid-template-columns:minmax(0,1fr) auto}.huge .w-kinds .meter{grid-column:1/-1;order:3}
+@media (max-width:420px){.w-kinds li{grid-template-columns:minmax(0,1fr) auto}.w-kinds .meter{grid-column:1/-1;order:3}}
+@media (forced-colors:active){.t-years i,.w-kinds .meter i{forced-color-adjust:none}}

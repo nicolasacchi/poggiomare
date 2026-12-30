@@ -6,7 +6,7 @@ import { choiceText } from './politics-choices.js';
 import { record } from './politics-vote.js';
 import { calling, speech, CAUSE } from './politics-words.js';
 import { askText } from './politics-groups.js';
-import { MEASURES, amount, bold, least, open, promiseText, reached, valueOf } from './politics-measures.js';
+import { MEASURES, amount, bold, known, least, open, promiseText, reached, valueOf } from './politics-measures.js';
 
 const words = l => (l || []).map(id => ISSUES[id] || id);
 /** me: { id, governs, owner } of who is looking, when it is known. guest: the city is only visited, and its accounts are not known. measures: also what may be promised, which reads the whole map. */
@@ -28,6 +28,6 @@ export function view(game, { me = null, measures = false, guest = !!game.visit }
     can_ask: left > LAST_ASK && !(p.questions || []).some(q => q.state === 'called' || q.by === 'mayor' && q.day > today - ASK_REST),
     bound: (p.binds || []).filter(b => b.until > today).map(b => ({ id: b.id, text: choiceText(b), by: b.by === 'vote' ? 'elezioni' : 'referendum', until: whenText(s, b.until) })),
     record: { kept: r.kept, broken: r.broken + r.dropped + r.word, long_in_office: r.worn, still: r.still, ...(p.still > 12 ? { still_months: p.still } : {}), asked: r.asked }, past,
-    ...(measures ? { measures: Object.keys(MEASURES).map(k => { const v = valueOf(game, k); return open(k, v) ? { metric: k, name: METRICS[k].label, today: v, shown: amount(k, v), op: MEASURES[k].way, serious_from: least(k, v), bold: bold(k, v) } : null; }).filter(Boolean) } : {}),
+    ...(measures ? { measures: Object.keys(MEASURES).filter(k => known(game, k)).map(k => { const v = valueOf(game, k); return open(k, v) ? { metric: k, name: METRICS[k].label, today: v, shown: amount(k, v), op: MEASURES[k].way, serious_from: least(k, v), bold: bold(k, v) } : null; }).filter(Boolean) } : {}),
   };
 }

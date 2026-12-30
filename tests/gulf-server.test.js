@@ -48,6 +48,14 @@ describe('chi entra, chi esce', () => {
   });
 });
 
+describe('chi gioca mentre la sua città si sposta nel motore del golfo', () => {
+  let w, rooms, answers = [], now; beforeAll(async () => {
+    w = await world(folder()); const l = await lineOf(w.carla, w.c), room = () => w.s.cities.pool.where.get(w.c).k; rooms = [room()]; let on = true; const well = () => answers.filter(([, r]) => r.ok).length, more = async n => { const from = well(); await until(() => well() >= from + n, 60000); }, play = (async () => { for (let k = 0; on; k++) { const percent = 1 + k % 19; answers.push([percent, await l.do('set_tax', { key: 'R', percent })]); } })();
+    await more(3); await w.carla.do(`gulf/${w.g}/join`, { city: w.c, x: 2, y: 0 }); rooms.push(room()); await more(3); /* before, during and after the move */ on = false; await play; now = (await l.do('finances')).data.taxes.R;
+  }); afterAll(() => w.s.close());
+  it('ha una risposta a tutto, e quello che gli è stato confermato c’è ancora', () => { expect(rooms[0]).not.toBe(rooms[1]); const done = answers.filter(([, r]) => r.ok); expect(done.length).toBeGreaterThan(3); expect(answers.every(([, r]) => r.ok || r.error.code === 'busy')).toBe(true); expect(now).toBe(done.at(-1)[0]); });
+});
+
 describe('il denaro', () => {
   let w, la, lb, before, after, poor, seen; beforeAll(async () => {
     w = await world(folder()); la = await lineOf(w.anna, w.a); lb = await lineOf(w.bruno, w.b); before = [await funds(la), await funds(lb)]; const gift = await la.do('region_give', { city: w.b, amount: 1200, note: 'auguri' }); after = [gift.ok, await funds(la)]; await until(async () => await funds(lb) !== START); after.push(await funds(lb)); poor = await la.do('region_give', { city: w.b, amount: 49500 }); seen = la.got.filter(m => m.t === 'done' && m.ok).length;
@@ -135,15 +143,15 @@ describe('kill -9 in qualunque momento', () => {
         await start(); const lines = await Promise.all(people.map(([p, id]) => lineOf(p, id))), region = cleanRegion(onDisk(dir, g)), now = sums(region);
         if (ledgerBalance(region)) faults.push(`${k}: somma ${ledgerBalance(region)}`); for (const [i, [, id]] of people.entries()) { const f = await funds(lines[i]); if (f !== START + now[id]) faults.push(`${k}: ${id} ha ${f}, il libro dice ${START + now[id]}`); }
         if (last) { const sure = last.sure, rest = Object.keys(now).map(id => now[id] - sure[id]), sets = last.open.map(q => Object.keys(now).map(id => q[id] || 0)); let found = false; for (let m = 0; m < 1 << sets.length && !found; m++) found = rest.every((v, i) => v === sets.reduce((t, q, j) => t + (m >> j & 1 ? q[i] : 0), 0)); if (!found) faults.push(`${k}: confermati ${JSON.stringify(sure)}, nel libro ${JSON.stringify(now)}, in sospeso ${JSON.stringify(last.open)}`); }
-        if (k === KILLS) break; base = now; last = { sure: { ...base }, open: [] }; let over = false; const act = async i => {
+        if (k === KILLS) break; const gone = new Promise(r => child.once('exit', r)); base = now; last = { sure: { ...base }, open: [] }; let over = false; const act = async i => {
           const [p, id] = people[i], l = lines[i]; let inside = !!region.cities[id]; while (!over) {
             const dice = rnd(10), amount = 1 + rnd(90), other = people[(i + 1 + rnd(2)) % 3][1];
             if (id === c && (dice < 2 || !inside)) { const r = await p.ask(`gulf/${g}/${inside ? 'leave' : 'join'}`, inside ? { city: id } : { city: id, x: 2, y: 0 }).catch(() => null); if (r?.status === 200) inside = !inside; else if (r === null) break; continue; }
-            const move = { [id]: -amount, [other]: amount }; last.open.push(move); const r = await l.do('region_give', { city: other, amount }); if (r.error?.code === 'offline') { unsure++; break; } last.open.splice(last.open.indexOf(move), 1); if (r.ok) { done++; last.sure[id] -= amount; last.sure[other] += amount; }
+            const move = { [id]: -amount, [other]: amount }; last.open.push(move); const r = await l.do('region_give', { city: other, amount }); if (r.error?.code === 'offline') { unsure++; break; } if (r.data?.waiting) continue; /* no answer in time: it may still be done */ last.open.splice(last.open.indexOf(move), 1); if (r.error?.code === 'busy') await Promise.race([gone, wait(r.error.wait || 50)]); /* who has used his time on the server waits for more */ if (r.ok) { done++; last.sure[id] -= amount; last.sure[other] += amount; }
           }
-        }, all = people.map((_, i) => act(i)); await wait(40 + rnd(700)); const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); kills++; await gone; over = true; await Promise.all(all);
+        }, all = people.map((_, i) => act(i)); let busy = true; Promise.all(all).then(() => { busy = false; }); if (k % 2) await until(() => done >= 6 * (k + 1) || !busy, 60000); /* every other time only after enough gifts, however slow the computer; then, as always, at any moment */ await wait(40 + rnd(700)); child.kill('SIGKILL'); kills++; await gone; over = true; await Promise.all(all);
       }
     } finally { child?.kill('SIGKILL'); }
-  }, 180000);
+  }, 400000); // fifteen starts of the server
   it('nessun fiorino nasce, sparisce o passa due volte', () => { expect(faults).toEqual([]); expect(kills).toBe(KILLS); expect(done).toBeGreaterThan(KILLS * 5); expect(unsure).toBeGreaterThan(0); });
 });

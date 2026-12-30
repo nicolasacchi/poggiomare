@@ -12,9 +12,10 @@ export async function fake(of, original) {
     card: (game, m) => ({ title: `Titolo ${kind}`, text: `Testo ${kind}`, def: 'no', choices: [{ id: 'yes', label: 'Sì', price: 100, yearly: 24, then: 'Si fa.' }, { id: 'no', label: 'No', then: 'Resta tutto com’è.' }, { id: 'mai', label: 'Mai', allowed: false, why: 'Manca il posto.', then: '' }], ...knobs.card?.(kind, m) }),
     answer: (sim, m, choice, how) => { told.push([kind, choice, how.byDefault]); return knobs.answer?.(sim, m, choice); }, valid: (sim, m) => knobs.valid?.(sim, m), get needs() { return knobs.needs?.[kind]; }, ...(KINDS[kind].dept === null ? { dept: () => 'servizi' } : {}),
   };
-  for (const name of HOOKS) { const was = real[name]; out[name] = (...a) => (knobs[of]?.[name] ? knobs[of][name](...a) : was?.(...a)); }
-  // neutral answers of the hooks a system does not write
-  for (const [name, v] of [['market', (sim, s, d) => d], ['price', () => 1], ['month', function* () {}]]) if (!real[name]) { const f = out[name]; out[name] = (...a) => (knobs[of]?.[name] ? f(...a) : v(...a)); }
+  delete out.leaving; delete out.field; // a system for tests does nothing of its own: what a real one does is tried with its own tests
+  for (const name of HOOKS) out[name] = (...a) => (knobs[of]?.[name] ?? (name === 'check' ? real.check : undefined))?.(...a);
+  // neutral answers of the hooks that must give one
+  for (const [name, v] of [['market', (sim, s, d) => d], ['price', () => 1], ['month', function* () {}]]) { const f = out[name]; out[name] = (...a) => (knobs[of]?.[name] ? f(...a) : v(...a)); }
   return out;
 }
 /** Days of the desk only: the calendar goes on, the city does not. each(day) before every step. */

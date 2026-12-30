@@ -8,6 +8,7 @@ import { MONTH_NAMES, DIFFICULTY } from '../../core/constants.js';
 import { paintMap } from '../mapdraw.js';
 import { legendBody } from '../hud.js';
 import { api } from '../bridge.js';
+import { mapOff } from '../../core/life/overlays.js';
 import { NO_CREW } from '../catalogue.js';
 import { greatOf } from '../../core/great.js';
 import { waiting as onDesk } from '../../core/life/desk.js';
@@ -31,7 +32,7 @@ export function places(app) {
     title: 'Mappe dei dati', icon: 'map', width: 640, live: 'overlay',
     build(b) {
       const cv = h('canvas', { class: 'bigmap', width: 512, height: 512, tabindex: 0, role: 'img', 'aria-label': `Mappa: ${OVERLAYS[app.overlay]}. Tocca per spostarti.` }); const p = () => { if (!cv.isConnected && cv.dataset.seen) return clearInterval(t); paintMap(cv, G().world, { mode: app.overlay }); app.hud.quad(cv, app.view); cv.dataset.seen = 1; }, t = setInterval(p, 1500); p(); app.hud.bindMini(cv); cv.addEventListener('pointerup', p);
-      b.append(h('div', { class: 'newgame' }, h('div', { class: 'prev' }, cv, app.overlay !== 'none' && h('div', { style: { 'margin-top': '8px' } }, legendBody(app.overlay))), h('div', { class: 'menu-grid', role: 'group', 'aria-label': 'Dati da mostrare' }, Object.entries(OVERLAYS).map(([id, n]) => h('button', { type: 'button', 'data-k': 'ov-' + id, 'aria-pressed': String(app.overlay === id), style: app.overlay === id ? { background: 'var(--sea)', color: '#fff' } : null, onclick: () => app.setOverlay(id) }, icon(OV_ICON[id], 24), n)))));
+      b.append(h('div', { class: 'newgame' }, h('div', { class: 'prev' }, cv, app.overlay !== 'none' && h('div', { style: { 'margin-top': '8px' } }, legendBody(app.overlay))), h('div', { class: 'menu-grid', role: 'group', 'aria-label': 'Dati da mostrare' }, Object.entries(OVERLAYS).filter(([id]) => !mapOff(S(), id)).map(([id, n]) => h('button', { type: 'button', 'data-k': 'ov-' + id, 'aria-pressed': String(app.overlay === id), style: app.overlay === id ? { background: 'var(--sea)', color: '#fff' } : null, onclick: () => app.setOverlay(id) }, icon(OV_ICON[id], 24), n)))));
       if (isPhone() && app.overlay !== 'none') b.append(h('div', { class: 'actions sticky' }, btn('Guardala sulla città', () => W.close('datamap'), 'btn-main', { 'data-k': 'see' })));
     },
   });

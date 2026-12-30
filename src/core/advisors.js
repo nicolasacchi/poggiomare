@@ -9,8 +9,15 @@ import { landfillMonths } from './sim/waste.js';
 import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
-import { fmt, florins, elide, at } from './sim/util.js';
+import { fmt, florins, elide, at, dec } from './sim/util.js';
 import { politicsTips } from './life/politics-advice.js';
+import { report as wearOf, spanName } from './life/wear.js';
+import { report as timesOf } from './life/times.js';
+import { vocationTips } from './life/vocation-advice.js';
+import { perThousand, mourned } from './life/margins.js';
+import { doubt, opening } from './life/legality.js';
+import { defOf } from './sim/shared.js';
+import { countryTips } from './life/country-view.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -121,16 +128,44 @@ export function councilReport(game) {
   }
 
   // vita E: wear
+  if (s.wear?.cells) {
+    const R = wearOf(game), c = R.condition.strade, put = R.policy.strade === 'rimanda', bridge = R.shut[0] || R.limited[0];
+    if (bridge) say(opere, R.shut.length ? 8 : 6, 'bad', `${spanName(game.world, bridge)}: ${R.shut.length ? 'non passa più nessuno' : bridge.state === 'risk' ? 'è aperto contro il parere dei tecnici' : 'si passa uno alla volta'}. Ripararlo adesso costa meno di quanto costerà fra un anno.`, { panel: 'care' });
+    if (c !== undefined && c < 45) say(opere, c < 30 ? 8 : 6, 'bad', `Le strade stanno a ${c} su 100 e peggiorano: chi guida rallenta e le case valgono meno.${put ? ' La manutenzione è su «Rimanda».' : ''}`, { panel: 'care' });
+    else if (c > 82 && pop > 1500 && R.policy.strade !== 'rimanda') say(opere, 2, 'good', `Le strade stanno a ${c} su 100: si vede, e lungo la via le case valgono di più.`, { panel: 'care' });
+    if (R.leak > .18) say(opere, 5, 'bad', `I tubi vecchi perdono il ${Math.round(100 * R.leak)}% dell'acqua pompata.`, { panel: 'care' });
+    if (R.tight > .25) say(opere, 4, 'neutral', 'Nei quartieri di palazzi la sosta è un tormento: autosili, tram o sosta ai residenti aiutano.', { panel: 'care' });
+    if (R.backlog > income * .5 && !R.lean) say(conti, 6, 'bad', `Manca da riparare per ${florins(R.backlog)}: rimandare ancora costa più che fare adesso.`, { panel: 'care' });
+  }
 
   // vita F: times
+  if (s.times) {
+    const R = timesOf(game), b = R.blow; if (b && b.kind !== 'bridge') say(sicur, b.announced ? 7 : 9, 'bad', b.kind === 'epidemic' ? (b.announced ? `${b.name}: per ora è altrove, ma si avvicina.` : `${b.name}: ${fmt(b.ill)} malati${b.beds === undefined ? '' : `, ${fmt(b.beds)} letti`}.`) : b.kind === 'snow' ? (b.announced ? `Fra ${b.days === 1 ? 'un giorno' : `${b.days} giorni`} arriva una grande nevicata.` : 'Strade sotto la neve: tutto va piano.') : b.kind === 'drought' ? (b.announced ? 'Non piove da settimane: i pozzi cominciano a scendere.' : 'Siccità: ogni goccia conta.') : 'I boschi vicino alle case sono secchi: basta una scintilla.', { panel: 'care' });
+    if (pop > 2500 && R.prep < 25 && !R.lean) say(sicur, 4, 'neutral', `La città è preparata per ${R.prep} su 100: una nevicata o un'epidemia ci troverebbero impreparati.`, { panel: 'care' }); else if (R.prep >= 70) say(sicur, 2, 'good', `Protezione civile a ${R.prep} su 100: la gente dorme più tranquilla.`, { panel: 'care' });
+    if (R.felt && R.phase === 'down') say(conti, R.level < -.6 ? 7 : 5, 'bad', `Gli affari vanno male${R.months > 1 ? ` da ${R.months} mesi` : ''}: le entrate scendono. Di solito passa in un anno o due.`, { panel: 'budget' }); else if (R.felt && R.phase === 'boom' && R.level > .5 && net > 0) say(conti, 2, 'good', 'Gli affari corrono. È il momento di mettere qualcosa da parte: gli anni buoni finiscono.', { panel: 'budget' });
+    if (R.prices > 4) say(conti, 4, 'neutral', `Tutto costa il ${dec(R.prices)}% in più: servizi e reti pesano di più sul bilancio.`, { panel: 'budget' });
+    if (R.closing && R.closing.choice !== 'aiuta') say(conti, 5, 'bad', 'Una grande fabbrica parla di chiudere. Se la domanda del suo settore torna alta, resta.', { panel: 'industry' });
+  }
 
   // vita G: margins
+  if (s.margins?.sum && pop > 1000) {
+    const m = s.margins, q = m.sum, out = perThousand(s); if (out > 1) say(terra, Math.min(8, 4 + Math.round(out)), 'bad', `${fmt(m.street)} persone sono senza casa e ${fmt(q.out)} dormono fuori: la locanda dà un letto, le case comunali una porta.`, { tool: m.beds ? 'b_h_court' : 'b_s_hostel' });
+    if (q.strain > .1) say(terra, 5, 'bad', `Per ${Math.round(q.strain * 100)} persone su cento l'affitto è più della metà di quello che hanno.`, { overlay: 'incomes' }); else if (q.falling) say(terra, 4, 'neutral', 'Un quartiere si svuota: più case chiuse che finestre accese.', { overlay: 'incomes' });
+    if (mourned(s)) say(cura, 6, 'bad', 'Il camposanto non ha più posto: chi muore riposa nei paesi vicini.', { tool: 'b_s_cemetery' }); else if (pop > 3000 && q.nursery < .35) say(cura, 4, 'neutral', `C'è posto al nido per ${Math.round(q.nursery * 100)} bambini su cento: chi ha figli piccoli resta a casa dal lavoro.`, { tool: 'b_s_nursery' }); else if (q.nursery >= .8 && q.elders >= .6) say(cura, 2, 'good', 'Nidi e case per anziani bastano quasi per tutti: si vede da come la gente saluta.');
+  }
 
   // vita H: legality
+  if (s.legality?.sum && pop > 1000) {
+    const L = s.legality, q = L.sum, late = L.open?.find(o => o.late), b = late && game.world.buildings.get(late.id); if (b) say(opere, 4, 'bad', `Un cantiere è in ritardo: ${defOf(b.type).name}. Si apre ${opening(s, late.until)}.`, { panel: 'care' });
+    if (q.houses >= 5) say(sicur, Math.min(8, 4 + Math.round(q.slopes / 4)), 'bad', `${fmt(q.houses)} case senza licenza${q.slopes ? `, ${fmt(q.slopes)} su un pendio che può franare` : ''}. Nascono dove le case mancano.`, { overlay: 'legality' });
+    if (q.grip > .15) say(conti, Math.min(8, 4 + Math.round(q.grip * 6)), 'bad', `Troppe botteghe pagano chi le ricatta: ${florins(q.leak)} di tasse perse in un anno.`, { panel: 'care' }); if (L.trust && doubt(s) > .2) say(conti, 5, 'neutral', 'Dopo quel favore la gente ci guarda le mani: la fiducia torna piano, in tre anni.', { panel: 'approval' });
+  }
 
   // vita I: country
+  if (s.country) countryTips(game, say, { conti, terra });
 
   // vita J: vocation
+  vocationTips(game, say, { conti, terra });
 
   out.forEach((a, i) => { a.tips.sort((x, y) => y.priority - x.priority); a.tips = a.tips.slice(0, 5); const t = a.tips[0]; a.mood = !t || t.priority < 4 || t.tone === 'good' ? 1 : t.tone === 'bad' && t.priority >= 6 ? -1 : 0; a.headline = t && t.priority >= 3 ? t.text : calm[i]; });
   return out;

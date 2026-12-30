@@ -104,7 +104,7 @@ In `src/core/life/index.js`, which builders do not touch. Without slots each ret
 | quake, fire / surge, slide | -.25 / 0 | 0 / .25 | F |
 | loans | 0 | 2.25 | F |
 
-`pull` is not used by E..J: one road for demand, so one ceiling. (J writes its terms as `pull`, which is not doubled: in `fx.demand*` they enter at **half**, which is the same thing.) Taxes: product of the factors of all on `taxC`, `taxR`, `taxI` not under .75.
+`pull` is not used by E..J: one road for demand, so one ceiling. (The demand figures of J are `fx.demand*` as they were measured: they are **not** to be halved.) Taxes: product of the factors of all on `taxC`, `taxR`, `taxI` not under .75.
 - **Poll.** The reasons of E..J are summed and pressed together: `sum' = cap*(1 - exp(-sum/cap))`, each keeps its share, `cap` .35 easy, .50 normal, .60 hard. Without it the one who neglects everything reached .95: alone, 28 points of approval. The names in the poll stay true: the largest is still the largest.
 - **Goodwill** given by E..J: what is standing (x.94 a month, like the rest) stays between -12 and +10.
 - In the century runs the ceilings were touched in up to 9% of the months for demand of homes, about 1% for visitors and health, almost never for the others: they are a railing, not the way the game works. The window «Perché» never has to explain them.
@@ -249,7 +249,7 @@ The order is the right one everywhere: who takes care is within 2.5 points of to
 - **Street view**: people at the hostel, stalls, trades: from the pools of the drawing that exist.
 
 # 11b. What J has to follow
-Its document is by another designer and is not touched here. Where it says «E-usura 2», read sections 2 and 3 above. (1) `effects(sim, fx)` has two arguments and is called more often than once a month; all the keys J lists are set to zero before it, so it only adds. (2) `pull` at half in `fx.demand*`; terms of `voc_lead` too. (3) Its visitors (+.28) and those of I share one ceiling: a town of tourism with feasts will touch it, and J must measure with I on. (4) `rng: dark`, `lastLead`, `lastAsk` in `desk.rest`. (5) Order is F, E, G, H, I, J. (6) `lead?.aid` is `closed` inside a `figure` record: needs the `open()` of section 3. (7) `voc_lead` only with `desk.free` and never while `times.season` is `down`. (8) Window and key as it says; the map is the seventh. (9) Its costs come on top of section 5: with effort 3 and seeds J must say what the careful total becomes (without J it is 19-23% already).
+Its document is by another designer and is not touched here. Where it says «E-usura 2», read sections 2 and 3 above. (1) `effects(sim, fx)` has two arguments and is called more often than once a month; all the keys J lists are set to zero before it, so it only adds. (2) Its demand figures, those of the large company too, are already values of `fx.demand*`: nothing is to be halved. (3) Its visitors (+.28) and those of I share one ceiling: a town of tourism with feasts will touch it, and J must measure with I on. (4) `rng: dark`, `lastLead`, `lastAsk` in `desk.rest`. (5) Order is F, E, G, H, I, J. (6) `lead?.aid` is `closed` inside a `figure` record: needs the `open()` of section 3. (7) `voc_lead` only with `desk.free` and never while `times.season` is `down`. (8) Window and key as it says; the map is the seventh. (9) Its costs come on top of section 5: with effort 3 and seeds J must say what the careful total becomes (without J it is 19-23% already).
 
 # 12. Eras, levels, beginner
 | | What there is |

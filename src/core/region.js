@@ -16,6 +16,7 @@
 // After leaving, `gone` and `books` stay: a city that comes back, or that a crash has brought back to an older save, must know how far it had read, or the ledger would pay it twice.
 import { neighboursOf, entriesOf, monthsLeft, cityOf, cleanText, cleanId, cleanEntry, isBook, SIDES, TRADE, WORKS, GOODS, CREWS, regionFx } from '../net/protocol.js';
 import { florins } from './sim/util.js';
+import { VOC, titleText } from './life/vocation-table.js'; // vita J: vocation
 
 const LINKS = ['road', 'rail', 'wire', 'pipe'], AID_DAYS = 20, BOOKS = 64; // more than the gulfs a server can hold: a forgotten mark would be paid again
 const CLEAN = /^pp_(hydro|wind|solar|tidal|geo|wave|deep)$/;
@@ -170,6 +171,8 @@ function lend(game, e, town) {
 }
 
 // ------------------------------------------------------------------------------------------------ the photograph the others see
+/** What the city is known for: { v, level, title? }, or null. */
+function craftOf(s) { const v = s.vocation?.v; if (!v) return null; const k = VOC.filter(q => v[q]?.level).sort((a, b) => (v[b].title !== undefined) - (v[a].title !== undefined) || v[b].level - v[a].level || v[b].power - v[a].power)[0]; return k ? { v: k, level: v[k].level, ...(v[k].title !== undefined ? { title: titleText(k, v[k].called) } : {}) } : null; }
 export function snapshotOf(game) {
   const s = game.state, sold = kind => s.neighbors.reduce((t, nb) => t + nb.deals.reduce((a, d) => a + (d.kind === kind && d.dir === 'sell' && !d.region ? d.amount : 0), 0), 0); // promised to the invented neighbours: not ours to give
   const links = {}, failing = []; let clean = 0, all = 0; const R = Math.round;
@@ -179,12 +182,12 @@ export function snapshotOf(game) {
   });
   for (const b of game.world.buildings.values()) if (b.type.startsWith('pp_') && b.output > 0) { all += b.output; if (CLEAN.test(b.type)) clean += b.output; }
   const cap = k => Math.max(0, R(game.disasters?.capacity(k) || 0));
-  return {
+  const craft = craftOf(s); return {
     name: s.name, mayor: s.mayor, year: s.year, month: s.month, age: Math.floor(s.totalDays / 30), population: R(s.population), approval: R(s.approval), funds: null,
     jobs: R((s.jobs.C || 0) + (s.jobs.I || 0) + (s.jobs.S || 0)), workforce: R(s.workforce || 0), unemployment: R(s.unemployment * 10) / 10,
     power: { supply: R(Math.max(0, s.power.supply - sold('power'))), demand: R(s.power.demand) }, water: { supply: R(Math.max(0, s.water.supply - sold('water'))), demand: R(s.water.demand) }, waste: { capacity: R(Math.max(0, s.waste.capacity - sold('waste'))), produced: R(s.waste.produced) },
     links, tourism: R(s.tourism), smoke: R(s.averages.pollution || 0), evShare: R((s.modern?.evShare || 0) * 1000) / 10, renewable: all > 0 ? R(clean / all * 1000) / 10 : 0,
-    crews: Object.fromEntries(CREWS.map(k => [k, cap(k)])), emergency: s.disasters[0]?.type ?? null, failing, over: !!s.over,
+    crews: Object.fromEntries(CREWS.map(k => [k, cap(k)])), emergency: s.disasters[0]?.type ?? null, failing, over: !!s.over, ...(craft ? { craft } : {}),
     stay: { months: live(s)?.stay?.months ?? 0, earned: Math.floor(live(s)?.stay?.earned ?? 0) }, // for the gulf alone: src/net/protocol.js keeps it from the others
   };
 }

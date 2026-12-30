@@ -18,7 +18,13 @@ import { todayOf, todayText, whoOf, SECTIONS } from './today.js';
 import { TILE } from './schema.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { switchedOff } from '../core/commands.js';
+import { wearBrief } from './life/wear.js';
+import { timesBrief } from './life/times.js';
 import { deskBrief } from './life/desk.js';
+import { vocationBrief } from './life/vocation.js';
+import { marginsBrief } from './life/margins.js';
+import { legalityBrief } from './life/legality.js';
+import { countryBrief, fieldAt } from '../core/life/country-view.js';
 
 const r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, r2 = v => Math.round((v || 0) * 100) / 100, pctOf = v => Math.round((v || 0) * 100);
 export const dateOf = s => ({ day: s.day, month: s.month + 1, year: s.year, total_days: s.totalDays });
@@ -49,8 +55,11 @@ function statusOf({ game, s, w, guard, room }) {
     funds: f.funds, yearly_income: r0(game.sim.lastIncome), yearly_expense: r0(game.sim.lastExpense), debt: r0(s.loans.reduce((a, l) => a + l.remaining, 0)),
     demand_percent: { R: f.demand_R, C: f.demand_C, I: f.demand_I }, free_lots: free, power: { capacity: r0(P.capacity), demand: r0(P.demand), unserved: r0(P.unserved) }, water: { supply: r0(s.water.supply), demand: r0(s.water.demand), unserved: r0(s.water.unserved) }, waste: { capacity: r0(s.waste.capacity), produced: r0(s.waste.produced), uncollected: r0(s.waste.uncollected) },
     traffic: { congestion_percent: pctOf(T.congestion), average_commute_min: r0(T.avgCommute), without_route_percent: pctOf(T.failed) }, averages_0_255: Object.fromEntries(['pollution', 'crime', 'value', 'health', 'education', 'police', 'fire'].map(k => [k, r0(s.averages[k])])),
-    weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s),
+    weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s), ...countryBrief(s),
     // vita E, F, G, H, I, J: one line each, ...(s.wear ? { wear: ... } : {}): never what is dark
+    ...(s.wear ? { upkeep: wearBrief(game) } : {}), ...(s.times ? { times: timesBrief(game) } : {}),
+    ...vocationBrief(s),
+    ...marginsBrief(s), ...legalityBrief({ game, s, w, guard, room }),
     pending: { offers: offersOf(s).length, honours: s.honours?.proposals.length || 0 }, ...(s.scenario ? { scenario: { name: s.scenario.name, status: s.scenario.status, months_left: monthsLeft(game), goals: s.scenario.goals.map(g => ({ label: g.label, current: g.current, target: g.target, done: g.done })) } } : {}),
     ...(s.modern ? { modern: todayBrief(s) } : {}),
     centre: centreOf(game), problems: p.problems.map(q => ({ id: q.id, severity: q.severity, title: q.title, cause: q.cause.slice(0, 200) })), more_problems: Math.max(0, p.count - 5), permissions: guard.report(s), live: room.live, utilities_updating: !!game.utilitiesPending, cursor: J.mark(f),
@@ -73,7 +82,7 @@ const TOPICS = {
   great_works: g => Object.entries(GREAT).map(([id, q]) => ({ id, name: q.name, year: q.year, merits: q.merits, footprint: q.size, site: q.site, premise: q.premise, question: q.question, choices: q.choices, phases: q.phases.map(p => ({ name: p.name, cost: p.cost, months: p.months, workers: p.workers, materials: p.materials })), ...(g ? { locked: g.toolLock('b_' + id) } : {}) })), metrics: () => Object.entries(METRICS).map(([id, m]) => ({ id, name: m.label, unit: m.unit || '' })),
 };
 const labels = (o, names) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => k !== 'year' && Math.round(v)).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, { label: names[k] || k, amount: r0(v) }]));
-const bldRow = b => { const d = defOf(b.type); return { id: b.id, type: b.type, name: d.name, x: b.x, y: b.y, w: b.w, h: b.h, ...(d.g ? { level: b.level, people: b.people || 0 } : {}), ...(b.abandoned ? { abandoned: true } : {}), ...(d.power < 0 && !b.powered ? { no_power: true } : {}), ...(d.water < 0 && !b.watered ? { no_water: true } : {}) }; };
+const bldRow = b => { const d = defOf(b.type); return { id: b.id, type: b.type, name: d.name, x: b.x, y: b.y, w: b.w, h: b.h, ...(d.g ? { level: b.level, people: b.people || 0 } : {}), ...(b.abandoned ? { abandoned: true } : {}), ...(b.shut ? { not_open_yet: true } : d.power < 0 && !b.powered ? { no_power: true } : {}), ...(b.illegal ? { without_licence: true } : {}), ...(d.water < 0 && !b.watered ? { no_water: true } : {}) }; };
 const GROUPS = () => [...new Set(Object.values(TOOLS).map(t => t.group))];
 
 const R = (name, title, desc, input, run, extra = {}) => ({ name, title, desc, kind: 'read', input, run, ...extra });
@@ -87,7 +96,7 @@ export const LOOK = [
   R('sites', 'Dove costruire', 'Trova i posti migliori per un edificio (tool) oppure rettangoli liberi per un nuovo quartiere (area). I posti per edifici sono già provati in anteprima e hanno costo, distanza da strada e rete, resa attesa.', () => obj({ tool: pick('Strumento di un edificio, per esempio b_s_school', placeable()), area: list(int('Lato in caselle', 1, 60), 'Larghezza e altezza del rettangolo cercato', 2, { minItems: 2 }), near: obj({ x: X('Colonna'), y: X('Riga') }, ['x', 'y']), ...region(), max_cost: int('Costo massimo in fiorini', 0, 1000000), limit: int('Quanti posti', 1, 12, 5) }),
     (ctx, i) => { if (!i.tool === !i.area) ctx.fail('invalid_input', 'Indica uno solo fra tool e area.', 'Esempi: {"tool":"b_s_school"} oppure {"area":[13,13]}.'); if (i.area) return areasFor(ctx.game, { ...i, w: i.area[0], h: i.area[1] }); const lock = ctx.game.toolLock(i.tool); if (lock) ctx.refuse(lock); return sitesFor(ctx.game, i.tool, i); }, { example: { tool: 'b_w_pump', limit: 3 } }),
   R('tile', 'Una casella', 'Che cosa c\'è in una casella, con dati, problemi e consigli.', () => obj({ x: X('Colonna'), y: X('Riga') }, ['x', 'y']), (ctx, { x, y }) => {
-    const { game, w } = ctx; if (!w.inb(x, y)) ctx.refuse('Fuori dalla mappa'); const q = game.query(x, y), i = w.idx(x, y); return { x, y, sign: buildingSign && w.bld[i] ? buildingSign(w.buildingAt(x, y)) : undefined, title: q.title, facts: Object.fromEntries(q.rows.map(r => [r.label, r.value])), notes: q.notes, level_above_sea: w.minH(x, y) - w.seaLevel, flat: w.isFlat(x, y), zone: w.zone[i] ? Object.values(TOOLS).find(t => t.zone === w.zone[i])?.id : null, powered: !!w.powered[i], watered: !!w.watered[i], building: q.building ? bldRow(q.building) : null };
+    const { game, w } = ctx; if (!w.inb(x, y)) ctx.refuse('Fuori dalla mappa'); const q = game.query(x, y), i = w.idx(x, y); return { x, y, sign: buildingSign && w.bld[i] ? buildingSign(w.buildingAt(x, y)) : undefined, title: q.title, facts: Object.fromEntries(q.rows.map(r => [r.label, r.value])), notes: q.notes, level_above_sea: w.minH(x, y) - w.seaLevel, flat: w.isFlat(x, y), zone: w.zone[i] ? Object.values(TOOLS).find(t => t.zone === w.zone[i])?.id : null, powered: !!w.powered[i], watered: !!w.watered[i], building: q.building ? bldRow(q.building) : null, field: fieldAt(game, x, y) };
   }, { example: { x: 30, y: 30 } }),
   R('building', 'Un edificio', 'Dati, problemi e consigli di un edificio dal suo numero.', () => obj({ id: int('Numero dell\'edificio', 1) }, ['id']), (ctx, { id }) => { const b = ctx.w.buildings.get(id); if (!b) ctx.fail('not_found', `L'edificio ${id} non esiste (più).`, 'Cercalo con buildings.'); const q = ctx.game.query(b.x, b.y); return { ...bldRow(b), built: b.built, facts: Object.fromEntries(q.rows.map(r => [r.label, r.value])), notes: q.notes }; }, { example: { id: 1 } }),
   R('buildings', 'Elenco degli edifici', 'Edifici filtrati per tipo, categoria, stato o regione, a pagine. Con count=true restituisce solo quanti sono, per tipo.', () => obj({ type: str('Tipo esatto (s_school) o inizio del tipo (RL)', { maxLength: 40 }), group: pick('Categoria', ['public', 'grown', ...new Set(Object.values(BUILDINGS).map(b => b.cat))]), state: pick('Stato', ['abandoned', 'no_power', 'no_water']), ...region(), count: flag('Solo i conteggi', false), ...PAGE }),

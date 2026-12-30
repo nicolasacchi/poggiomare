@@ -1,4 +1,5 @@
 // The city as text: one character per tile, a ruler on two sides, a legend with only the signs that appear.
+import { mapOff } from '../core/life/overlays.js';
 import { NET, UNDER, WATER, HAZ, ZONE } from '../core/constants.js';
 import { GROW, buildingDef, OVERLAYS } from '../core/catalog.js';
 import { LIFE_LAYERS } from './life/maps.js';
@@ -46,7 +47,7 @@ const MODERN = { charge: 'Ricarica delle auto elettriche', fibre: 'Copertura del
 const modernFields = game => { const f = game?.sim?.modern?.fields || {}, out = {}; for (const k in f) if (f[k]?.length === game.world.size ** 2 && !SPECIAL[k] && !FIELDS.includes(k)) out[k] = f[k]; return out; };
 /** Every layer this city can show: { id: title }. New data maps of the simulation appear by themselves. */
 export function layersOf(game) {
-  const out = {}; for (const k in SPECIAL) out[k] = SPECIAL[k].title; for (const k of FIELDS) if (!game || game.world[k]) out[k] = OVERLAYS[k] || k; for (const k in modernFields(game)) out[k] = OVERLAYS[k] || MODERN[k] || k; return out;
+  const out = {}; for (const k in SPECIAL) if (!mapOff(game?.state, k)) out[k] = SPECIAL[k].title; for (const k of FIELDS) if (!game || game.world[k]) out[k] = OVERLAYS[k] || k; for (const k in modernFields(game)) out[k] = OVERLAYS[k] || MODERN[k] || k; return out;
 }
 
 /** One layer of a rectangle as text, with the names of columns and rows. Blocks of step x step tiles share a sign. */

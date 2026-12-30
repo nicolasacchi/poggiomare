@@ -1,10 +1,12 @@
 // A town with grown land in the save file: the same after a reload, in any frame, with a disaster under way; old versions load and damaged land is refused.
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { Game } from '../src/core/game.js';
 import { SaveError } from '../src/core/save.js';
 import { demo, text, copy } from './land-town.js';
+
+vi.setConfig({ hookTimeout: 120000 }); // building a town and running it for months is up to nine seconds of pure calculation in one hook, and ten times as much on a computer that is busy with other things
 
 describe.each([[6, 1], [7, 2], [8, 3]])('live against reloaded, gulf %i, side %i', (seed, side) => {
   const same = []; let trip;
@@ -22,13 +24,14 @@ describe('a disaster under way in two frames', () => {
   const seen = []; beforeAll(() => {
     const g = Game.open(demo('medium', 6, { disasters: true }));
     for (const [q, kind] of KINDS.entries()) { g.triggerDisaster(kind); g.runDays(1); if (q < 8) g.horizon.grow(q % 4); g.runDays(3); const two = [copy(g, 512), copy(g, 416)]; for (const o of two) o.runDays(60); seen.push([kind, text(two[0]) === text(two[1])]); }
-  }, 120000);
+  });
   it('ends in the same way', () => { expect(seen).toEqual(KINDS.map(k => [k, true])); });
 });
 
+const dir = new URL('./fixtures/', import.meta.url);
 describe('older games', () => {
-  const dir = new URL('./fixtures/', import.meta.url), files = readdirSync(dir).map(name => { try { const b = readFileSync(new URL(name, dir)), t = (name.endsWith('.gz') ? gunzipSync(b) : b).toString(); return JSON.parse(t).world ? { name, t } : null; } catch { return null; } }).filter(Boolean);
-  const seen = []; beforeAll(() => { for (const { name, t } of files) { const two = [Game.load(JSON.parse(t)), Game.load(JSON.parse(t), { frame: 384 })]; for (const g of two) g.runDays(30); seen.push([name, text(two[0]) === text(two[1])]); } }, 120000);
+  const files = readdirSync(dir).map(name => { try { const b = readFileSync(new URL(name, dir)), t = (name.endsWith('.gz') ? gunzipSync(b) : b).toString(); return JSON.parse(t).world ? { name, t } : null; } catch { return null; } }).filter(Boolean);
+  const seen = []; beforeAll(() => { for (const { name, t } of files) { const two = [Game.load(JSON.parse(t)), Game.load(JSON.parse(t), { frame: 384 })]; for (const g of two) g.runDays(30); seen.push([name, text(two[0]) === text(two[1])]); } });
   it('load in a frame and go on as on their own map', () => { expect(files.length).toBeGreaterThan(0); expect(seen).toEqual(files.map(f => [f.name, true])); });
 });
 
@@ -43,6 +46,6 @@ describe('a damaged land', () => {
 });
 
 describe('a save made in slices', () => {
-  let whole, slices = 0, pieces; beforeAll(() => { const g = Game.open(demo('medium', 9)); g.horizon.grow(0); whole = text(g); const it = g.saveSteps(); for (;;) { const r = it.next(); if (r.done) { pieces = JSON.stringify(r.value); break; } slices++; } });
+  let whole, slices = 0, pieces; beforeAll(() => { const g = Game.open(Game.load(JSON.parse(gunzipSync(readFileSync(new URL('v1-metropoli.json.gz', dir)))))); g.horizon.grow(0); /* a town somebody has played, larger than the demo and there at once */ whole = text(g); const it = g.saveSteps(); for (;;) { const r = it.next(); if (r.done) { pieces = JSON.stringify(r.value); break; } slices++; } });
   it('is the same save', () => { expect(pieces === whole).toBe(true); expect(slices).toBeGreaterThan(10); });
 });

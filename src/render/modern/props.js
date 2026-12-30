@@ -2,6 +2,7 @@
 import { M, W, P, shade, tau, ring, face, loaf, sheet, wheel, drum, panel, charger, LIVE, METAL, TINT, STONE, RIB, GLASS, SCREEN, PALE, MIST, VOLT, INK } from './shapes.js';
 import { tree } from '../kit.js';
 import { MODERN_MOVE } from './vehicles.js';
+import { VOCATION_PROPS } from '../life/vocation-props.js'; // J
 /** How the shader moves a thing. For SPIN..SLIDE the colour of the instance holds three numbers (speed, phase, reach) instead of a tint. */
 export const MOVE_BY = { STILL: 0, SPIN: 1, WHEEL: 2, BOB: 3, STROLL: 4, WALK: 5, RIDE: 6, SWING: 7, HOVER: 8, SLIDE: 9, SIGNAL: 10, BLINK: 11 };
 const A = MOVE_BY, LEG = 210; // vertices of style 210/211 are legs
@@ -13,6 +14,7 @@ const table = (b, x, z) => b.cyl(x, 0, z, .005, .004, .034, 5, INK, { noTop: tru
 const mast4 = (b, h, c = P.steelD) => b.box(0, 0, 0, .012, h, .012, c);
 
 export const PROPS = {
+  ...VOCATION_PROPS, // J
   // ---------------------------------------------------------------- pavements
   bench: { far: 52, make: b => { b.box(0, .024, .004, .13, .008, .036, P.wood).beam([-.064, .058, -.022], [.064, .058, -.022], .007, P.wood); for (const s of [-.05, .05]) b.box(s, 0, 0, .010, .026, .040, INK).box(s, .024, -.020, .008, .034, .006, INK); } },
   sitter: { far: 40, make: b => { b.box(0, .024, .004, .13, .008, .036, P.wood).beam([-.064, .058, -.022], [.064, .058, -.022], .007, P.wood); for (const s of [-.05, .05]) b.box(s, 0, 0, .010, .026, .040, INK); sat(b, -.026, -.002, .1, P.teal); if (b.hi) sat(b, .026, -.002, -.2, 0xe7a08a); } },

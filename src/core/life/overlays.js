@@ -7,15 +7,26 @@ export const LIFE_OVERLAYS = {
   lines: 'Linee e fermate',
 
   // E: wear
+  wear: 'Stato delle cose', drains: 'Fogne e allagamenti',
 
   // F: times
 
   // G: margins
+  incomes: 'Redditi',
 
   // H: legality
+  legality: 'Regole',
 
   // I: country
+  crops: 'Campi e colture',
 
   // J: vocation
+  vocation: 'Mestieri',
 
 };
+
+/** The layers of figures a map is worked out from, when it is not one of them: the page asks the server for those (App.layers). */
+export const LIFE_NEEDS = Object.freeze({ incomes: ['value'] });
+/** The system a map belongs to: where that is off, the map is not offered. */
+const LIFE_OF = Object.freeze({ incomes: 'margins', legality: 'legality' });
+export const mapOff = (state, id) => LIFE_OF[id] !== undefined && !!state && state[LIFE_OF[id]] === undefined;

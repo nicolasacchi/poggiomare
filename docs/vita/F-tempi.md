@@ -230,3 +230,12 @@ The monthly step is arithmetic, plus one pass over the buildings when there are 
 11. No name of illness, trade, place or person that exists; no text that gives a cause to a group of people (list of words in the test).
 12. `next` and `nextGuests` never leave the server, not even to the owner.
 13. Time of a month within 2%.
+
+# 15. As built
+The code is in `src/core/life/times.js`, `times-table.js`, `src/api/life/times.js` and `src/ui/life/times.js`; tents and heaps of snow are drawn by `src/render/life/wear.js`. Where it differs from the above:
+- **Being ready pays back**: up to two points of approval while preparation is over 50, and up to six points of goodwill when a blow ends in a city that was ready.
+- The free default for a large employer that wants to close is «Lasciala andare».
+- What is going on now is told in the row «Protezione civile» of «La cura della città», not in «Città di oggi». The row costs what the fund costs; dear prices, works and beds are in the row of the accounts.
+- «I tempi» is a line under the figures of the accounts window.
+- Who is hurt in the streets is a figure of the row, not a map.
+- In an epidemic «Informa e proteggi» costs nothing, because a default is always free. Instead shops sell a little less (demand -0.015, tourism -0.1) while more than 0.4% are ill. «Lascia fare» says that it ends sooner only when the forecast says so.

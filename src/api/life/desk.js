@@ -14,7 +14,7 @@ const round = v => Math.round(v || 0);
 function openCard(ctx) {
   const c = desk.card(ctx.game); if (!c) return null; const mine = may(ctx, c.dept), head = { id: c.id, urgency: URGENCY[c.urgency], urgency_level: c.urgency, until: date(ctx.s, c.until), days_left: c.left };
   if (c.private && !mine) return { ...head, private: true, title: SEALED };
-  return { ...head, kind: c.kind, system: c.of, department: c.dept, department_name: DEPARTMENTS[c.dept]?.name, you_may_answer: mine, title: c.title, text: c.text, ...(c.at ? { x: c.at.x, y: c.at.y } : {}), choices: c.choices.map(q => ({ id: q.id, label: q.label, cost: round(q.price), yearly_cost: round(q.yearly), then: q.then, allowed: q.allowed, ...(q.allowed ? {} : { why: q.why }) })), if_nobody_answers: c.choices.find(q => q.id === c.def)?.id };
+  return { ...head, kind: c.kind, system: c.of, department: c.dept, department_name: DEPARTMENTS[c.dept]?.name, you_may_answer: mine, title: c.title, text: c.text, ...(c.at ? { x: c.at.x, y: c.at.y } : {}), choices: c.choices.map(q => ({ id: q.id, label: q.label, cost: round(q.price), yearly_cost: round(q.yearly), ...(q.later ? { cost_if_it_goes_well: round(q.later) } : {}), then: q.then, allowed: q.allowed, ...(q.allowed ? {} : { why: q.why }) })), if_nobody_answers: c.choices.find(q => q.id === c.def)?.id };
 }
 /** The open card for a command that answers it, or a refusal. */
 function asked(ctx, { id, choice }) {

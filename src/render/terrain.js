@@ -7,6 +7,7 @@ import { ZONE_COLORS } from './overlay.js';
 import { blankGeometry } from './builder.js';
 import { lowered } from './basins.js';
 import { live } from './panes.js';
+import { FIELD_GLSL, FIELD_CALL, FIELD_UNIFORMS } from './life/country-ground.js';
 
 export const CHUNK = 32;
 const BASE = -1.7, DROP = 0.09, UNIT = 32767, WIDE = 65535, TOP = 16, LOW = 2; // LOW, TOP: heights of the cut are packed as (y + LOW) / TOP
@@ -66,7 +67,7 @@ const TERRAIN_FRAG = /* glsl */`
     // tile information
     vec2 tl=vW.xz; vec4 T=texture2D(tTile,tuv); float zid=floor(T.r*255.+.5), hz=floor(T.g*255.+.5);
     vec2 f=fract(tl); vec2 aa=fwidth(tl)*1.2; 
-    if(zid>.5&&uOver<.5){ vec3 zc=zoneCol(zid); vec2 px1=vec2(1./uSize,0.); 
+    ${FIELD_CALL}if(zid>.5&&uOver<.5){ vec3 zc=zoneCol(zid); vec2 px1=vec2(1./uSize,0.); 
       float bl=step(.5,abs(texture2D(tTile,tuv-px1.xy).r*255.-zid)), br=step(.5,abs(texture2D(tTile,tuv+px1.xy).r*255.-zid)), bt=step(.5,abs(texture2D(tTile,tuv-px1.yx).r*255.-zid)), bb=step(.5,abs(texture2D(tTile,tuv+px1.yx).r*255.-zid));
       float w=.055; float e=max(max(bl*(1.-smoothstep(w,w+aa.x,f.x)),br*(1.-smoothstep(w,w+aa.x,1.-f.x))),max(bt*(1.-smoothstep(w,w+aa.y,f.y)),bb*(1.-smoothstep(w,w+aa.y,1.-f.y))));
       float furrow=.5+.5*smoothstep(.3,.5,abs(fract((tl.x+tl.y*(mod(zid,2.)<.5?1.:0.))*4.)-.5)*2.)*(1.-smoothstep(.05,.2,aa.x)); float corner=step(max(abs(f.x-.5),abs(f.y-.5)),.40)*step(.36-aa.x*.5,max(abs(f.x-.5),abs(f.y-.5)));
@@ -134,7 +135,7 @@ export class Terrain {
   constructor(world, U, scene, lazy = false) {
     this.world = world; this.U = U; this.group = new Group(); this.group.name = 'terrain'; scene.add(this.group);
     const vp = 'attribute vec4 aX; varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;';
-    const ground = calm => { const m = patched(U, {}, 'terrain' + calm, { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aX.w*16.-2.;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL, fMain: '', normal: 'N', uniforms: { uZoneC: zoneTints } }); if (calm) m.defines = { CALM: 1 };
+    const ground = calm => { const m = patched(U, {}, 'terrain' + calm, { vPars: vp, vMain: 'vNw=normal; vSide=aX.x; vBed=aX.y; vCoast=aX.z; vTop=aX.w*16.-2.;', fPars: 'varying vec3 vNw; varying float vSide,vBed,vCoast,vTop;' + ZONE_GLSL + FIELD_GLSL, fMain: '', normal: 'N', uniforms: { uZoneC: zoneTints, ...FIELD_UNIFORMS } }); if (calm) m.defines = { CALM: 1 };
       // terrain colour needs `normal`, so it is injected after the normal is known
       const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', TERRAIN_FRAG); }; return m; };
     // the everyday ground leaves out data maps, the underground and burnt or flooded tiles: a shorter program for a graphics card that has to run it on half the screen
