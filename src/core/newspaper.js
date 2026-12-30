@@ -3,6 +3,7 @@ import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { MONTH_NAMES } from './constants.js';
 import { DISASTERS } from './catalog.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { COUNTRY_NEWS } from './life/country-news.js';
 
 export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
@@ -17,6 +18,7 @@ export const TEMPLATES = {
   // vita H: legality
 
   // vita I: country
+  ...COUNTRY_NEWS,
 
   // vita J: vocation
 

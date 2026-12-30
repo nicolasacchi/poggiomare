@@ -112,6 +112,11 @@ export const INPUTS = {
   // vita H: legality
 
   // vita I: country
+  k_press:    { size: [2, 2], cover: .4, floors: 1, finish: 'capanno', kit: 130, staff: 12 },
+  k_landing:  { size: [2, 1], cover: .2, floors: 1, finish: 'tettoia', kit: 105, staff: 5 },
+  k_pitch:    { size: [3, 2], cover: .06, floors: 1, finish: 'tettoia', green: 1, kit: 28, staff: 3, places: 330 },
+  k_fair:     { size: [3, 3], cover: .03, floors: 1, finish: 'tettoia', green: 1, kit: 55, staff: 3, places: 260 },
+  k_pavilion: { size: [3, 2], cover: .45, floors: 1, finish: 'opera', kit: 160, staff: 14, places: 420 },
 
   // vita J: vocation
 
