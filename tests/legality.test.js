@@ -1,13 +1,15 @@
 // H - Legalità (docs/vita/H-legalita.md, 11).
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { H, TENDERS, kinds, offers, byTender, waits, waitOf, yearly, look, setting, taxes, effects, worries, doubt, built, month, quietly, summary, leaving, opening, mayorOf } from '../src/core/life/legality.js';
+import { H, TENDERS, kinds, offers, byTender, waits, waitOf, yearly, look, setting, taxes, effects, worries, book, doubt, built, month, quietly, summary, leaving, opening, mayorOf } from '../src/core/life/legality.js';
 import { TEMPLATES } from '../src/core/newspaper.js';
 import { KINDS } from '../src/core/life/desk-kinds.js';
 import { BUILDINGS } from '../src/core/catalog.js';
 import { defOf } from '../src/core/sim/shared.js';
 import * as desk from '../src/core/life/desk.js';
+import { shoddy } from '../src/core/life/wear.js';
 import { people, again, gift, put, ask, placeFor, plain, drain } from './gente-town.js';
+vi.mock('../src/core/life/wear.js', async real => ({ ...(await real()), shoddy: vi.fn() })); // E may not be there yet: what H tells it is what counts
 vi.setConfig({ testTimeout: 240000, hookTimeout: 240000 });
 const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), L = g => g.state.legality, BIG = 's_hospital', nothing = () => ({ approval: 0, health: 0, education: 0, demandR: 0, demandC: 0 }), cost = BUILDINGS[BIG].cost;
 const works = (g, how, n, day = 0) => { const b = gift(g, BIG); L(g).works = Array.from({ length: n }, (_, k) => ({ id: b.id, type: BIG, born: b.builtDay, at: { x: b.x, y: b.y }, day, how, cost: 0 })); return b; }; // of no cost: nobody is asked anything and nothing gives way
@@ -38,6 +40,10 @@ describe('how works come out', () => {
   it('cheap as a rule is bad one time in three, fair one in fifteen, with ordinary controls', () => { const share = how => { works(g, how, 100); let bad = 0, all = 0; for (let r = 0; r < 8; r++) { for (const q of L(g).works) { delete q.flaw; delete q.known; } turn(g); for (const q of L(g).works) { all++; if (q.flaw >= H.sound) bad++; } } return bad / all; }; const a = share('ribasso'), b = share('equa'); expect(a).toBeGreaterThan(.27); expect(a).toBeLessThan(.44); expect(b).toBeGreaterThan(.03); expect(b).toBeLessThan(.12); });
   it('more controls, fewer bad works', () => { const o = k => { L(g).sum = { k }; return offers(g.state, BUILDINGS[BIG]).map(q => q.risk); }; expect(o(.1)[0]).toBe('alto'); expect(o(.85)[0]).not.toBe('alto'); });
   it('nothing hidden can be written down longer than 120 works', () => { const b = works(g, 'equa', 119, 1); for (let k = 0; k < 4; k++) built(g.sim, b, { command: { tender: 'equa' } }); expect(L(g).works.length).toBeLessThanOrEqual(120); });
+  it('with the wear of things on, a bad work is wear of its ground, once, and costs no upkeep here', () => {
+    const b = works(g, 'ribasso', 60), row = () => { const e = {}; book(g.sim, {}, e); return e.legality; }; shoddy.mockClear(); for (const q of L(g).works) delete q.flaw; turn(g); expect(shoddy).not.toHaveBeenCalled(); Object.assign(L(g).works[0], { flaw: 40, known: 1, cost: 2000 }); expect(row()).toBeGreaterThan(yearly(setting(g.sim), g.state.population) + 1);
+    g.state.wear = {}; for (const q of L(g).works) { delete q.flaw; delete q.known; } turn(g); const bad = L(g).works.filter(q => q.flaw >= H.sound).length; expect(shoddy).toHaveBeenCalledTimes(bad); expect(bad).toBeGreaterThan(5); const [, tiles, points] = shoddy.mock.calls[0]; expect(tiles.length).toBe(b.w * b.h); expect(points).toBeGreaterThan(4); expect(points).toBeLessThanOrEqual(30); turn(g); expect(shoddy).toHaveBeenCalledTimes(bad); L(g).works[0].known = 1; expect(row()).toBeCloseTo(yearly(setting(g.sim), g.state.population), 6); delete g.state.wear;
+  });
   it('a flaw found is mended, or the firm is taken to court, or waits', () => { const b = works(g, 'ribasso', 1), q = L(g).works[0]; for (const c of ['wait', 'sue', 'fix']) { Object.assign(q, { flaw: 40, cost: 2000, known: 1, fixed: false }); delete q.wait; L(g).works = [q]; L(g).known = [{ id: b.id, at: { x: b.x, y: b.y }, dept: 'servizi', price: 480, day: 1 }]; const m = ask(g, 'flaw', { at: { x: b.x, y: b.y }, data: { id: b.id, price: 480 } }), was = g.state.funds; expect(g.answerMatter(m.id, c).ok, c).toBe(true); expect(was - g.state.funds).toBe(c === 'fix' ? 480 : c === 'sue' ? 168 : 0); if (c !== 'wait') expect(L(g).known).toEqual([]); if (c === 'fix') expect(q.fixed).toBe(true); } });
 });
 
