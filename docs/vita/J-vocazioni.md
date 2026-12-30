@@ -266,7 +266,7 @@ Each works with the other absent. J gives: `vocation.of(b)`, `vocation.strength(
 | Challenge | states whether J is on; off in the kinds of problem of today. `barred`: nothing |
 | Newspaper | a title won or lost and the large company always; first founder grown, start of a crisis, a turn done: at most one in three months |
 
-**Gulf.** The snapshot of a city has `craft?: { v, level, title? }`, only with the slot and a level; the card of a city in the gulf shows it. @@SKILLS@@
+**Gulf.** The snapshot of a city has `craft?: { v, level, title? }`, only with the slot and a level; the card of a city in the gulf shows it. **Not built**: one kind of contract more, `skills` «Mestieri che si completano» (no goods, a price, 24 to 240 months, both sides linked, at most 2 for each city) between cities whose best vocations, level 2 or more, are a pair: motori-digitale, motori-energia, digitale-arte, digitale-salute, mare-energia, mare-turismo, sapori-turismo, sapori-salute, arte-turismo; chain +.10 and name +.04 for both. The contracts of the gulf are all amounts of something that is spare here and missing there (`spareOf`, `needOf`, `delivery`): this one is not, so it is work on the gulf, not on J.
 
 # 8. Commands
 | Command | Input | Department | Refusals |

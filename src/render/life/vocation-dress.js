@@ -21,7 +21,7 @@ const front = f => f.flat.reduce((a, r) => (r.z > a.z ? r : a)), crowned = (b, C
 export function dressTrade(E, it, f) {
   const b = it.b, t = TRADES[b.trade], C = t && E.crafts?.[t.k], o = f.front[0]; if (!C || !o || E.q <= .15) return; const H = c => hash(E, b, c), c = Math.cos(it.rot), s = Math.sin(it.rot), [sx, sy, sz] = it.sc, on = (kind, x, y, z, yaw = 0, size = 1, p = 0) => E.put(kind, it.cx + x * sx * c + z * sz * s, it.y + y * sy, it.cz - x * sx * s + z * sz * c, it.rot + yaw, size, p);
   const wide = o.x1 - o.x0, off = C.bad && H(1) < .34, X = o.x0 + wide * (.3 + .4 * H(2)), up = o.low + Math.min(.21, (o.top - o.low) * .62), big = !off && crowned(b, C, f), roof = roofOf(E, b, f);
-  if (roof >= 0) { const q = f.flat[roof]; on(`j_tetto_${t.k}`, q.x, q.y, q.z, H(9) < .5 ? 0 : Math.PI, .98 * q.s); }
+  if (roof >= 0) { const q = f.flat[roof]; on(`j_tetto_${t.k}`, q.x, q.y, q.z, H(9) < .5 ? 0 : Math.PI, 1.15 * q.s); }
   if (big) { const q = front(f); on(`j_${t.k}_alto`, q.x, q.y, q.z, 0, 1 + .16 * (b.w - 2)); } else on(`j_${t.k}${off ? '_no' : ''}`, X, up, o.z + .016, 0, .9 + .1 * Math.min(3, C.level) + (b.w > 1 ? .25 : 0));
   if (off) { if (o.low < .12) on('j_serranda', X, o.low, o.z + .008); return; }
   if (C.level >= 3 && E.q > .3) { if ((t.k === 'arte' || t.k === 'turismo' || t.k === 'sapori') && H(3) < .55) on('j_lanterne', X, up - .03, o.z + .006, 0, Math.min(1.3, wide / .36)); else if ((t.k === 'salute' || t.k === 'digitale') && H(3) < .6 && o.top - o.low > .4) on('j_veglia', X, o.low + (o.top - o.low) * .72, o.z + .005, 0, Math.min(1.2, wide / .32)); }
