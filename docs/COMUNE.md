@@ -125,7 +125,7 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 - The asker draws the real thing (the wire, the road). The other department sees it on the map with its price and answers **Va bene**, **Rifiuta**, or changes it by building something else.
 - On a yes the server plans again. If the price rose by more than 2% + ƒ 5, or the meaning changed, the proposal returns to waiting with the new figures.
 - It is carried out in the name of the asker with the consent of the approver, who must still hold the seat at that moment. It counts against the approver's ceiling.
-- **Dangerous commands** (`trigger_disaster`, `set_option` for disasters and replacement, `take_loan` by an agent) always wait for a person.
+- **Dangerous commands** (`trigger_disaster`, `set_option` for disasters and replacement, `take_loan` by an agent, and an answer of the desk that takes a loan) always wait for a person.
 - At most 12 waiting per asker and 40 per city. They expire after 60 game days, or when the city sleeps. When a city only moves (it enters a gulf, its worker changes) they go along, and so do the pauses. A number is never used twice, not even after a sleep or a crash.
 
 ## 2.8 Money

@@ -16,7 +16,7 @@ export const ready = true;
 export const commands = {
   matters: { dept: 'all' }, set_life: { dept: 'owner' },
   // sealed: what is for one office only is answered by it or by nobody: a proposal would show everybody the choice and its price
-  answer_matter: { dept: (game, i) => { const m = open(game.state); return m && m.id === i.id ? deptOf(game, m) || 'sindaco' : 'sindaco'; }, sealed: (game, i) => { const m = open(game.state); return !!m && m.id === i.id && secret(m.kind); } },
+  answer_matter: { dept: (game, i) => { const m = open(game.state); return m && m.id === i.id ? deptOf(game, m) || 'sindaco' : 'sindaco'; }, sealed: (game, i) => { const m = open(game.state); return !!m && m.id === i.id && secret(m.kind); }, danger: (game, i) => { const m = open(game.state); return m?.id === i.id && !!card(game, m)?.choices.find(q => q.id === i.choice)?.loan; } }, // danger: with a loan, a program waits for a person
 };
 const YEAR = 360, MONTH = 30, YOUNG = 720, VOTE = 30, BUSY = 5, FULL = 12, SOON = 30, KEPT = 24, NAMES = 48, WAIT = 6, FEWEST_RED = 2, ENOUGH_BLACK = 6, STAND = [-12, 10];
 /** Row of the budget that pays for what a system asks. */

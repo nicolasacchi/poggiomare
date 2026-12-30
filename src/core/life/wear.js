@@ -6,6 +6,7 @@ import { DEPTS } from '../sim/state.js';
 import { TOOL_PRICE, LINE_KEEP, BRIDGE } from '../model.js';
 import { buildingDef } from '../catalog.js';
 import { defOf } from '../sim/shared.js';
+import { instalment } from '../sim/economy.js';
 import { spanAt } from '../networks.js';
 import { SimRng, hashSeed, clamp, clamp01, curve, florins } from '../sim/util.js';
 import * as desk from './desk.js';
@@ -260,7 +261,7 @@ export const kinds = {
       return { title: 'Il conto delle cose rimandate', text: `Strade, tubi ed edifici da rifare valgono ${florins(due)}. Lasciando tutto com’è, nei prossimi dieci anni se ne andranno circa ${florins(Math.max(0, ten))} l’anno in riparazioni d’urgenza.`, def: 'avanti', choices: [
         { id: 'avanti', label: 'Avanti così', price: 0, then: 'Si ripara solo quello che cade a pezzi. È la strada che costa di più, un poco alla volta.' },
         { id: 'piano', label: 'Un piano di dieci anni', price: tenth, then: 'La manutenzione passa a Normale per tutto, e il primo decimo va subito nel fondo dei lavori.' },
-        { id: 'prestito', label: 'Un prestito per i lavori', price: 0, allowed: most >= 500, why: 'La banca adesso non presta abbastanza.', then: `La banca dà ${florins(most)}: vanno tutti nel fondo dei lavori, e la manutenzione passa a Normale. Le rate durano vent’anni.` }] };
+        { id: 'prestito', label: 'Un prestito per i lavori', price: 0, loan: true, yearly: most >= 500 ? instalment(most, s.loanRate) : 0, allowed: most >= 500, why: 'La banca adesso non presta abbastanza.', then: `La banca dà ${florins(most)}: vanno tutti nel fondo dei lavori, e la manutenzione passa a Normale. Le rate durano vent’anni.` }] };
     },
     answer(sim, m, choice) {
       const s = sim.state, slot = s.wear, due = Math.round(slot.sum?.backlog || 0); if (choice === 'avanti') return; const all = () => { for (const g of GROUPS) if (slot.policy[g] === 'rimanda') slot.policy[g] = 'normale'; };

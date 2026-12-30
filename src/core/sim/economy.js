@@ -115,12 +115,14 @@ export function rateCredit(sim) {
   state.creditRating = name; state.loanRate = Math.max(1, Math.round((rate + (sim.fx.loans || 0)) * 10) / 10);
   state.loanLimit = Math.max(0, Math.round((Math.max(12000, inc * 2.5 + state.cityValue * 0.05) * (1.25 - 0.14 * clamp(s, 0, 6)) - debt) / 500) * 500);
 }
+/** What a loan of twenty years asks each year. */
+export const instalment = (amount, rate) => Math.round(amount * (rate / 100) / (1 - (1 + rate / 100) ** -20));
 export function takeLoan(sim, amount) {
   const { state } = sim; amount = Math.round(+amount);
   if (!(amount > 0)) return { ok: false, error: 'Importo non valido.' };
   if (state.loans.length >= 10) return { ok: false, error: 'La banca non concede altri prestiti: ne hai già dieci aperti.' };
   if (amount > state.loanLimit) return { ok: false, error: `Con credito ${state.creditRating} la banca presta al massimo ${florins(state.loanLimit)}.` };
-  const rate = state.loanRate, i = rate / 100, payment = Math.round(amount * i / (1 - (1 + i) ** -20));
+  const rate = state.loanRate, payment = instalment(amount, rate);
   state.loans.push({ amount, rate, year: state.year, remaining: amount, years: 20, payment });
   state.funds += amount; rateCredit(sim); sim.report('loanTaken', { amount: florins(amount), rate: dec(rate) }, 'neutral'); sim.game.emit('funds', state.funds);
   return { ok: true, payment, rate };

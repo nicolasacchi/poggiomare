@@ -33,7 +33,7 @@ export function policyYearly(game, change) {
 }
 /** For a site already open: what another pace, or the choice that starts it again, would add. */
 export const sitePatch = (game, id, patch) => { const b = game.world.buildings.get(id); return b && greatOf(b.type) ? siteYearly({ ...b, ...patch }) - siteYearly(b) : 0; };
-export const instalment = (amount, rate) => { const i = rate / 100; return Math.round(amount * i / (1 - (1 + i) ** -20)); };
+export { instalment } from '../core/sim/economy.js';
 export const greatTotal = tool => { const G = GREAT[TOOLS[tool]?.building]; return G ? G.phases.reduce((a, p) => a + p.cost, 0) : 0; };
 /** « (a 53,56)»: where a long job stops, when only a part of it is in the way. */
 export const blockedAt = (p, w) => { const t = p.tiles || [], i = t.findIndex(q => !q.ok); return t.length > 1 && i >= 0 && t.some(q => q.ok) ? ` (a ${called(w, t[i].x, t[i].y)})` : ''; };
