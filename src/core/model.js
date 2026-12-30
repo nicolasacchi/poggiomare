@@ -104,8 +104,13 @@ export const INPUTS = {
   hw_officina:  { size: [3, 2], cover: .45, floors: 1.5, staff: 34 },
   ...MODERN_INPUTS, // the contemporary city, see modern/definitions.js
   // vita E: wear
+  e_yard:     { size: [2, 2], cover: .35, floors: 1, finish: 'capanno', kit: 70, staff: 12 },
+  e_basin:    { size: [2, 2], green: 1, kit: 95, supplies: 2, places: 60, leaves: 1.5 },
+  e_silo:     { size: [2, 2], cover: .7, floors: 5, finish: 'corrente', kit: 40, staff: 4, since: [1934, 24] },
 
   // vita F: times
+  f_hall:     { size: [2, 1], cover: .45, floors: 2, finish: 'civico', kit: 75, staff: 9, since: [1951, 9] },
+  f_shelter:  { size: [2, 2], cover: .4, floors: 1, finish: 'corrente', kit: 55, staff: 3, places: 160, minutes: 10, by: 'piedi' },
 
   // vita G: margins
 
