@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { City } from '../server/city.mjs';
 import { Game } from '../src/core/game.js';
 import { card } from '../src/core/life/desk.js';
+import { pushOffer } from '../src/core/sim/offers.js';
 import { people, ask, plain } from './gente-town.js';
 vi.setConfig({ testTimeout: 120000, hookTimeout: 120000 });
 
@@ -22,4 +23,15 @@ describe('the card that borrows', () => {
   it('with the yes of a person it is done', () => { expect(one.said.ok, JSON.stringify(one.said)).toBe(true); expect(one.g.state.loans.length).toBe(1); });
   it('the mayor borrows at once, and the instalments are in the books', () => { expect(yes.ok).toBe(true); expect(other.g.state.loans.length).toBe(1); expect(yearly(other.city)).toBe(other.c.yearly); });
   it('the other answers a program gives by itself', async () => { const q = open(), r = await q.order(robo, 'answer_matter', { id: q.id, choice: 'avanti' }); expect(r.ok).toBe(true); expect(r.pending).toBeUndefined(); q.city.dispose(); });
+});
+
+describe('the plan of the region, which is a loan too', () => {
+  let town, id, asked, before, no, yes; beforeAll(async () => {
+    town = open(); town.g.state.desk.open = null; town.g.state.funds = -20000; id = pushOffer(town.g.sim, 'rescue', { title: 'Piano', text: 'Piano' }, 330)?.id ?? town.g.state.offers.at(-1).id;
+    asked = await town.order(robo, 'answer_offer', { id, accept: true }); before = plain(town.g.state.loans); yes = await town.order(anna, 'answer_proposal', { id: asked.data?.proposal, yes: true });
+    const other = open(); other.g.state.desk.open = null; other.g.state.funds = -20000; pushOffer(other.g.sim, 'rescue', { title: 'Piano', text: 'Piano' }, 330); no = await other.order(robo, 'answer_offer', { id: other.g.state.offers.at(-1).id, accept: false });
+  });
+  it('a program that acts waits for a person', () => { expect(asked).toMatchObject({ ok: true, pending: true }); expect(before).toEqual([]); });
+  it('with the yes of a person it is signed', () => { expect(yes.ok, JSON.stringify(yes)).toBe(true); expect(town.g.state.loans.length).toBe(1); });
+  it('to say no it needs nobody', () => { expect(no.ok, JSON.stringify(no)).toBe(true); expect(no.pending).toBeUndefined(); });
 });
