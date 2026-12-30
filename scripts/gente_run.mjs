@@ -16,8 +16,8 @@ function care(g, m, T) {
   const s = g.state, M = s.margins, L = s.legality, spare = () => m.cash - 900, c = desk.card(g);
   if (c) for (const k of CHOICES[c.kind] || []) { const q = c.choices.find(o => o.id === k); if (q?.allowed && (q.price || 0) < Math.max(0, spare() * .4 + (q.price ? 0 : 1))) { if (g.sim && desk.answer(g, c.id, k).ok) { T.answers[k] = (T.answers[k] || 0) + 1; break; } } }
   if (L) { const rich = s.budget.current && sum(s.budget.current.income) - sum(s.budget.current.expense) > s.population * .03; L.controls = rich ? 'fitti' : 'normali'; L.safe = rich; L.books = rich; }
-  if (!M || s.population < 1500 || s.month % 3) return; if (s.approval > 0) M.aid = spare() > 3000 && s.population > 3000 ? 'largo' : 'normale';
-  const n = id => m.count(id), can = id => s.year >= (BUILDINGS[id].year || 0) && spare() > BUILDINGS[id].cost * 1.4 && net(s) > BUILDINGS[id].upkeep * 1.5, want = [];
+  if (!M || s.population < 1500 || s.month % 3) return; if (s.approval > 0) M.aid = spare() > 3000 && (M.street || 0) > s.population / 1000 ? 'largo' : 'normale'; // more help while the window says it in red
+  const n = id => m.count(id), can = id => s.year >= (BUILDINGS[id].year || 0) && spare() > BUILDINGS[id].cost * 2 && net(s) > BUILDINGS[id].upkeep * 4, want = [];
   if (n('s_nursery') * 3600 < s.population * .9) want.push('s_nursery'); if (n('s_elders') * 12000 < s.population * .8) want.push('s_elders'); if ((M.sum?.homes?.asked || 0) > 60 && (M.sum?.share || 0) < .12 && !(M.sum?.homes?.free > 40)) want.push(s.population > 8000 ? 'h_block' : 'h_court');
   if ((M.sum?.left ?? 99) < 5) want.push('s_cemetery'); if ((M.street || 0) > 40 && n('s_hostel') * 80 < M.street * .8) want.push('s_hostel'); if ((M.street || 0) > 25 && n('s_desk') * 150 < M.street) want.push('s_desk'); if (s.population > 9000 && !n('c_hall')) want.push('c_hall'); if (s.population > 9000 && !n('c_law')) want.push('c_law');
   if (n('c_meeting') * 9000 < s.population) want.push('c_meeting'); if (n('c_market') * 14000 < s.population) want.push('c_market');

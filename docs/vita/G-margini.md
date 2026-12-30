@@ -230,3 +230,17 @@ G and H together: 0.29 s of 61 s of simulation in a profiled game of 36 years to
 - `+4%` of work and the municipal homes help growth: the careful mayor is rewarded in approval but pays 6-9%. The five together did ask too much: Largo is now 22 and Fitti (H) 14, see INSIEME.md 5.
 - The step for `h_tower` of 907 people arriving in 9 months is visible in demand: check the preview of schools and water.
 - `s_desk` and the law `sportello` (`departments.js`) are different things with near names: rename in the window if testers mix them up.
+
+# 13. As built
+Where the game differs from the text above:
+- **The map of reach** (`care`) is not there: nurseries, homes for the old and cemeteries serve the whole town, so a map of reach would tell something untrue. The maps are «Redditi» and, for H, «Regole».
+- **Care pays back** (new numbers): `thanks` .024 of approval with nurseries and the old looked after, `come` .014 of `demandR` with a place for every child, besides the work and the health of section 5.
+- `homes.asked` is who still waits after the month has given its homes.
+- Measured with `scripts/gente_run.mjs --same 10 --to 8` (ten years by the automatic mayor, then the same town three times, G and H together, nobody building anything else):
+
+| Town | Approval: without / ignored / cared for | People at the end | Funds at the end |
+|---|---|---|---|
+| small 1908, seed 7 | 60.8 / 58.8 / 63.9 | 22,992 / 23,209 / 23,838 | 59,400 / 54,100 / 43,300 |
+| small 1908, seed 21 | 60.4 / 54.4 / 61.1 | 25,394 / 25,821 / 28,977 | 53,400 / 47,800 / 38,200 |
+| small 1950, seed 3 | 60.2 / 56.1 / 62.4 | 30,652 / 30,186 / 29,049 | 74,000 / 67,700 / 48,100 |
+| medium 1930, seed 5 | 69.4 / 64.5 / 73.1 | 30,329 / 30,909 / 31,168 | 78,200 / 73,600 / 56,200 |
