@@ -8,7 +8,7 @@ import { hubsOf, stopNames } from '../src/core/life/lines-names.js';
 import { between, draft, fill } from '../src/core/life/lines-edit.js';
 import { drawing, sheet } from '../src/ui/life/lines-paint.js';
 import { onward } from '../src/ui/life/lines-draw.js';
-import { healthOf } from '../src/ui/life/lines.js';
+import { judge } from '../src/core/life/lines-judge.js';
 import { demo } from './land-town.js';
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 180000 });
@@ -31,7 +31,7 @@ describe('i mezzi in giro', () => {
 
 const hit = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 describe('la mappa delle linee', () => {
-  let g, list, m; beforeAll(async () => { g = demo('medium', 42); const api = new CityApi(g, { actor: 'prova' }); await api.call('suggest_lines', { mode: 'bus', count: 5 }); await api.call('suggest_lines', { mode: 'tram', count: 3 }); list = g.state.lines.list; m = mapOf(g.world, list); });
+  let g, list, m; beforeAll(async () => { g = demo('medium', 42); g.runDays(56); const api = new CityApi(g, { actor: 'prova' }); await api.call('suggest_lines', { mode: 'bus', count: 5 }); await api.call('suggest_lines', { mode: 'tram', count: 3 }); list = g.state.lines.list; m = mapOf(g.world, list); });
   it('ha tutte le linee, con un cartello leggibile ai due capi anche in bianco e nero', () => { expect(list.length).toBeGreaterThan(4); expect(m.lines.map(l => l.id).sort()).toEqual(list.map(l => l.id).sort()); for (const l of m.lines) { expect(l.sign.length).toBeGreaterThan(0); expect(m.signs.filter(s => s.id === l.id && s.text === l.sign)).toHaveLength(2); } expect(new Set(m.lines.map(l => l.sign)).size).toBe(m.lines.length); });
   it('ha solo angoli di quarantacinque gradi', () => { let good = 0, all = 0; for (const l of m.lines) for (let k = 1; k < l.points.length; k++) { const dx = l.points[k][0] - l.points[k - 1][0], dy = l.points[k][1] - l.points[k - 1][1], len = Math.hypot(dx, dy); if (len < 16) continue; all += len; const a = Math.atan2(dy, dx) / (Math.PI / 4); if (Math.abs(a - Math.round(a)) < 0.04) good += len; } expect(all).toBeGreaterThan(500); expect(good / all).toBeGreaterThan(0.97); });
   it('non copre mai un nome con un altro nome, un cartello o una linea', () => { const B = [...m.hubs.filter(h => h.label).map(h => h.label), ...m.signs]; for (let a = 0; a < B.length; a++) for (let b = a + 1; b < B.length; b++) expect(hit(B[a], B[b]), JSON.stringify([B[a], B[b]])).toBe(false); });
@@ -50,7 +50,7 @@ describe('disegnare a mano', () => {
 });
 
 describe('come sta una linea', () => {
-  let l; beforeEach(() => { l = { fleet: { peak: 3 }, stops: [{ f: { on: 4 } }, { f: { on: 0 } }], f: { riders: 4, load: 0.2 } }; });
-  it('dice prima quello che chiede una mano', () => { expect(healthOf(l, null).code).toBe('broken'); expect(healthOf({ ...l, still: true }, [1]).code).toBe('still'); expect(healthOf({ ...l, fleet: { peak: 0 } }, [1]).code).toBe('idle'); expect(healthOf({ ...l, f: undefined }, [1]).code).toBe('new'); expect(healthOf({ ...l, f: { ...l.f, why: 'few_homes' } }, [1])).toMatchObject({ code: 'few_homes', tone: 'warn' }); });
-  it('un mese vuoto di una linea buona non passa per normale né per guasto', () => { expect(healthOf(l, [1], 120)).toMatchObject({ code: 'slack', tone: 'good' }); expect(healthOf(l, [1], 6).code).toBe('fine'); });
+  let l; const health = (o, way) => judge({ year: 2015, ordinances: {}, funding: { transport: 100 } }, { buildings: new Map() }, o, way); beforeEach(() => { l = { mode: 'bus', fleet: { peak: 3 }, stops: [{ f: { on: 4 } }, { f: { on: 0 } }], f: { riders: 4, load: 0.2 } }; });
+  it('dice prima quello che chiede una mano', () => { expect(health(l, null).code).toBe('broken'); expect(health({ ...l, still: true }, [1]).code).toBe('still'); expect(health({ ...l, fleet: { peak: 0 } }, [1]).code).toBe('idle'); expect(health({ ...l, f: undefined }, [1]).code).toBe('new'); expect(health({ ...l, f: { ...l.f, why: 'few_homes' } }, [1])).toMatchObject({ code: 'empty', why: 'few_homes', tone: 'bad' }); });
+  it('un mese vuoto di una linea buona non passa per guasto: conta la media', () => { const way = Array.from({ length: 21 }, (_, k) => k), f = { riders: 4, mean: 900, n: 6, load: 0.6 }; expect(health({ ...l, f }, way)).toMatchObject({ code: 'good', tone: 'good' }); expect(health({ ...l, f: { ...f, riders: 900, mean: 4, load: 0.01 } }, way).code).toBe('empty'); });
 });

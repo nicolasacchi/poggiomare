@@ -24,8 +24,8 @@ function sameWays(sign, net, under, water, hazard, n, A) {
   return same;
 }
 export class Traffic {
-  constructor(sim) {
-    this.sim = sim; const N = this.N = sim.n * sim.n; this.n = sim.n;
+  constructor(sim, bare = false) {
+    this.sim = sim; const N = this.N = bare ? 0 : sim.n * sim.n; this.n = sim.n;
     this.mask = new Uint16Array(N);          // which layers exist on each tile
     this.board = new Uint16Array(N);         // which layers can be boarded / left on foot here
     this.link = new Uint8Array(N);           // metro<->rail interchange tiles
@@ -36,16 +36,19 @@ export class Traffic {
     this.flow = new Float32Array(N); this.foot = new Float32Array(N); this.footfall = new Float32Array(N);
     this.key = this.par = this.lane = this.at = null; this.g = this.aw = this.L = 0; this.x0 = this.y0 = 0;
     this.gate = new Uint8Array(N); this.stepCost = -1;
-    this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(POOL); this.val = new Int32Array(POOL); this.top = 0;
+    this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(bare ? 0 : POOL); this.val = new Int32Array(bare ? 0 : POOL); this.top = 0;
     this.sign = new Uint16Array(N); this.stops = []; this.era = -1; // what the graph was built from
     this.q = new Int32Array(N);
     this.origins = []; this.cum = []; 
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
     this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; this.seen = null; /* the traffic a driver expects, when it is not the one on the map: see feel() */ // every field from the start: the engine compiles search() once
-    this.fee = null; this.tolls = new Int16Array(3); this.tolled = false; this.lines = null; /* the price of getting on at the stops of the lines drawn by the player, see life/lines.js: row fee[place] of tolls, one column each for bus, tram and metro; row 0 is nothing more */
-    this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; this.resize();
+    this.fee = null; this.tolls = new Int16Array(3); this.tolled = false; this.busPace = 11; this.tramPace = 7; this.lines = null; /* pace: units a tile on board, 11 and 7 but for a mode whose lines are drawn; the price of getting on at the stops of the lines drawn by the player, see life/lines.js: row fee[place] of tolls, one column each for bus, tram and metro; row 0 is nothing more */
+    this.driver = false; /* the worker on his way now has a car */
+    this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; if (!bare) this.resize();
   }
+  /** Another traffic of the same town, to try what is not there (life/lines-try.js). It shares every array: who uses it gives it copies of those it will write. Same fields in the same order, so that search() stays compiled for one kind of object. */
+  twin() { const T = new Traffic(this.sim, true); for (const k in this) T[k] = this[k]; T.chains = null; return T; }
   /**
    * What the searches need for every tile of every layer covers only the worked area, tile by tile and row by row: it is by far the largest memory of the town.
    * key, par: search number with cost, and where one came from; lane: where one can go from here, worked out with the graph (directions and changes of mode); at: the tile of the map.
@@ -118,7 +121,7 @@ export class Traffic {
         } else { mask[i] |= 1 << kind; board[i] |= 1 << kind; }
       }
     }
-    this.lines = null; if (this.tolled) { this.fee.fill(0); this.tolled = false; } ways(this, sim); yield;
+    this.lines = null; if (this.tolled) { this.fee.fill(0); this.tolled = false; } const pace = [this.busPace, this.tramPace]; this.busPace = 11; this.tramPace = 7; ways(this, sim); if (pace[0] !== this.busPace || pace[1] !== this.tramPace) this.stepCost = -1; yield;
     // nearest door tile for every lot, up to three tiles away
     let from = 0, to = 0;
     for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, z = y * n + A.x1; i < z; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
@@ -205,7 +208,7 @@ export class Traffic {
     if (!this.sim.world.water[b.y * n + b.x]) return -1; const q = findRoadAccess(this.sim.world, b.x, b.y, b.w, b.h, REACH, NET.ROAD | NET.TRAM | NET.BIKE); return q ? this.door(q.y * n + q.x) : -1;
   }
   // Minutes per tile for every level of traffic: worked out once a month instead of at every step of every trip.
-  steps(k) { const T = { road: new Uint16Array(256), hwy: new Uint16Array(256), bus: new Uint16Array(256) }; for (let v = 0; v < 256; v++) { const j = v / 255; T.road[v] = this.carCost * k * (1 + 2.6 * j * j) | 0; T.hwy[v] = 4 + (8 * j * j | 0); T.bus[v] = 11 * (1 + 1.2 * j * j) | 0; } return T; }
+  steps(k) { const T = { road: new Uint16Array(256), hwy: new Uint16Array(256), bus: new Uint16Array(256) }; for (let v = 0; v < 256; v++) { const j = v / 255; T.road[v] = this.carCost * k * (1 + 2.6 * j * j) | 0; T.hwy[v] = 4 + (8 * j * j | 0); T.bus[v] = this.busPace * (1 + 1.2 * j * j) | 0; } return T; }
   // A node is remembered as (search number, cost) in one integer, so that nothing has to be wiped between two trips.
   push(node, cost, from) {
     const key = this.g * 1024 + cost, old = this.key[node];
@@ -221,7 +224,7 @@ export class Traffic {
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const road = sim.linkTile.road, rail = sim.linkTile.rail, tk = this.transitK, g0 = this.g * 1024;
-    const { road: roadStep, hwy: hwyStep, bus: busStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0;
+    const { road: roadStep, hwy: hwyStep, bus: busStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0, tramStep = this.tramPace;
     const gate = this.gate; for (let s = 0; s < 4; s++) { if (road[s] >= 0) gate[road[s]] = 1; if (rail[s] >= 0) gate[rail[s]] = 1; }
     res.found = 0; res.end = -1; res.cost = 0; res.ext = -1;
     const N2 = 2 * N; let settled = 0, seen = 0, best = -1, bestC = 0;
@@ -260,7 +263,7 @@ export class Traffic {
           if (way & LINK) { if (m === METRO && mask[i] & (1 << RAIL)) this.push(RAIL * N + t, c + 30, node); else if (m === RAIL && mask[i] & (1 << METRO)) this.push(METRO * N + t, c + 30, node); }
           top = this.top;
         }
-        if (m === ROAD) step = roadStep[traffic[i]]; else if (m === HWY) step = hwyStep[traffic[i]]; else if (m === BUS) step = busStep[traffic[i]]; else if (m === TRAM) step = 7; else if (m === BIKE) step = 14; else if (m === FERRY) step = 8;
+        if (m === ROAD) step = roadStep[traffic[i]]; else if (m === HWY) step = hwyStep[traffic[i]]; else if (m === BUS) step = busStep[traffic[i]]; else if (m === TRAM) step = tramStep; else if (m === BIKE) step = 14; else if (m === FERRY) step = 8;
       }
       // --- move
       const nc = c + step; if (nc > MAXC) continue;
@@ -342,7 +345,7 @@ export class Traffic {
       else {
         const r = this.search(a, car && (this.mask[a] & (1 << ROAD)) !== 0, draw);
         if (r.end >= 0) {
-          const m = this.trace(r.end, weight * veh, weight); rode(this, sim, r.end, weight);
+          const m = this.trace(r.end, weight * veh, weight); this.driver = car; rode(this, sim, r.end, weight);
           stat.modes[m]++; stat.cost += r.cost; quality = clamp01(1.08 - r.cost / 700);
           if (r.ext >= 0) { this.ext[r.ext] = Math.max(0, this.ext[r.ext] - weight); stat.external++; }
           else { const t = this.at[r.end % this.L]; this.left[t] -= weight; }
