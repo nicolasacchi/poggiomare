@@ -44,8 +44,14 @@ export function diagnose(game, x, y, rows, notes) {
     if (w.hazard[i] && w.hazard[i] !== HAZ.RUBBLE) notes.push('Si potrà costruire solo a emergenza finita.');
     else if (w.hazard[i] === HAZ.RUBBLE) notes.push('Le macerie vanno sgomberate: se la zona è richiesta lo faranno i proprietari, altrimenti demoliscile.');
     if (weak.length) notes.push(`La zona attira poco: ${weak.join(', ')}.`);
-    else if (w.powered[i] && !(a < 0) && !w.hazard[i] && (state.demand?.[sector] ?? 0) > 0.02) notes.push('Tutto pronto: presto qualcuno costruirà.');
+    else if (w.powered[i] && !(a < 0) && !w.hazard[i] && (state.demand?.[sector] ?? 0) > 0.02) notes.push(WAITS[stalled(sim, sector, i)] || 'Tutto pronto: presto qualcuno costruirà.');
   }
+}
+const WAITS = { workers: 'Per ora nessuno apre qui: vicino mancano persone in cerca di lavoro. Aiutano case più vicine.', freight: 'Per ora nessuno apre qui: le merci non arrivano in fretta fuori città. Aiutano un\'altra strada fino al confine, una stazione o un porto.', commute: 'Per ora nessuno costruisce qui: il lavoro è troppo lontano. Aiutano botteghe e officine più vicine.' };
+/** Why nobody builds on a free lot that has street and power, though the city asks for it: the same measures that growth.js looks at. null: it is only a matter of time. */
+export function stalled(sim, sector, i) {
+  const t = sim.traffic; if (!t?.recall || !t.cj) return null; if (sector === 'R') return t.recall('trip', i) < 0.2 ? 'commute' : null;
+  return t.labour(i) < 0.45 ? 'workers' : sector === 'I' && Math.max(t.recall('ship', i), sim.localTrade || 0) < 0.15 ? 'freight' : null;
 }
 function special({ sim, state }, i, z, notes) {
   const c = sim.special?.clusters?.find(q => q.tiles.includes(i)), p = c && sim.special.problem(c);
