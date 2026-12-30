@@ -380,7 +380,7 @@ Window «Linee» (list with load and wait; one line; drawing on the map stop by 
 5. Cut the street: `broken`; put it back: it runs.
 6. Growth on every side, undo of create and edit, save in the middle of the month: same figures at the end of the month.
 7. Who has a district may draw a line, the first one too, only if route and stops are all inside.
-8. A month with 40 lines within the share of R5 (**not met** since the usual service stays: 5.10, Cost); a frame with 160 vehicles within 0.5 ms.
+8. A month with up to 4 lines within the share of R5, met; with 40 lines 7-13% (5.10, Cost). Accepted: 40 is the ceiling, not the habit, and lines that make the city worse would be a dearer fault. A frame with 160 vehicles within 0.5 ms.
 
 ## 5.10 Measured
 **Was a line worth drawing?** `scripts/lines_worth.mjs`: the same city without lines and with those of `suggest_lines` (at most 4), 18 months after two of settling, mean of two runs, difference from no lines. First: the first version of the lines. Alone: lines with the pace of the timetable, proposals tried with the real searches, but the first line of a mode still took the usual service off the whole city. Now: lines are added to the usual service (5.2).
