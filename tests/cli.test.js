@@ -69,6 +69,10 @@ describe('a councillor from the command line', () => {
     const at = free[4] ?? free[0], [list, trade, glued] = await Promise.all([run(['batch', JSON.stringify([{ tool: 'b_p_garden', x0: at.x0, y0: at.y0 }]), '--dry-run', '--json', '--why', 'Prova'], { as: 'anna' }), run(['set_district_rule', 'district=1', 'rule=trade', 'value=motori', '--why', 'Prova', '--json'], { as: 'anna' }), run(['help create_line'], { as: 'anna' })]);
     expect(list.json.data).toMatchObject({ dry_run: true, of: 1 }); expect(trade.json.error.message).not.toMatch(/JSON/); expect(glued.code).toBe(2); expect(glued.err).toContain('separati');
   });
+  it('an option reaches the command that has it, and stops the one that has not', async () => {
+    const [dry, deaf, days] = await Promise.all([run(['suggest_districts', '--dry-run', '--json'], { as: 'anna' }), run(['set_tax', 'key=R', 'percent=12', '--dry-run', '--why', 'Prova', '--json'], { as: 'anna' }), run(['advance', '5', '--dry-run'], { as: 'anna' })]);
+    expect(dry.json.data).toMatchObject({ dry_run: true }); expect([deaf.code, days.code]).toEqual([2, 2]); expect(deaf.json.error.message).toMatch(/--dry-run.*non ho fatto nulla/); const now = await run(['finances', '--json'], { as: 'anna' }); expect(JSON.stringify(now.json.data)).not.toContain('"R":12');
+  });
   it('draws the map, moves the days when nobody is there, and follows the logbook', async () => {
     const [map, live] = [await run(['map', '5', '20', '30', '40', '--layers', 'base,power'], { as: 'anna' }), run(['watch', '--count', '1', '--json'], { as: 'curioso' })]; expect(map.out).toContain('strada'); await vi.waitFor(async () => { await run(['note', 'text=Buongiorno a tutti'], { as: 'anna' }); expect(await Promise.race([live, new Promise(r => setTimeout(r, 50))])).toBeTruthy(); }, { timeout: 20000, interval: 200 });
     expect((await live).json).toMatchObject({ said: { by: 'Consigliere di Anna', text: 'Buongiorno a tutti' } }); const a = await run(['advance', '10', '--json'], { as: 'anna' }); expect(a.json.data.days).toBe(10); expect(a.code).toBe(0);
