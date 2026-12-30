@@ -180,7 +180,7 @@ export const kinds = {
     card(game) {
       const s = game.state, slot = s.times, b = slot.blow, G = ground(game.sim, slot), of = act => outlook(slot, G, act), a = of('chiudi'), p = of('proteggi'), n = of('niente'), say = q => `Fino a ${fmt(q.peak)} malati insieme, circa ${q.months === 1 ? 'un mese' : `${q.months} mesi`}${q.dead ? `, ${many(q.dead, 'vittima', 'vittime')}` : ''}.`;
       return { title: `${ILLS[b.ill]?.name || 'Epidemia'}: ${fmt(b.I * G.N)} malati`, text: `In ospedale e negli ambulatori ci sono ${fmt(G.beds)} letti. Le stime sono dei medici: possono sbagliare. La scelta si può cambiare una volta al mese, da «Protezione civile».`, def: 'proteggi', choices: [
-        { id: 'proteggi', label: 'Informa e proteggi i più deboli', price: 0, then: say(p) }, { id: 'chiudi', label: 'Chiudi scuole, teatri e mercati', price: 0, yearly: Math.round(G.N * MEASURE.chiudi.price * 12), then: `${say(a)} Botteghe e lavoro ne soffrono; al massimo sei mesi.` }, { id: 'niente', label: 'Lascia fare', price: 0, then: `${say(n)} Finisce prima.` }] };
+        { id: 'proteggi', label: 'Informa e proteggi i più deboli', price: 0, then: `${say(p)} La gente esce meno: le botteghe vendono un poco meno.` }, { id: 'chiudi', label: 'Chiudi scuole, teatri e mercati', price: 0, yearly: Math.round(G.N * MEASURE.chiudi.price * 12), then: `${say(a)} Botteghe e turismo ne soffrono; al massimo sei mesi.` }, { id: 'niente', label: 'Lascia fare', price: 0, then: `${say(n)} Nessuno cambia abitudini${n.months < p.months ? ', e finisce prima' : ''}.` }] };
     },
     answer(sim, m, c) { const b = live(sim); if (b) { b.act = c; b.shut = sim.state.totalDays; } },
   },
@@ -235,7 +235,7 @@ export function check(slot) { return slot; }
 export function effects(sim, fx) {
   const s = sim.state.times, p = pos(s), q = neg(s), shops = neg(s, true), k = clamp01((s.prep || 0) / 100), b = s.blow; fx.demandR += .02 * p - .035 * q; fx.demandC += .035 * p - .05 * shops; fx.demandI += .045 * p - .07 * q; fx.tourism += .06 * p - .12 * q; fx.loans += 25 * (s.dear || 0);
   fx.quake -= .25 * k; fx.fire -= .20 * k; fx.surge += .25 * k; fx.slide += .25 * k; if (k > .5) fx.approval += .02 * clamp01((k - .5) / .35); if (s.retrain) { fx.demandC += .008; fx.demandI += .015; } if (s.guests) fx.demandR += .03 * clamp01(s.guests.left / Math.max(1, s.guests.came));
-  if (!b || !b.m) return; if (b.kind === 'epidemic') { const I = b.I || 0, shut = b.act === 'chiudi' && I > .004 && (b.len || 0) < 7 ? 1 : 0; fx.demandC -= .05 * shut + .6 * I; fx.demandI -= .3 * I; fx.tourism -= .5 * shut + 2 * I; fx.health -= .12 * clamp01(25 * I); fx.approval -= .05 * clamp01(30 * I) + .02 * shut; }
+  if (!b || !b.m) return; if (b.kind === 'epidemic') { const I = b.I || 0, shut = b.act === 'chiudi' && I > .004 && (b.len || 0) < 7 ? 1 : 0, home = (b.act === 'proteggi' || b.act === 'chiudi' && !shut) && I > .004 ? 1 : 0; fx.demandC -= .05 * shut + .015 * home + .6 * I; fx.demandI -= .3 * I; fx.tourism -= .5 * shut + .1 * home + 2 * I; fx.health -= .12 * clamp01(25 * I); fx.approval -= .05 * clamp01(30 * I) + .02 * shut; }
   else if (b.kind === 'drought') { const R = RATION[b.act] || RATION.niente, d = dry(s); fx.water += .16 * d - R.water - (b.act && b.act !== 'niente' ? .06 * k : 0); fx.approval -= R.mood * (d > 0 ? 1 : 0); fx.demandC -= R.shops; }
   else if (b.kind === 'snow') { fx.demandC -= .03 * (PLOUGH[b.act]?.shops ?? 1); if (b.act === 'botteghe') fx.health -= .02; }
 }

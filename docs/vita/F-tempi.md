@@ -238,3 +238,4 @@ The code is in `src/core/life/times.js`, `times-table.js`, `src/api/life/times.j
 - What is going on now is told in the row «Protezione civile» of «La cura della città», not in «Città di oggi». The row costs what the fund costs; dear prices, works and beds are in the row of the accounts.
 - «I tempi» is a line under the figures of the accounts window.
 - Who is hurt in the streets is a figure of the row, not a map.
+- In an epidemic «Informa e proteggi» costs nothing, because a default is always free. Instead shops sell a little less (demand -0.015, tourism -0.1) while more than 0.4% are ill. «Lascia fare» says that it ends sooner only when the forecast says so.
