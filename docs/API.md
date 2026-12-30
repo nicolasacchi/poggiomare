@@ -521,11 +521,12 @@ Edifici antichi, tutelati, restaurati e trascurati, con quello che costano e que
 
 #### `lines` Le linee
 
-Linee di autobus, tram e metropolitana: passeggeri, affollamento, attesa, incasso e costo, fermata per fermata con id, e perché una linea resta vuota.
+Linee di autobus, tram e metropolitana: passeggeri, affollamento, attesa, incasso e costo, fermata per fermata con id, e perché una linea resta vuota. Con id e advice prova dei rimedi e dice quanto valgono.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `id` | Numero della linea | intero da 1 a 1000000 |
+| `advice` | Con id: prova che cosa la migliorerebbe | sì o no, se manca false |
 
 #### `preview_line` Prova una linea
 
