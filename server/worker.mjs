@@ -27,6 +27,7 @@ const HOW = {
   },
   /** The city makes it in its turns; the compression goes on beside the game. */
   async save(m, c) { const { text, ...more } = await c.save(); return { ...more, gz: await shrink(text, { level: 6 }) }; },
+  finish: (m, c) => c.finish(), go: (m, c) => c.go(),
   close(m, c) { turns.remove(c); cities.delete(m.city); c.dispose(); return {}; },
   call(m, c) { return new Promise(ok => c.order({ actor: m.actor, name: m.name, input: m.input, why: m.why, propose: m.propose, tag: m.tag, reply: ({ shown, ...result }) => ok({ result }) })); },
   stats() { const s = { heap: process.memoryUsage().heapUsed, cpu: process.threadCpuUsage?.() ?? null, silence: heard.worst, cities: [...cities.values()].map(c => ({ id: c.id, days: c.game.state.totalDays, pace: c.pace, population: c.game.state.population })) }; heard.worst = 0; return s; },

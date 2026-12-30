@@ -249,6 +249,7 @@ gulfs/<id>.json                map, contracts, works, messages, invitations, led
 ```
 
 - **When:** 60 s after a person or agent changed something, otherwise every 5 minutes while time runs, on falling asleep, on SIGTERM. Always between two days. One file at a time, from the main thread.
+- **Closing:** nothing that has been answered may be missing from the save. Whoever comes while a city is falling asleep keeps it awake. When a city people play in has to close (it moves to the worker of its gulf, it goes back to a version), what had arrived is carried out and answered first; what comes later waits until the city is open again.
 - **Order:** the version, then `meta.json` naming it. A crash leaves the previous one valid and loses at most about 60 s.
 - **Versions:** last 3 automatic, one a day for 7 days, 10 with a name.
 - **Restoring** brings back the city, never seats, ceilings or keys. A gulf city is restored as a **separate copy outside the gulf**.
