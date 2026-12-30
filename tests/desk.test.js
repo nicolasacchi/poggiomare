@@ -131,3 +131,13 @@ describe('the words for a program', () => {
   it('status and problems speak of it', async () => { expect((await api.call('status', {})).data.desk.open).toBe('drought'); const p = (await api.call('problems', { limit: 30 })).data.problems.find(q => q.id === 'matter'); expect(p.fixes.map(f => [f.command, f.input.choice])).toEqual([['answer_matter', 'yes'], ['answer_matter', 'no']]); });
   it('the owner turns a system off after having read what goes', async () => { const r = (await api.call('set_life', { system: 'times', on: false, preview: true })).data; expect(r.possible).toBe(true); expect(r.leaves[0]).toMatch(/domanda/); expect((await api.call('set_life', { system: 'times', on: false })).ok).toBe(true); expect(g.state.times).toBeUndefined(); });
 });
+
+describe('the committees of the elections share the desk', () => {
+  // three things of one month that would each raise a committee
+  const born = g => { const p = g.state.politics; p.groups = []; let n = 0; for (const cause of ['school', 'taxes', 'landfill']) if (desk.asCard(g.sim, () => { const q = { id: ++n, cause, state: 'open', until: g.state.totalDays + 90 }; p.groups.push(q); return q; })) { /* raised */ } return p.groups.length; };
+  const voting = g => { g.state.politics = { on: true, next: g.state.totalDays + 1000, seq: 1, term: 1, groups: [] }; return g; };
+  let g; beforeEach(() => { g = voting(with_()); });
+  it('one at a time where there is a desk', () => { g.state.offers = []; delete D(g).open; delete D(g).queue; delete D(g).last; expect(born(g)).toBe(1); });
+  it('none beside an open card', () => { g.state.offers = []; put(g, 'snow'); go(g, 2); expect(D(g).open || D(g).queue?.length).toBeTruthy(); expect(born(g)).toBe(0); });
+  it('as before where there is none', () => { const old = voting(bare()); expect(born(old)).toBe(3); });
+});

@@ -499,9 +499,67 @@ Le città vere collegate a questa: chi le governa, cifre, collegamenti ai confin
 
 Esempio: `do region '{}'`
 
+#### `districts` I quartieri
+
+I quartieri della città: numero, nome, regole in vigore e conti (abitanti, lavoro, valore, umore, traffico, entrate e spese). Con district uno solo, con i motivi del suo umore.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `district` | Numero del quartiere | intero da 1 a 255 |
+
+#### `heritage` La città vecchia
+
+Edifici antichi, tutelati, restaurati e trascurati, con quello che costano e quello che rendono. Una finestra x0, y0, x1, y1 limita l'elenco.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `x0` | Colonna di partenza | intero da -8192 a 8447 |
+| `y0` | Riga di partenza | intero da -8192 a 8447 |
+| `x1` | Colonna d'arrivo, per un rettangolo | intero da -8192 a 8447 |
+| `y1` | Riga d'arrivo | intero da -8192 a 8447 |
+| `limit` | Quanti edifici | intero da 1 a 100, se manca 20 |
+
+#### `lines` Le linee
+
+Linee di autobus, tram e metropolitana: passeggeri, affollamento, attesa, incasso e costo, fermata per fermata con id, e perché una linea resta vuota.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` | Numero della linea | intero da 1 a 1000000 |
+
+#### `preview_line` Prova una linea
+
+Dice se le fermate si possono unire, per dove passa, quanto dura il giro e quanto costa all'anno, senza creare nulla.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `mode` (serve) | Mezzo | `bus` `tram` `metro` |
+| `stops` (serve) | Fermate, nell'ordine | lista |
+| `id` | Se è una linea che c'è già: il suo numero | intero da 1 a 1000000 |
+| `name` | Nome della linea | testo |
+| `color` | Colore, dalla tavolozza delle linee | intero da 0 a 31 |
+| `loop` | Circolare: dall'ultima fermata torna alla prima | sì o no |
+| `still` | Ferma: resta disegnata, non parte | sì o no |
+| `fleet` |  | oggetto |
+| `fare` | Biglietto, in volte quello solito | numero da 0 a 4 |
+
+Esempio: `do preview_line '{"mode":"bus","stops":[{"x":10,"y":12},{"x":24,"y":12}]}'`
+
 #### `matters` La domanda sulla scrivania
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
+
+Nessun campo.
+
+#### `politics` Vita politica
+
+Quando si vota, chi si presenta e con quale programma, che cosa dicono i sondaggi e perché, promesse, comitati, referendum e scelte vincolate. measures: che cosa si può promettere oggi, con il valore di partenza.
+
+Nessun campo.
+
+#### `challenge` La sfida del mese
+
+Se questa città è una sfida: il problema, l'obiettivo, quanto tempo resta, il punteggio di adesso e come si calcola. playing dice se lo è.
 
 Nessun campo.
 
@@ -805,6 +863,184 @@ Manda un messaggio a tutti i sindaci del golfo, a nome della persona: per questo
 
 Esempio: `do region_say '{"text":"Porto la strada al confine est entro l'anno."}'`
 
+#### `create_district` Nuovo quartiere
+
+Crea un quartiere, vuoto o già disegnato sulle caselle indicate. Le caselle di un altro quartiere passano a questo.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `name` (serve) | Nome | testo |
+| `color` | Colore, dalla tavolozza dei quartieri | intero da 0 a 31 |
+| `x0` | Colonna di partenza | intero da -8192 a 8447 |
+| `y0` | Riga di partenza | intero da -8192 a 8447 |
+| `x1` | Colonna d'arrivo, per un rettangolo | intero da -8192 a 8447 |
+| `y1` | Riga d'arrivo | intero da -8192 a 8447 |
+| `points` | Percorso a mano libera: coppie [x,y] | lista |
+| `radius` | Raggio del pennello, con points | intero da 0 a 8, se manca 0 |
+
+Esempio: `do create_district '{"name":"Porto Vecchio","x0":10,"y0":10,"x1":30,"y1":24}'`
+
+#### `edit_district` Nome e colore di un quartiere
+
+Cambia nome o colore di un quartiere.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `district` (serve) | Numero del quartiere | intero da 1 a 255 |
+| `name` | Nome nuovo | testo |
+| `color` | Colore, dalla tavolozza dei quartieri | intero da 0 a 31 |
+
+Esempio: `do edit_district '{"district":1,"name":"La Marina"}'`
+
+#### `paint_district` Disegna un quartiere
+
+Aggiunge caselle a un quartiere, con un rettangolo o a mano libera. erase le toglie: restano senza quartiere.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `district` (serve) | Numero del quartiere | intero da 1 a 255 |
+| `x0` | Colonna di partenza | intero da -8192 a 8447 |
+| `y0` | Riga di partenza | intero da -8192 a 8447 |
+| `x1` | Colonna d'arrivo, per un rettangolo | intero da -8192 a 8447 |
+| `y1` | Riga d'arrivo | intero da -8192 a 8447 |
+| `points` | Percorso a mano libera: coppie [x,y] | lista |
+| `radius` | Raggio del pennello, con points | intero da 0 a 8, se manca 0 |
+| `erase` | true per togliere le caselle | sì o no, se manca false |
+
+Esempio: `do paint_district '{"district":1,"x0":10,"y0":10,"x1":20,"y1":14}'`
+
+#### `merge_districts` Unisci due quartieri
+
+Le caselle di from passano a into, che tiene nome e regole; from sparisce.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `from` (serve) | Quartiere che sparisce | intero da 1 a 255 |
+| `into` (serve) | Quartiere che resta | intero da 1 a 255 |
+
+Esempio: `do merge_districts '{"from":2,"into":1}'`
+
+#### `delete_district` Togli un quartiere
+
+Toglie un quartiere e le sue regole. Non demolisce nulla.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `district` (serve) | Numero del quartiere | intero da 1 a 255 |
+
+Esempio: `do delete_district '{"district":2}'`
+
+#### `suggest_districts` Proponi i quartieri
+
+Divide la città in quartieri secondo strade, acque e centri. dry_run li descrive soltanto; quelli che ci sono già non si toccano.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `count` | Quanti, circa | intero da 2 a 32, se manca 6 |
+| `dry_run` | Solo descriverli | sì o no, se manca false |
+
+Esempio: `do suggest_districts '{"count":6}'`
+
+#### `set_district_rule` Una regola per un quartiere
+
+Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella della città. tax_r, tax_c e tax_i sono punti in più o in meno; height è l'altezza massima (1-5); calm limita il traffico di passaggio; rentals è la quota massima di case ai turisti; historic protegge gli edifici.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `district` (serve) | Numero del quartiere | intero da 1 a 255 |
+| `rule` (serve) | Regola | nome |
+| `value` (serve) | Valore, o null per togliere la regola |  |
+
+Esempio: `do set_district_rule '{"district":1,"rule":"height","value":3}'`
+
+#### `protect_building` Tutela un edificio
+
+Un edificio tutelato non viene sostituito dalla crescita e non si demolisce; costa manutenzione. protect false toglie la tutela.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `building` (serve) | Numero dell'edificio (in buildings o tile) | intero |
+| `protect` (serve) | false per togliere la tutela | sì o no |
+
+Esempio: `do protect_building '{"building":120,"protect":true}'`
+
+#### `restore_building` Restaura un edificio
+
+Paga un restauro: l'edificio torna sano e per qualche anno si vede. preview dice il prezzo soltanto.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `building` (serve) | Numero dell'edificio (in buildings o tile) | intero |
+| `preview` | Solo il prezzo | sì o no, se manca false |
+
+Esempio: `do restore_building '{"building":120}'`
+
+#### `set_heritage_fund` Fondo per i restauri
+
+Quanto la città spende ogni anno per tenere sane le case antiche, in percentuale del necessario.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `percent` (serve) | Percentuale | intero da 0 a 150 |
+
+Esempio: `do set_heritage_fund '{"percent":100}'`
+
+#### `create_line` Nuova linea
+
+Crea una linea su strade, binari o gallerie che ci sono già. Dalla prima linea di un mezzo, quel mezzo serve solo le sue linee.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `mode` (serve) | Mezzo | `bus` `tram` `metro` |
+| `stops` (serve) | Fermate, nell'ordine | lista |
+| `name` | Nome della linea | testo |
+| `color` | Colore, dalla tavolozza delle linee | intero da 0 a 31 |
+| `loop` | Circolare: dall'ultima fermata torna alla prima | sì o no |
+| `still` | Ferma: resta disegnata, non parte | sì o no |
+| `fleet` |  | oggetto |
+| `fare` | Biglietto, in volte quello solito | numero da 0 a 4 |
+
+Esempio: `do create_line '{"mode":"bus","stops":[{"x":10,"y":12},{"x":24,"y":12}],"name":"Linea del mare"}'`
+
+#### `edit_line` Cambia una linea
+
+Cambia fermate, nome, colore, mezzi, orario o biglietto di una linea.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` (serve) | Numero della linea | intero da 1 a 1000000 |
+| `stops` | Fermate, nell'ordine | lista |
+| `name` | Nome della linea | testo |
+| `color` | Colore, dalla tavolozza delle linee | intero da 0 a 31 |
+| `loop` | Circolare: dall'ultima fermata torna alla prima | sì o no |
+| `still` | Ferma: resta disegnata, non parte | sì o no |
+| `fleet` |  | oggetto |
+| `fare` | Biglietto, in volte quello solito | numero da 0 a 4 |
+
+Esempio: `do edit_line '{"id":1,"fleet":{"peak":6,"day":4,"night":1}}'`
+
+#### `delete_line` Togli una linea
+
+Toglie una linea. Tolta l'ultima di un mezzo, quel mezzo torna a servire tutta la rete.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` (serve) | Numero della linea | intero da 1 a 1000000 |
+
+Esempio: `do delete_line '{"id":1}'`
+
+#### `suggest_lines` Fammi le linee
+
+Disegna le linee che servono, dai tragitti di chi lavora. dry_run le descrive soltanto; quelle che ci sono già non si toccano.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `mode` (serve) | Mezzo | `bus` `tram` `metro` |
+| `count` | Quante al massimo | intero da 1 a 12, se manca 4 |
+| `dry_run` | Solo descriverle | sì o no, se manca false |
+
+Esempio: `do suggest_lines '{"mode":"bus","count":3}'`
+
 #### `answer_matter` Rispondi alla domanda sulla scrivania
 
 Risponde alla domanda aperta (matters) con una delle sue scelte. Vale la prima risposta e non si torna indietro. preview dice solo quanto costa.
@@ -816,6 +1052,67 @@ Risponde alla domanda aperta (matters) con una delle sue scelte. Vale la prima r
 | `preview` | Solo dire quanto costa | sì o no, se manca false |
 
 Esempio: `do answer_matter '{"id":1,"choice":"mend"}'`
+
+#### `make_promise` Fai una promessa
+
+Promette un risultato misurabile entro il prossimo voto, tra le misure di politics. Al massimo tre.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `metric` (serve) | Misura | testo |
+| `op` (serve) | Verso | `>=` `<=` |
+| `value` (serve) | Valore da raggiungere | numero da -1000000000 a 1000000000 |
+
+Esempio: `do make_promise '{"metric":"population","op":">=","value":5000}'`
+
+#### `drop_promise` Ritira una promessa
+
+Ritira una promessa: qualcuno se ne ricorderà. Pesa la metà di una non mantenuta.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` (serve) | Numero della promessa | intero |
+
+Esempio: `do drop_promise '{"id":1}'`
+
+#### `answer_group` Rispondi a un comitato
+
+Dice sì o no alla richiesta di un comitato. Il sì impegna a farlo entro la scadenza.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `id` (serve) | Numero del comitato | intero |
+| `accept` (serve) | true per accettare | sì o no |
+
+Esempio: `do answer_group '{"id":1,"accept":true}'`
+
+#### `call_referendum` Indici un referendum
+
+Chiede ai cittadini di una tassa, un'ordinanza o un fondo. Si vota dopo due mesi; se passa, vincola fino al prossimo voto. Uno all'anno. Una tassa più bassa di oggi diventa un massimo, una più alta un minimo.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `kind` (serve) | Che cosa | `tax` `law` `fund` |
+| `key` (serve) | Quale: chiave della tassa, ordinanza o fondo, come in set_tax, set_ordinance, set_funding | testo |
+| `value` (serve) | Valore: percentuale, oppure 1 e 0 per un'ordinanza | numero da -1000 a 1000 |
+
+Esempio: `do call_referendum '{"kind":"tax","key":"R","value":8}'`
+
+#### `stand` Candidati
+
+Chi chiama si presenta al prossimo voto, con un programma di due o tre scelte che vincoleranno chi vince.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `plan` (serve) | Il programma | lista |
+
+Esempio: `do stand '{"plan":[{"kind":"tax","key":"R","op":"max","value":9}]}'`
+
+#### `stand_down` Ritira la candidatura
+
+Chi chiama non si presenta più.
+
+Nessun campo.
 
 #### `answer_proposal` Rispondi a una proposta di altri
 

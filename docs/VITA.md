@@ -229,7 +229,7 @@ Town of 45,000 people, one district with a third of them, three years with and w
 | `green` 3 | value of homes +2.3%, pollution -2.8% (expected more: the wind brings that of the others); said 509, paid 509 | 4%, +1, 0.8 |
 
 - Two lots joined are a new building: over the height of the rule they are not joined. New data maps keep a part of what they were (0.45 to 0.6 of it), so each month adds only the part of the change that gives the declared one in the end.
-- A month (61,000 people, 970 buildings, median of 16 runs, against the common ground at the same moment, noise 4%): 32 districts without rules **-0.1%**; eight ruled districts and an old town **+1.5%**; every rule in all 32 districts and everything old protected **+6.8%**, over the share of 4. The longest slice of the monthly count is 3 to 5 ms.
+- A month (61,000 people, 970 buildings, median of 16 runs, against the common ground at the same moment, noise 4%): 32 districts without rules **-0.1%**; eight ruled districts and an old town **+1.5%**; five to seven rules in each of the 32 districts and an old town in eight of them **+6.8%**, over the share of 4. The longest slice of the monthly count is 3 to 5 ms.
 - `styled` and `streets` were added to the figures, `lifted` (day and number of buildings that lost protection) to the two slots.
 
 # 3. Centro storico (A)
@@ -270,7 +270,7 @@ Two towns of 45,000 and 61,000 people whose houses are 44 to 60 years old, 12 to
 - The decay of a building is written once a year, a twelfth of the town each month: same sum, a twelfth of the work.
 - An old house nobody has protected costs 30% of the care (the owners do the rest). 600 old houses, none protected: 1,050 florins a year of 34,000; all protected: 3,000 to 4,200.
 - A whole town protected: visitors +19 to +25% (`charm` 114 to 220, most 0.25), average value +1 to +4, balance worse by 3,500 a year. Where the land allows more it grows less: after high density was allowed everywhere, 8 years gave +3,900 people free and +300 protected. In a town that has nothing to rebuild the number of people does not change.
-- The frame: same drawing calls (52) with every house old; 22.4 ms against 23.9 ms on a loaded machine, within the noise of 3 ms.
+- The frame: same drawing calls (52) with every house old; 22.4 ms against 24.8 ms on a loaded machine, within the noise of 3 ms.
 
 # 4. Elezioni (B)
 

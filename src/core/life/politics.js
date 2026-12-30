@@ -6,6 +6,7 @@ import { breaks, boundText, choiceText, holds, impose, lawOf, same, unfit } from
 import { areasOf } from './politics-areas.js';
 import { campaign, count, poll, yes } from './politics-vote.js';
 import { ACTIVE, ANSWER, CALL, WORK, around, asChoice, birth, causes, done, found, lacking, look, memory, rules } from './politics-groups.js';
+import * as desk from './desk.js';
 import { SHAPES } from './shapes.js';
 import { clean } from './shape.js';
 import { reached, valueOf } from './politics-measures.js';
@@ -91,8 +92,8 @@ function* groups(sim, p, today, map) {
     if (ok) { g.state = 'met'; sim.goodwill += 2; news(sim, { headline: `${g.name}: richiesta esaudita`, body: 'Smontano il banchetto delle firme e lasciano un vassoio di dolci in municipio. Al voto se ne ricorderanno.', tone: 'good', ...place(g) }); }
     else if (over || g.yes && g.broken) refuse(sim, p, g, today);
   }
-  const quarter = today % 90 < 30; for (const c of hot) { const g = found(sim, p, c); if (g) news(sim, birth(g, sim)); } if (!was) return; if (!hot.length) { const c = lacking(sim), g = c && found(sim, p, c); if (g) news(sim, birth(g, sim)); }
-  if (quarter && state.districts) { const r = rules(sim); if (r && !(p.groups || []).some(g => g.ask?.district === r.district && g.ask.rule === r.rule)) { const A = yield* map(), a = A.list.find(q => q.id === r.district); if (a && a.people >= 60 && a.mood < 55) { const g = found(sim, p, { cause: 'rule', at: { x: a.x, y: a.y }, touched: a.people, ask: { district: r.district, rule: r.rule } }); if (g) news(sim, birth(g, sim)); } } }
+  const quarter = today % 90 < 30; for (const c of hot) { const g = desk.asCard(sim, () => found(sim, p, c)); if (g) news(sim, birth(g, sim)); } if (!was) return; if (!hot.length) { const c = lacking(sim), g = c && desk.asCard(sim, () => found(sim, p, c)); if (g) news(sim, birth(g, sim)); }
+  if (quarter && state.districts) { const r = rules(sim); if (r && !(p.groups || []).some(g => g.ask?.district === r.district && g.ask.rule === r.rule)) { const A = yield* map(), a = A.list.find(q => q.id === r.district); if (a && a.people >= 60 && a.mood < 55) { const g = desk.asCard(sim, () => found(sim, p, { cause: 'rule', at: { x: a.x, y: a.y }, touched: a.people, ask: { district: r.district, rule: r.rule } })); if (g) news(sim, birth(g, sim)); } } }
 }
 const place = g => (g.at ? { x: g.at.x, y: g.at.y } : {});
 /** The answer was no, or none, or a yes that was not kept. */
