@@ -1,12 +1,13 @@
 // Who governs has a name; half way through a term one slip speaks of promises; the polls say how far they can be trusted.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mayorName } from '../src/ui/mayor.js';
+import { mayorName, called } from '../src/ui/mayor.js';
 import { midTerm, pollWords, HALF, HALF_FOR } from '../src/ui/life/politics.js';
 import { sanitizeSettings } from '../src/ui/store.js';
 import { promiseText } from '../src/core/life/politics-measures.js';
 
 describe('the name of the mayor', () => {
   it('«Sindaco» is not a name: another is offered, the same for the same land', () => { const one = mayorName({ account: 'Sindaco', seed: 42 }); expect(one).toMatch(/^\S+ \S+$/); expect(one).not.toMatch(/sindaco/i); expect(mayorName({ account: 'Sindaco 2', seed: 42 })).toBe(one); expect(mayorName({ seed: 43 })).not.toBe(one); });
+  it('who founded a city before there was a name to give is «il sindaco» in a sentence', () => { expect([called('Sindaco'), called('Sindaco', true), called('Sindaco 2', true), called('Palmira Vallelunga', true)]).toEqual(['il sindaco', 'Il sindaco', 'Il sindaco', 'Palmira Vallelunga']); });
   it('the name of the last city first, then the one of the server', () => { expect(mayorName({ used: 'Ombretta Salino', account: 'Teo' })).toBe('Ombretta Salino'); expect(mayorName({ used: '', account: ' Teo ' })).toBe('Teo'); });
   it('is kept with the preferences, cleaned', () => { expect(sanitizeSettings({ mayor: `  Ada\u0000 Neri${'x'.repeat(60)}` }).mayor.length).toBeLessThanOrEqual(32); expect(sanitizeSettings({ mayor: 7 }).mayor).toBe(''); });
 });

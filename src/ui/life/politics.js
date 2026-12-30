@@ -13,6 +13,7 @@ import { ballots } from '../../api/life/politics.js';
 import { face } from './politics-faces.js';
 import { chooser, full, inkOf, opening, seal, shareBar, span } from './politics-parts.js';
 import { evening } from './politics-night.js';
+import { called } from '../mayor.js';
 import { once } from '../modern/today.js';
 
 const TABS = [['vote', 'Il voto'], ['promises', 'Promesse'], ['groups', 'Comitati'], ['asked', 'Referendum'], ['past', 'Com’è andata']], one = (n, a, b) => (n === 1 ? a : b);
@@ -24,7 +25,7 @@ export function reminder(v, governs) {
 /** Pure: how the race stands, and how far the polls can be trusted: the error is on who governs, so between the first two it counts twice; and what was promised is judged on the day of the vote, not before. */
 export function pollWords(v) {
   const l = v.candidates.filter(c => c.poll !== null).sort((a, b) => b.poll - a.poll), [a, b] = l; if (!b) return ''; const gap = Math.round(a.poll - b.poll), wide = 2 * v.margin, open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
-  const race = gap <= wide ? `Fra ${a.name} e ${b.name} è un testa a testa${gap ? `: ${gap} ${gap === 1 ? 'punto' : 'punti'}` : ''}.` : `${a.governs ? 'Chi governa' : a.name} è avanti di ${gap} punti.`;
+  const race = gap <= wide ? `Fra ${called(a.name)} e ${called(b.name)} è un testa a testa${gap ? `: ${gap} ${gap === 1 ? 'punto' : 'punti'}` : ''}.` : `${a.governs ? 'Chi governa' : a.name} è avanti di ${gap} punti.`;
   return `${race} I sondaggi possono sbagliare: fra i primi due la distanza può cambiare di ${wide} punti.${open.length ? ` E non contano ancora le promesse, che si giudicano il giorno del voto: oggi ${open.length === 1 ? (good ? 'la tua sarebbe mantenuta' : 'la tua non sarebbe mantenuta') : `${good === 0 ? 'nessuna' : good} su ${open.length} sarebbe${good > 1 ? 'ro' : ''} mantenut${good > 1 ? 'e' : 'a'}`}.` : ''}`;
 }
 /** Half of a term, in days before the vote, and for how long the moment is worth a word. */
@@ -33,7 +34,7 @@ export const HALF = 720, HALF_FOR = 90;
 export function midTerm(v, governs) {
   if (!v.on || !governs || v.next.days > HALF || v.next.days <= HALF - HALF_FOR) return null; const open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
   if (open.length) return { text: `Metà del mandato: fra due anni si vota. ${open.length === 1 ? `La promessa «${open[0].text}» ${good ? 'oggi sarebbe mantenuta' : 'è ancora da mantenere'}.` : `Delle ${open.length} promesse, oggi ${good === 0 ? 'nessuna sarebbe mantenuta' : good === 1 ? 'una sarebbe mantenuta' : `${good} sarebbero mantenute`}.`}`, action: 'Guarda' };
-  if (!v.can_promise) return null; const t = v.city_reasons.slice(0, 2).map(q => q.toLowerCase()); return { text: `Metà del mandato: fra due anni si vota. Una promessa mantenuta porta voti in tutte le zone${t.length ? `; in città si parla di ${t.join(' e ')}` : ''}.`, action: 'Prometti' };
+  if (!v.can_promise) return null; const t = v.city_reasons.slice(0, 2).map(q => q.toLowerCase()); return { text: `Metà del mandato: fra due anni si vota. Una promessa mantenuta porta voti in tutte le zone.${t.length ? ` Oggi a toglierne sono soprattutto ${t.join(' e ')}.` : ''}`, action: 'Prometti' };
 }
 /** Pure: what weighs on who governs, in points, as people would say it. */
 export function weights(r) {
