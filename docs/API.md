@@ -545,6 +545,20 @@ Dice se le fermate si possono unire, per dove passa, quanto dura il giro e quant
 
 Esempio: `do preview_line '{"mode":"bus","stops":[{"x":10,"y":12},{"x":24,"y":12}]}'`
 
+#### `times` I tempi
+
+Se gli affari vanno bene o male e da quanto, i prezzi, quanto la città è preparata e perché, l'emergenza in corso, chi è in arrivo.
+
+Nessun campo.
+
+#### `upkeep` Lo stato delle cose
+
+Strade, tubi, fogne, binari, edifici e ponti: come stanno, quanto manca da riparare, che cosa si sta facendo e quanto costa all'anno. Con cell, un solo quadrato di 16, 32 o 64 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `cell` | Quadrato, come nella risposta senza cell | testo |
+
 #### `matters` La domanda sulla scrivania
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
@@ -1040,6 +1054,43 @@ Disegna le linee che servono, dai tragitti di chi lavora. dry_run le descrive so
 | `dry_run` | Solo descriverle | sì o no, se manca false |
 
 Esempio: `do suggest_lines '{"mode":"bus","count":3}'`
+
+#### `set_protection` Prepara la città
+
+Il fondo della protezione civile, da 0 a 100, e che cosa fare in un'epidemia: chiudere, proteggere i più deboli, niente. La misura si cambia una volta al mese.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `level` | Quanto, da 0 a 100 | intero da 0 a 100 |
+| `measure` | In un'epidemia | `chiudi` `proteggi` `niente` |
+
+Esempio: `do set_protection '{"level":60}'`
+
+#### `set_upkeep` Decidi la manutenzione
+
+Quanto curare un tipo di opere o tutte (senza kind), quando fare i lavori, riparare subito un ponte (mend, con il suo numero in upkeep), e se raddoppiare le fogne: quello non torna indietro. preview dice solo quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `kind` | Che cosa | `strade` `binari` `acqua` `edifici` `ponti` |
+| `policy` | Quanto | `rimanda` `normale` `previeni` |
+| `when` | Quando | `subito` `estate` `notte` |
+| `mend` | Numero del ponte da riparare | intero da 1 a 1000000 |
+| `drains` | Fogne separate | `separate` |
+| `preview` | Solo quanto costa | sì o no, se manca false |
+
+Esempio: `do set_upkeep '{"kind":"strade","policy":"previeni"}'`
+
+#### `set_streets` Decidi come si usano le strade
+
+Se il traffico scorre o rallenta, e chi può lasciare la macchina lungo i marciapiedi.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `streets` | Velocità | `scorre` `normale` `calma` |
+| `kerbs` | Sosta | `libera` `pagamento` `residenti` |
+
+Esempio: `do set_streets '{"streets":"calma"}'`
 
 #### `answer_matter` Rispondi alla domanda sulla scrivania
 
