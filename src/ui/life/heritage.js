@@ -35,8 +35,8 @@ export function install(app) {
   });
   return {
     menu: [{ group: 'La città', id: 'heritage', title: 'Edifici storici', icon: 'heritage', badge: () => S().heritage?.f?.neglected || 0 }], guests: ['heritage'],
-    inspect(x, y) {
-      const s = S(), b = G().world.buildingAt(x, y); if (!b) return null; const years = Math.floor(ageOf(s, b)), look = stateOf(s, b), g = guarded(G(), b), d = patronOf(b), can = lasts(b), d0 = b.decay || 0, guest = app.visiting;
+    inspect(x, y, w) {
+      const s = S(), b = G().world.buildingAt(x, y); if (!b) return null; const years = Math.floor(ageOf(s, b)), look = stateOf(s, b), g = guarded(G(), b), d = patronOf(b), can = lasts(b), d0 = b.decay || 0, guest = app.visiting; if (look === 'new' && years < H.old - 10 && !b.guard && !g && !w?.more) return null; // a young building has nothing to say here, unless one asks for everything
       return h('section', { class: 'h-care' }, h('h3', null, mark(look, g), 'Età e cura'), h('p', null, `Costruito nel ${yearOf(s, b)}, ${years === 0 ? 'meno di un anno fa' : years === 1 ? 'un anno fa' : `${years} anni fa`}. `, can ? (look === 'new' && years >= H.old - 10 && years < H.old ? `Fra ${H.old - years === 1 ? 'un anno' : `${H.old - years} anni`} si potrà tutelare.` : WORDS[look]) : 'Non è fra gli edifici che si tutelano.'),
         s.heritage && look !== 'new' && h('div', { class: 'h-state' }, h('small', null, 'Rovina'), meter(d0), h('b', null, `${Math.round(d0)}%`)), g && h('p', null, d && !b.guard ? `Lo protegge il centro storico «${d.name}».` : 'Tutelato: non si demolisce e la crescita non lo sostituisce.', !guest && ` La cura costa ${money(upkeepOf(G(), b))} l’anno.`),
         !guest && can && h('div', { class: 'actions left' }, !b.guard && !g && look !== 'new' && btn('Tutela', () => protect(b, true), 'btn-sea', { 'data-k': 'guard' }), !!b.guard && btn('Togli la tutela', () => protect(b, false), '', { 'data-k': 'unguard' }), d0 >= H.sound && btn(`Restaura, ${money(restoreCost(b))}`, () => restore(b), look === 'neglected' ? 'btn-main' : '', { 'data-k': 'restore' })));

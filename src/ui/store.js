@@ -1,10 +1,11 @@
 // What stays in the browser: preferences, the point of view of each city, and the cities of before, which are only read (bring.js takes them to the server).
 import { cleanText, num } from './dom.js';
+import { cleanFolds } from './calm.js';
 const DB = 'poggiomare', ST = 'cities';
 export const MAX_IMPORT = 480 * 1024 * 1024; // the server has its own limits; this one is what a page can read as one text
 export const DEFAULTS = {
   quality: 'auto', master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.6, muted: false, uiScale: 1, reducedMotion: false, cvd: false,
-  edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false,
+  edgePan: false, confirmBuild: 'touch', dayNight: 'auto', labels: true, news: true, tutorialDone: false, haptics: true, invertZoom: false, folds: {}, guide: '',
 };
 const RANGES = { master: [0, 1], music: [0, 1], sfx: [0, 1], ambience: [0, 1], uiScale: [0.85, 2] };
 const ENUMS = { quality: ['auto', 'low', 'medium', 'high'], confirmBuild: ['touch', 'dear', 'always', 'never'], dayNight: ['auto', 'day', 'sunset', 'night'] };
@@ -13,6 +14,7 @@ export function sanitizeSettings(raw) {
   if (raw && typeof raw === 'object') for (const k in DEFAULTS) {
     const v = raw[k]; if (typeof v !== typeof DEFAULTS[k]) continue;
     if (RANGES[k]) { if (Number.isFinite(v)) out[k] = Math.max(RANGES[k][0], Math.min(RANGES[k][1], v)); }
+    else if (k === 'folds') out[k] = cleanFolds(v);
     else if (ENUMS[k]) { if (ENUMS[k].includes(v)) out[k] = v; } else out[k] = v;
   }
   return out;

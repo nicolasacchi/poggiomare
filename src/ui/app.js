@@ -25,7 +25,7 @@ import { Loader, painted } from './loader.js';
 import { GROUPS, lockReason } from './catalogue.js';
 import { HAZ, MONTH_NAMES } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
-import { QUALITY } from '../core/honours.js';
+import { QUALITY, LEVEL_NAMES } from '../core/honours.js';
 import { setColourSafe, tintLayer, ZONE_COL } from './mapdraw.js';
 /** Who goes first to each kind of trouble. The drawer still offers the others. */
 export const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
@@ -73,6 +73,7 @@ export class App {
   refused(why, text) { this.toast({ text: text || { gone: 'Questa città non c’è più, o non è aperta per te.', outdated: 'Il gioco è stato aggiornato: ricarica la pagina.', expired: 'L’accesso è scaduto: rientra e riprova.', crowded: 'Hai questa città aperta in troppe schede: chiudine una.' }[why] || 'La città non si è aperta. Riprova.', tone: 'warn', ...(why === 'outdated' ? { action: 'Ricarica', onAction: () => location.reload() } : {}), ms: 12000 }); if (why === 'expired' || why === 'gone') this.title.ask(); }
   greet(g, tutorial, fresh) {
     if (g.state.over) return this.overNote(); if (this.editing || tutorial || this.visiting) return; const c = g.people.clock; if (g.state.scenario?.status === 'active' && (fresh || !g.state.totalDays)) this.windows.show('scenario');
+    else if (this.mayor && !this.settings.tutorialDone && this.settings.guide === this.city) this.toast({ slot: 'clock', text: `Di nuovo a ${g.state.name}. La guida era rimasta a metà.`, tone: 'good', action: 'Riprendi', onAction: () => this.guide(true), ms: 14000 });
     else if (!c.speed && !g.people.back) this.toast({ slot: 'clock', text: `${fresh || !loadView(this.city) ? 'Benvenuto' : 'Bentornato'} a ${g.state.name}. Il calendario è fermo.`, tone: 'good', ...(this.mayor ? { action: 'Avvia', onAction: () => this.setSpeed(1) } : {}), ms: 9000 });
   }
   get mayor() { return !!this.game?.you?.mayor; }
@@ -113,7 +114,7 @@ export class App {
     if (!last()) return; this.put(now.q); this.last = performance.now(); this.layers(); if (now.kc) this.input.kc = now.kc; if (now.pend && this.tool) this.input.setPending(now.pend); this.hud.paint(true); for (const o of [...this.windows.open.values()]) if (o.id !== 'confirm') this.windows.render(o); this.emit('replaced', { dx, dy });
   }
   /** The clock waits while a newcomer learns to build. */
-  guide() { if (this.mayor) this.game.setSpeed(0); this.tutorial.start(); this.hud.update(); }
+  guide(again = false) { if (this.mayor) this.game.setSpeed(0); this.tutorial.start(again); this.hud.update(); }
   /** The city of another mayor: to look at. meta: { name, mayor }. */
   async visit(id, meta) { return !!(await this.open(id, { visit: meta, wait: 'Apro le porte della città' })); }
   /** Back to the own town, or to the title when there was none. */
@@ -145,7 +146,7 @@ export class App {
     on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play({ sirocco: 'gust', bloom: 'water', adrift: 'horn' }[d.type] || 'boom'); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', ...(this.heaps() > 2 ? { action: 'Sgombera le macerie', onAction: () => this.clearRubble(), ms: 12000 } : { x: d.x, y: d.y }) }); if (phase !== 'move') this.hud.pins(); });
     on('offer', o => { this.windows.refresh('offer'); if (this.windows.open.has('offers')) return; this.audio.play('bell'); T('offer', { slot: 'offer', text: o.title, action: 'Leggi', onAction: () => this.windows.show('offers'), ms: 12000 }); }); on('unlock', u => { this.audio.play('good'); const t = this.unlockName(u); if (t) T('unlock', { text: `Novità: ${t}`, name: t, tone: 'good' }); this.palette.open && this.palette.render(); });
     on('achievement', a => { this.audio.play('fanfare'); T('achievement', { text: `Traguardo raggiunto: ${a.name}`, name: a.name, tone: 'good', action: 'Vedi', onAction: () => this.windows.show('achievements') }); });
-    on('honour', p => { const q = QUALITY[p.quality]; this.audio.play('lode'); this.windows.refresh('works'); T('honour', { slot: 'honour', text: `${q.name}: il paese ha meritato una lode. Scegli un’opera fra tre.`, name: q.name, tone: 'good', action: 'Scegli', onAction: () => this.windows.show('honours'), ms: 14000 }); });
+    on('honour', p => { const q = QUALITY[p.quality]; this.audio.play('lode'); this.windows.refresh('works'); T('honour', { slot: 'honour', text: `${q.name}${p.level > 1 ? `, ${LEVEL_NAMES[p.level].toLowerCase()}` : ''}: il paese ha meritato una lode. Scegli un’opera fra tre.`, name: q.name, tone: 'good', action: 'Scegli', onAction: () => this.windows.show('honours'), ms: 14000 }); });
     on('work', e => { this.windows.refresh('works'); const go = { action: 'Apri', onAction: () => this.windows.show('works') }; if (e.kind === 'choice') { this.audio.play('bell'); T('work', { slot: 'work', text: `${GREAT[e.id].name}: ${GREAT[e.id].question}`, tone: 'warn', ...go, ms: 14000 }); } else { this.audio.play(e.kind === 'done' ? 'opera' : 'hammer'); T('work', { slot: 'work', text: e.kind === 'done' ? `${e.name}: opera compiuta.` : `${e.name}: finita la fase «${e.title}».`, tone: 'good', x: e.b.x, y: e.b.y, ms: 12000 }); } });
     on('scenario', ({ status }) => { if (status === 'won' || status === 'lost') { this.audio.play(status === 'won' ? 'fanfare' : 'bad'); this.windows.show('scenario'); } }); on('gameover', p => { this.audio.play('bad'); this.windows.show('gameover', p || {}); });
     on('month', () => { if (this.palette.open) this.palette.months(); }); on('year', () => { this.audio.play('bell'); if (!g.state.settings.autoBudget && this.mayor) this.windows.show('budget'); }); on('proposals', () => this.emit('proposals')); on('log', () => this.windows.refresh('log')); on('unsure', () => this.input.setPending(null));
@@ -286,6 +287,8 @@ export class App {
     if (this.view) { this.view.setQuality(s.quality); this.view.setTimeOfDay(HOURS[s.dayNight]); this.view.setReducedMotion?.(s.reducedMotion); this.view.setSignsVisible?.(s.labels); if (this.overlay !== 'none') { this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); } }
   }
   set(k, v) { this.settings[k] = v; this.applySettings(); }
+  /** Something folded has been opened, or folded again: remembered in this browser. */
+  unfold(key, on = true) { if (this.settings.folds[key] === on) return; this.settings.folds = { ...this.settings.folds, [key]: on }; saveSettings(this.settings); }
   toast(t) { this.hud.toast(t); } say(t) { this.hud.live.textContent = t; }
 
   hour() { const v = this.view; return HOURS[this.settings.dayNight] ?? v?.hour ?? v?.timeOfDay ?? 12; }

@@ -15,6 +15,8 @@ export function freeStrip(sheets, l, r) {
   let best = { l, r: l }, at = l; for (const q of [...sheets].sort((a, b) => a.left - b.left)) { const end = Math.min(r, q.left); if (end - at > best.r - best.l) best = { l: at, r: end }; at = Math.max(at, q.right); }
   return r - at > best.r - best.l ? { l: at, r } : best.r > best.l ? best : { l: r, r };
 }
+/** How long an unmade choice of a praise stays under the bar, in days: after that the number on «Registri» is enough. */
+const REMIND = 360;
 export class Hud {
   constructor(app) {
     this.app = app; const ui = app.ui, ib = (ic, label, fn, x = {}) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick: fn, ...x }, icon(ic));
@@ -75,7 +77,7 @@ export class Hud {
   pick(st) { let k = 0; if (st.population) for (const b of this.app.game.world.buildings.values()) if (b.site === 'scelta') k++; return k; }
   /** Standing reminders under the top bar: what is burning, how far the goals are. */
   pins() {
-    const g = this.app.game, st = g?.state; if (!st) return; const praise = st.honours?.proposals.length || 0, ill = this.trouble?.(g) || '', pick = this.pick(st), D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, far = this.app.gulf?.pin?.(), stop = this.app.status?.pause(), more = [...this.extra.values()].map(f => f(g)).filter(Boolean), key = [D.map(d => d.type).join(), goals?.join(), praise, pick, ill, far?.text, stop?.text, ...more.map(q => q.text)].join('|'); if (key === this.pinKey) return; this.pinKey = key;
+    const g = this.app.game, st = g?.state; if (!st) return; const all = st.honours?.proposals || [], praise = all.some(p => st.totalDays - (p.day ?? 0) < REMIND) ? all.length : 0, ill = this.trouble?.(g) || '', pick = this.pick(st), D = st.disasters || [], sc = st.scenario?.status === 'active' ? st.scenario : null, goals = sc ? this.goals?.(g) : null, far = this.app.gulf?.pin?.(), stop = this.app.status?.pause(), more = [...this.extra.values()].map(f => f(g)).filter(Boolean), key = [D.map(d => d.type).join(), goals?.join(), praise, pick, ill, far?.text, stop?.text, ...more.map(q => q.text)].join('|'); if (key === this.pinKey) return; this.pinKey = key;
     clear(this.pinBox).append(D.length > 0 && h('div', { class: 'pin pin-bad' }, h('button', { type: 'button', onclick: () => { const l = st.disasters.filter(d => Number.isFinite(d.x)); if (l.length) { const d = l[(this.nextD = ((this.nextD ?? -1) + 1) % l.length)]; this.app.jump(d.x, d.y); } } }, icon('siren', 20), D.length > 1 ? `${D.length} emergenze` : this.app.disasterName(D[0])), h('button', { type: 'button', class: 'pin-do', onclick: () => this.app.rescue() }, 'Soccorsi')),
       stop && h('div', { class: 'pin pin-stop' }, h('button', { type: 'button', onclick: () => this.app.windows.toggle('clock') }, icon('hourcity', 20), stop.text), stop.act && h('button', { type: 'button', class: 'pin-do', onclick: stop.act[1] }, stop.act[0])),
       more.map(q => h('div', { class: 'pin' + (q.bad ? ' pin-ill' : '') }, h('button', { type: 'button', title: q.title, onclick: q.act }, icon(q.icon || 'flag', 20), q.text), q.button && h('button', { type: 'button', class: 'pin-do', onclick: q.button[1] }, q.button[0]))),
@@ -90,7 +92,8 @@ export class Hud {
     const place = freeStrip(sheets, 16, innerWidth - (this.app.palette.open ? 412 : 88) * k), top = document.body.classList.contains('tight') ? 146 : 84, room = place.r - place.l - 20, wide = room >= 236 * k, w = Math.min(420, (wide ? room : 290 * k) / k);
     const n = this.pinBox.childElementCount, under = n > 0 && sheets.some(r => r.left < 270 * k && r.top < (84 + this.tall + n * 50) * k), px = v => Math.round(v) + 'px'; this.app.ui.style.setProperty('--mid', px(wide ? (place.l + place.r) / 2 / k : innerWidth / 2 / k));
     const left = px(wide ? (place.l + 10) / k : (innerWidth / k) - 98 - w); put(this.pinBox, under && wide ? { left, top: px(top), 'max-width': px(w), 'flex-flow': 'row wrap' } : {});
-    put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(top + (under ? this.pinBox.offsetHeight + 8 : 4)) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
+    const card = this.app.tutorial?.el?.getBoundingClientRect(), low = card && parseInt(left, 10) * k < card.right ? card.bottom / k + 8 : 0; // the card of the guide is not to be covered
+    put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(Math.max(low, top + (under ? this.pinBox.offsetHeight + 8 : 4))) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
   }
   /** now: the land itself has changed. */
   paint(now = false) {
