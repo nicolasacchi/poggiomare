@@ -9,7 +9,7 @@ import { REGISTRY, validate } from '../src/api/index.js';
 import { digestOfGame } from '../src/net/city-stream.js';
 import { cardOf } from './card.mjs';
 
-export const OPENED = 64 << 20;
+export const OPENED = 64 << 20, FILM = 6 << 20;
 const no = text => { throw Object.assign(new Error(text), { known: true }); };
 
 /** The accounts of a city go to every page and are looked at four times a second: the largest town we know has 22 KB of them, and 200 bytes for each building. A file may carry anything beside what the game reads, and this is where it stops. */
@@ -23,7 +23,8 @@ function bring(gz) {
   const origin = createHash('sha256').update(JSON.stringify(city)).digest('base64url'); // the envelope carries the date of the export: the same city exported twice is the same city
   delete city.state.region; // the books of a gulf stay with the gulf
   delete city.state.challenge; // a challenge is played once, where it began: brought from a file it is a city like the others
-  let game; try { game = Game.load(city); } catch (e) { no(e.name === 'SaveError' ? e.message : 'Il file non è una città che si possa aprire.'); } if (heavy(game)) no('Il file contiene dati che una città non ha.'); return { game, origin };
+  let game; try { game = Game.load(city); } catch (e) { no(e.name === 'SaveError' ? e.message : 'Il file non è una città che si possa aprire.'); } if (heavy(game)) no('Il file contiene dati che una città non ha.');
+  const film = city !== o && typeof o.film === 'string' && o.film.length <= FILM && /^[A-Za-z0-9+/]+={0,2}$/.test(o.film) ? o.film : undefined; /* vita D: bytes nobody has read yet, see Films.bring */ return { game, origin, ...(film ? { film } : {}) };
 }
 function found({ scenario, demo, challenge, late, attempt, politics, systems, ...input }) {
   const { value: o, errors } = validate(REGISTRY.new_game.input(), input); if (errors.length) no(`Dati non validi: ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
