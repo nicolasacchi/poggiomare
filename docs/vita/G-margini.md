@@ -249,4 +249,39 @@ Where the game differs from the text above:
 
 Games left to the automatic mayor from the first day say less, because after a few years the towns are different ones. Mean approval, ignored / cared for:
 - forty years (small 1908 seeds 7 and 21, small 1950 seed 3): 59.7 / 70.3, 64.6 / 70.8, 65.0 / 70.9; without the systems 66.3, 66.2, 73.1. In the third the town cared for ends smaller (18,200 people against 32,700, and 50,800 without the systems): this mayor spends on care what would have made it grow.
-- twenty years (small 1950 seeds 11, 5 and 8, medium 1930 seed 12): 62.3 / 71.6, 60.6 / 62.7, 68.5 / 73.0, 62.9 / 62.0. In the last one care does not show.
+- twenty years (small 1950 seeds 11, 5 and 8, medium 1930 seed 12): 62.3 / 71.6, 60.6 / 62.7, 68.5 / 73.0, 62.9 / 62.0.
+
+**Why medium 1930 seed 12 did not reward care.** It was not G or H: it was rubbish, which weighs more than anything else in the poll, and the automatic mayor who leaves it there.
+- 1936 to 1938: the town had one landfill for 1.6 times what it takes, and 700 to 1,000 florins in the till. This mayor buys a new landfill only from 1,160 and spends on other things before, so it took him 33 months; the attentive one, who bought nurseries from 1,090, made about nine of them.
+- From 1946: he opened a sloping block, drew his own power lines across it, and the landfill was refused because of them. What did not fit he does not try again for eight years, not even with 6,000 florins in hand (`vain` in `scripts/mayor.mjs`). Approval fell from 71 to 49 while the ignored town, with a landfill more, stayed at 66.
+- The same town with one cause taken away at a time, mean approval of twenty years, approval and people at the end:
+
+| | Mean | End | People |
+|---|---|---|---|
+| ignored | 62.9 | 66 | 67,300 |
+| cared for | 62.0 | 50 | 61,900 |
+| cared for, rubbish first (`--tidy`) | 63.8 | 63 | 69,700 |
+| cared for, the landfill tried again after a year (`--again`) | 64.2 | 58 | 67,200 |
+| cared for, both | 67.3 | 70 | 72,900 |
+
+- The same town with 7, 14, 21 and 28 florins more on the first day (`--nudge`), ignored / cared for: 60.1 / 65.6, 57.2 / 65.6, 60.8 / 66.4, 62.4 / 64.3. With the first one, five histories: 60.7 / 64.8. One history alone moves by three to six points for nothing: only the pairs from the same day (`--same`, the table above) say what care is worth.
+
+**With all six systems on** (nobody looks after the other four: their questions go by the default, so only the care of G and H differs).
+
+From the same day, `--same 10 --to 8 --with times,wear,country,vocation`:
+
+| Town | Approval: without G and H / ignored / cared for | People at the end | Funds at the end |
+|---|---|---|---|
+| medium 1930, seed 12 | 66.0 / 59.6 / 67.8 | 22,728 / 23,045 / 24,658 | 35,900 / 29,000 / 17,100 |
+| small 1950, seed 3 | 61.1 / 56.9 / 64.6 | 30,134 / 29,939 / 29,482 | 70,900 / 63,500 / 48,500 |
+| small 1908, seed 21 | 62.7 / 57.0 / 64.1 | 25,233 / 25,730 / 29,185 | 50,500 / 43,900 / 35,300 |
+
+Left to the automatic mayor for twenty years, `--systems times,wear,margins,legality,country,vocation`, ignored / cared for:
+
+| Town | Mean approval | Approval in the last month | People | Cards a year, all six |
+|---|---|---|---|---|
+| medium 1930, seed 12 | 69.0 / 74.9 | 70 / 57 | 52,300 / 71,400 | 1.25 / 1.40 |
+| small 1950, seed 3 | 69.4 / 72.7 | 69 / 62 | 34,100 / 36,200 | 1.15 / 1.00 |
+| small 1908, seed 21 | 64.0 / 72.2 | 57 / 73 | 25,200 / 28,800 | 0.90 / 0.90 |
+
+Two of the towns cared for end below the ignored one. In the first there was rubbish in the streets again (25 months of 240). In the second the last five years are even (65.6 / 65.7): it had one hospital where the other had three. The attentive mayor builds on the blocks that the automatic one opened for his services; on blocks of its own (`--apart`) the town got two hospitals but less care, and a mean of 69.3. That is one history against another, so it settles nothing.

@@ -3,7 +3,7 @@
 //   --same 10: ten years by the automatic mayor, then the same town three times for --to years, with nobody building but what the care asks: without the systems, ignored, cared for.
 //   --with times,wear,country,vocation: these are on in all three, also in the one «without», so that only the care of G and H differs. Nobody looks after them: their questions go by the default.
 //   --nudge 7: a few florins more at the start. The same town, another history: how much of a difference is chance.
-//   --tidy: the attentive mayor spends nothing on care while rubbish lies in the streets and the till is thin. --again: a landfill that did not fit is tried again after a year, not after eight (a rule of scripts/mayor.mjs). See docs/vita/G-margini.md, 13.
+//   --tidy: the attentive mayor spends nothing on care while rubbish lies in the streets and the till is thin. --again: a landfill that did not fit is tried again after a year, not after eight (a rule of scripts/mayor.mjs). --apart: care builds on blocks of its own and not on those the automatic mayor opened for his hospital. See docs/vita/G-margini.md, 13.
 //   cura: answers the questions with sense, builds what is missing when it can pay for it. ignora: never opens the window, every question goes by its default.
 import { Game } from '../src/core/game.js';
 import { BUILDINGS } from '../src/core/catalog.js';
@@ -11,7 +11,7 @@ import * as desk from '../src/core/life/desk.js';
 import { Mayor } from './mayor.mjs';
 
 const A = process.argv.slice(2), opt = (k, d) => { const i = A.indexOf('--' + k); if (i < 0) return d; const v = A[i + 1]; A.splice(i, 2); return v; }, flag = k => { const i = A.indexOf('--' + k); if (i >= 0) A.splice(i, 1); return i >= 0; };
-const YEARS = +opt('to', 60), SYS = opt('systems', 'margins,legality').split(',').filter(k => k !== 'none'), STYLE = opt('style', 'cura'), EVERY = +opt('every', 10), SAME = +opt('same', 0), WITH = opt('with', '').split(',').filter(Boolean), NUDGE = +opt('nudge', 0), JSONL = flag('json'), PLAIN = flag('plain'), TIDY = flag('tidy'), AGAIN = flag('again');
+const YEARS = +opt('to', 60), SYS = opt('systems', 'margins,legality').split(',').filter(k => k !== 'none'), STYLE = opt('style', 'cura'), EVERY = +opt('every', 10), SAME = +opt('same', 0), WITH = opt('with', '').split(',').filter(Boolean), NUDGE = +opt('nudge', 0), JSONL = flag('json'), PLAIN = flag('plain'), TIDY = flag('tidy'), AGAIN = flag('again'), APART = flag('apart');
 
 /** What an attentive mayor answers: the first that he may, and can pay with something left. */
 const CHOICES = { evictions: ['plan', 'pay'], dear: ['pact'], emptying: ['mend', 'green'], cemetery: ['wider', 'away'], winter: ['always', 'once'], flaw: ['fix'], houses: ['allow', 'down'], blackmail: ['shield', 'patrol'], favour: ['tell', 'no'] };
@@ -27,7 +27,9 @@ function care(g, m, T) {
   for (const id of want) if (BUILDINGS[id] && can(id) && place(m, id)) { T.built[id] = (T.built[id] || 0) + 1; break; }
 }
 const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0), net = s => (s.budget.current ? sum(s.budget.current.income) - sum(s.budget.current.expense) : 0);
-function place(m, id) { let cs = m.town.filter(c => c.slots); for (const c of cs.sort((a, b) => m.dist(a) - m.dist(b))) if (m.fits(id, c) && m.put(id, c)) return true; const c = BUILDINGS[id].w > 3 ? plot(m) : m.open('S'); return !!c && !!m.put(id, c); }
+/** Blocks of its own, which the automatic mayor does not see: he keeps those he opened for his hospital and his schools. */
+function apart(m, id) { const L = m.kept ??= []; for (const c of L) if (m.fits(id, c) && m.put(id, c)) return true; const c = BUILDINGS[id].w > 3 ? plot(m) : m.open('S'); if (!c) return false; c.slots = null; L.push(c); return !!m.put(id, c); }
+function place(m, id) { if (APART) return apart(m, id); let cs = m.town.filter(c => c.slots); for (const c of cs.sort((a, b) => m.dist(a) - m.dist(b))) if (m.fits(id, c) && m.put(id, c)) return true; const c = BUILDINGS[id].w > 3 ? plot(m) : m.open('S'); return !!c && !!m.put(id, c); }
 /** A whole block with nothing across it: the wires of the automatic mayor leave no room for a cemetery. */
 function plot(m) { const c = m.frontier().sort((a, b) => a.relief - b.relief || m.dist(a) - m.dist(b))[0]; if (!c) return null; c.kind = 'S'; c.slots = true; m.town.push(c); m.streets(c); return c; }
 
