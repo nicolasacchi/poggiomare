@@ -19,7 +19,7 @@ export const BUDGET_LINES = {
 /** The words for every row an account may have, also those of src/core/life. */
 export const LINE_NAMES = { income: { ...BUDGET_LINES.income, ...LIFE_LINES.income }, expense: { ...BUDGET_LINES.expense, ...LIFE_LINES.expense } };
 export const RATINGS = [['ottimo', 2.8], ['solido', 3.5], ['buono', 4.4], ['discreto', 5.4], ['incerto', 7], ['fragile', 9.2], ['pessimo', 12]];
-const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
+export const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
 
 export const fundingEffect = pct => pct >= 100 ? 1 + (pct - 100) * 0.005 : Math.pow(clamp(pct, 0, 100) / 100, 1.15);
 

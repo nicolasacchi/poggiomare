@@ -214,6 +214,7 @@ In the 0.5% of G and H together. `site()` is at most 1,600 cheap looks a month. 
 # 13. As built
 Where the game differs from the text above:
 - **Money taken in secret** (3.5) does not come at once in the row `grants`: everybody reads the accounts and would have seen it. It comes a twelfth each month for a year inside `taxC`. What the window says is lost to blackmail leaves it out.
+- **What a bad work costs more each year** is in the row of its department, among the upkeep, not in `legality`: that row would have told everybody that there is one.
 - **`bound`**: the preview and the price stay those of the tender that was chosen; only the odds are those of the cheap way. Only the answer to the mayor says it (`next_work_is_theirs`).
 - **The buildings with lowered shutters** are not drawn in the town: pictures and the film are for everybody, and that figure is dark. It is only on the map «Regole» of who may know it; the others see there the houses without a licence and the works not open yet.
 - The tender counts only from 700 florins and 3,000 people, never on rubble, for what is a gift, or for what grows by phases. `tender` in a small job is ignored; where H is off it is refused.

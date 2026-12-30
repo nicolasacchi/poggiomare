@@ -215,6 +215,19 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
 | Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
 | Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
+| Corte comunale | 2×1 | 160 | 4 |  | 1 |  |  |  |  | 1900 |
+| Palazzina comunale | 2×2 | 460 | 11 |  | 2 |  |  |  |  | 1900 |
+| Caseggiato comunale | 3×3 | 1.600 | 35 |  | 6 |  |  |  |  | 1948 |
+| Nido | 2×1 | 95 | 35 |  | 14 | 3.600 | 10 |  |  | 1900 |
+| Residenza per anziani | 2×2 | 480 | 70 |  | 26 | 12.000 |  |  |  | 1900 |
+| Centro diurno | 1×1 | 60 | 21 |  | 8 | 4.000 |  |  |  | 1900 |
+| Locanda dei passi | 2×1 | 190 | 35 |  | 14 |  |  |  |  | 1900 |
+| Sportello della casa | 1×1 | 80 | 21 |  | 8 |  |  |  |  | 1900 |
+| Camposanto | 4×4 | 370 | 19 |  | 6 |  |  |  |  | 1900 |
+| Palazzo del comune | 3×2 | 1.200 | 165 |  | 60 |  |  |  |  | 1900 |
+| Mercato coperto | 3×2 | 400 | 30 |  | 10 |  |  | 960 |  | 1900 |
+| Casa del raccoglimento | 2×1 | 230 | 8 |  | 2 |  |  | 640 |  | 1900 |
+| Palazzo di giustizia | 3×2 | 730 | 120 |  | 44 |  |  |  |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

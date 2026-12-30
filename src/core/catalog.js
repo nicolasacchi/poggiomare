@@ -102,8 +102,8 @@ export const BUILDINGS = Object.fromEntries([
   B('s_desk','Sportello della casa','service',{power:-1,dept:'admin',system:'margins',desc:'Cerca una casa a chi l\'ha persa e segue le pratiche fino alle chiavi.'}),
   B('s_cemetery','Camposanto','service',{water:-1,landValue:-3,dept:'health',system:'margins',desc:'Muri bianchi, cipressi e lumini la sera. I posti tornano liberi dopo trent\'anni.'}),
   B('c_hall','Palazzo del comune','service',{power:-3,water:-2,landValue:16,unique:true,dept:'admin',system:['margins','legality'],desc:'Portico, orologio e balcone. Con gli uffici sotto un tetto solo si spende meno e si controlla meglio.'}),
-  B('c_market','Mercato coperto','leisure',{power:-2,water:-2,landValue:12,system:'margins',desc:'Una volta di ferro e vetro sopra i banchi: chi ha poco compra meglio, e le botteghe si fanno compagnia.'}),
-  B('c_meeting','Casa del raccoglimento','leisure',{power:-1,landValue:8,system:'margins',desc:'Una sala tonda con la luce dall\'alto, senza segni di nessuno: ci si trova in silenzio, ognuno a modo suo.'}),
+  B('c_market','Mercato coperto','service',{power:-2,water:-2,landValue:12,dept:'parks',system:'margins',desc:'Una volta di ferro e vetro sopra i banchi: chi ha poco compra meglio, e le botteghe si fanno compagnia.'}),
+  B('c_meeting','Casa del raccoglimento','service',{power:-1,landValue:8,dept:'parks',system:'margins',desc:'Una sala tonda con la luce dall\'alto, senza segni di nessuno: ci si trova in silenzio, ognuno a modo suo.'}),
   // vita H: legality
   B('c_law','Palazzo di giustizia','service',{power:-2,water:-1,landValue:9,dept:'admin',system:['legality','margins'],desc:'Gradini larghi e finestre alte. I controlli pesano di più e molte liti finiscono prima dello sfratto.'}),
   // vita I: country

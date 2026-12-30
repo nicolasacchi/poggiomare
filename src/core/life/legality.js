@@ -8,6 +8,7 @@ import { SimRng, hashSeed, clamp, clamp01, florins, fmt } from '../sim/util.js';
 import { deptOfBuilding } from '../council/departments.js';
 import * as desk from './desk.js';
 import * as wear from './wear.js';
+import { deptOf as rowOf } from '../sim/economy.js';
 import { blow } from './times.js';
 import { strain } from './margins.js';
 import { officeOf, dateOf, whenText } from './politics.js';
@@ -111,7 +112,9 @@ export function field(sim, name) {
 }
 /** The controls, and what a bad work that has been found costs more each year until it is mended. Of those nobody has found, the accounts know nothing. */
 export function book(sim, income, expense) {
-  const { state } = sim, L = slot(sim); let more = 0; if (L.works && !worn(state)) for (const q of L.works) if (q.known !== undefined && flawed(q)) more += H.keep * q.flaw * q.cost; expense.legality = yearly(setting(sim), state.population) + more;
+  const { state } = sim, L = slot(sim); expense.legality = yearly(setting(sim), state.population);
+  // what a bad work costs more every year is in the row of its own department, among the upkeep: here it would tell everybody that there is one
+  if (L.works && !worn(state)) for (const q of L.works) { const row = q.known !== undefined && flawed(q) && rowOf(defOf(q.type)); if (row && row in expense) expense[row] += H.keep * q.flaw * q.cost; }
   if (state.margins === undefined) { let hall = 0; for (const b of sim.world.buildings.values()) if (b.type === 'c_hall') hall = Math.max(hall, working(b)); expense.admin *= 1 - H.hallSaves * hall; }
 }
 /** What is left of a scandal, 0..1: it fades in three years. */
