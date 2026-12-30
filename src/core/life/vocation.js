@@ -263,7 +263,7 @@ export const kinds = {
       const s = game.state, V = s.vocation, k = nb(m), T = VOCATIONS[k], { jobs, a, b } = m.data, w = workersOf(V, k), gain = Math.round(w ? jobs * paidOf(s, k) / w * .7 * P.GUEST * Math.min(1.2, feltMarket(V, k)) * eraPrice(s.year) : 0), offer = part => ({ pay: Math.round(jobs * P.JOB * part), aid: Math.round(jobs * P.AID * part) }), one = offer(1), half = offer(.5), short = o => (s.sandbox || s.funds >= o.pay ? {} : { allowed: false, why: `In cassa non ci sono ${florins(o.pay)}.` });
       const says = (o, full) => `Probabilità ${oddsOf(V, k, full)}%. Solo se scelgono noi: ${florins(o.pay)} subito e ${florins(o.aid)} l’anno per dieci anni.`; return {
         title: `${companyName(k, m.data.name)} cerca casa`, text: `È una grande azienda: ${T.name.toLowerCase()}, nomi che si leggono anche fuori dal golfo. Guarda anche ${RIVALS[a] ?? RIVALS[0]} e ${RIVALS[b] ?? RIVALS[1]}. Prenderebbe a lavorare ${fmt(jobs)} persone del mestiere, con paghe più alte: circa ${florins(gain)} l’anno di tasse in più, e altri verrebbero ad aprirle accanto. Se un giorno il mercato cala, se ne va.`, def: 'no',
-        choices: [{ id: 'full', label: 'Offerta piena', then: says(one, true), ...short(one) }, { id: 'half', label: 'Offerta sobria', then: says(half, false), ...short(half) }, { id: 'no', label: 'No, grazie', then: 'Andranno altrove. Forse un’altra verrà tra qualche anno.' }],
+        choices: [{ id: 'full', label: 'Offerta piena', later: one.pay, then: says(one, true), ...short(one) }, { id: 'half', label: 'Offerta sobria', later: half.pay, then: says(half, false), ...short(half) }, { id: 'no', label: 'No, grazie', then: 'Andranno altrove. Forse un’altra verrà tra qualche anno.' }],
       };
     },
     answer(sim, m, choice) {
