@@ -16,7 +16,7 @@ const server = (dir, more = {}) => startRegionServer({ mode: 'proxy', secret: SE
 const onDisk = (dir, id) => JSON.parse(readFileSync(join(dir, 'gulfs', `${id}.json`), 'utf8')).data.region;
 /** The save that is the city now, opened. */
 const saved = (dir, id) => { const m = JSON.parse(readFileSync(join(dir, 'cities', id, 'meta.json'), 'utf8')).data; return JSON.parse(gunzipSync(readFileSync(join(dir, 'cities', id, `v-${m.current}.json.gz`)))); };
-const funds = async l => (await l.do('finances')).data.funds, bookOf = (r, id) => (r.cities[id] || r.past.find(p => p.id === id)).book;
+const funds = async l => { for (;;) { const r = await l.do('finances'); if (r.error?.code !== 'busy') return r.data.funds; await wait(r.error.wait || 1000); } }, /* who asks every few milliseconds is told to wait: that is not an answer */ bookOf = (r, id) => (r.cities[id] || r.past.find(p => p.id === id)).book;
 
 /** Anna and Bruno, side by side; Carla has an invitation and no lot yet. Pages are hidden, so that the calendars stand still and the only money that moves is the gulf's. */
 async function world(dir, more) {
@@ -116,7 +116,7 @@ describe('la cartella dei dati', () => {
   beforeAll(async () => {
     old = folder(); mkdirSync(join(old, 'regions')); writeFileSync(file(old), '{}'); message = await server(old).then(s => s.close().then(() => ''), e => e.message); empty = folder(); mkdirSync(join(empty, 'visits')); await (await server(empty)).close();
     const w = await world(folder()), la = await lineOf(w.anna, w.a); await la.do('region_give', { city: w.b, amount: 100 }); await w.s.disk.backup(); await la.do('region_give', { city: w.b, amount: 900 }); await w.s.cities.save(w.a); await w.s.close(); writeFileSync(join(w.dir, 'gulfs', `${w.g}.json`), 'rotto'); const s = await server(w.dir); w.anna.port = w.bruno.port = s.port;
-    const a = await lineOf(w.anna, w.a), b = await lineOf(w.bruno, w.b); await a.do('region_give', { city: w.b, amount: 1 }); await until(async () => await funds(b) === START + 101); spare = { funds: [await funds(a), await funds(b)], left: ledgerBalance(s.gulfs.all.get(w.g).region) }; await s.close();
+    const a = await lineOf(w.anna, w.a), b = await lineOf(w.bruno, w.b); await until(async () => (await a.do('region_give', { city: w.b, amount: 1 })).ok); /* a city just opened is told of its gulf a moment later */ await until(async () => await funds(b) === START + 101); spare = { funds: [await funds(a), await funds(b)], left: ledgerBalance(s.gulfs.all.get(w.g).region) }; await s.close();
   });
   it('di una versione vecchia è rifiutata con parole chiare, e resta com’era', () => { expect(message).toMatch(/versione vecchia.*regions/); expect(readdirSync(old)).toEqual(['regions']); expect(readFileSync(file(old), 'utf8')).toBe('{}'); });
   it('se le cartelle vecchie sono vuote parte lo stesso', () => expect(existsSync(join(empty, 'visits'))).toBe(false));
