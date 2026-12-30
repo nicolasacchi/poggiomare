@@ -66,7 +66,8 @@ export const wear = rec({ policy: dict(word(/^(rimanda|normale|previeni)$/), 5, 
   cells: figure(dict(list(int(-1, 1000), 5), 4096, SQUARE)),                                                                    // condition x10: streets, pipes, drains, rails, buildings; -1 where there is nothing
   spans: figure(list(rec({ id: ID, at: spot(), c: int(0, 1000) }, { state: word(/^(limit|shut|risk)$/), day: DAYS }), 200, { key: 'id' })), works: figure(list(rec({ cell: word(SQUARE), kind: int(0, 4), left: int(0, 1e4) }, { tiles: path(12) }), 40)),
   purse: figure(closed(int(-1e12, 1e12))), spent: figure(closed(list(int(0, 1e12), 12))), floods: figure(list(rec({ at: spot(), day: DAYS, n: int(1, 4) }), 12)),
-  sum: figure(rec({}, { c: list(int(-1, 1000), 5), backlog: COUNT, leak: SHARE, hurt: COUNT, tight: SHARE, low: SHARE, blocked: WHOLE })), since: figure(DAYS),
+  sum: figure(rec({}, { c: list(int(-1, 1000), 5), backlog: COUNT, leak: SHARE, hurt: COUNT, tight: SHARE, low: SHARE, blocked: WHOLE, need: closed(list(COUNT, 5)), care: closed(list(COUNT, 5)), calm: closed(COUNT), stalls: closed(COUNT), mains: closed(COUNT) })), since: figure(DAYS),
+  was: figure(closed(dict(list(int(0, 1e9), 5), 4096, SQUARE))),                                                                  // what each square was worth last month, kind by kind: what has been laid since is new
 });
 // ------------------------------------------------------------------------------------------------ vita G: margins
 export const margins = rec({ aid: word(/^(minimo|normale|largo)$/) }, {
