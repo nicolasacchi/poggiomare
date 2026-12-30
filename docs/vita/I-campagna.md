@@ -378,7 +378,7 @@ Who ignores it: 0 to +1.7 points of approval, 7 to 10% more visitors, at most 2%
 | people at the end, mean of four | 41,900 | 48,400 | 59,400 |
 | questions a year | - | .10 to .13 | .29 to .31 |
 
-Nobody went bankrupt. The approval of the careful is over that of who ignores it in all four, by 1.5 to 5.3 points; the people at the end differ by tens of thousands between two runs of the same town and prove nothing.
+Nobody went bankrupt. After that change, two of these towns to 1970: .11 and .13 questions a year for who ignores them, .27 in both for who answers. The first is under the .15 of section 16 on purpose: the desk asks less often what is never answered. The approval of the careful is over that of who ignores it in all four, by 1.5 to 5.3 points; the people at the end differ by tens of thousands between two runs of the same town and prove nothing.
 
 **Cost of a month**, everything of I together (a profile of 12 months of the demo towns, other work running on the machine): small 6.4 ms of 291, 2.2%; medium 3.5 of 215, 1.6%; large 4.4 of 252, 1.7%. The monthly step alone: 3 to 5 ms on land of 128, 512 and 1024 with one town; 29 ms of 6,750 to 8,550 on 1024 with 41,000 buildings and 16,000 fields, in turns of 19 ms at most; 7.5 ms on empty land of 4096. Land of 8192 was not tried.
 **Cost of a picture**, 390x844 at twice the points on the graphics card of a desktop, low quality: one call and up to 1% more triangles; the time is the same within the noise. On a real phone it was not measured.

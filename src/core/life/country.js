@@ -7,7 +7,7 @@ import { blow } from './times.js';
 import * as land from './country-land.js';
 import * as town from './country-town.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   country: { dept: 'all' }, set_country: { dept: (game, i) => Object.keys(FIELD_DEPT).filter(k => i[k] !== undefined).map(k => FIELD_DEPT[k]) },
 };
