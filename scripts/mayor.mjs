@@ -341,11 +341,11 @@ export class Mayor {
   }
   /** Outside the scenarios the mayor also does what any person would: nobody leaves half a town in the dark, or among rubbish, with the till full. What a long game measures is then the city, not this script. */
   get minds() { return !this.s.scenario && !this.s.sandbox && !this.o.reckless; }
-  /** Parts of the town that hang on no plant, with current to spare elsewhere: the shortest line from the largest of them to a net that has some. `repair` looks only for the largest net, which may well be the dark one. */
+  /** Somebody is in the dark though there is current enough: parts of the town that hang on no plant, or on one too small. The shortest line from each of them, the largest first, to the net with most plants. `repair` looks only for the largest net, which may well be the dark one. */
   relink() {
     const { g, w, n } = this, P = this.s.power; if (P.unserved < 1 || P.capacity < P.demand * 0.9 || this.cash < 60) return; const { label, count } = labelPower(w), have = new Float64Array(count + 1), dark = new Float64Array(count + 1);
-    for (const b of w.buildings.values()) { const d = BUILDINGS[b.type], k = label[b.y * n + b.x]; if (d?.power > 0 && !b.abandoned) have[k] += b.output ?? d.power; else if (!b.powered && !b.abandoned) dark[k] += 1 + (b.people || 0); }
-    let live = 0; for (let k = 1; k <= count; k++) if (have[k] > have[live]) live = k; if (!live) return; const done = [...dark.keys()].filter(k => k && dark[k] > 0 && have[k] < have[live] * 0.5).sort((a, b) => dark[b] - dark[a]).slice(0, 3).filter(k => this.line(label, k, live)); if (done.length) g.refreshUtilities();
+    for (const b of w.buildings.values()) { const d = BUILDINGS[b.type], k = label[b.y * n + b.x]; if (b.abandoned) continue; if (d?.power > 0) have[k] += b.output ?? d.power; else if (!b.powered) dark[k] += 1 + (b.people || 0); }
+    let live = 1; for (let k = 2; k <= count; k++) if (have[k] > have[live]) live = k; if (!have[live]) return; const lone = dark[live] ? k => have[k] : k => dark[k], done = [...dark.keys()].filter(k => k && k !== live && lone(k) > 0).sort((a, b) => lone(b) - lone(a)).slice(0, 3).filter(k => this.line(label, k, live)); if (done.length) g.refreshUtilities();
   }
   /** The shortest wire over dry ground from the net `from` to the net `to`; streets are crossed straight. */
   line(label, from, to, limit = 60) {
