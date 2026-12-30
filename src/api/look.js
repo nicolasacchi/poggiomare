@@ -18,6 +18,8 @@ import { todayOf, todayText, whoOf, SECTIONS } from './today.js';
 import { TILE } from './schema.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { switchedOff } from '../core/commands.js';
+import { wearBrief } from './life/wear.js';
+import { timesBrief } from './life/times.js';
 import { deskBrief } from './life/desk.js';
 
 const r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, r2 = v => Math.round((v || 0) * 100) / 100, pctOf = v => Math.round((v || 0) * 100);

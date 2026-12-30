@@ -8,8 +8,10 @@ import { landfillMonths } from './sim/waste.js';
 import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
-import { fmt, florins, elide, at } from './sim/util.js';
+import { fmt, florins, elide, at, dec } from './sim/util.js';
 import { politicsTips } from './life/politics-advice.js';
+import { report as wearOf, spanName } from './life/wear.js';
+import { report as timesOf } from './life/times.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -135,7 +137,7 @@ export function councilReport(game) {
     const R = timesOf(game), b = R.blow; if (b && b.kind !== 'bridge') say(sicur, b.announced ? 7 : 9, 'bad', b.kind === 'epidemic' ? (b.announced ? `${b.name}: per ora è altrove, ma si avvicina.` : `${b.name}: ${fmt(b.ill)} malati${b.beds === undefined ? '' : `, ${fmt(b.beds)} letti`}.`) : b.kind === 'snow' ? (b.announced ? `Fra ${b.days === 1 ? 'un giorno' : `${b.days} giorni`} arriva una grande nevicata.` : 'Strade sotto la neve: tutto va piano.') : b.kind === 'drought' ? (b.announced ? 'Non piove da settimane: i pozzi cominciano a scendere.' : 'Siccità: ogni goccia conta.') : 'I boschi vicino alle case sono secchi: basta una scintilla.', { panel: 'care' });
     if (pop > 2500 && R.prep < 25 && !R.lean) say(sicur, 4, 'neutral', `La città è preparata per ${R.prep} su 100: una nevicata o un'epidemia ci troverebbero impreparati.`, { panel: 'care' }); else if (R.prep >= 70) say(sicur, 2, 'good', `Protezione civile a ${R.prep} su 100: la gente dorme più tranquilla.`, { panel: 'care' });
     if (R.felt && R.phase === 'down') say(conti, R.level < -.6 ? 7 : 5, 'bad', `Gli affari vanno male${R.months > 1 ? ` da ${R.months} mesi` : ''}: le entrate scendono. Di solito passa in un anno o due.`, { panel: 'budget' }); else if (R.felt && R.phase === 'boom' && R.level > .5 && net > 0) say(conti, 2, 'good', 'Gli affari corrono. È il momento di mettere qualcosa da parte: gli anni buoni finiscono.', { panel: 'budget' });
-    if (R.prices > 4) say(conti, 4, 'neutral', `Tutto costa il ${fmt1(R.prices)}% in più: servizi e reti pesano di più sul bilancio.`, { panel: 'budget' });
+    if (R.prices > 4) say(conti, 4, 'neutral', `Tutto costa il ${dec(R.prices)}% in più: servizi e reti pesano di più sul bilancio.`, { panel: 'budget' });
     if (R.closing && R.closing.choice !== 'aiuta') say(conti, 5, 'bad', 'Una grande fabbrica parla di chiudere. Se la domanda del suo settore torna alta, resta.', { panel: 'industry' });
   }
 

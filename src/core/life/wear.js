@@ -7,7 +7,7 @@ import { TOOL_PRICE, LINE_KEEP, BRIDGE } from '../model.js';
 import { buildingDef } from '../catalog.js';
 import { defOf } from '../sim/shared.js';
 import { spanAt } from '../networks.js';
-import { SimRng, hashSeed, clamp, clamp01, curve, florins, fmt } from '../sim/util.js';
+import { SimRng, hashSeed, clamp, clamp01, curve, florins } from '../sim/util.js';
 import * as desk from './desk.js';
 import * as times from './times.js';
 import { hubsOf } from './lines-names.js';
@@ -143,7 +143,7 @@ export const spanEnds = (w, s) => (isTunnel(w, s) ? 'a' : 'o');
 function ages(sim, s, t) {
   const { state } = sim, c = s.c / 10, told = { name: spanName(sim.world, s), x: s.at.x, y: s.at.y }, ask = kind => desk.put(sim, { kind, at: { ...s.at }, data: { cost: Math.round(mending(s.value, c) * W.span) } }), be = (what, news) => { s.state = what; s.day = t; desk.news(sim, news, told, 'bad'); return true; };
   if (s.state === 'risk') {
-    if (s.tunnel) return c < W.fall ? be('shut', 'wearShut') : false; const since = t - (s.day ?? t); if (since > 0 && since % 180 < 30) desk.news(sim, 'wearWarn', told, 'bad');
+    if (s.tunnel) return c < W.fall ? be('shut', 'wearShut') : false; const since = t - (s.day ?? t); if (since > 0 && since % 120 < 30) desk.news(sim, 'wearWarn', told, 'bad');
     if (!(c < W.fall && since > W.risk) || state.times?.blow || luck(state, `crollo:${t}:${s.id}`) >= W.chance) return false; fall(sim, s, told); return s.gone = true;
   }
   if (s.state === 'shut' || c >= W.limit) return false; const fresh = s.state !== 'limit' && be('limit', 'wearLimit'); if (c >= W.shut) { if (s.load * 255 > 20) ask('bridge_tired'); return fresh; }
@@ -193,7 +193,7 @@ export function floodedTwice(game) { const slot = game.state.wear, t = game.stat
 /** Florins to double the drains that are still single. */
 export const drainsPrice = game => { const s = game.state.wear; return Math.round((s?.sum?.mains || 0) * W.separate); };
 function asks(sim, slot, S, t) {
-  const { state } = sim, f = !slot.separate && floodedTwice(sim.game); if (f && !(S.cells.get(cellOf(sim.game, f.at.x, f.at.y))?.basin >= 1)) desk.put(sim, { kind: 'drains', at: { ...f.at }, data: { cost: drainsPrice(sim.game) } });
+  const f = !slot.separate && floodedTwice(sim.game); if (f && !(S.cells.get(cellOf(sim.game, f.at.x, f.at.y))?.basin >= 1)) desk.put(sim, { kind: 'drains', at: { ...f.at }, data: { cost: drainsPrice(sim.game) } });
   if (slot.sum.backlog > .6 * sim.lastIncome && slot.sum.backlog > 400 && !desk.lean(sim)) desk.put(sim, { kind: 'bill' });
 }
 /** Up to three free lots of two by two in the square of the flood, the lowest first. */

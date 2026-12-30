@@ -44,11 +44,11 @@ export function bill(slot, lean, policy = slot.policy) {
 }
 /** Florins the town has in a kind, as the last month found it. */
 export function worth(slot, kind) { let v = 0; for (const k in slot.was || {}) v += slot.was[k][kind]; return v; }
-/** The same squares under a policy, year after year: what is spent and how they are at the end. The formulas of the month, without the weather: { cost: [florins], c: [five means] }. */
+/** The same squares under a policy, year after year: what is spent and how they are in the second half of those years, on average: a street just done again would tell a lie. The formulas of the month, without the weather: { cost: [florins], c: [five means] }. */
 export function forecast(slot, policy, years = 25) {
   const P = GROUPS.map((g, k) => POLICY[typeof policy === 'string' ? policy : policy?.[g] ?? 'normale']), need = slot.sum?.need || [], care = slot.sum?.care || [], V = [0, 1, 2, 3, 4].map(j => worth(slot, j)), group = [0, 0, 0, 0]; for (let j = 0; j < 5; j++) group[GROUP_OF[j]] += V[j] / LIFE[j];
-  const L = GROUP_OF.map((g, j) => (group[g] > 0 ? (need[g] || 0) / (group[g] * .8 * dear(52)) : 1)), cost = Array(years).fill(0), sum = [0, 0, 0, 0, 0]; let steady = 0; for (let g = 0; g < 4; g++) steady += (care[g] || 0) * P[g].care;
-  for (const k in slot.cells || {}) { const v = slot.was?.[k]; if (!v) continue; for (let j = 0; j < 5; j++) if (v[j] > 0) { const Q = P[GROUP_OF[j]], floor = Q.floor + spread(k, j); let c = slot.cells[k][j] / 10; for (let y = 0; y < years; y++) { c = Math.max(0, c - 100 / LIFE[j] * L[j] * Q.rush * (.6 + .8 * (1 - c / 100))); if (c < floor) { cost[y] += mending(v[j], c); c = FRESH; } } sum[j] += c * v[j]; } }
+  const L = GROUP_OF.map((g, j) => (group[g] > 0 ? (need[g] || 0) / (group[g] * .8 * dear(52)) : 1)), cost = Array(years).fill(0), sum = [0, 0, 0, 0, 0], half = years >> 1; let steady = 0; for (let g = 0; g < 4; g++) steady += (care[g] || 0) * P[g].care;
+  for (const k in slot.cells || {}) { const v = slot.was?.[k]; if (!v) continue; for (let j = 0; j < 5; j++) if (v[j] > 0) { const Q = P[GROUP_OF[j]], floor = Q.floor + spread(k, j); let c = slot.cells[k][j] / 10, late = 0; for (let y = 0; y < years; y++) { c = Math.max(0, c - 100 / LIFE[j] * L[j] * Q.rush * (.6 + .8 * (1 - c / 100))); if (c < floor) { cost[y] += mending(v[j], c); c = FRESH; } if (y >= half) late += c; } sum[j] += late / (years - half) * v[j]; } }
   return { cost: cost.map(v => v + steady), c: sum.map((v, j) => (V[j] ? v / V[j] : null)) };
 }
 /** Not every square falls due on the same day: each has its own threshold, up to nine points away. */
@@ -57,7 +57,7 @@ export function spread(cell, kind) { let h = 2166136261; for (const c of cell + 
 export const SLOWER = Array.from({ length: 32 }, (_, k) => Uint8Array.from({ length: 256 }, (_, t) => { const s = W.slow * k / 31, j = t / 255; return k ? Math.min(255, Math.round(255 * Math.sqrt(((1 + s) * (1 + 2.6 * j * j) - 1) / 2.6))) : t; }));
 export const wornStep = c => Math.round(31 * clamp01((60 - c) / 60));
 /** How a thing looks, for windows, maps and drawing: 0 as new .. 4 falling to pieces. */
-export const stepOf = c => (c >= 80 ? 0 : c >= 62 ? 1 : c >= 45 ? 2 : c >= 25 ? 3 : 4), STEP_WORD = ['come nuovo', 'in buono stato', 'consumato', 'malandato', 'a pezzi'];
+export const stepOf = c => (c >= 80 ? 0 : c >= 62 ? 1 : c >= 45 ? 2 : c >= 25 ? 3 : 4), STEP_WORD = ['in ottimo stato', 'in buono stato', 'segni di usura', 'in cattivo stato', 'a pezzi']; // good for streets, pipes and bridges alike
 export const eraOf = (table, year) => curve(table, year);
 /** Name of a square on the map, by the names of tiles. */
 export const cellAt = (x, y, grain = GRAIN) => `${Math.floor(x / grain)}_${Math.floor(y / grain)}`;

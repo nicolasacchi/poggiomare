@@ -5,7 +5,7 @@
 import { INDUSTRY_SECTORS } from '../constants.js';
 import { SECTOR_NAMES } from '../sim/state.js';
 import { defOf, capacityOf } from '../sim/shared.js';
-import { SimRng, hashSeed, clamp, clamp01, curve, florins, fmt } from '../sim/util.js';
+import { SimRng, hashSeed, clamp, clamp01, curve, fmt } from '../sim/util.js';
 import { hash2 } from '../rng.js';
 import * as desk from './desk.js';
 import * as wear from './wear.js';
@@ -94,7 +94,7 @@ function arrivals(sim, slot, dice, H) {
 function mayStrike(sim) { const { state } = sim; return state.population >= T.blowFrom && state.settings?.disasters !== false && !state.disasters.length && !state.commissioner && desk.calm(sim) && !(state.times.last > state.totalDays - T.quiet); }
 /** Woods near homes: a tile with twenty-five of wood around it and somebody within twelve. The one with most homes near. */
 function driestWood(sim) {
-  const { world: w, n, area: A } = sim, wood = new Map(), g = 8; let all = 0, trees = 0; for (let y = A.y0; y < A.y1; y++) for (let x = A.x0; x < A.x1; x++) { all++; if (!w.trees[y * n + x] || w.water[y * n + x]) continue; trees++; const k = `${(x - w.ox) >> 3}_${(y - w.oy) >> 3}`, q = wood.get(k); if (q) { q.n++; if (w.trees[y * n + x] > w.trees[q.i]) q.i = y * n + x; } else wood.set(k, { n: 1, i: y * n + x, h: 0 }); }
+  const { world: w, n, area: A } = sim, wood = new Map(); let all = 0, trees = 0; for (let y = A.y0; y < A.y1; y++) for (let x = A.x0; x < A.x1; x++) { all++; if (!w.trees[y * n + x] || w.water[y * n + x]) continue; trees++; const k = `${(x - w.ox) >> 3}_${(y - w.oy) >> 3}`, q = wood.get(k); if (q) { q.n++; if (w.trees[y * n + x] > w.trees[q.i]) q.i = y * n + x; } else wood.set(k, { n: 1, i: y * n + x, h: 0 }); }
   if (trees < all * .05) return null; for (const b of w.buildings.values()) if (b.people > 0 && defOf(b.type)?.sector === 'R') { const X = (b.x - w.ox) >> 3, Y = (b.y - w.oy) >> 3; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = wood.get(`${X + i}_${Y + j}`); if (q) q.h += b.people; } }
   let best = null; for (const q of wood.values()) if (q.n >= 25 && q.h > 0 && (!best || q.h > best.h || q.h === best.h && q.i < best.i)) best = q; return best && { x: best.i % n, y: (best.i / n) | 0, edge: Math.round(best.n * 1.6) };
 }
