@@ -47,7 +47,7 @@ export const prideOf = c => (c.mean?.tiles > 40 ? clamp(land.L.pride * ((c.vigou
 // ---- hooks
 /** After a save has been opened: lists of the wrong length say nothing. */
 export function check(slot) {
-  if (slot.crops && slot.crops.length !== 7) delete slot.crops; if (slot.league && slot.league.table.length !== 8) delete slot.league; const E = slot.event; if (E && (!Object.hasOwn(town.EVENTS, E.kind) || !(E.visitors >= 0) || !(E.cost >= 0) || E.phase === 'prep' && !(E.start >= 0 && E.done >= 0) || !(E.phase === 'prep' ? E.answer >= 0 : (E.phase === 'bid' ? E.answer : E.until) >= 0))) delete slot.event;
+  if (slot.crops && slot.crops.length !== 7) delete slot.crops; if (slot.crops?.some(q => q.y === undefined || q.wet === undefined || q.k === undefined)) { const fresh = land.newCrops(); slot.crops = slot.crops.map((q, j) => ({ ...fresh[j], ...q })); } /* a file from outside: without a harvest the sums are not numbers */ if (slot.league && slot.league.table.length !== 8) delete slot.league; const E = slot.event; if (E && (!Object.hasOwn(town.EVENTS, E.kind) || !(E.visitors >= 0) || !(E.cost >= 0) || E.phase === 'prep' && !(E.start >= 0 && E.done >= 0) || !(E.phase === 'prep' ? E.answer >= 0 : (E.phase === 'bid' ? E.answer : E.until) >= 0))) delete slot.event;
   return slot;
 }
 export function effects(sim, fx) { const g = gives(sim.state); for (const k in g) { let v = 0; for (const q in g[k]) v += g[k][q]; fx[k] += v; } }
