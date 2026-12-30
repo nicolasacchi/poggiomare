@@ -98,6 +98,16 @@ export const BUILDINGS = Object.fromEntries([
   // vita I: country
 
   // vita J: vocation
+  B('v_istituto','Istituto tecnico','service',{system:'vocation',dept:'college',power:-4,water:-3,desc:'Banchi la mattina, torni il pomeriggio. Serve a ogni mestiere della città.'}),
+  B('v_fondo','Fondo per le imprese','service',{system:'vocation',dept:'college',power:-1,desc:'Una scrivania, una cassaforte piccola e una panca sempre occupata. Aiuta chi apre, in ogni mestiere.'}),
+  B('v_pista','Pista di prova','service',{system:'vocation',dept:'college',power:-2,landValue:-14,tourism:10,desc:'Un anello di cemento dove i motori imparano a non rompersi. Si sente da lontano.'}),
+  B('v_calcolo','Centro di calcolo','service',{system:'vocation',dept:'college',power:-9,desc:'Una sala senza finestre e una scala di vetro: dentro si contano cose che a mano non finirebbero mai.'}),
+  B('v_scalo','Scalo dei maestri d’ascia','service',{system:'vocation',dept:'college',power:-4,landValue:-4,terrain:'coast',desc:'Uno scafo in costruzione, sempre. Quando scende in acqua se ne comincia un altro.'}),
+  B('v_cucina','Scuola di cucina','service',{system:'vocation',dept:'college',power:-3,water:-3,landValue:5,tourism:8,desc:'Tavoli lunghi, due camini e l’esame che si mangia.'}),
+  B('v_polo','Polo della ricerca','service',{system:'vocation',dept:'college',power:-12,water:-7,desc:'Tre ali basse tra gli alberi, con la luce accesa fino a tardi.'}),
+  B('v_teatri','Teatri di posa','service',{system:'vocation',dept:'college',power:-8,tourism:16,desc:'Due capannoni ciechi e una via dipinta, aperta sul retro.'}),
+  B('v_palazzo','Palazzo dei convegni','service',{system:'vocation',dept:'college',power:-6,water:-3,landValue:10,tourism:40,desc:'Gradini larghi e bandiere senza stemma. Chi viene per lavoro si ferma a cena.'}),
+  B('v_prove','Campo prove del vento e del sole','service',{system:'vocation',dept:'college',power:-2,landValue:-4,desc:'Pali, una piccola elica e tutto quello che ancora non si sa se funziona.'}),
 
 ]);
 /** Footprints of the first edition of the game: towns saved then keep the lots they were built on. */

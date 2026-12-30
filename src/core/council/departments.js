@@ -8,7 +8,7 @@ const words = t => t.trim().split(/\s+/);
 /** tools: buildings carry b_, as in the catalogue. laws: ordinances. funds: keys of set_funding. deals: goods of contracts. lines: rows of the budget it answers for. first: data maps to open with. says: told to who asks for something of theirs. */
 export const DEPARTMENTS = {
   piano: { name: 'Urbanistica', icon: 'house', col: '#9c4327', motto: 'Dove si abita, dove si lavora, che cosa resta libero.', says: 'Zone e terreno li decide Urbanistica.',
-    tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical`),
+    tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical b_v_istituto b_v_fondo b_v_pista b_v_calcolo b_v_scalo b_v_cucina b_v_polo b_v_teatri b_v_palazzo b_v_prove`),
     laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: ['districts', 'heritage', 'country'], first: ['zones', 'growth', 'value', 'rent'] },
   strade: { name: 'Trasporti', icon: 'road', col: '#5a4a6e', motto: 'Tutti arrivano al lavoro, e i pacchi a casa.', says: 'Le strade le traccia Trasporti.',
     tools: words(`road highway ramp rail tram bike tunnel metro b_t_bus b_t_rail b_t_metro b_t_junction b_t_ferry b_m_charge b_m_ebus b_m_mobility b_m_shore b_m_logistics b_m_locker b_m_droneport`),

@@ -4,6 +4,7 @@ import { defOf, capacityOf } from './shared.js';
 import { pickSector } from './industry.js';
 import { clamp, clamp01, curve } from './util.js';
 import { kept, maxLevel, sproutRate } from '../life/index.js';
+import { held, handed } from '../life/vocation.js';
 import { dressed, tooHigh } from '../life/districts.js';
 
 const DENSE = [false, false, true, false, true, false, true];
@@ -152,16 +153,16 @@ export class Growth {
     } else if (b.level > top && !kept(game, b) && rng.chance(0.05 * (b.level - top))) { game.changeBuilding(b, { level: b.level - 1 }); b.people = Math.min(b.people, capacityOf(b, d)); this.mark(b, -30); }
     else if (dem > 0.05 && pain < 0.3 && b.level >= 2 && b.people > cap * 0.65 && rng.chance(0.09)) this.merge(b, d, i, n);
     // an industry whose market died retools for something else
-    if (sector === 'I' && this.sectorPull(b) < 0.55 && rng.chance(0.02)) b.sector = pickSector(sim, d.grow === 'IH');
+    if (sector === 'I' && this.sectorPull(b) < 0.55 && rng.chance(0.02)) { const was = b.sector; b.sector = pickSector(sim, d.grow === 'IH'); if (b.sector !== was) delete b.trade; }
   }
   rebuild(b, d, cap) {
-    const { sim } = this, { game, rng } = sim, keep = { people: b.people, commute: b.commute, fill: b.fill, freight: b.freight };
+    const { sim } = this, { game, rng } = sim, keep = { people: b.people, commute: b.commute, fill: b.fill, freight: b.freight }, craft = held(game, [b.id]);
     game.removeBuilding(b.id, { rubble: false });
     const nb = game.addBuilding(`${d.sector}H_${d.w}`, b.x, b.y, { level: 1, variant: dressed(game, b.y * sim.n + b.x, rng.int(8)), free: true });
     if (!nb) return;
     Object.assign(nb, { people: Math.min(keep.people, capacityOf(nb)), powered: true, watered: b.watered, stress: 0 });
     if (d.sector === 'I') nb.sector = pickSector(sim, true);
-    for (const k of ['commute', 'fill', 'freight']) if (keep[k] !== undefined) nb[k] = keep[k];
+    for (const k of ['commute', 'fill', 'freight']) if (keep[k] !== undefined) nb[k] = keep[k]; handed(game, craft, nb);
     this.consume(d.sector, capacityOf(nb) - cap); if (d.sector !== 'R') sim.traffic.opened(b.y * sim.n + b.x, capacityOf(nb) - cap); this.mark(nb, 34); sim.count.improved++;
   }
   merge(b, d, i, n) {
@@ -176,12 +177,12 @@ export class Growth {
       let people = 0, com = 0, cn = 0; const ids = sim.tmpIds; ids.length = 0;
       for (let yy = y; yy < y + w; yy++) for (let xx = x; xx < x + w; xx++) { const id = world.bld[yy * n + xx]; if (id && !ids.includes(id)) { ids.push(id); const o = world.buildings.get(id); people += o.people || 0; if (o.commute !== undefined) { com += o.commute; cn++; } } }
       if (tooHigh(game, lvl, y * n + x)) return;
-      const sector = b.sector, fill = b.fill, freight = b.freight;
+      const sector = b.sector, fill = b.fill, freight = b.freight, craft = held(game, ids);
       for (const id of ids) game.removeBuilding(id, { rubble: false });
       const nb = game.addBuilding(`${d.grow}_${w}`, x, y, { level: lvl, variant: dressed(game, y * n + x, rng.int(8)), free: true });
       if (!nb) return;
       nb.people = Math.min(people, capacityOf(nb)); nb.powered = true; nb.watered = b.watered; nb.stress = 0;
-      if (cn) nb.commute = com / cn; if (sector) nb.sector = sector; if (fill !== undefined) nb.fill = fill; if (freight !== undefined) nb.freight = freight;
+      if (cn) nb.commute = com / cn; if (sector) nb.sector = sector; if (fill !== undefined) nb.fill = fill; if (freight !== undefined) nb.freight = freight; handed(game, craft, nb);
       this.mark(nb, 40); sim.count.merged++;
       return;
     }
