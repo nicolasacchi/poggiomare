@@ -7,6 +7,7 @@ import { parse, inputFrom, words, Usage } from './lib/args.mjs';
 import { remote, whereTo, ask, Offline } from './lib/client.mjs';
 import { serveStdio } from './lib/mcp.mjs';
 import { show, showError, eventLine, cardText } from './lib/show.mjs';
+import { challengeText } from './lib/challenge.mjs';
 
 const EXIT = { ok: 0, refused: 1, usage: 2, offline: 3, pending: 4, internal: 5, busy: 6, not_yours: 7, not_allowed: 8, changed: 9, too_big: 10 };
 const HELP = `Poggiomare da riga di comando: governa una città che vive su un server, con una chiave
@@ -20,6 +21,8 @@ Uso: node bin/poggiomare.mjs <verbo> [argomenti] [opzioni]
   batch <file|->        lista di lavori JSON; --on-error stop|continue|none, --dry-run
   advance [giorni]      fa passare il tempo, se la chiave è del sindaco e in città non c'è nessuno;
                         --until month|year|event
+  challenge [mese]      la sfida del mese: la tua, se questa città lo è, e i risultati del server;
+                        il mese si scrive 2027-01. --json per i dati
   watch                 il registro in diretta; --count N per fermarsi
   repl                  comandi uno dopo l'altro
   mcp                   server MCP su standard input e output, per i modelli linguistici;
@@ -75,11 +78,16 @@ async function commands(o, name) {
   if (!name) { out(o.json ? JSON.stringify(list) : list.map(c => `  ${c.name.padEnd(18)}${c.kind === 'write' ? 'agisce ' : 'guarda '} ${c.title}`).join('\n')); return EXIT.ok; } const c = await cardOf({ commands: () => list }, name); out(o.json ? JSON.stringify(c) : cardText(c)); return EXIT.ok;
 }
 
+/** The challenge of a month: how this city is doing, and the results of the server. */
+async function challenge(o, back, month) {
+  if (month !== undefined && !/^\d{4}-\d{2}$/.test(month)) throw new Usage('Il mese si scrive così: challenge 2027-01'); const mine = await ask(back, 'challenge', {}), r = await back.challenge(month); if (o.json) { out(JSON.stringify({ ...r, ...(mine.ok ? { city: mine.data } : {}) })); return r.ok ? EXIT.ok : codeFor(r, 'challenge'); } if (!r.ok) { err(showError(r)); return codeFor(r, 'challenge'); } out(challengeText(r, mine.ok ? mine.data : null)); return EXIT.ok;
+}
+
 async function main(argv) {
   const { options: o, rest } = parse(argv, SPEC), [verb, ...args] = rest; if (!verb) { out(HELP); return o.help ? EXIT.ok : EXIT.usage; } if (verb === 'help' && !args.length || o.help && verb !== 'do') { out(HELP); return EXIT.ok; }
   if (verb === 'guide') { out(GUIDE); return EXIT.ok; } if (verb === 'commands' || verb === 'help' || o.help) return commands(o, args[0]?.replace(/^command=/, ''));
   if (verb === 'serve') throw new Usage('Le città vivono sul server del gioco: npm start -- --agents 8081 --key-file chiave.txt'); const back = connect(o);
-  if (verb === 'mcp') { await serveStdio(back, { compact: o.compact }); return EXIT.ok; } if (verb === 'watch') return watch(o, back); if (verb === 'repl') return repl(o, back);
+  if (verb === 'mcp') { await serveStdio(back, { compact: o.compact }); return EXIT.ok; } if (verb === 'watch') return watch(o, back); if (verb === 'repl') return repl(o, back); if (verb === 'challenge') { if (args.length > 1) throw new Usage('challenge vuole un mese solo, o niente.'); return challenge(o, back, args[0]); }
   if (verb === 'map' && !args.some(a => /[={]/.test(a))) { if (args.length && args.length !== 4) throw new Usage('map vuole quattro numeri: x0 y0 x1 y1, oppure niente.'); const [x0, y0, x1, y1] = args.map(v => number(v, 'map')); return send(o, back, 'map', { ...(args.length ? { x0, y0, x1, y1 } : {}), ...(o.layers ? { layers: o.layers.split(',') } : {}), ...(o.step ? { step: number(o.step, '--step') } : {}) }); }
   if (verb === 'advance' && !args.some(a => /[={]/.test(a))) return send(o, back, 'advance', { ...(args[0] ? { days: number(args[0], 'giorni') } : {}), ...(o.until ? { until: o.until } : {}) });
   if (verb === 'batch' && !args.some(a => /[={]/.test(a))) { if (!args[0]) throw new Usage('Indica un file con la lista dei lavori, o - per leggerla da standard input.'); let jobs; try { jobs = JSON.parse(readAll(args[0])); } catch (e) { if (e instanceof Usage) throw e; throw new Usage(`${args[0]}: JSON non valido: ${e.message}`); } const i = Array.isArray(jobs) ? { jobs } : jobs; if (o['on-error']) i.on_error = o['on-error']; if (o['dry-run']) i.dry_run = true; return send(o, back, 'batch', i); }

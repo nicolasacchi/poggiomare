@@ -9,6 +9,7 @@ import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { politicsTips } from './life/politics-advice.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -108,6 +109,7 @@ export function councilReport(game) {
   if (s.districts?.list.length > 1) { const L = s.districts.list.filter(d => d.f?.people > 200 && d.f.mood !== undefined), low = L.reduce((a, d) => (!a || d.f.mood < a.f.mood ? d : a), null); if (low && low.f.mood < 45 && low.f.mood < s.approval - 8) say(terra, 4, 'bad', `Nel quartiere «${low.name}» solo il ${low.f.mood}% è contento, meno che nel resto della città.`, { panel: 'districts' }); }
 
   // vita B: vote, challenge
+  politicsTips(game, say, { conti, terra });
 
   // vita C: lines
   if (s.lines?.list.length) {

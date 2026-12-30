@@ -13,6 +13,7 @@ import { monthsLeft } from '../core/scenarios.js';
 import { sitesFor, areasFor, distances, centreOf, homesOf, beside, quarter } from './sites.js';
 import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
+import { politicsProblems } from '../core/life/politics-advice.js';
 import { rehearse } from './running.js';
 import { ISSUES } from '../core/sim/approval.js';
 import { H, restoreCost, nameOf } from '../core/life/heritage.js';
@@ -210,6 +211,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   for (const d of s.districts?.list ?? []) if (d.f?.people > 200 && d.f.mood < 40 && d.f.mood < s.approval - 10) add(`district_${d.id}_mood`, 20 + Math.min(20, (s.approval - d.f.mood) * 0.6), `Scontento nel quartiere «${d.name}»`, `Contenti ${d.f.mood} su 100, in città ${Math.round(s.approval)}. ${d.f.why.length ? `Si lamentano di: ${d.f.why.slice(0, 3).map(k => (ISSUES[k] || k).toLowerCase()).join(', ')}.` : ''}`, () => [{ command: 'districts', input: { district: d.id }, why: 'vedere cifre, regole e motivi' }, ...(d.rules?.tax_r > 0 && d.f.why.includes('taxes') ? [{ command: 'set_district_rule', input: { district: d.id, rule: 'tax_r', value: null }, why: 'togliere le tasse in più sulle case' }] : [])]);
 
   // --- vita B: vote, challenge
+  politicsProblems(game, add, out);
 
   // --- vita C: lines
   for (const l of s.lines?.list || []) {

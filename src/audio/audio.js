@@ -144,6 +144,11 @@ export const hotNoon = (w, hour) => (w?.temp ?? 0) >= 29 && hour >= 9 && hour < 
 const PLACED = { m_battery: 'spark', m_charge: 'spark', m_ebus: 'spark', m_shore: 'spark', pp_offshore: 'gust', m_exchange: 'link', m_mast: 'link', m_control: 'link', m_datacenter: 'hum', m_datasea: 'hum', m_droneport: 'rotor' };
 export const MODERN_CUE = { heatwave: 'cicada', attack: 'down', outage: 'down', gridPeak: 'down', computeShort: 'down', noFibre: 'down', ev: 'spark', remote: 'link', datacenter: 'hum', carbon: 'coin' };
 // vita B: sound of an evening of vote
+/** what: 'area' a polling station that closes, a knock and a low bell; 'held' who governs stays; 'won' somebody else has won: neither is a defeat to the ear. */
+AudioEngine.prototype.ballot = function (what) {
+  const c = this.ctx; if (!c || c.state !== 'running' || this.set.muted || !this.set.sfx) return; const t = c.currentTime, T = (...a) => this.tone(...a);
+  if (what === 'area') { this.burst(t, 0.05, 900, 0.3, 'bandpass', 1.2); T(440, t + 0.05, 0.9, 0.06); T(1108, t + 0.05, 0.5, 0.025); return; } for (const [f, at] of what === 'held' ? [[392, 0], [494, 0.18], [587, 0.36], [784, 0.62], [988, 0.62]] : [[440, 0], [523, 0.2], [659, 0.4], [587, 0.7], [880, 1]]) { T(f, t + at, 1.5, 0.09, 'triangle'); T(f * 2.01, t + at, 0.8, 0.025); }
+};
 
 // vita D: sounds of the street and music of the film: src/audio/street.js and what it needs from here
 

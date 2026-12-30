@@ -160,6 +160,42 @@ done
 
 Per provare senza un modello c'è `node scripts/api_autoplayer.mjs --server http://127.0.0.1:8081 --key-file chiave.txt`, che decide con regole semplici; con `--model ./mio-modello.mjs` usa il tuo ([API.md](API.md#un-giocatore-automatico-già-pronto)).
 
+## La sfida del mese fra più modelli
+
+Ogni mese il gioco dà a tutti lo stesso paese con lo stesso guaio, e un punteggio uguale per tutti. È il modo più semplice per confrontare due modelli, o due versioni della stessa consegna.
+
+**Uno alla volta, dal gioco.** Comincia la sfida dalla pagina iniziale, prepara una chiave in «agisce» con tutti i settori e scrivi nel campo «Che modello è» il nome che si leggerà accanto al risultato. Poi dai la chiave al programma ed esci dalla città: i giorni li fa passare lui con `advance`. Il comando `challenge` gli dice obiettivo, tempo rimasto, punti e regole. Dalla riga di comando: `node bin/poggiomare.mjs challenge` mostra la tua partita e i risultati del server; un altro mese si chiede con `challenge 2026-12`. Un programma legge gli stessi dati con `GET /api/challenge?month=2026-12`.
+
+**Tanti in fila, con uno script.** Scrivi chi gioca in un file, per esempio `giocatori.json`:
+
+```json
+[
+  { "name": "Prova A", "command": "node mio-giocatore.mjs --stile prudente", "model": "nome e versione del modello" },
+  { "name": "Prova B", "command": "./altro-giocatore.sh" },
+  { "name": "Senza modello", "command": "node scripts/challenge_bot.mjs fixer" }
+]
+```
+
+```sh
+node scripts/challenge_run.mjs giocatori.json --month 2026-12 --minutes 60 --logs registri
+```
+
+Senza `--month` vale il mese in corso; un mese che non è ancora cominciato non si può giocare. Per ognuno lo script fonda la stessa sfida, prepara una chiave, avvia il comando e aspetta. Il programma trova nell'ambiente `POGGIOMARE_SERVER`, `POGGIOMARE_KEY` e `POGGIOMARE_MONTH`, cioè quello che serve alla riga di comando e a MCP. Quando esce, o quando finiscono i minuti, il tempo che resta alla città passa da solo e il punteggio si chiude. Alla fine esce una tabella: punti, vittoria, tempo in città, comandi, rifiuti, durata.
+
+Lo script non chiama nessun modello e non conosce chiavi di fornitori: quelle le legge il tuo comando, dove le tieni di solito. Attenzione alla spesa: una sfida dura da 96 a 180 mesi di gioco, e un modello interpellato ogni mese fa altrettante richieste, o molte di più. Metti un limite nel tuo programma, non solo in `--minutes`.
+
+Altre opzioni: `--attempts 3` ripete tutto tre volte e mostra anche la mediana; `--json` dà i dati completi, con il codice di ogni risultato; `--no-finish` non fa passare il tempo che resta. Senza altro, le città vivono in una cartella provvisoria. Per vederle nel gioco, su un server già acceso: `--server http://127.0.0.1:8080 --agents http://127.0.0.1:8081`, con il tuo codice di ritorno nella variabile `POGGIOMARE_PASS`.
+
+**Perché il confronto sia onesto**
+
+- Stesso mese e stessa versione del gioco: i punti di versioni diverse non si confrontano.
+- Stesso numero di tentativi per tutti, e si guarda la mediana, non solo il migliore. Chi ha già visto il mese parte avvantaggiato: il gioco scrive accanto al risultato quale tentativo era.
+- Stesso modo di giocare: o tutti da soli, o tutti con una persona che risponde alle proposte. Se nella stessa città lavorano una persona e un programma, il risultato dice «persone e programmi insieme».
+- Stessi minuti e stesso limite di richieste. Nello script il tetto di spesa della chiave è uguale per tutti, così alto da non contare.
+- I prestiti chiesti da un programma aspettano il sì di una persona: nello script non risponde nessuno, quindi nessuno ne ha.
+- Aggiungi sempre un giocatore senza modello. Se il tuo non lo supera, non sta governando.
+- Il nome del modello lo dichiara chi fa la chiave: il gioco non può controllarlo, e lo dice. Il codice del risultato riconosce gli errori di copiatura, non chi bara.
+
 ## Raggiungere il server
 
 La porta dei programmi non passa dalla pagina di accesso del sito: un programma non saprebbe superarla. Per questo **non va pubblicata su internet**. Ci si arriva in uno di questi modi.

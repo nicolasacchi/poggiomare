@@ -20,7 +20,7 @@ import { Sim, createInitialState } from './sim/index.js';
 import { change, revertLife, moveStep, built, gone, SYSTEMS } from './life/index.js';
 import * as desk from './life/desk.js';
 import { founded } from './life/politics.js';
-import { challengeOf, begun } from './life/challenge.js';
+import { challengeOf, setupChallenge, begun, valueOf } from './life/challenge.js';
 
 export const UNDO_LIMIT = 20, UNDO_DAYS = 30;
 const UTIL_PATIENCE = 250; // ms a refresh may be restarted by new edits before it is completed in one go
@@ -62,7 +62,7 @@ export class Game {
     state.disasters ??= []; state.units ??= { police: [], fire: [], medic: [] }; state.settings ??= { autoBudget: true, disasters: true };
     const game = new Game(world, state, new RNG('partita:' + seed));
     if (scenario) setupScenario(game, scenario); else if (era && o.settle !== false) settle(game, era.id);
-    if (trial) state.challenge = begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1 }); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
+    if (trial) state.challenge = (setupChallenge(game, trial), begun(trial, { late: !!opts.late, attempt: opts.attempt ?? 1, now: valueOf(game, trial) })); const life = o.politics && !scenario && !trial && !state.sandbox ? founded(game, o) : undefined; if (life) state.politics = life;
     desk.founded(game, trial ? trial.options.systems : o.systems); // the systems of docs/VITA2.md: none unless they are named
     game.sim.onNewGame?.();
     game.sim.recomputeUtilities?.();
@@ -74,11 +74,11 @@ export class Game {
   on(event, fn) { return this.events.on(event, fn); }
   emit(event, payload) { this.events.emit(event, payload); }
   toast(text, tone = 'neutral') { this.emit('toast', { text, tone }); }
-  /** Adds an entry to the news feed and emits it. */
-  news({ headline, body = '', tone = 'neutral', x, y }) {
+  /** Adds an entry to the news feed and emits it. type: what it is about, for whoever has to tell it to who was away (src/api/journal.js). */
+  news({ headline, body = '', tone = 'neutral', x, y, type }) {
     const s = this.state, list = (s.news ??= []);
     s.newsSeq = Math.max(s.newsSeq || 0, 0) + 1;
-    const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone };
+    const n = { id: 'c' + s.newsSeq, date: { year: s.year, month: s.month, day: s.day }, headline, body, tone, ...(type ? { type } : {}) };
     if (Number.isFinite(x) && Number.isFinite(y)) { const w = this.world; n.x = Math.max(w.x0, Math.min(w.x1 - 1, x)); n.y = Math.max(w.y0, Math.min(w.y1 - 1, y)); }
     list.push(n); // newest last, like the newspaper
     if (list.length > 200) list.splice(0, list.length - 200);

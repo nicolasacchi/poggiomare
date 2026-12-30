@@ -20,17 +20,20 @@ export const districts = rec({ next: figure(int(1, LAST_DISTRICT)), list: list(r
 export const heritage = rec({ fund: int(0, 150) }, { lifted: LIFTED, f: figure(rec({}, { old: COUNT, guarded: COUNT, restored: COUNT, neglected: COUNT, lost: COUNT, charm: real(0, 1e6), cost: closed(MONEY) })) });
 
 // ------------------------------------------------------------------------------------------------ B: politics, challenge
-const POLICY = { kind: one('tax', 'law', 'fund'), key: word(/^[A-Za-z_]{1,24}$/), value: real(-1e6, 1e6) }, GOAL = { metric: word(/^[a-zA-Z_]{1,24}$/), op: one('>=', '<='), value: real(-1e9, 1e9) };
+const POLICY = { kind: one('tax', 'law', 'fund'), key: word(/^[A-Za-z_]{1,24}$/), value: real(-1e6, 1e6) }, WORD = word(/^[a-z_]{1,24}$/), WHY = list(WORD, 5), TOOL = word(/^[a-z][a-z0-9_]{0,23}$/), CHOICE = rec(POLICY, { op: one('max', 'min', 'is') }), GOAL = { metric: word(/^[a-zA-Z_]{1,24}$/), op: one('>=', '<='), value: real(-1e9, 1e9) };
 export const politics = rec({ on: flag(), next: figure(DAYS), seq: figure(int(1, 1e6)) }, {
-  programs: flag(), term: figure(int(0, 1e4)),
+  programs: flag(), term: figure(int(0, 1e4)), still: figure(int(0, 1e4)), spent: figure(closed(real(0, 1e12))), // still: months since the last work worth the name; spent: works paid this year, when last looked at
   office: figure(rec({ name: text(40), until: DAYS }, { id: closed(text(80)), rival: flag() })),                                  // who governs after a vote; absent: the owner of the city
   binds: figure(list(rec({ id: ID, ...POLICY, op: one('max', 'min', 'is'), until: DAYS, by: one('vote', 'referendum') }), 12, { key: 'id' })),
-  runners: figure(list(rec({ id: ID, name: text(40) }, { who: closed(text(80)), program: flag(), trait: word(/^[a-z_]{1,24}$/), plan: list(rec(POLICY, { op: one('max', 'min', 'is') }), 5), poll: PERCENT }), 6, { key: 'id' })),
-  promises: list(rec({ id: ID, ...GOAL, due: DAYS }, { by: closed(text(80)), start: figure(real(-1e9, 1e9)), state: figure(one('open', 'kept', 'broken')) }), 12, { key: 'id' }),
-  groups: figure(list(rec({ id: ID, name: text(60), cause: word(/^[a-z_]{1,24}$/), signs: COUNT, until: DAYS }, { yes: flag(), at: spot(), ask: rec({}, { ...POLICY, building: int(1, 2e9), tool: word(/^[a-z][a-z0-9_]{0,23}$/) }), state: one('open', 'met', 'refused', 'over') }), 12, { key: 'id' })),
-  questions: figure(list(rec({ id: ID, ...POLICY, day: DAYS, by: one('mayor', 'group') }, { group: int(1, 1e6), yes: PERCENT, state: one('called', 'passed', 'failed') }), 8, { key: 'id' })),
-  polls: figure(list(rec({ area: int(0, 1e4), mood: PERCENT }, { name: text(40), people: COUNT, why: list(word(/^[a-z_]{1,24}$/), 5), lead: int(1, 1e6) }), 64)),
+  runners: figure(list(rec({ id: ID, name: text(40) }, { who: closed(text(80)), program: flag(), trait: WORD, plan: list(CHOICE, 5), poll: PERCENT, now: flag(), owner: flag(), about: WORD, place: text(40), depts: list(WORD, 7), tilt: closed(real(-3, 3)) }), 6, { key: 'id' })), // now: governs today; owner: the founder of the city; about, place: the reason he stands for, and where; tilt: error of the polls of this season
+  promises: list(rec({ id: ID, ...GOAL, due: DAYS }, { by: closed(text(80)), start: figure(real(-1e9, 1e9)), state: figure(one('open', 'kept', 'broken', 'dropped')), now: figure(real(-1e9, 1e9)) }), 12, { key: 'id' }),
+  groups: figure(list(rec({ id: ID, name: text(60), cause: word(/^[a-z_]{1,24}$/), signs: COUNT, until: DAYS }, { yes: flag(), at: spot(), ask: rec({}, { ...POLICY, building: int(1, 2e9), tool: TOOL, build: TOOL, district: int(1, LAST_DISTRICT), rule: WORD }), state: one('open', 'met', 'refused', 'over'), born: DAYS, had: COUNT, broken: flag() }), 12, { key: 'id' })),
+  questions: figure(list(rec({ id: ID, ...POLICY, day: DAYS, by: one('mayor', 'group') }, { op: one('max', 'min', 'is'), group: int(1, 1e6), yes: PERCENT, state: one('called', 'passed', 'failed') }), 8, { key: 'id' })),
+  polls: figure(list(rec({ area: int(0, 1e4), mood: PERCENT }, { name: text(40), people: COUNT, why: WHY, lead: int(1, 1e6), share: PERCENT, at: spot() }), 64)),
   past: figure(list(rec({ year: int(1900, 9999), name: text(40), share: PERCENT }, { rival: flag(), turnout: PERCENT }), 40)),
+  night: figure(rec({ day: DAYS, won: int(0, 5), runners: list(rec({ name: text(40) }, { now: flag(), program: flag(), trait: WORD, plan: list(CHOICE, 5) }), 6), areas: list(rec({ name: text(40), people: COUNT, votes: list(COUNT, 6) }, { why: WHY, at: spot() }), 64) }, { turnout: PERCENT, promises: list(rec(GOAL, { state: one('kept', 'broken', 'dropped') }), 12) })), // the last vote as it was counted, for whoever wants to see the evening again
+  sour: figure(real(0, 20)),                                                                                                       // words not kept that people still remember: it fades
+  eyes: figure(closed(rec({ next: int(1, 2e9), high: COUNT, air: COUNT }, { homes: dict(COUNT, 64, /^-?\d{1,5}_-?\d{1,5}$/), schools: list(spot({ id: int(1, 2e9) }), 60, { key: 'id' }) }))), // what the committees looked at last month
 });
 export const challenge = rec({ month: word(/^\d{4}-(0[1-9]|1[0-2])$/), version: int(1, 1e4), problem: word(/^[a-z_]{1,24}$/), goal: rec(GOAL), term: int(360, 7200) }, {
   late: flag(), attempt: int(1, 1e6),                                                                                             // late: played after its month; attempt: the how-manieth of this owner

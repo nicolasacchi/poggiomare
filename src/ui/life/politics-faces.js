@@ -1,0 +1,28 @@
+// B - Elezioni: the faces of the campaign, drawn like the council in src/ui/portraits.js: two inks and a few strokes. One for each character of politics-words.js, one for who governs, one for a member, one for a program.
+import { s } from '../dom.js';
+const INK = '#17324a', PAPER = '#fbf5e6', SKIN = ['#e6b48c', '#b97d57', '#d79c72', '#f0c6a2', '#8f5a3c'];
+const p = (d, f, x = {}) => s('path', { d, fill: f || 'none', stroke: INK, 'stroke-width': 1.7, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...x });
+const bust = c => p('M22 90c1-17 12-21 26-21s25 4 26 21z', c);
+const head = (skin, mood) => [
+  p('M42 58v11h12V58', skin), p('M34 34c0-15 28-15 28 0 0 17-6 26-14 26S34 51 34 34z', skin), p('M40 39c1-1 3-1 4 0M52 39c1-1 3-1 4 0', null, { 'stroke-width': 2.4 }), p('M48 40c-1 4-2 6 1 7'),
+  p(mood > 0 ? 'M42 51c4 4 8 4 12 0' : mood < 0 ? 'M42 54c4-3.5 8-3.5 12 0' : 'M42 52h11'), p(mood < 0 ? 'M39 33l6 1.500M57 33l-6 1.5' : 'M39 33c2-2 4-2 6-1M51 32c2-1 4-1 6 1')];
+/** bg, skin, pre (behind the head), post (over it). */
+const WHO = {
+  maestra: { bg: '#c9d7de', skin: 3, pre: () => p('M46 8a8 7 0 1 0 .1 0z', '#cfcac2'), post: () => [p('M33 36c-3-24 33-24 30 0-4-9-9-13-15-13s-11 4-15 13z', '#cfcac2'), p('M37 38a5.500 5.500 0 1 0 .1 0zM54 38a5.500 5.500 0 1 0 .1 0zM47 40h2'), bust('#6f4fb0'), p('M41 70l7 9 7-9', PAPER), p('M62 78l14-12 3 3-14 12z', '#e8a33a')] },
+  pescivendola: { bg: '#8fc1cf', skin: 0, post: () => [p('M32 33c-2-22 34-22 32 0-6-7-26-7-32 0z', '#c8553d'), p('M62 27c5-1 8 2 8 6-4 1-7-1-8-6z', '#c8553d'), bust('#e8e0cc'), p('M36 71l4 19h16l4-19', '#1a6fa8'), p('M60 82c5-6 13-6 17 0-4 6-12 6-17 0zM77 82l6-4v8z', '#dfe9ec'), p('M65 81h.5', null, { 'stroke-width': 2.6 })] },
+  capitana: { bg: '#d9b45b', skin: 1, post: () => [p('M33 36c-2-6 0-10 2-12h26c2 2 4 6 2 12-2-3-3-5-3-7H36c0 2-1 4-3 7z', '#3a2620'), p('M29 26c0-14 38-14 38 0-10-3-28-3-38 0z', PAPER), p('M29 26c10-3 28-3 38 0l1 4c-10-3-30-3-40 0z', INK), p('M48 17.500v5M45.500 20h5', null, { stroke: '#b9850a', 'stroke-width': 2.4 }), bust(INK), p('M42 71l6 6 6-6', PAPER), p('M39 82h.5M57 82h.5M39 87h.5M57 87h.5', null, { stroke: '#f0c14d', 'stroke-width': 3.4 })] },
+  farmacista: { bg: '#a9cdb4', skin: 2, post: () => [p('M33 34c-2-20 32-20 30 0-3-7-8-10-14-10s-12 2-16 10z', '#5b3a26'), bust(PAPER), p('M41 70l7 10 7-10'), p('M61 77v8M57 81h8', null, { stroke: '#1b7358', 'stroke-width': 3.6 }), p('M36 74v8c0 5 6 5 6 0', null, { stroke: '#4a5f6f', 'stroke-width': 2.2 })] },
+  ragioniera: { bg: '#e6d8b8', skin: 0, post: () => [p('M33 35c-3-22 33-22 30 0-1-6-3-9-7-10-6 2-14 2-18 0-3 2-4 5-5 10z', '#2a2523'), p('M36 36h10v6H36zM50 36h10v6H50zM46 38h4'), bust('#4a5f6f'), p('M43 70l5 5 5-5-5 18z', '#b9850a'), p('M62 76h12v13H62z', PAPER), p('M64.500 80h7M64.500 83h7M64.500 86h4', null, { 'stroke-width': 1.3 })] },
+  tranviera: { bg: '#e2a08a', skin: 4, post: () => [p('M33 37c-3-5-1-9 1-11h28c2 2 4 6 1 11-1-2-2-4-2-6H35c0 2-1 4-2 6z', '#2a2523'), p('M31 25c1-13 33-13 34 0z', '#1f6b56'), p('M31 25h36c2 3 0 5-3 5-10-3-22-3-31-1z', INK), p('M48 16.500a3.500 3.500 0 1 0 .1 0z', '#f0c14d'), bust('#1f6b56'), p('M42 71l6 6 6-6', '#c8553d'), p('M58 80h10M63 75v10', null, { stroke: '#f0c14d', 'stroke-width': 2.4 })] },
+  giardiniera: { bg: '#b8c98f', skin: 2, post: () => [p('M33 40c-4-6-2-13 2-15h26c4 2 6 9 2 15-1-4-2-7-3-9H36c-1 2-2 5-3 9z', '#a5622d'), p('M22 28c10-5 42-5 52 0-3 4-49 4-52 0z', '#e8c877'), p('M34 26c1-15 27-15 28 0z', '#e8c877'), p('M34 25c9 2 19 2 28 0', null, { stroke: '#c8553d', 'stroke-width': 3 }), bust('#3f7d4a'), p('M66 88V74M66 78c-6 0-8-3-8-7 5 0 8 2 8 7zM66 76c0-5 3-8 8-8 0 5-3 8-8 8z', '#7fb35a')] },
+  giornalaia: { bg: '#9aa9c9', skin: 3, post: () => [p('M33 38c-5-22 35-22 30 0 1-6-1-10-4-12-7 3-16 3-22 0-3 2-5 6-4 12z', '#7a3b22'), p('M32 26c2-13 30-15 32-1-8-3-22-3-32 1z', '#4a5f6f'), p('M32 26c-3 1-5 3-5 5 4-1 8-2 12-3', '#4a5f6f'), bust('#b4472a'), p('M55 74l20-3 2 17-20 3z', PAPER), p('M58 78l14-2M58.500 82l6-.800M59 86l6-.800M67 81l6-.800.500 4.500-6 .800z', null, { 'stroke-width': 1.3 })] },
+  // whoever governs wears the sash of the town, a member his Sunday jacket
+  sash: { bg: '#7fb3a6', skin: 2, post: () => [p('M33 34c-2-19 32-19 30 0-3-6-8-9-15-9s-12 3-15 9z', '#4a3527'), bust(INK), p('M42 70l6 8 6-8', PAPER), p('M30 74l34 16h-12L27 79z', '#e0b13c'), p('M29 76.500l28 13.500', null, { stroke: '#c8553d', 'stroke-width': 2.4 })] },
+  member: { bg: '#e6c9a0', skin: 1, post: () => [p('M33 36c-3-21 33-21 30 0-4-3-5-7-6-10-6 3-14 3-19 1-2 2-3 5-5 9z', '#2a2523'), bust('#1a6fa8'), p('M42 70l6 8 6-8', PAPER), p('M58 80a4 4 0 1 0 .1 0z', '#c8553d')] },
+};
+const robot = mood => [p('M48 20v-7M48 9a3 3 0 1 0 .1 0z', '#f0c14d'), p('M30 22h36v34H30z', '#c9d7de'), p('M26 32v12M70 32v12', null, { 'stroke-width': 3 }), p('M39 32a5 5 0 1 0 .1 0zM57 32a5 5 0 1 0 .1 0z', '#f0c14d'), p(mood < 0 ? 'M40 51c4-3 12-3 16 0' : 'M40 48c4 3 12 3 16 0'), p('M43 56v8h10v-8', '#c9d7de'), p('M24 90c1-18 10-24 24-24s23 6 24 24z', '#4a5f6f'), p('M40 78h16M40 83h10', null, { stroke: PAPER })];
+/** who: { trait?, now?, governs?, program? } of a candidate. */
+export function face(who, mood = 0, size = 64) {
+  const w = who.program ? null : WHO[Object.hasOwn(WHO, who.trait || '') ? who.trait : who.now || who.governs ? 'sash' : 'member'];
+  return s('svg', { viewBox: '0 0 96 96', width: size, height: size, class: 'portrait', 'aria-hidden': 'true' }, s('rect', { x: 3, y: 5, width: 90, height: 85, rx: 5, fill: w ? w.bg : '#9fb7b0', stroke: INK, 'stroke-width': 1.7 }), Array.from({ length: 9 }, (_, k) => s('line', { x1: 5, x2: 91, y1: 13 + k * 8, y2: 12 + k * 8, stroke: INK, 'stroke-opacity': 0.13 })), w ? [w.pre?.(), head(SKIN[w.skin], mood), w.post()] : robot(mood));
+}

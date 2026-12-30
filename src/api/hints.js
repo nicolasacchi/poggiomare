@@ -17,6 +17,8 @@ const HINTS = [
   [/tutelat|centro storico/i, 'Gli edifici antichi, con la loro età e chi li protegge, sono in heritage; la tutela di un edificio si toglie con protect_building e protect false, quella di un quartiere con set_district_rule historic null.'], [/si restaura quando|si tutela dai/, 'heritage elenca gli edifici antichi dal più rovinato.'],
 
   // vita B
+  [/hanno deciso le elezioni|ha deciso un referendum/, 'È vincolato dal voto fino a quella data: politics, alla voce bound, dice tutto ciò che è vincolato. Fino ad allora cerca un\'altra strada.'], [/Le liste sono chiuse|Mancano meno di \d+ mesi al voto/, 'I tempi sono in politics: next, promise_until, stand_until.'], [/vita politica è spenta/, 'Senza vita politica non ci sono voto, promesse e comitati: il resto del gioco è lo stesso.'],
+  [/non si guida con|In una sfida/, 'Le regole della sfida sono in challenge, alla voce rules: valgono uguali per tutti.'],
 
   // vita C
   [/fermata|fermate|circolare/i, 'Le fermate di un autobus vanno su una strada, quelle del tram sui binari del tram, quelle della metropolitana su una stazione (t_metro) o un interscambio (t_junction): guarda map con il livello base e prova con preview_line.'],

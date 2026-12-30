@@ -322,6 +322,10 @@ Section at the founding («Vita politica», on, one sentence), window «Vita pol
 6. Table 1.6, row by row, on a real server with two people and a program: seats, ceilings, proposals, removal of who governs, suspension, handover.
 7. Hostile saves: an office without a term, binds of laws that do not exist: the city opens and the owner governs.
 
+## 4.9 Measured [c]
+`node scripts/politics_run.mjs --terms 3`, 10 towns, three votes each; how many times who governed was confirmed: well governed (`scripts/mayor.mjs`) 21 of 30 (first vote 10 of 10, second 8, third 3); left to itself 6 of 30 (3, 2, 1); harsh taxes 6 of 30 (5, 1, 0). The mayor of the script never answers a committee, which is what brings him down at the third vote. The values, `TUNE` in `politics-vote.js`: centre 58, slope 44, limits 0.08 and 0.92, promise kept +4, broken -7, taken back -3.5, committee met +6 and refused -4 where it lives, crowd 6, -2 for each term in office down to -6, a town hall that opens no work for a year -0.6 a month from then on down to -9, a referendum asked and passed +2.
+Cost on a city of 17,000 with campaign and polls (R5): 1.6% of a month by profile; 1.8 to 3.6% as the difference between interleaved runs on a loaded machine.
+
 # 5. Linee (C)
 
 ## 5.1 State
@@ -416,6 +420,10 @@ On the title page «Sfida del mese» (title, problem, days left in the month, be
 3. The five cheats of 6.3. 4. Save in any day: same score at the end.
 5. A person and a program in the same city: `mixed`. 6. The script of 6.5 with two scripted players, on a real server.
 7. The board after a crash in the middle of a write.
+
+## 6.8 Measured [c]
+`node scripts/challenge_months.mjs 2027-01 24 --full`: 24 months out of 24 are won by `scripts/mayor.mjs` with the options of `how`, none by a town left to itself. Who wins ends with 1,201 to 1,555 points (years 3.1 to 9.2), who does nothing with 104 to 323. Points: way 1000, year 40, approval 120, solvency 90, services 90; the goal holds 6 months; mean of 12. Added to the contract: `need`, the inhabitants below which the way counts in proportion (an emptied town has no smoke and no crime), and a win makes the way whole.
+Simple programs on December 2026 through `scripts/challenge_run.mjs`: who follows `problems` 1,407, the same with new blocks 1,386, idle 166. Cost of the slot: at most 1% of a month, within the noise.
 
 # 7. Film della città (D)
 
