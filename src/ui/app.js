@@ -55,7 +55,7 @@ export class App {
   // ---- life cycle
   /** The first question to the server, with what was written in the address: a code to come in, or an invitation, which waits until we know who is asking. */
   async begin(hash) {
-    await this.server.start(hash?.once); this.title.ask(); const go = hash?.invite ? () => this.accept?.(hash.invite) : hash?.gulf ? () => this.gulf?.accept?.(hash.gulf) : null; if (!go) return;
+    await this.title.ask(hash?.once); const go = hash?.invite ? () => this.accept?.(hash.invite) : hash?.gulf ? () => this.gulf?.accept?.(hash.gulf) : null; if (!go) return;
     const now = async () => { await this.windows.load(); await go(); }; if (this.server.state === 'ready') await now(); else { const off = this.on('entered', () => { off(); now().catch(() => {}); }); }
   }
   /** Opens a city of the server behind the progress page. One at a time; what fails leaves the previous screen as it was. opts: { visit: { name, mayor }, tutorial, wait }. Resolves with the game, or null. */

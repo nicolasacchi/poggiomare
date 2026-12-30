@@ -19,7 +19,7 @@ export function foundingOf(o, { name, mayor, editor = false } = {}) {
 /** Pure: my cities, the one to go on with first: the last that was saved, unless it cannot be opened. */
 export const inOrder = cities => [...cities].sort((a, b) => !!a.quarantine - !!b.quarantine || (b.saved || 0) - (a.saved || 0));
 /** Pure: is the menu still waiting for the list of the cities? «Continua» comes first, and pushed the others down after they had been drawn. */
-export const waits = (srv, asking) => !srv.known && (srv.state === 'asking' || srv.state === 'ready' && !!asking);
+export const waits = (srv, asking, drawn) => srv.state === 'asking' && !srv.known || srv.state === 'ready' && !!asking && !drawn;
 /** Pure: a card in one line. */
 export const cardLine = c => `${MONTH_NAMES[(c.month || 1) - 1]} ${c.year}, ${fmt(c.population)} ${c.population === 1 ? 'abitante' : 'abitanti'}`;
 export class Title {
@@ -31,18 +31,18 @@ export class Title {
   }
   show() { this.el.hidden = false; this.menu(); this.ask(); }
   hide() { this.el.hidden = true; }
-  /** Asks the server again who I am and what I have; meanwhile the menu shows what it knew. */
-  async ask() { if (this.asking) return; this.asking = true; try { const s = this.app.server; await s.me(); if (s.state === 'ready') await s.list(); this.old = (await oldCities().catch(() => [])).filter(g => g.state !== 'done').length; } finally { this.asking = false; } this.menu(); }
+  /** Asks the server who I am and what I have; meanwhile the menu shows what it knew, and nothing the first time. once: the code of the address. */
+  async ask(once) { if (this.asking) return; this.asking = true; try { await this.app.server.start(once); this.old = (await oldCities().catch(() => [])).filter(g => g.state !== 'done').length; } finally { this.asking = false; } this.menu(); }
   menu() {
-    const W = this.app.windows, srv = this.app.server, b = (t, f, c = '', k) => h('button', { type: 'button', class: 'btn ' + c, onclick: f, 'data-k': k }, t), key = document.activeElement?.dataset?.k; this.nav.dataset.state = srv.state; const foot = h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings'), '', 'settings'), b('Crediti', () => W.show('credits'), '', 'credits')), wrap = (...k) => clear(this.nav).append(...k.flat().filter(Boolean));
+    const W = this.app.windows, srv = this.app.server, b = (t, f, c = '', k) => h('button', { type: 'button', class: 'btn ' + c, onclick: f, 'data-k': k }, t), key = document.activeElement?.dataset?.k; this.nav.dataset.state = srv.state; const drawn = this.drawn; this.drawn = false; const foot = h('div', { class: 'duo' }, b('Impostazioni', () => W.show('settings'), '', 'settings'), b('Crediti', () => W.show('credits'), '', 'credits')), wrap = (...k) => clear(this.nav).append(...k.flat().filter(Boolean));
     const say = (title, text, ...k) => wrap(h('div', { class: 'gate', role: 'status' }, h('b', null, title), h('p', null, text)), ...k, foot);
     if (srv.state === 'enter') { if (!this.nav.querySelector('.enter')) wrap(this.entrance(), foot); return; }
-    if (waits(srv, this.asking)) return say('Cerco il server…', 'Le città vivono lì: un momento.');
+    if (waits(srv, this.asking, drawn)) return say('Cerco il server…', 'Le città vivono lì: un momento.');
     if (srv.state === 'away') return say('Il server non risponde', 'Per giocare serve il server. Se è a casa tua, controlla che sia acceso.', b('Riprova', () => this.again(), 'btn-main', 'again'));
     if (srv.state === 'none') return say('Per giocare serve il server', 'A questo indirizzo c’è solo la pagina. Nella cartella del gioco avvia «npm start» e apri l’indirizzo che compare.', b('Riprova', () => this.again(), 'btn-main', 'again'));
     if (srv.state === 'expired') return say('Il tuo accesso è scaduto', 'Rientra: le tue città sono dove le hai lasciate.', b('Rientra', () => this.app.status.enter(), 'btn-main', 'renew'));
     if (srv.state === 'outdated') return say('Il gioco è stato aggiornato', 'Questa pagina è più vecchia del server.', b('Ricarica la pagina', () => location.reload(), 'btn-main', 'reload'));
-    const all = inOrder(srv.cities), last = all.find(c => !c.quarantine), guests = srv.invites.length; wrap(last && b([h('span', null, `Continua: ${last.name}`), h('small', null, cardLine(last))], () => this.app.open(last.id), 'btn-main', 'last'), all.length > 0 && b(all.length > 1 ? `Le tue città (${all.length})` : 'Le tue città', () => W.show('cities'), '', 'cities'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main', 'new'), h('div', { class: 'duo' }, b('Scenari', () => W.show('scenarios'), '', 'scenarios'), b('Città pronte', () => W.show('demos'), '', 'demos')),
+    this.drawn = true; const all = inOrder(srv.cities), last = all.find(c => !c.quarantine), guests = srv.invites.length; wrap(last && b([h('span', null, `Continua: ${last.name}`), h('small', null, cardLine(last))], () => this.app.open(last.id), 'btn-main', 'last'), all.length > 0 && b(all.length > 1 ? `Le tue città (${all.length})` : 'Le tue città', () => W.show('cities'), '', 'cities'), b('Nuova città', () => W.show('new'), last ? 'btn-sea' : 'btn-main', 'new'), h('div', { class: 'duo' }, b('Scenari', () => W.show('scenarios'), '', 'scenarios'), b('Città pronte', () => W.show('demos'), '', 'demos')),
       h('div', { class: 'duo' }, b(guests ? `Inviti (${guests})` : 'Inviti', () => W.show('invites'), guests ? 'btn-sea' : '', 'invites'), b('Il golfo', () => W.show('gulf'), '', 'gulf')), !this.app.life && h('button', { type: 'button', class: 'btn btn-sea is-late', disabled: true, 'aria-hidden': 'true', tabindex: -1 }, h('span', null, 'Sfida del mese: il nome di quella di oggi'), h('small', null, 'Ancora')) /* its place is kept, so that nothing moves under the finger when it comes */, (this.app.life?.title() || []).map(t => b(t.small ? [h('span', null, t.title), h('small', null, t.small)] : t.title, t.run, 'btn-sea', t.id)), this.old > 0 && b('Porta le tue città sul server', () => W.show('bring'), 'btn-sea', 'bring'), foot); if (key) this.nav.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
   async again() { this.app.server.set('asking'); await this.ask(); }
