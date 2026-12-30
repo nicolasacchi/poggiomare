@@ -327,6 +327,7 @@ describe('undo limits', () => {
     g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; addSea(g, 56);
     for (const y of [4, 5]) w.under.fill(UNDER.METRO, at(0, y), at(40, y)); g.exec({ tool: 'rail', x0: 0, y0: 9, x1: 40, y1: 9 });
     addSea(g, 56); for (const d of Object.values(BUILDINGS)) {
+      if (d.system) g.state[d.system] ??= {}; // the buildings of a system are there only with it
       if (d.grown || d.terrain === 'waterfall' || !TOOLS['b_' + d.id]) continue; w.height.fill(d.terrain === 'hill' ? 9 : 5); if (d.terrain !== 'hill') addSea(g, 56); else w.water.fill(0);
       const c = { tool: 'b_' + d.id, x0: d.terrain === 'coast' ? 56 - d.w : d.terrain === 'sea' ? 56 : 10, y0: d.terrain === 'coast' || d.terrain === 'sea' ? 30 : d.id === 't_junction' ? 10 : d.adj ? 10 : d.needsUnder ? 4 : 20 };
       if (d.id === 't_junction') w.under[at(10, 10)] = UNDER.METRO;
