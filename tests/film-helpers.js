@@ -8,7 +8,7 @@ export const whole = it => { for (;;) { const r = it.next(); if (r.done) return 
 export class Studio {
   constructor(g) { this.g = g; this.frames = []; this.last = undefined; }
   shoot(heads = []) { const r = whole(F.record(this.g, this.last, heads)); this.last = r.last; this.frames.push({ day: this.g.state.totalDays, whole: r.whole, bytes: r.bytes }); return r; }
-  open() { this.g = Game.open(Game.load(JSON.parse(JSON.stringify(this.g.save()))), { max: 512 }); this.last = undefined; }
+  /* as the server does it: straight into the frame it will be opened in */ open() { this.g = Game.open(Game.load(JSON.parse(JSON.stringify(this.g.save())), { max: 512 }), { max: 512 }); this.last = undefined; }
   /** One strip more on this side, in a wider frame if there is no room. */
   grow(side) { if (!this.g.horizon.grow(side)) { this.g = Game.widen(this.g, this.g.world.size + 128); return this.g.horizon.grow(side); } return true; }
 }

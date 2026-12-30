@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { api } from '../bridge.js';
 import { Street } from '../../audio/street.js';
 import { MONTH_NAMES } from '../../core/constants.js';
-import { person } from './walk-people.js';
+import { person, card } from './walk-people.js';
 export const ready = false;
 
 const PREFS = 'poggiomare.walk', prefs = () => { try { const o = JSON.parse(localStorage.getItem(PREFS)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, keep = o => { try { localStorage.setItem(PREFS, JSON.stringify({ ...prefs(), ...o })); } catch { /* storage denied */ } };
@@ -68,7 +68,7 @@ class Walk {
   /** The figures of a house come from the server: until they are here the card says so. */
   house({ x, y }) {
     const q = api.inspect(this.app.game, x, y); this.wait = q ? null : { x, y, until: performance.now() + 7000 }; if (!q) { this.show('house', 'Che casa è?', 'house', h('p', { class: 'walk-wait' }, 'Un momento, chiedo in municipio…')); return; }
-    const facts = q.facts.filter(f => !/^(Quota|Confine)$/.test(f.label)).slice(0, 6); this.show('house', q.title, 'house', q.problems.slice(0, 2).map(t => h('p', { class: 'walk-bad' }, icon('siren', 18), h('span', null, t))), h('dl', null, facts.map(f => [h('dt', null, f.label), h('dd', null, f.value)])), q.notes.slice(0, 1).map(t => h('p', null, t)));
+    const told = card(q, !!this.app.visiting); this.show('house', q.title, 'house', told.problems.map(t => h('p', { class: 'walk-bad' }, icon('siren', 18), h('span', null, t))), h('dl', null, told.facts.map(f => [h('dt', null, f.label), h('dd', null, f.value)])), told.notes.map(t => h('p', null, t)));
   }
   waited() { const q = this.wait; if (!q) return; if (this.card?.dataset.k !== 'house') { this.wait = null; return; } if (api.inspect(this.app.game, q.x, q.y)) { this.wait = null; this.house(q); } else if (performance.now() > q.until) { this.wait = null; this.card.querySelector('.walk-in').replaceChildren(h('p', null, 'Dal municipio non risponde nessuno. Riprova fra poco.')); } }
   show(k, title, ic, ...body) { this.shut(false); const x = h('button', { type: 'button', class: 'ib', 'aria-label': 'Chiudi', onclick: () => this.shut() }, icon('close', 22)); this.card = h('div', { class: 'walk-card paper', role: 'dialog', 'aria-label': title, dataset: { k } }, h('header', null, icon(ic, 26), h('h2', null, title), x), h('div', { class: 'walk-in' }, body.flat())); this.el.append(this.card); this.el.classList.add('has-card'); this.app.say(`${title}. ${this.card.querySelector('blockquote')?.textContent || ''}`); if (document.body.classList.contains('kbd')) x.focus({ preventScroll: true }); this.app.audio.play('paper'); }

@@ -32,9 +32,9 @@ describe('what only some cities have', () => {
 });
 
 describe('a long story', () => {
-  let s; beforeAll(() => {
-    s = new Studio(city()); const r = dice(5); let k = 0;
-    for (let m = 0; m < 240; m++) { // twenty years, opened twenty times, a strip on each side now and then
+  let s, r, k = 0; beforeAll(() => { s = new Studio(city()); r = dice(5); });
+  for (const from of [0, 60, 120, 180]) beforeAll(() => { // the same story in four parts, each with its own time: all at once it did not fit in the time of one on a busy machine
+    for (let m = from; m < from + 60; m++) { // twenty years, opened twenty times, a strip on each side now and then
       s.g.state.sandbox = true; if (m % 12 === 5) s.open(); if (m % 15 === 7) s.grow(k++ % 4); const { world: w } = s.g; for (let q = 0; q < 6; q++) { const x = w.x0 + 2 + Math.floor(r() * (w.w - 9)), y = w.y0 + 2 + Math.floor(r() * (w.h - 9)); s.g.exec({ tool: ['road', 'z_rl', 'trees', 'bulldoze', 'raise', 'z_ch'][q], x0: x, y0: y, x1: x + 4, y1: y, ...(q === 4 ? { radius: 1 } : {}) }); } if (m % 40 === 0) s.g.runDays(30); else { s.g.state.totalDays += 30; s.g.state.month = (s.g.state.month + 1) % 12; if (!s.g.state.month) s.g.state.year++; } s.shoot([{ kind: 'news', text: 'Mese ' + m }]);
     }
   });

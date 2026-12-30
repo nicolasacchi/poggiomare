@@ -33,7 +33,7 @@ const FAN = 16, SEE = 1.4;
 export function outlook(solid, w, p, yaws) {
   const y = solid.floor(p.x, p.z), near = solid.wall(p.x, p.z, y, .16)?.d ?? .16; let best = null; for (const yaw of yaws) {
     const r = [0, 1, -1, 2, -2].map(k => solid.sight(p.x, p.z, y, yaw + k * Math.PI * 2 / FAN, SEE)), ahead = Math.min(r[0], ...[.05, -.05].map(o => solid.sight(p.x + Math.cos(yaw) * o, p.z - Math.sin(yaw) * o, y, yaw, SEE))); if (ahead < .3) { const v = ahead * .2; if (!best || v > best.v) best = { v, yaw }; continue; }
-    const v = .30 * ahead / SEE + .20 * (Math.min(r[1], .8) + Math.min(r[2], .8)) / 1.6 + .10 * (Math.min(r[3], .5) + Math.min(r[4], .5)) + .20 * avenue(w, p.x, p.z, yaw) / 7 + .10 * near / .16 + .10 * clear(solid, p.x, p.z, yaw) / .8; if (!best || v > best.v + .02) best = { v, yaw };
+    const v = .30 * ahead / SEE + .20 * (Math.min(r[1], .8) + Math.min(r[2], .8)) / 1.6 + .10 * (Math.min(r[3], .5) + Math.min(r[4], .5)) + .20 * avenue(w, p.x, p.z, yaw) / 7 + .10 * near / .16 + .10 * clear(solid, p.x, p.z, yaw) / .8 - 6 * Math.max(0, .05 - near); if (!best || v > best.v + .02) best = { v, yaw };
   } return best;
 }
 /** A person that comes down must not open the eyes on a pole or on a shop window: a few steps along the pavement, the other side of the street or a look the other way are enough. */
@@ -44,7 +44,7 @@ function seen(solid, w, t, s0) {
 }
 /** The best place to stand inside a lot one can walk in, a park or a square. */
 function within(solid, w, b, x, y) {
-  const good = (a, c) => a >= b.x && a < b.x + b.w && c >= b.y && c < b.y + b.h, yaws = Array.from({ length: 8 }, (_, k) => k * Math.PI / 4), L = [[x + .5, y + .5], [b.x + .12, b.y + .12], [b.x + b.w - .12, b.y + .12], [b.x + .12, b.y + b.h - .12], [b.x + b.w - .12, b.y + b.h - .12], [b.x + b.w / 2, b.y + b.h - .12], [b.x + b.w / 2, b.y + .12], [b.x + .12, b.y + b.h / 2], [b.x + b.w - .12, b.y + b.h / 2]]; let best = null;
+  const good = (a, c) => a >= b.x && a < b.x + b.w && c >= b.y && c < b.y + b.h, yaws = Array.from({ length: 8 }, (_, k) => k * Math.PI / 4), L = [[x + .5, y + .5], [b.x + .12, b.y + .12], [b.x + b.w - .12, b.y + .12], [b.x + .12, b.y + b.h - .12], [b.x + b.w - .12, b.y + b.h - .12], [b.x + b.w / 2, b.y + b.h - .12], [b.x + b.w / 2, b.y + .12], [b.x + .12, b.y + b.h / 2], [b.x + b.w - .12, b.y + b.h / 2]]; if (b.w * b.h < 5) { /* a garden is narrow: the few places furthest from its walls as well */ const G = []; for (let j = .12; j < b.h; j += .13) for (let i = .12; i < b.w; i += .13) if (solid.free(b.x + i, b.y + j)) G.push([b.x + i, b.y + j, solid.wall(b.x + i, b.y + j, solid.floor(b.x + i, b.y + j), .2)?.d ?? .2]); L.push(...G.sort((p, q) => q[2] - p[2]).slice(0, 5)); } let best = null;
   for (const [X, Z] of L) { const p = solid.nearest(X, Z, .5, good); if (!p) continue; const q = outlook(solid, w, p, yaws), v = q.v - .03 * Math.hypot(p.x - x - .5, p.z - y - .5); if (!best || v > best.v) best = { ...p, v, yaw: q.yaw }; } return best;
 }
 const HOMES = /^[RCI][LH]_/;

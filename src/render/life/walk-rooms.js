@@ -15,7 +15,7 @@ export const kindOf = (style, type, year) => style === W.ARCADE ? KIND.PORCH : s
 /** Draws the pane of a cell of w x h, a hair in front of the wall. The numbers of the single window come later (Press.glass). */
 export function pane(b, style, w, h, acc) {
   const H = HOLE[style]; if (!H) return; const [x0, x1, y0, y1, rx, ry] = H, byte = v => Math.max(1, Math.min(255, Math.round(v / .6 * 255))), col = byte(w) << 16 | byte(h) << 8, z = .0009, q = (u, v) => [(u - .5) * w, v * h, z], put = (u, v) => b.vert(...q(u, v), 0, 0, 1, u, v, col, ROOM, acc, style); let i = put(x0, y0); put(x1, y0); put(x1, y1); put(x0, y1); b.i.push(i, i + 1, i + 2, i, i + 2, i + 3); if (!rx) return;
-  const c = (x0 + x1) / 2, n = 9; i = put(c, y1); for (let k = 0; k <= n; k++) { const a = Math.PI * k / n; put(c + Math.cos(a) * rx, y1 + Math.sin(a) * ry); if (k) b.i.push(i, i + k, i + k + 1); }
+  const c = (x0 + x1) / 2, n = 6; i = put(c, y1); for (let k = 0; k <= n; k++) { const a = Math.PI * k / n; put(c + Math.cos(a) * rx, y1 + Math.sin(a) * ry); if (k) b.i.push(i, i + k, i + k + 1); }
 }
 /** What the shader has to know of one window, hidden in the whole part of its place in the drawing. light 0..1: at what hour it goes dark; tone 0..7; cell and of: which of how many windows of the same room; goods: what a shop shows. */
 export const tell = (light, tone, kind, cell = 0, of = 1, goods = 0) => [Math.round(Math.max(0, Math.min(1, light)) * 255) + 256 * (tone & 7), kind | (cell & 3) << 3 | (of - 1 & 3) << 5 | (goods & 3) << 7];
