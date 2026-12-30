@@ -60,4 +60,7 @@ export function tryLine(game, line, but = null, T = new Trial(game)) {
   const l = { ...line, id: line.id || 1e6, f: undefined }, r = T.put([...copies(game.state, but), l]).ask([l]).lines.get(l.id); return { ...r, ...between(T, r.riders) };
 }
 /** Between what and what the mean of some months will be: each trip of the model stands for many people, and a city changes. Measured in docs/VITA.md, 5.10. */
-export function between(T, riders) { const d = 1.5 * Math.sqrt(T.one * Math.max(riders, T.one / 4) / 6 + (0.2 * riders) ** 2), nice = v => { const s = v < 100 ? 10 : v < 1000 ? 50 : 100; return Math.max(0, Math.round(v / s) * s); }; return { low: nice(riders - d), high: nice(riders + d) }; }
+export function between(T, riders) {
+  const off = k => 1.6 * Math.sqrt(T.one * Math.max(riders, T.one / 4) / 6 + (k * riders) ** 2), nice = v => { const s = v < 100 ? 10 : v < 1000 ? 50 : 100; return Math.max(0, Math.round(v / s) * s); };
+  return { low: nice(riders - off(0.25)), high: nice(riders + off(0.36)) }; // more often too few than too many: a good line makes its own riders
+}

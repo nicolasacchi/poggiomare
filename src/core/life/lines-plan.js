@@ -11,6 +11,7 @@ import { Trial, between, copies } from './lines-try.js';
 
 const C = 4, WALK = 30, REACH = 6;                    // side of a square of the count; cost of a tile on foot; tiles one walks to a stop
 const GET_ON = { bus: 55, tram: 38, metro: 42 }, RAIL = 3, FOLLOWED = 600, TRIED = 450; // workers followed through the whole city, and near the lines at each trial
+const SURE = 0.75;                                    // a line is proposed only if it would be a good one with this part of the people expected
 const GAP = { bus: [4, 6, 8], tram: [4, 6, 8] }, SQUARE = 8;
 /** Stops along a way, four to eight tiles apart, where most people live and work: the best sum over all the choices, kept tile by tile. */
 function halts(w, mode, route, worth) {
@@ -68,14 +69,16 @@ export function plan(game, mode, count) {
   const minutes = o => Math.round(o.cost * 10) / 10, sum = o => ({ riders: Math.round(o.modes[me]), cars: Math.round(o.modes[1]), minutes: minutes(o) }), today = sum(now), none = why => ({ lines: [], why, today, then: today, dropped: out.length }); if (!out.length) return none(made.size && [...made.values()].some(Boolean) ? 'no_flow' : 'no_way');
   // all together, with the real searches: vehicles follow the people, the emptiest line goes, until each of those left is worth its money
   let L = out.map((c, k) => ({ id: 1e6 - 100 + k, mode, stops: c.stops.map(({ x, y }, i) => ({ x, y, id: i + 1 })), route: c.route, fleet: c.fleet, turn: c.turn })), R; const all = L.length;
-  for (let turn = 0; turn < 12 && L.length; turn++) {
-    T.put([...base, ...L]); R = T.ask(L, TRIED, true).lines; const v = l => { const r = R.get(l.id); return levelOf(l, { mean: r.riders, load: r.load }, r.room); }, sick = L.filter(l => { const q = v(l); return q === 'empty' || q === 'thin'; }).sort((a, b) => R.get(a.id).riders / a.fleet.peak - R.get(b.id).riders / b.fleet.peak || b.id - a.id);
-    if (sick.length || L.length > room) { const bye = sick[0] || [...L].sort((a, b) => R.get(a.id).riders - R.get(b.id).riders || b.id - a.id)[0]; L = L.filter(l => l !== bye); continue; }
-    let more = false; for (const l of L) { const r = R.get(l.id), f = fleetOf(l, l.turn, r.load); if (f.peak > l.fleet.peak && turn < 9) { l.fleet = f; l.f = undefined; more = true; } } if (!more) break;
+  for (let turn = 0; turn < 18 && L.length; turn++) {
+    T.put([...base, ...L]); R = T.ask(L, TRIED, true).lines; const poor = l => { const r = R.get(l.id), v = levelOf(l, { mean: r.riders * SURE, load: r.load * SURE }, r.room); return v === 'empty' || v === 'thin'; }, few = l => R.get(l.id).riders / (1 + l.fleet.peak), sick = L.filter(poor), out = sick.length || L.length - room;
+    const bye = out > 0 ? (sick.length ? sick : [...L]).sort((a, b) => few(a) - few(b) || b.id - a.id).slice(0, Math.max(1, out >> 2)) : []; let more = false; if (bye.length) L = L.filter(l => !bye.includes(l));
+    if (turn < 15) for (const l of L) { const f = fleetOf(l, l.turn, R.get(l.id).load); if (f.peak > l.fleet.peak) { l.fleet = f; l.f = undefined; more = true; } } if (!bye.length && !more) break;
   }
   if (!L.length) return none('no_flow'); R = T.ask(L, 2 * TRIED, true).lines; const then = sum(T.go(null, FOLLOWED)), lines = L.map(l => { const r = R.get(l.id); return { stops: l.stops.map(({ x, y }) => ({ x, y })), route: l.route, fleet: l.fleet, riders: Math.round(r.riders), ...between(T, r.riders), cars: Math.round(r.cars), load: r.load, turn: l.turn, wait: waitOf(l.turn, l.fleet.peak) }; }).sort((a, b) => b.riders - a.riders);
-  return { lines, today, then, dropped: all - L.length, ...(free && then.riders < today.riders * 0.9 && then.minutes >= today.minutes ? { why: 'worse' } : {}) };
+  return { lines, today, then, dropped: all - L.length, ...(free && !better(today, then) ? { why: 'worse' } : {}) };
 }
+/** Is the city better off than with the free network? Fewer cars and nobody later, or everybody sooner and no more cars. */
+const better = (a, b) => (b.cars < a.cars * 0.98 && b.minutes < a.minutes + 0.3) || (b.minutes < a.minutes - 0.2 && b.cars < a.cars * 1.03);
 /** Only the lines. */
 export const suggest = (game, mode, count) => plan(game, mode, count).lines;
 

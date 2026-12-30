@@ -53,9 +53,9 @@ const WHY = {
 const plans = (ctx, i) => { const p = plan(ctx.game, i.mode, i.count ?? 4); for (const q of p.lines) q.yearly = costOf(i.mode, q.fleet); return p; };
 const people = n => `${fmt(round(n))} persone al giorno`;
 /** What changes for the whole city, when it is worth saying. */
-function outcome(p, mode, first) {
+function outcome(p, mode, first, want) {
   const { today: a, then: b } = p, who = { bus: 'gli autobus', tram: 'i tram', metro: 'la metropolitana' }[mode], many = mode !== 'metro', cars = Math.round(a.cars - b.cars), time = r1(a.minutes - b.minutes), more = `${cars > 20 ? `Circa ${fmt(round(cars))} viaggi in auto in meno al giorno` : cars < -20 ? `Circa ${fmt(round(-cars))} viaggi in auto in più al giorno` : 'Il traffico resta com’è'}${Math.abs(time) >= 0.2 ? `, e il viaggio di chi lavora dura in media ${dec(Math.abs(time))} minuti in ${time > 0 ? 'meno' : 'più'}` : ''}.`;
-  if (p.why === 'worse') return `Per ora non conviene: oggi ${who}, ${many ? 'liberi' : 'libera'} su tutta la rete, ${many ? 'portano' : 'porta'} ${people(a.riders)}, e con ${p.lines.length === 1 ? 'questa linea' : 'queste linee'} ${many ? 'ne porterebbero' : 'ne porterebbe'} ${fmt(round(b.riders))}. ${more} Prova con più linee, o lascia tutto com’è.`;
+  if (p.why === 'worse') return `Per ora non conviene: oggi ${who}, ${many ? 'liberi' : 'libera'} su tutta la rete, ${many ? 'portano' : 'porta'} ${people(a.riders)}, e con ${p.lines.length === 1 ? 'questa linea' : 'queste linee'} ${many ? 'ne porterebbero' : 'ne porterebbe'} ${fmt(round(b.riders))}. ${more} ${p.lines.length >= want && want < 12 ? 'Prova con più linee, o lascia' : 'Per ora lascia'} tutto com’è.`;
   return `${first && a.riders >= 20 ? `Oggi ${who}, ${many ? 'liberi' : 'libera'} su tutta la rete, ${many ? 'portano' : 'porta'} ${people(a.riders)}: con ${p.lines.length === 1 ? 'questa linea' : 'queste linee'} ${many ? 'sarebbero' : 'sarebbe'} circa ${fmt(round(b.riders))}. ` : ''}${more}`;
 }
 const tag = q => `${q.x},${q.y}`;
@@ -95,7 +95,7 @@ export const LINES = [
     const made = L.map(q => { const l = { id: 0, mode: i.mode, name: freshName(shadow), color: freshColor(shadow), stops: q.stops.map((p, k) => ({ ...p, id: k + 1 })), route: q.route, fleet: q.fleet }; shadow.push(l); names.push(l.name); return l; });
     if (!i.dry_run) ctx.live('lines', s => { for (const l of made) { join(s, l, ctx.s.day); ids.push(l.id); } }, { blank, cost, yearly, text: `${count(L.length, 'linea', 'linee')} ${OF[i.mode]} dai tragitti di chi lavora`, x: L[0].stops[0].x, y: L[0].stops[0].y });
     const income = q => Math.round(incomeOf(ctx.s, q.riders, 1));
-    return { count: L.length, created: !i.dry_run, cost, yearly_cost: yearly, yearly_income: L.reduce((s, q) => s + income(q), 0), ...(first ? { warning: first } : {}), advised: P.why !== 'worse', outcome: outcome(P, i.mode, !!first), ...(L.length < want ? { fewer: `Ne propongo ${L.length} e non ${want}: non ne trovo altre che avrebbero abbastanza gente.` } : {}),
+    return { count: L.length, created: !i.dry_run, cost, yearly_cost: yearly, yearly_income: L.reduce((s, q) => s + income(q), 0), ...(first ? { warning: first } : {}), advised: P.why !== 'worse', outcome: outcome(P, i.mode, !!first, want), ...(L.length < want ? { fewer: `Ne propongo ${L.length} e non ${want}: non ne trovo altre che avrebbero abbastanza gente.` } : {}),
       lines: L.map((q, k) => ({ ...(ids[k] ? { id: ids[k] } : {}), name: names[k], riders_expected: q.riders, riders_low: q.low, riders_high: q.high, cars_left_home: q.cars, load: Math.round(q.load * 100) / 100, wait_minutes: r1(q.wait), length: q.route.length - 1, fleet: q.fleet, yearly_cost: Math.round(q.yearly * paid(ctx)), yearly_income: income(q), stops: q.stops.map(({ x, y }) => ({ x, y })) })) };
   }, { price: (ctx, i) => { const y = plans(ctx, i).lines.reduce((s, q) => s + q.yearly, 0); return { cost: y / 2, yearly: y * paid(ctx) }; }, say: i => `Disegnare fino a ${count(i.count ?? 4, 'linea', 'linee')} ${OF[i.mode]} dai tragitti di chi lavora`, peek: i => i.dry_run, example: { mode: 'bus', count: 3 } }),
 ];

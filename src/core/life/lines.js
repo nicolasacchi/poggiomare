@@ -159,12 +159,12 @@ export function fleetOf(l, turn, load) { const f = fleetFor(turn), peak = Math.m
 export const daily = l => l.f?.mean ?? l.f?.riders ?? 0;
 /** Riders of a day that the vehicles of a line could carry, with the morning as full as it can be. */
 export const placesOf = room => Math.round(room / (PEAK * ONE_WAY));
-/** Florins a year a rider costs the city after his ticket, with the transport paid in full: above the first figure a line is dear for who it carries, above the second it is not worth its money. Measured in docs/VITA.md, 5.10. */
-export const DEAR = 0.15, WASTE = 0.4, ROOMY = 0.3;
+/** [c] Florins a year a rider costs the city after his ticket, with the transport paid in full: above the first figure a line is dear for who it carries, above the second it is not worth its money. The metro carries people farther, and may cost half as much again. */
+export const DEAR = { bus: 0.15, tram: 0.15, metro: 0.22 }, WASTE = 0.4, ROOMY = 0.3;
 /** How a line is doing, from the means: 'full', 'good', 'thin' (too few for its vehicles and its money) or 'empty'. */
 export function levelOf(l, f, room) {
   const riders = f.mean ?? 0; if (f.load > 1) return 'full'; const each = (costOf(l.mode, l.fleet) - riders * FARE * (l.fare ?? 1)) / Math.max(1, riders);
-  if (riders < Math.max(12, 6 * l.stops.length) || (f.load < ROOMY && each > WASTE)) return 'empty'; return f.load < ROOMY && each > DEAR ? 'thin' : 'good';
+  if (riders < Math.max(12, 6 * l.stops.length) || (f.load < ROOMY && each > WASTE)) return 'empty'; return f.load < ROOMY && each > DEAR[l.mode] ? 'thin' : 'good';
 }
 /** Who lives and who works within a walk of the stops. */
 export function around(sim, stops, reach = 4) {
