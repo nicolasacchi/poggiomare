@@ -28,7 +28,7 @@ lead?   { k name jobs first until day mood id? aid* leaving? }                  
 young   up to 8 { id k name day rent big? }          past: up to 40 { day kind k n? at? }
 sum     { work trades{n: workers} dep best season open hill born shut dear grown told cost* gain* }
 ```
-About 2 kB in a played city (2.1 kB measured), under 6 kB at the bounds. No tile and no square is kept: nearness is worked out each month. Rounded to 6 decimals where it adds up slowly (craft, fame, turn, cyc, lived), to 4 elsewhere.
+2 to 4 kB in a played city (2.1 to 4.1 measured), under 6 kB at the bounds. No tile and no square is kept: nearness is worked out each month. Rounded to 6 decimals where it adds up slowly (craft, fame, turn, cyc, lived), to 4 elsewhere.
 
 **Building field `trade`**: the number of the trade (section 4; numbers are never reused), only on grown shops, offices (sector C) and workshops of the right sector. Absent = an ordinary firm.
 - `check` takes away a `trade` that does not exist, on a home, on a building not grown or on a workshop of another sector; `lead.id` and `young` whose building is gone; a `from` in the future. Without the slot every `trade` goes. An answer out of bounds (effort 99) makes the whole slot invalid, as for every slot: it is dropped and the trades with it.
@@ -362,7 +362,29 @@ Shares over 44% are the memory of a town that has just shrunk: other firms went 
 Rinnova is the good answer for who can pay it. Difendi buys calm for eight years and nothing else in florins: the card says so.
 **Young firms**: 934 born, 735 closed, 322 grown up (some of them closed later). **Large companies**: 95 won, 66 gone again.
 
-@@REAL@@
+**The real code**: 14 games on small towns, 1900 or 1908 to 2000, same automatic mayor, the other systems off. "Attentive" is the mayor of the prototype; "ignoring" never touches the desk and never chooses. People and income are means of all the years; mood is mean and lowest month.
+
+| Town | Mayor | People, thousands | Mood | Income, thousands a year | Cash in 2000, thousands | Best level, years with the title | Questions |
+|---|---|---|---|---|---|---|---|
+| `1908:42` | system off | 38.3 | 79 (51) | 25.3 | 302 | | |
+| | ignoring | 30.9 | 72 (43) | 21.3 | 299 | Motori 3, 31 | 2 |
+| | attentive, Arte | 34.6 | 78 (58) | 25.8 | 435 | 4, 68 | 3 |
+| | attentive, Motori | 37.4 | 71 (43) | 27.4 | 396 | 4, 66 | 2 |
+| `lampare:21` | system off | 36.9 | 75 (52) | 25.7 | 365 | | |
+| | ignoring | 35.8 | 74 (53) | 24.1 | 332 | Arte 2 | 2 |
+| | attentive, Turismo | 35.2 | 70 (47) | 25.2 | 415 | 4, 58 | 2 |
+| `lampare:7` | system off | 37.7 | 66 (41) | 25.0 | 461 | | |
+| | ignoring | 35.2 | 63 (42) | 22.8 | 317 | Arte 1 | 1 |
+| | attentive, Motori | 28.4 | 62 (39) | 21.1 | 269 | 4, 62 | 4 |
+| `1908:5` | system off | 35.9 | 73 (50) | 24.1 | 420 | | |
+| | ignoring | 24.9 | 64 (35) | 17.0 | 128 | Arte 3, 11 | 2 |
+
+(The other two: `lampare:7` to 2050, Motori 36.0 and «none» 45.2 thousand people, six and two questions; `1908:42` «none» is the ignoring game to the florin, because the free answer is the same.)
+- **No chores**: 1 to 6 questions in 92 to 150 years. Nobody was ever in the red.
+- **Care pays in florins, not in people**: against the ignoring mayor of the same town, cash in 2000 is +45%, +33%, +25% and, in `lampare:7`, -15%. That town has no roots in Motori, and Motori smokes. The window says «qui non lo ha mai fatto nessuno» before one chooses it. One game more or less is worth 10-20%, so four pairs show a direction, not a figure.
+- **An ignored city plays on, but the system is not a gift**: with it and no care the three healthy towns have 3%, 7% and 19% fewer people than without it. The effects of small trades that nobody asked for are light (in `1908:5` in 1966-69: traffic +3%, crime +5%, visitors +10%, mood +1 to +2 points), so most of it is probably noise; it goes the same way in three of the four towns of the prototype, so not all of it may be.
+- **`1908:5` fell from 49 to 10 thousand people between 1970 and 1977**, and trades were not the cause: their markets stood at 0.98 to 1.40. First the dump was full and the automatic mayor found no place for another (waste is 64% of the complaints of 1970), then in the winter of 1975 half of the city was cut off the grid and stayed so for years, with 170,000 florins in the bank. A person would have repaired it.
+- The slot takes 2.1 to 4.1 kB.
 
 **Mistakes found on the way**: effects added month on month on what `modern` does not reset; level 4 reached in 25 years by everybody; a second chapter that opened by itself so fast that no answer mattered; seeds that did not pay in a century; demand as the only price of a vocation, so that nobody felt it (now rents, smoke, water, crime are real: 3.9); a town that lived on one trade and forgot it in a month (now `grief`); the same trade best everywhere (now the roots).
 
