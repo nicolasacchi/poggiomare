@@ -40,7 +40,7 @@ const sound = (b, d = defOf(b.type)) => { const t = TRADES[b.trade]; return !!t 
 const BARE = Object.freeze({ craft: .04, fame: 0, share: 0, place: 0, chain: 0, zoned: 0, near: 0, market: 1, seed: 0, power: 0, lived: 0, level: 0 });
 export function check(slot, { world, state }) {
   for (const b of world.buildings.values()) if (b.trade !== undefined && !sound(b)) delete b.trade; const at = id => world.buildings.get(id);
-  for (const k in slot.v || {}) if (!VOC.includes(k)) delete slot.v[k]; if (slot.v) for (const k of VOC) if (Object.keys(BARE).some(q => slot.v[k]?.[q] === undefined)) slot.v[k] = { ...BARE, ...slot.v[k] }; if (slot.from > state.totalDays) delete slot.from; if (slot.lead?.id !== undefined && !at(slot.lead.id)) delete slot.lead.id; if (slot.young) slot.young = slot.young.filter(f => at(f.id));
+  for (const k in slot.v || {}) if (!VOC.includes(k)) delete slot.v[k]; for (const k in slot.v || {}) if (Object.keys(BARE).some(q => slot.v[k][q] === undefined)) slot.v[k] = { ...BARE, ...slot.v[k] }; if (slot.from > state.totalDays) delete slot.from; if (slot.lead?.id !== undefined && !at(slot.lead.id)) delete slot.lead.id; if (slot.young) slot.young = slot.young.filter(f => at(f.id));
   if (slot.bid && slot.bid.until > state.totalDays + P.BID_DAYS) delete slot.bid; if (slot.sum?.trades) for (const n in slot.sum.trades) if (!TRADES[n]) delete slot.sum.trades[n]; return slot;
 }
 export function effects(sim, fx) {

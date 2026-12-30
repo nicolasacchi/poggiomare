@@ -10,7 +10,7 @@ export const slumps = V => VOC.filter(k => V?.v?.[k]?.crisis && V.v[k].lived > P
 /** Are the young firms closing for the rent? */
 export const dearRent = V => (V?.sum?.shut || 0) > 2 && (V.sum.dear || 0) > V.sum.shut / 2 && V.young?.some(f => f.rent > 1);
 /** The trade a quarter of the city lives on, whose first chapter ends within fifteen years, and nobody has decided anything; or null. */
-const ending = s => VOC.find(k => { const q = s.vocation.v[k]; return q.share > .25 && !(q.turn > .3) && !q.stance && chapter(k, 'old', s.year) - chapter(k, 'old', s.year + 15) > .25; }) ?? null;
+const ending = s => VOC.find(k => { const q = s.vocation.v[k]; return q?.share > .25 && !(q.turn > .3) && !q.stance && chapter(k, 'old', s.year) - chapter(k, 'old', s.year + 15) > .25; }) ?? null;
 /** One line for the council, at most two when things go badly. */
 export function vocationTips(game, say, { conti, terra }) {
   const s = game.state, V = s.vocation, panel = { panel: 'vocation' }; if (!V?.v) return; const [bad] = slumps(V), g = V.goal, q = g && V.v[g], years = V.from === undefined ? 0 : (s.totalDays - V.from) / 360;
