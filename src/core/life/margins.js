@@ -11,7 +11,7 @@ import { season } from './times.js';
 import { kept } from './index.js';
 import { survey, inOrder, keyOf, middleOf, inSquare, works, incomeOf, askOne } from './squares.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   margins: { dept: 'all' }, set_margins: { dept: 'servizi' },
 };

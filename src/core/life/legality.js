@@ -14,7 +14,7 @@ import { strain } from './margins.js';
 import { officeOf, dateOf, whenText } from './politics.js';
 import { survey, inOrder, keyOf, works as working, askOne } from './squares.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   legality: { dept: 'all' }, set_legality: { dept: 'sindaco' },
 };
