@@ -12,6 +12,6 @@
 .v-fit{margin:0 0 6px;padding-left:10px;border-left:4px solid var(--rule)}.v-fit.is-good{border-color:var(--ok)}.v-fit.is-hard{border-color:var(--warn)}.v-fit.is-no{border-color:var(--bad)}
 .v-market{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}.v-market p{flex:1 1 210px;margin:0}.v-line{flex:0 1 220px;min-width:0;height:auto;max-width:100%}.v-norm{stroke:var(--rule);stroke-dasharray:3 4;fill:none}.v-curve{stroke:var(--sea);stroke-width:2;fill:none}.v-line circle{fill:var(--sea)}
 .v-firm{display:flex;align-items:center;gap:8px}.v-firm p{margin:0;flex:1;min-width:0}.v-past small{flex:none;min-width:4.6em}.v-inspect{margin:8px 0}
-.huge .v-need>li,.huge .v-past>li{flex-wrap:wrap}.huge .v-steps{display:none}.huge .v-head{flex-wrap:wrap}
+.huge .v-need>li,.huge .v-past>li{flex-wrap:wrap}.huge .v-steps{display:none}.huge .v-head{flex-wrap:wrap}.huge .v-need>li>:first-child{flex:1 1 100%}.huge .v-gives{grid-template-columns:minmax(0,1fr)}.huge .v-effects li{flex-wrap:wrap}.huge .v-effects b{white-space:normal}
 /* the key of the map «Mestieri»: the sign that stands over the firms, not the colour alone */
 .sw.has-sign{width:22px;height:22px;display:inline-grid;place-items:center;color:#fff;border-radius:50%;vertical-align:-6px}

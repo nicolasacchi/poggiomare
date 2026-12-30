@@ -304,6 +304,8 @@ Each works with the other absent. J gives: `vocation.of(b)`, `vocation.strength(
 | Turismo | sunshade | luggage, groups with a guide | coaches | broad steps, flags without emblems |
 | Energia | blade | panel on a trestle | long lorries with a blade | masts and a small rotor |
 
+**On the flat roofs** (so that a trade is seen from the usual distance and not only from the pavement): a racing car on a plinth, dishes and a mast, two sails, a pergola with vines, a small greenhouse, paper lanterns with a poster, sunshades and deck chairs, a rotor with panels. Of the firms of the trade with a flat roof, 30% have it at level 1, 50% at 2, 70% at 3, 85% at 4; they take the place of the ordinary things of the roof, so nothing overlaps.
+
 Signs grow with the level; from level 3 the large firms carry theirs on the roof, there are strings of lamps (Arte, Turismo, Sapori) or lit floors (Salute, Digitale) at night and more people in working clothes; at level 4 banners. When it goes badly a third of the signs is dark with the shutter down, and the lorries are gone. At the way into the city stands the board «Benvenuti a ..., «title»». The ten buildings are in `vocation-models.js`.
 
 # 11. What the measures say
@@ -365,7 +367,7 @@ Rinnova is the good answer for who can pay it. Difendi buys calm for eight years
 **Mistakes found on the way**: effects added month on month on what `modern` does not reset; level 4 reached in 25 years by everybody; a second chapter that opened by itself so fast that no answer mattered; seeds that did not pay in a century; demand as the only price of a vocation, so that nobody felt it (now rents, smoke, water, crime are real: 3.9); a town that lived on one trade and forgot it in a month (now `grief`); the same trade best everywhere (now the roots).
 
 # 12. Cost
-One pass on the buildings, arithmetic over the squares that have firms, one search among ordinary firms for each vocation that grows. @@COST@@ The frame: nothing with no trade in view; otherwise the small things of `Details` that were there already and some kinds more, no new pass.
+One pass on the buildings, arithmetic over the squares that have firms, one search among ordinary firms for each vocation that grows. Measured on the real code, a town of 64,700 people and 680 buildings, Motori known, machine under load: median 7.3 ms of a month of 2,408 ms, 0.3% (the share of J is 2%). The frame: nothing with no trade in view; otherwise the small things of `Details` that were there already and some kinds more, no new pass.
 
 # 13. What J touches outside its own files
 `BUILDING_LIFE` and the slot in `shapes.js`, rows in `tables.js`; `growth.js` (`held`, `handed`); `modern/society.js` (`rentPush`), `modern/detail.js` (words of the firms); `districts.js`, `districts-rules.js` and their command and window (rules `trade`, `relief`); catalogue, departments, newspaper, film, scenarios, politics measures, region snapshot, map and legend. All under the mark `vita J: vocation`. The month runs last of the six: it reads all, nobody needs it in the same month.
