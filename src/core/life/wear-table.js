@@ -52,7 +52,8 @@ export function forecast(slot, policy, years = 25) {
   return { cost: cost.map(v => v + steady), c: sum.map((v, j) => (V[j] ? v / V[j] : null)) };
 }
 /** Not every square falls due on the same day: each has its own threshold, up to nine points away. */
-export function spread(cell, kind) { let h = 2166136261; for (const c of cell + ':' + kind) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return ((h ^ (h >>> 13)) >>> 0) % 19 - 9; }
+export const MOOD = 9;
+export function spread(cell, kind) { let h = 2166136261; const s = cell + ':' + kind; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return ((h ^ (h >>> 13)) >>> 0) % 19 - 9; }
 /** The traffic a driver expects on a worn street, by step of wear (0 sound .. 31 nothing left) and by the traffic that is there. */
 export const SLOWER = Array.from({ length: 32 }, (_, k) => Uint8Array.from({ length: 256 }, (_, t) => { const s = W.slow * k / 31, j = t / 255; return k ? Math.min(255, Math.round(255 * Math.sqrt(((1 + s) * (1 + 2.6 * j * j) - 1) / 2.6))) : t; }));
 export const wornStep = c => Math.round(31 * clamp01((60 - c) / 60));

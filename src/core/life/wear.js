@@ -11,7 +11,7 @@ import { SimRng, hashSeed, clamp, clamp01, curve, florins } from '../sim/util.js
 import * as desk from './desk.js';
 import * as times from './times.js';
 import { hubsOf } from './lines-names.js';
-import { GRAIN, MOST, FRESH, GROUPS, GROUP_OF, BRIDGES, KINDS, KIND_WORD, LIFE, SPAN_LIFE, MONTHS, SPAN_MONTHS, POLICY, W, dear, mending, leakOf, policyOf, mean, bill, worth, forecast, spread, SLOWER, wornStep, ACCIDENTS, GARAGE, CLOUDBURST } from './wear-table.js';
+import { GRAIN, MOST, FRESH, GROUPS, GROUP_OF, BRIDGES, KINDS, KIND_WORD, LIFE, SPAN_LIFE, MONTHS, SPAN_MONTHS, POLICY, W, dear, mending, leakOf, policyOf, mean, bill, worth, forecast, spread, MOOD, SLOWER, wornStep, ACCIDENTS, GARAGE, CLOUDBURST } from './wear-table.js';
 
 export const ready = true;
 export const commands = {
@@ -96,21 +96,11 @@ export function* month(sim, { newYear } = {}) {
   slot.purse = Math.round((slot.purse || 0) + bill(slot, lean).fund / 12); // what the accounts of this month have just taken for the works
   let S = yield* survey(sim, grainOf(slot)); while (S.cells.size > MOST && grainOf(slot) < 64) { coarser(slot); S = yield* survey(sim, grainOf(slot)); }
   const G = grainOf(slot), k2 = (G / GRAIN) ** 2, names = [...S.cells.keys()].sort().slice(0, MOST), old = slot.cells || {}, was = slot.was || {}, cells = {}, now = {}; const Q = GROUPS.map((_, g) => policyOf(slot, g, lean)), wet = .9 + .25 * (state.weather.wetness ?? .4), worn = 1 + .6 * Math.max(0, 1 - state.funding.transport / 100);
-  const need = [0, 0, 0, 0, 0], care = [0, 0, 0, 0, 0], sum = [0, 0, 0, 0, 0], all = [0, 0, 0, 0, 0]; let backlog = 0, hurt = 0, calm = 0, stalls = 0, tight = 0, people = 0, low = 0, streets = 0, mains = 0;
-  // --- each square grows older
+  // --- each square grows older, in one go: an answer from the desk may write on the squares between two turns
   const E = curve(ACCIDENTS, state.year) * W_HURT[slot.streets === 'calma' && lean ? 'normale' : slot.streets], garage = curve(GARAGE, state.year), cars = state.year < 1950 ? 0 : (state.modern?.cars?.total || 0) / Math.max(1, state.population);
-  for (const k of names) {
-    const c = S.cells.get(k), v = c.v.map(Math.round), q = now[k] = [], salt = 1 + .35 * clamp01(c.sea / 90 / k2), busy = c.roads ? c.load / c.roads / 255 : 0, age = c.blds ? c.age / c.blds : 0, born = new SimRng(hashSeed(`${state.seed}:${k}:${t}`)); was[k] ??= v.slice();
-    for (let j = 0; j < 5; j++) {
-      const dice = born.next(); if (!(v[j] > 0)) { q.push(-1); continue; } const g = GROUP_OF[j], load = j ? 1 : .55 + 1.6 * busy; let c0 = old[k]?.[j] ?? -1;
-      if (c0 < 0) c0 = first ? 10 * clamp(FRESH - Math.min(45, 50 * age / LIFE[j]) + clamp(age, 0, 8) * spread(k, j) / 9, 40, FRESH) : 10 * FRESH; else if (v[j] > was[k][j]) c0 = (c0 * was[k][j] + 1000 * (v[j] - was[k][j])) / v[j]; // what has just been laid is new
-      const x = Math.max(0, c0 / 10 - 100 / (12 * LIFE[j]) * load * salt * (j ? 1 : wet) * (j === 0 || j === 3 ? worn : 1) * (.6 + .8 * (1 - c0 / 1000)) * Q[g].rush); q.push(clamp(Math.floor(x * 10 + dice), 0, 1000)); // whole numbers, right on average
-      need[g] += v[j] / LIFE[j] * load * salt * .8 * dear(52); sum[j] += x * v[j]; all[j] += v[j]; if (x < 52) backlog += mending(v[j], x);
-    }
-    cells[k] = v; for (let g = 0; g < 4; g++) care[g] += c.keep[g]; mains += v[2]; const cs = q[0] < 0 ? 100 : q[0] / 10; streets += c.roads; if (cs < W.limit) low += c.roads;
-    hurt += c.hot * E * .45 * (1 + .5 * clamp01((60 - cs) / 60)); if (c.roads >= 30 * k2) calm += c.cross * W.calmCross + c.roads * W.calmTile;
-    if (cars > 0 && c.people > 0) { const paid = slot.kerbs === 'pagamento' ? .8 : 1, places = Math.max(1, c.roads * 14 - c.cross * 6 + c.silo * W.silo), r = ((c.people - c.villas) * cars * (1 - garage) + c.villas * cars * .25 + c.jobs * .12 * Math.min(1, cars * 2) * (slot.kerbs === 'residenti' ? .5 : 1)) * paid / places; tight += clamp01((r - 1) / 3) * c.people; if (r > .7) stalls += places * W.stall; } people += c.people;
-  }
+  const need = [0, 0, 0, 0, 0], care = [0, 0, 0, 0, 0], sum = [0, 0, 0, 0, 0], all = [0, 0, 0, 0, 0], T = { slot, first, k2, Q, wet, worn, E, garage, cars, need, care, sum, all, backlog: 0, hurt: 0, calm: 0, stalls: 0, tight: 0, people: 0, low: 0, streets: 0, mains: 0 };
+  for (const k of names) { const v = cells[k] = S.cells.get(k).v.map(Math.round); now[k] = older(T, k, S.cells.get(k), v, old[k], was[k] ?? v, new SimRng(hashSeed(`${state.seed}:${k}:${t}`))); }
+  const { backlog, hurt, calm, stalls, tight, people, low, streets, mains } = T;
   slot.cells = now; slot.was = cells; yield;
   // --- bridges and tunnels, one by one
   const at = i => i % n + '_' + ((i / n) | 0), known = new Map((slot.spans || []).map(s => [s.at.x + '_' + s.at.y, s])); let next = 1; for (const s of known.values()) next = Math.max(next, s.id + 1); const spans = [];
@@ -125,7 +115,7 @@ export function* month(sim, { newYear } = {}) {
   const cash = v => { sim.charge('wear', v); return v; }, night = slot.when === 'notte' ? W.nightPrice : 1, yards = Math.min(2, S.yards, 1 + Math.floor(state.population / 25000)), off = (1 - .06 * yards) * night, room = Math.min(40, 2 + Math.ceil(names.length / 5) + (Q.some(q => q === POLICY.previeni) ? 1 : 0) + 3 * yards) * (slot.when === 'estate' && summer ? 2 : 1), quick = state.times?.prop === 'works' ? 1 : 0;
   const mend = (s, own) => { const price = Math.max(1, Math.round(mending(s.value, s.c / 10) * W.span * off)); if (own) slot.purse -= price; else cash(price); spent += price; if (s.state === 'shut' || s.state === 'limit') changed = true; s.c = FRESH * 10; delete s.state; s.day = t; if (jobs.length < 40) jobs.push({ cell: keyAt(w, G, s.at.x, s.at.y), kind: 0, left: SPAN_MONTHS, tiles: s.tiles.slice(0, 12) }); };
   for (const s of spans) { const P = Q[BRIDGES], c = s.c / 10; if (P.pay && c < (P === POLICY.previeni ? W.early : W.tired) && mending(s.value, c) * W.span * off <= slot.purse) { const told = s.state; mend(s, true); if (told) desk.news(sim, 'wearMended', { name: spanName(w, s), x: s.at.x, y: s.at.y }, 'good'); } }
-  const list = []; for (const k of names) for (let j = 0; j < 5; j++) { const c = now[k][j] / 10, P = Q[GROUP_OF[j]]; if (c < 0) continue; const under = P.floor + spread(k, j) - c; if (under <= 0 || j < 3 && slot.when === 'estate' && !summer && c >= W.urgent || jobs.some(o => o.cell === k && o.kind === j)) continue; list.push([under + (j === 2 ? 4 : 0), k, j, Math.max(1, Math.round(mending(cells[k][j], c) * off))]); }
+  const list = []; for (const k of names) for (let j = 0; j < 5; j++) { const c = now[k][j] / 10, P = Q[GROUP_OF[j]]; if (c < 0 || P.floor + MOOD <= c) continue; const under = P.floor + spread(k, j) - c; if (under <= 0 || j < 3 && slot.when === 'estate' && !summer && c >= W.urgent || jobs.some(o => o.cell === k && o.kind === j)) continue; list.push([under + (j === 2 ? 4 : 0), k, j, Math.max(1, Math.round(mending(cells[k][j], c) * off))]); }
   list.sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] - b[2])); const opened = [];
   for (const [, k, j, price] of list) { if (jobs.length >= Math.min(40, room)) break; if (price > slot.purse && (now[k][j] >= W.urgent * 10 || lean || !state.sandbox && state.funds < price)) continue; const own = Math.min(slot.purse, price); slot.purse -= own; if (price > own) cash(price - own); spent += price; const o = { cell: k, kind: j, left: Math.max(1, MONTHS[j] - quick) }; jobs.push(o); if (j < 3) opened.push(o); }
   if (opened.length) yield* stretches(sim, S, G, opened); slot.works = jobs; if (slot.separate && (slot.convert || 0) < 100) slot.convert = Math.min(100, (slot.convert || 0) + W.convert);
@@ -141,6 +131,21 @@ export function* month(sim, { newYear } = {}) {
   if (changed) { sim.traffic.stale(); sim.game.touchUtilities(); } sim.game.emit('life', { of: 'wear' });
 }
 const W_HURT = { scorre: W.flowHurt, normale: 1, calma: W.calmHurt };
+const DEAR = dear(52);
+/** One square, one month older: its new conditions; what it adds to the figures of the town goes in T. v: what it is worth now, w: a month ago, c1: its conditions then. A function of its own, so that the engine compiles it. */
+function older(T, k, c, v, c1, w, born) {
+  const { slot, first, k2, Q, wet, worn, E, garage, cars, need, care, sum, all } = T, q = [], salt = 1 + .35 * clamp01(c.sea / 90 / k2), busy = c.roads ? c.load / c.roads / 255 : 0, age = c.blds ? c.age / c.blds : 0;
+  for (let j = 0; j < 5; j++) {
+    const dice = born.next(); if (!(v[j] > 0)) { q.push(-1); continue; } const g = GROUP_OF[j], load = j ? 1 : .55 + 1.6 * busy; let c0 = c1?.[j] ?? -1;
+    if (c0 < 0) c0 = first ? 10 * clamp(FRESH - Math.min(45, 50 * age / LIFE[j]) + clamp(age, 0, 8) * spread(k, j) / 9, 40, FRESH) : 10 * FRESH; else if (v[j] > w[j]) c0 = (c0 * w[j] + 1000 * (v[j] - w[j])) / v[j]; // what has just been laid is new
+    const x = Math.max(0, c0 / 10 - 100 / (12 * LIFE[j]) * load * salt * (j ? 1 : wet) * (j === 0 || j === 3 ? worn : 1) * (.6 + .8 * (1 - c0 / 1000)) * Q[g].rush); q.push(clamp(Math.floor(x * 10 + dice), 0, 1000)); // whole numbers, right on average
+    need[g] += v[j] / LIFE[j] * load * salt * .8 * DEAR; sum[j] += x * v[j]; all[j] += v[j]; if (x < 52) T.backlog += mending(v[j], x);
+  }
+  for (let g = 0; g < 4; g++) care[g] += c.keep[g]; T.mains += v[2]; const cs = q[0] < 0 ? 100 : q[0] / 10; T.streets += c.roads; if (cs < W.limit) T.low += c.roads;
+  T.hurt += c.hot * E * .45 * (1 + .5 * clamp01((60 - cs) / 60)); if (c.roads >= 30 * k2) T.calm += c.cross * W.calmCross + c.roads * W.calmTile;
+  if (cars > 0 && c.people > 0) { const paid = slot.kerbs === 'pagamento' ? .8 : 1, places = Math.max(1, c.roads * 14 - c.cross * 6 + c.silo * W.silo), r = ((c.people - c.villas) * cars * (1 - garage) + c.villas * cars * .25 + c.jobs * .12 * Math.min(1, cars * 2) * (slot.kerbs === 'residenti' ? .5 : 1)) * paid / places; T.tight += clamp01((r - 1) / 3) * c.people; if (r > .7) T.stalls += places * W.stall; }
+  T.people += c.people; return q;
+}
 /** The busiest street of the square, up to six tiles in a row: where the barriers stand. */
 function* stretches(sim, S, G, opened) {
   const { world: w, n, area: A } = sim, by = new Map(opened.map(o => [o.cell, []])); for (let y = A.y0; y < A.y1; y++) for (let x = A.x0; x < A.x1; x++) { const i = y * n + x; if (!(w.net[i] & NET.ROAD) || w.net[i] & (NET.BRIDGE | NET.TUNNEL | NET.HIGHWAY)) continue; by.get(keyAt(w, G, x, y))?.push(i); } yield;

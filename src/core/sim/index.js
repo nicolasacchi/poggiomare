@@ -197,7 +197,7 @@ export class Sim {
     run(() => struck || !turns || even ? this.traffic.graph() : null); if (d >= 3 && d <= 28) run(() => this.traffic.daily());
     run(() => this.growth.tick(s.totalDays));
     const fields = { 4: coverageTask, 7: pollutionTask, 10: densityTask, 13: valueTask, 16: crimeTask, 19: wasteTask, 22: pollutionTask, 25: valueTask }[d];
-    if (fields) { run(() => fields(this)); run(() => { life.field(this, FIELD_NAMES[d]); this.game.emit('fields', { day: d }); }); }
+    if (fields) { run(() => fields(this)); run(() => life.fieldTurns(this, FIELD_NAMES[d])); run(() => { this.game.emit('fields', { day: d }); }); }
     if (d === 2) run(() => this.traffic.begin());
     if (d === 5 || d === 15 || d === 25) run(() => this.special.grow());
     if (d === 6 || d === 18) run(() => this.traffic.freight());

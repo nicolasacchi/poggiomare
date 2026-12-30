@@ -136,6 +136,8 @@ export function felt(sim) {
 export function pull(sim, q) { const l = live(sim.state), mine = l && six(sim.state); if (l) for (const F of l) if (F.pull && !mine?.includes(F)) F.pull(sim, q); }
 export function visitors(sim, v) { const l = live(sim.state), mine = l && six(sim.state); if (l) for (const F of l) if (F.visitors && !mine?.includes(F)) v = F.visitors(sim, v); return v; }
 export function field(sim, name) { ask(sim, 'field', f => f(sim, name)); }
+/** The same with a breath after each system: on wide land each of them goes over the whole of it. */
+export function* fieldTurns(sim, name) { for (const k of SLOTS) if (sim.state[k] !== undefined && FEATURES[k].field) { FEATURES[k].field(sim, name); yield; } }
 /** A line of LIFE_LINES exists in the accounts only while its slot does. */
 export function book(sim, income, expense) {
   const { state } = sim, B = state.budget; for (const [side, rows] of [['income', income], ['expense', expense]]) for (const k in LIFE_LINES[side]) if (state[ROW_SLOT[k] ?? k] !== undefined) rows[k] = 0; else if (k in rows) { delete rows[k]; if (!(k in B.ytd[side])) delete B.current[side][k]; }
