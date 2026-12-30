@@ -114,11 +114,11 @@ const list = l => (l.length < 2 ? l[0] : `${l.slice(0, -1).join(', ')} e ${l.at(
 // ---- the questions (desk-kinds.js): at least 240 days between two of ours, none while a great blow of F is on
 const QUIET = 240, TREES = [4, 3, 5], money = v => Math.max(20, Math.round(v / 10) * 10);
 function ask(sim, c, { d, p, seen }) {
-  const { state } = sim, day = state.totalDays, hit = d.chance(.008 * DIFFICULTY[state.difficulty].disaster), luck = d.chance(.03), pick = d.next(); if (since(sim, 'country') < QUIET || blow(sim)) return; // the dice are thrown whether or not the city may be asked
+  const { state } = sim, day = state.totalDays, hit = d.chance(.008 * DIFFICULTY[state.difficulty].disaster), luck = d.chance(.05), pick = d.next(); if (since(sim, 'country') < QUIET || blow(sim)) return; // the dice are thrown whether or not the city may be asked
   if (c.event?.phase === 'after' && put(sim, { kind: 'legacy', data: { kind: town.KIND_LIST.indexOf(c.event.kind), cost: Math.round(c.event.cost) } })) return;
   const tree = TREES.find(k => c.crops[k - 1].n > 60); if (tree && hit && !c.blight && put(sim, { kind: 'blight', data: { crop: tree, n: c.crops[tree - 1].n } })) return;
   if (c.sea && c.sea.stock < .42 && c.sea.boats > 3 && !c.sea.quota && !(c.sea.rest > day) && put(sim, { kind: 'nets', data: { boats: Math.round(c.sea.boats), stock: Math.round(c.sea.stock * 100) } })) return;
-  const lost = c.lost.reduce((a, b) => a + b, 0); if (c.land === 'aperta' && day - (c.since ?? 0) > 1800 && c.mean.tiles > 120 && lostShare(c) > .3 && lost > 60 && put(sim, { kind: 'fields_law', data: { lost, tiles: c.mean.tiles } })) return;
+  const lost = c.lost.reduce((a, b) => a + b, 0); if (c.land === 'aperta' && day - (c.since ?? 0) > 1800 && c.mean.tiles > 120 && lostShare(c) > .25 && lost > 30 && put(sim, { kind: 'fields_law', data: { lost, tiles: c.mean.tiles } })) return;
   if (!luck || !town.mayBid(sim)) return; const l = town.possible(seen.tiles, seen.sea), kind = l[Math.min(l.length - 1, (pick * l.length) | 0)], inc = Math.max(500, sim.lastIncome || 0); put(sim, { kind: 'bid', data: { kind: town.KIND_LIST.indexOf(kind), pop: state.population, price: money(inc * .008), large: money(inc * .016) } });
 }
 const kindAt = m => town.KIND_LIST[m.data.kind];

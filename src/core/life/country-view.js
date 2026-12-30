@@ -52,6 +52,10 @@ export function townView(game) {
     ready: town.possible(c.mean?.tiles || 0, c.sea ? 200 : 0).map(kind => { const q = town.readyFor(sim, kind, p); return { kind, name: town.eventName(kind), ready: r(q.ready, 100), missing: q.missing, chance: r(town.chanceOf(s, q.ready, false), 100) }; }), gift: gift(game), glow: c.glow || 0,
   };
 }
+/** What grows on a tile, for the command that looks at it; undefined where nothing does. */
+export function fieldAt({ world: w, state: s }, x, y) {
+  const v = s.country && w.farm ? w.farm[y * w.size + x] : 0, c = land.cropOf(v); if (!c) return undefined; const C = land.CROPS[c], q = s.country.crops?.[c - 1]; return { crop: C?.id ?? 'incolto', name: land.cropName(c), ...(C ? { harvest_month: MONTHS[C.harvest], ...(q ? { last_harvest_percent: r(q.y * 100) } : {}) } : {}), cost_to_build_here: r(land.landPrice(v) * land.landLaw(s), 10) };
+}
 /** One line for the status of the city, land and town. */
 export function countryBrief(s) { const c = s.country; if (!c) return {}; const m = c.mean || {}, g = c.league, E = c.event; return { country: { fields: m.tiles || 0, idle: m.idle || 0, table_percent: r((m.table || 0) * 100), water_percent: r((m.water || 0) / 10, 10), stock_percent: c.sea ? r(c.sea.stock * 100) : null, land: c.land }, civic: { feasts: c.feasts, team: g ? { league: town.LEAGUES[g.div], rank: g.rank ?? null } : null, event: E ? { name: town.eventName(E.kind), phase: E.phase } : null } }; }
 
