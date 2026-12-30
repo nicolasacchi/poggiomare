@@ -9,7 +9,7 @@ import { levels, line, lines, first, goTo, Asked } from './gente-parts.js';
 
 const AID = [['minimo', 'Minimo', 'Un pasto e una coperta. Nessuno sfratto si ferma.'], ['normale', 'Normale', 'Ferma uno sfratto su tre.'], ['largo', 'Largo', 'Ferma due sfratti su tre, e chi ha perso la casa ne ritrova una prima.']];
 /** Pure: «quattro bambini su dieci», «tutti i bambini». */
-export const outOfTen = (v, one, all) => { const n = Math.round(v * 10); return n >= 10 ? all : n <= 0 ? `quasi nessuno: ${one} su dieci al massimo` : `${n === 1 ? `un ${one}` : `${fmt(n)} ${one.replace(/o$/, 'i').replace(/a$/, 'e')}`} su dieci`; };
+export const outOfTen = (v, one, all) => { const n = Math.round(v * 10); return n >= 10 ? all : n <= 0 ? (v > .005 ? `meno di un ${one} su dieci` : 'nessuno') : `${n === 1 ? `un ${one}` : `${fmt(n)} ${one.replace(/o$/, 'i').replace(/a$/, 'e')}`} su dieci`; };
 const people = n => (Math.round(n) === 1 ? 'Una persona' : `${fmt(n)} persone`);
 /** Pure: the line that is always in sight. */
 export function says(s) {
