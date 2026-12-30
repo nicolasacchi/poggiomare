@@ -34,12 +34,14 @@ class Line {
   hear(t) {
     if (!this.talk.take()) return this.ws.close(CLOSE.MISUSE, 'troppi messaggi'); const r = fromPage(t); if (!r.ok) return this.ws.close(CLOSE.MISUSE, r.why); const { m } = r;
     if (m.t === 'hello') { if (this.city) return this.ws.close(CLOSE.MISUSE, 'saluto ripetuto'); clearTimeout(this.wait); if (m.v !== CITY_PROTOCOL) return this.ws.close(CLOSE.RELOAD, 'versione diversa: ricarica la pagina'); this.city = m.city; this.tab = m.tab; return void this.home.enter(this, m); }
-    if (!this.city) return this.ws.close(CLOSE.MISUSE, 'prima il saluto'); if (!this.joined) { if (this.early.length < 64) this.early.push(m); return; } this.pass(m);
+    if (!this.city) return this.ws.close(CLOSE.MISUSE, 'prima il saluto'); if (!this.joined || this.held) { if (this.early.length < 64) this.early.push(m); return; } this.pass(m);
   }
   pass(m) {
     const { home, who } = this; if ((m.t === 'cmd' || m.t === 'ask') && !home.orders.take(who.id)) { const r = { ok: false, error: { code: 'busy', message: 'Troppe richieste: aspetta un momento.', wait: 1000 } }; return this.ws.send(JSON.stringify(m.t === 'cmd' ? say.done(m.n, r) : say.answer(m.n, r))); }
     if (m.t === 'look') { if (Date.now() - this.looked < LIMITS.lookEvery * 0.8) return; this.looked = Date.now(); } home.pool.send(this.city, { ...m, line: this.id });
   }
+  /** Held while its city closes (see shut): what the page says meanwhile waits in `early`. */
+  free() { this.held = false; if (this.joined) for (const m of this.early.splice(0)) this.pass(m); }
   /** What a worker has made ready: z is the same text already compressed. `whole` puts back in step a line that was left behind. */
   give(m) {
     if (this.behind) { if (m.whole) { this.behind = 0; this.asked = false; } else if (m.t === 'cast') return; } if (this.ws.waiting < LIMITS.waiting) this.large = 0; if (this.ws.waiting > (8 << 20) + (this.large || 0)) return this.ws.close(CLOSE.SLOW, 'linea troppo lenta');
@@ -80,7 +82,7 @@ export class Cities {
   // ---- asleep and awake
   of(id) { let c = this.live.get(id); if (!c) this.live.set(id, c = { id, state: 'asleep', lines: new Set(), opening: null, touched: 0, days: 0, savedDays: 0, savedAt: 0, heard: this.now(), runs: false, card: null, listeners: new Set() }); return c; }
   wake(id, { alone = false } = {}) {
-    const c = this.of(id); if (c.state === 'awake') return Promise.resolve(c); if (c.opening) return c.opening; const m = this.meta(id); if (!m) return Promise.reject(NOBODY()); if (this.closing) return Promise.reject(new Refused('closing', 'Il server si sta riavviando.', 503, 5000)); if (c.changing) return Promise.reject(new Refused('busy', 'La città sta cambiando versione: riprova fra un momento.', 503, 1000));
+    const m = this.meta(id); if (!m) return Promise.reject(NOBODY()); const c = this.of(id); if (c.changing) return c.changing.then(() => this.wake(id, { alone })); if (c.state === 'awake') return Promise.resolve(c); if (c.opening) return c.opening; if (this.closing) return Promise.reject(new Refused('closing', 'Il server si sta riavviando.', 503, 5000));
     if (m.quarantine) return Promise.reject(new Refused('quarantine', 'Questa città ha fermato il server due volte: si può esportare o riportare a una versione precedente, non aprire.')); if (m.lost) return Promise.reject(new Refused('lost', 'Di questa città non è rimasta una copia integra.'));
     if (!alone) { let all = 0, own = 0; for (const q of this.live.values()) if (q !== c && q.state !== 'asleep') { all++; if (this.meta(q.id)?.owner === m.owner) own++; } if (own >= this.most.awakeEach) return Promise.reject(new Refused('awake_each', `Ci sono già ${own} città sveglie dello stesso sindaco: una si addormenta dieci minuti dopo che tutti l'hanno lasciata.`)); if (all >= this.most.awake) return Promise.reject(new Refused('awake', 'Il server tiene sveglie troppe città: riprova più tardi.')); }
     c.state = 'loading'; c.heard = this.now(); return c.opening = this.load(c, m).then(() => { c.state = 'awake'; c.opening = null; if (this.holding) this.pool.send(id, { t: 'hold', why: 'disco' }); if (c.listeners.size) this.pool.send(id, { t: 'listen', on: true }); return c; }, e => { c.state = 'asleep'; c.opening = null; throw e; });
@@ -107,7 +109,22 @@ export class Cities {
   seated(id, who) { const m = this.meta(id), r = this.roleOf(m, who); if (r !== 'mayor' && r !== 'member') throw NOBODY(); return { m, mayor: r === 'mayor', held: this.council(m).seatsOf(who.id) }; }
   /** Keys that no longer open anything: their lines close at once (agents.mjs listens). */
   disarm(ids) { for (const k of ids) for (const f of this.stopped) f(k); }
-  async sleep(id) { const c = this.of(id); if (c.state !== 'awake') return; if (c.touched || c.days !== c.savedDays) await this.save(id); if (c.lines.size || c.state !== 'awake') return; c.state = 'asleep'; this.hush(c); await this.pool.close(id).catch(() => {}); }
+  /** Nobody is there any more. Whoever comes while the last save is being written keeps the city awake: what he does is not in it. */
+  async sleep(id) {
+    const c = this.of(id), { heard } = c, needed = () => c.state !== 'awake' || c.changing || c.lines.size || c.asked || c.heard !== heard; if (c.state !== 'awake' || c.changing) return;
+    for (let k = 0; k < 3 && (!k || c.touched); k++) { if (c.touched || c.days !== c.savedDays) await this.save(id); if (needed()) return; } if (c.touched) return; c.state = 'asleep'; this.hush(c); await this.pool.close(id).catch(() => {});
+  }
+  /** While fn works on a city nobody can open it: whoever asks for it waits (see wake). */
+  async alter(c, fn) { let over; c.changing = new Promise(ok => { over = ok; }); try { return await fn(); } finally { c.changing = null; over(); } }
+  /**
+   * Takes a city from its worker while people play in it, and nothing that was answered is lost: what has already arrived is carried out and answered, then this copy stands still, and what it has more
+   * than the disk is saved. What pages say meanwhile waits for the city to open again. When the disk refuses, everything goes on as before.
+   */
+  async shut(c) {
+    const { id } = c, lines = [...c.lines]; for (const l of lines) l.held = true;
+    try { await this.pool.ask(id, { t: 'finish' }); if (c.touched || c.days !== c.savedDays) await this.save(id); } catch (e) { this.pool.send(id, { t: 'go' }); for (const l of lines) l.free(); throw e; }
+    if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); }
+  }
   /** Programs that listen to this city are told that it is over. */
   hush(c) { for (const f of c.listeners) f(null); c.listeners.clear(); }
   /** One city at a time asks its worker for a save and puts it on the disk. */
@@ -156,16 +173,15 @@ export class Cities {
     try { await this.wake(hello.city); } catch (e) { if (!(e instanceof Refused)) this.log(`città ${hello.city}: ${e.stack || e}`); return ws.close(['quarantine', 'lost', 'damaged', 'unknown'].includes(e.code) ? CLOSE.GONE : CLOSE.SLOW, (e instanceof Refused ? e.message : 'la città non si apre').slice(0, 110)); }
     if (c.lines.has(line)) this.join(line);
   }
-  join(l) { if (l.joined) return; const { tab, epoch, since } = l.hello; l.behind = 0; l.asked = false; if (!this.pool.send(l.city, { t: 'join', line: l.id, who: { id: l.who.id, name: l.who.name }, role: l.role, tab, epoch, since })) return; l.joined = true; if (l.role !== 'visitor') this.gulfs?.presence(l.city); const early = l.early; l.early = []; for (const m of early) l.pass(m); }
+  join(l) { if (l.joined) return; const { tab, epoch, since } = l.hello; l.held = false; l.behind = 0; l.asked = false; if (!this.pool.send(l.city, { t: 'join', line: l.id, who: { id: l.who.id, name: l.who.name }, role: l.role, tab, epoch, since })) return; l.joined = true; if (l.role !== 'visitor') this.gulfs?.presence(l.city); const early = l.early; l.early = []; for (const m of early) l.pass(m); }
   gone(l) { if (!this.lines.delete(l.id) || !l.city) return; const c = this.live.get(l.city); if (c?.lines.delete(l)) { c.heard = this.now(); if (l.joined) this.pool.send(l.city, { t: 'leave', line: l.id }); if (l.role !== 'visitor') this.gulfs?.presence(l.city); } }
   /** Lines and keys of who may no longer be there. was: the keys there were before. */
   sift(id, was = []) { const c = this.live.get(id), m = this.meta(id), keys = m?.keys || [], inside = k => ['mayor', 'member'].includes(this.roleOf(m, { id: k.by })); this.disarm([...was.filter(k => !keys.some(q => q.id === k)), ...keys.filter(k => !inside(k)).map(k => k.id)]); if (c) for (const l of [...c.lines]) { const r = this.roleOf(m, l.who); if (r !== l.role) l.ws.close(r ? CLOSE.RESTART : CLOSE.GONE, r ? 'la tua parte in città è cambiata' : 'la città è stata chiusa'); } }
 
   /** The cities of a gulf share a worker: one that has just joined moves there, with its lines, when the others are elsewhere. */
   async gather(id) {
-    const c = this.of(id), group = this.gulfs?.of(id); if (c.state !== 'awake' || c.changing || !group || this.pool.beside(id, group)) return; c.changing = true;
-    try { await this.save(id); if (c.state !== 'awake') return; c.state = 'asleep'; await this.pool.close(id).catch(() => {}); } finally { c.changing = false; }
-    await this.reopen(c, { alone: true });
+    const c = this.of(id), group = this.gulfs?.of(id); if (c.state !== 'awake' || c.changing || !group || this.pool.beside(id, group)) return;
+    await this.alter(c, () => this.shut(c)); await this.reopen(c, { alone: true });
   }
   /** Opens again a city that has just been closed, for the lines that are still there. If it does not open they are told, and will try again by themselves. */
   async reopen(c, how) { const lines = [...c.lines]; for (const l of lines) l.joined = false; try { await this.wake(c.id, how); } catch (e) { for (const l of lines) l.ws.close(e.code === 'quarantine' ? CLOSE.GONE : CLOSE.SLOW, e.message.slice(0, 110)); return; } for (const l of lines) if (c.lines.has(l)) this.join(l); }
@@ -174,7 +190,7 @@ export class Cities {
   /** A command from outside a page. actor: made by the listener from the key. */
   async command(id, actor, name, input, { signal, why, propose } = {}) {
     if (!this.orders.take(actor.id)) return { ok: false, command: name, error: { code: 'busy', message: 'Troppe richieste.', hint: `Al massimo ${LIMITS.commandsPerSecond} al secondo.`, wait: 1000 } };
-    const c = await this.wake(id); c.heard = this.now(); c.asked = (c.asked || 0) + 1; const tag = secret(), stop = () => this.pool.send(id, { t: 'cancel', tag }); signal?.addEventListener('abort', stop, { once: true });
+    const c = await this.wake(id); if (signal?.aborted) return { ok: false, command: name, error: { code: 'offline', message: 'Chi l’aveva chiesto se n’è andato mentre la città si apriva: non è stato fatto nulla.' } }; c.heard = this.now(); c.asked = (c.asked || 0) + 1; const tag = secret(), stop = () => this.pool.send(id, { t: 'cancel', tag }); signal?.addEventListener('abort', stop, { once: true });
     try { return (await this.pool.ask(id, { t: 'call', tag, actor, name, input, why, propose })).result; } catch (e) { if (e.lost) return { ok: false, command: name, error: { code: 'offline', message: 'Il motore della città è ripartito a metà del comando.', hint: 'Non so se è stato eseguito: controlla con changes.' } }; throw e; } finally { signal?.removeEventListener('abort', stop); c.asked--; c.heard = this.now(); }
   }
   async listen(id, fn) { const c = await this.wake(id); c.listeners.add(fn); this.pool.send(id, { t: 'listen', on: true }); return () => { c.listeners.delete(fn); c.heard = this.now(); if (!c.listeners.size) this.pool.send(id, { t: 'listen', on: false }); }; }
@@ -213,7 +229,7 @@ export class Cities {
   /** Saves everything and stops. */
   async close(patience = 48000) {
     if (this.closing) return; this.closing = true; clearInterval(this.beat); clearInterval(this.pings); this.pool.all({ t: 'hold', why: 'chiusura' }); for (const l of [...this.lines.values()]) l.ws.close(CLOSE.RESTART, 'il server si riavvia');
-    await Promise.allSettled([...this.live.values()].map(c => c.opening)); const all = [...this.live.values()].filter(c => c.state === 'awake' && (c.touched || c.days !== c.savedDays)), end = Date.now() + patience; let bad = 0;
+    await Promise.allSettled([...this.live.values()].flatMap(c => [c.opening, c.changing])); const all = [...this.live.values()].filter(c => c.state === 'awake' && (c.touched || c.days !== c.savedDays)), end = Date.now() + patience; let bad = 0;
     const late = new Promise(r => setTimeout(r, patience, 'tardi').unref()); await Promise.race([late, Promise.all(all.map(c => this.save(c.id).catch(() => { bad++; })))]); this.log(`città salvate: ${all.length - bad} su ${all.length} in ${((patience - (end - Date.now())) / 1000).toFixed(1)} s`); await this.pool.end();
   }
 }
@@ -253,13 +269,15 @@ const ACTIONS = {
   async restore(id, who, b) {
     const m = this.mine(id, who); if (this.onTrial(id)) no('challenge', 'In una sfida non si torna indietro: vale la partita com’è andata.'); if (!m.versions.some(v => v.n === b.n)) no('unknown', 'Questa versione non c’è.', 404);
     if (this.gulfs?.of(id)) { this.room(who); const r = await this.job({ kind: 'import', gz: await this.vault.read(id, b.n) }); return { ...await this.add(who, r, m.brought ? { brought: true } : {}), copy: true }; } // its neighbours have gone on: the one of then starts a life of its own, with the neighbours of before
-    const c = this.of(id); if (c.changing) no('busy', 'La città sta già tornando indietro.'); c.changing = true;
+    const c = this.of(id), busy = () => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503); if (c.changing) no('busy', 'La città sta già tornando indietro.');
     try {
-      const gz = await this.vault.read(id, b.n), v = m.versions.find(q => q.n === b.n); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') { if (c.touched || c.days !== c.savedDays) await this.save(id).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); c.state = 'asleep'; await this.pool.close(id).catch(() => {}); }
-      await this.vault.save(id, gz, { card: { ...m.card, ...(v.date ? { year: v.date[0], month: v.date[1], day: v.date[2], population: v.population } : {}) }, more: q => { delete q.quarantine; delete q.falls; delete q.clock; delete q.absence; delete q.pendingEra; q.runs = false; q.restored = b.n; } }).catch(() => no('disk', 'Il server non riesce a scrivere sul disco: riprova fra poco.', 503)); c.card = null; c.runs = false;
-    } finally { c.changing = false; } if (c.lines.size || c.listeners.size) await this.reopen(c, { alone: true }); return this.card(id, who);
+      await this.alter(c, async () => {
+        const gz = await this.vault.read(id, b.n), v = m.versions.find(q => q.n === b.n); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') await this.shut(c).catch(busy);
+        await this.vault.save(id, gz, { card: { ...m.card, ...(v.date ? { year: v.date[0], month: v.date[1], day: v.date[2], population: v.population } : {}) }, more: q => { delete q.quarantine; delete q.falls; delete q.clock; delete q.absence; delete q.pendingEra; q.runs = false; q.restored = b.n; } }).catch(busy); c.card = null; c.runs = false;
+      });
+    } finally { if (c.state === 'asleep' && (c.lines.size || c.listeners.size)) await this.reopen(c, { alone: true }); } return this.card(id, who);
   },
-  async delete(id, who, b) { this.mine(id, who); if (b.sure !== true) no('sure', 'Per cancellare la città serve una conferma.', 400); const c = this.of(id); if (c.changing) no('busy', 'La città sta cambiando versione.'); await this.gulfs?.bye(id); c.changing = true; this.hush(c); for (const l of [...c.lines]) l.ws.close(CLOSE.GONE, 'la città è stata cancellata'); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); } await this.tail; try { await this.vault.remove(id); this.films.forget(id); } finally { c.changing = false; } this.live.delete(id); this.log(`città ${id} cancellata`); return { deleted: true }; },
+  async delete(id, who, b) { this.mine(id, who); if (b.sure !== true) no('sure', 'Per cancellare la città serve una conferma.', 400); const c = this.of(id); if (c.changing) no('busy', 'La città sta cambiando versione.'); await this.gulfs?.bye(id); await this.alter(c, async () => { this.hush(c); for (const l of [...c.lines]) l.ws.close(CLOSE.GONE, 'la città è stata cancellata'); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); } await this.tail; await this.vault.remove(id); this.films.forget(id); this.live.delete(id); }); this.log(`città ${id} cancellata`); return { deleted: true }; },
   /** Keys for programs. Everybody makes his own, for the departments he holds; the mayor sees and stops all of them. */
   async keys(id, who, b) {
     const t = this.now(), { mayor, held } = this.seated(id, who), names = m => new Map([[m.owner, m.ownerName], ...Object.entries(m.members).map(([k, p]) => [k, p.name])]), show = (k, m) => ({ ...kept(k), byName: names(m).get(k.by) });

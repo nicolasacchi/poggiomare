@@ -36,6 +36,7 @@ export const SEATS = DEPT_IDS;
 /** Steps each person can take back; what is computed for programs at most once a month of the calendar covers at most so many tiles a side. */
 const STEPS = 20, SIDE = 128, NONE = new Set(['Sindaco', 'sindaco']), WINDOW_SCHEMA = obj({ x0: int('Colonna', ...TILE), y0: int('Riga', ...TILE), x1: int('Colonna', ...TILE), y1: int('Riga', ...TILE) }, ['x0', 'y0', 'x1', 'y1']);
 const WHY = { nessuno: 'Non c’era nessuno.', termine: 'Il tempo stabilito è finito.', disastro: 'È cominciato un disastro.', scelta: 'C’è una scelta da fare.', conti: 'I conti stanno per andare in rosso.', bilancio: 'C’è il bilancio di gennaio da approvare.', scenario: 'Lo scenario è finito.', mandato: 'Il mandato è finito.', disco: 'Il server non riesce a scrivere sul disco.', chiusura: 'Il server si è riavviato.' };
+const MOVING = 'La città si sta spostando: riprova fra un momento.';
 const copy = v => JSON.parse(JSON.stringify(v ?? null)), failed = (name, code, message, hint, wait) => ({ ok: false, command: name, error: { code, message, ...(hint ? { hint } : {}), ...(wait ? { wait } : {}) } });
 const known = (name, e) => { if (e instanceof ApiError || e?.code && e.hint !== undefined) return { ok: false, command: name, error: { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}), ...(e.extra || {}) } }; throw e; };
 
@@ -84,18 +85,19 @@ export class City {
       this.journal.subscribe(e => this.noted(e)), ribbons(game),
     ];
   }
-  get front() { return this.lines.size > 0 && this.time.here(this.clock()) || this.jobs.length > 0 || !!this.job || !!this.saving; }
+  get front() { return this.lines.size > 0 && this.time.here(this.clock()) || this.jobs.length > 0 || !!this.job || !!this.saving || !!this.finishing; }
 
   // ---- turns
   /** An error of the game in the middle of a day: this copy can no longer be trusted, the last save can. */
   ill(e) { console.error(`città ${this.id}`, e); if (this.broken) return; this.broken = true; this.saving?.no(e); this.out({ t: 'broken', why: String(e?.message || e).slice(0, 80) }); }
   async turn(ms, now) {
-    if (this.broken) return false;
+    if (this.broken) return false; if (this.still) return this.saving ? this.write(ms) : false;
     const g = this.game, s = g.state, was = this.time.turn(now); if (was) this.crossed(was); const { speed } = this.time.rate(s.speed, now), still = !speed || s.over || s.editor;
     // the calendar owes only the time in which somebody was there, and never more than a second of it
     const dt = Math.max(0, Math.min(1000, now - this.at)); this.at = now; if (still || this.fast || this.job?.holds) g.acc = 0; else { const due = dt * SPEEDS[speed], most = Math.max(DAY_MS * 4, BACKLOG * SPEEDS[speed]); g.acc += due; this.want += due; if (g.acc > most) { this.lost += g.acc - most; g.acc = most; } }
     this.wakeUp(now); this.gulfTurn(now); if (this.gulf?.waits) await this.gulfAnswer(now); this.report(now); this.measure(now); if (this.draw(ms)) return true; if (this.lines.size && now >= this.next && !this.painting) { this.tell(now); return true; }
     if (this.moving) return this.move(ms); if (this.shooting) return this.shoot(ms); if (this.saving) return this.write(ms); if ((this.job || this.jobs.length) && now >= this.rest && !this.gulf?.waits) { await this.work(ms); const used = this.clock() - now; if (used > ms) this.rest = this.clock() + used; return true; } // after a long job the others get as much
+    if (this.finishing && !this.job && !this.jobs.length && !this.fast && !(this.lines.size && (this.dones.length || this.painting))) { this.still = true; this.report(now, true); this.finishing(); this.finishing = null; return true; }
     const h = g.horizon, drawing = !!h?.want && (still && !this.fast && !this.midday && !this.time.held && !this.job?.holds ? !!h.idle(Math.min(h.pace, ms)) || !!h.job : (h.pump(Math.min(h.pace, ms)), false)); // while the clock stands still the land comes as soon as it is drawn
     if (g.utilitiesPending) { g.pumpUtilities(ms); return true; } if (this.job?.holds) return false;
     if (this.widening && !this.midday) { const size = this.widening; this.widening = 0; if (!this.fits(size)) return true; this.moving = Game.widenSteps(g, size); return true; }
@@ -120,6 +122,9 @@ export class City {
   }
   /** A save always falls between two days, and is made in turns like everything else; meanwhile the commands of this city wait. */
   save() { if (this.saving) return this.saving.done; const q = this.saving = {}; q.done = new Promise((ok, no) => Object.assign(q, { ok, no })); return q.done; }
+  /** Before the city closes with people in it: what they have asked is carried out and answered, then this copy stands still and can only be saved. Resolves at that moment; go() takes it back. */
+  finish() { this.stopFast(MOVING); this.wakeUp(Infinity); return new Promise(ok => { this.finishing = () => ok({}); }); }
+  go() { this.still = false; this.finishing = null; this.at = this.clock(); }
   write(ms) {
     const { game: g, saving: q } = this, t = this.clock(); if (this.midday) { if (g.sim.step(ms)) { this.midday = false; this.dayDone(); this.time.day(t); } return true; } if (!q.it) { q.it = g.saveSteps(); this.touched = false; }
     do { const { done, value } = q.it.next(); if (done && !q.texts) { q.texts = true; q.it = textSteps(value); } else if (done) { this.saving = null; if (value.length > HEAVY) this.halt('il salvataggio è già troppo grande'); q.ok({ text: value, ...this.record(), read: lastRead(this.game) }); return true; } } while (this.clock() - t < ms); return true;
@@ -177,7 +182,8 @@ export class City {
   order({ actor, name, input, why, propose, tag, step, once, reply }) {
     if (this.jobs.filter(j => j.actor.id === actor.id).length >= WAITING) return reply(failed(name, 'busy', 'Troppi comandi in attesa.', 'Aspetta le risposte prima di mandarne altri.', 1000)); this.jobs.push({ actor, name, input, why, propose, tag, step, once, reply: actor.key ? q => reply(this.toProgram(actor, name, q)) : reply, begun: false });
   }
-  cancel(tag) { const k = this.jobs.findIndex(j => j.tag === tag); if (k >= 0) this.jobs.splice(k, 1); this.waiters = this.waiters.filter(q => q.j.tag !== tag); if (this.fast?.tag === tag) this.stopFast('chi l\'aveva chiesto se n\'è andato'); }
+  /** Whoever asked has gone. The answer is given all the same: the main thread counts who is still waiting for one, and lets the city sleep when nobody is. */
+  cancel(tag) { const mine = j => j.tag === tag, gone = [...this.jobs.filter(mine), ...this.waiters.map(q => q.j).filter(mine)]; this.jobs = this.jobs.filter(j => !mine(j)); this.waiters = this.waiters.filter(q => !mine(q.j)); for (const j of gone) j.reply(failed(j.name, 'offline', 'Chi l’aveva chiesto se n’è andato.')); if (this.fast?.tag === tag) this.stopFast('chi l\'aveva chiesto se n\'è andato'); }
   async work(ms) {
     const j = this.job ||= this.jobs.shift(), { purse } = this.voice(j.actor), wait = j.begun ? 0 : purse.wait, t = this.clock(); let r; j.begun = true;
     if (wait) r = failed(j.name, 'busy', 'Stai chiedendo troppo lavoro al server.', `Riprova fra ${(wait / 1000).toFixed(1)} secondi.`, wait);
@@ -314,7 +320,7 @@ export class City {
   // ---- days asked for by a program, when nobody is there
   advance(j, { days, until, condition }) {
     const g = this.game, s = g.state, no = (code, m, h) => failed('advance', code, m, h); let max = days ?? (until || condition ? 360 : 30); if (s.editor) return no('refused', 'Non disponibile nell\'editor del terreno'); if (s.over) return no('refused', 'La partita è finita');
-    if (this.time.here(this.clock())) return no('not_allowed', 'In città c\'è qualcuno: il calendario lo muove il sindaco.', 'Costruisci pure; i giorni passano da soli, e changes dice che cosa succede.'); if (this.time.held) return no('busy', WHY[this.time.held] || 'Il calendario è fermo.', undefined, 5000); if (this.fast) return no('busy', 'Un altro advance è in corso.', 'Aspetta che finisca.');
+    if (this.time.here(this.clock())) return no('not_allowed', 'In città c\'è qualcuno: il calendario lo muove il sindaco.', 'Costruisci pure; i giorni passano da soli, e changes dice che cosa succede.'); if (this.time.held) return no('busy', WHY[this.time.held] || 'Il calendario è fermo.', undefined, 5000); if (this.finishing) return no('busy', MOVING, undefined, 1000); if (this.fast) return no('busy', 'Un altro advance è in corso.', 'Aspetta che finisca.');
     const k = this.council.key(j.actor), { alone, left, stopped } = this.time; if (k && k.by !== this.owner.id && (alone.mode === 'pausa' || stopped)) return no('not_allowed', stopped ? WHY[stopped] : 'Quando non c\'è nessuno questa città resta ferma.', 'Lo ha scelto il sindaco, dalla pagina del gioco.'); if (alone.mode === 'termine') { if (left <= 0) return no('not_allowed', WHY.termine, 'Riparte quando torna qualcuno.'); max = Math.min(max, left); } // the days of a program are those the mayor has given
     const reached = () => { const v = METRICS[condition.metric].get(g); return condition.op === '>=' ? v >= condition.value : v <= condition.value; };
     this.fast = { j, max, until, condition, reached, from: this.journal.mark(figures(g)), start: s.totalDays, seq: this.journal.seq, began: this.clock(), month: s.month, year: s.year, why: condition && reached() ? 'condizione già vera' : null, tag: j.tag }; return true;
@@ -420,6 +426,6 @@ export class City {
   setMeta(meta) {
     this.moved(() => this.know(meta)); this.time.ceiling = meta.ceiling ?? 1; if (JSON.stringify(meta.alone) !== JSON.stringify(this.time.alone)) this.time.setAlone(meta.alone); this.told = ''; this.report(this.clock(), true); }
   hold(why) { this.time.held = why || null; }
-  dispose() { this.saving?.no(new Error('la città si chiude')); for (const j of [this.job, this.fast?.j, ...this.jobs.splice(0)]) j?.reply(failed(j.name, 'busy', 'La città si sta spostando: riprova fra un momento.', undefined, 1000)); this.job = null; this.off?.forEach(f => f()); for (const s of Object.values(this.streams)) s.stream.dispose(); this.lines.clear(); this.moving = null; }
+  dispose() { this.saving?.no(new Error('la città si chiude')); this.finishing?.(); for (const j of [this.job, this.fast?.j, ...this.jobs.splice(0)]) j?.reply(failed(j.name, 'busy', MOVING, undefined, 1000)); this.job = null; this.off?.forEach(f => f()); for (const s of Object.values(this.streams)) s.stream.dispose(); this.lines.clear(); this.moving = null; }
 }
 const entry = ({ seq, kind, date, text, actor, x, y, cost, tone, why, who, agent, dept, yes }) => ({ seq, kind, date, text, ...(actor ? { by: actor } : {}), ...(x === undefined ? {} : { x, y }), ...(cost ? { cost } : {}), ...(tone && tone !== 'neutral' ? { tone } : {}), ...(why ? { why } : {}), ...(who ? { who } : {}), ...(agent ? { agent } : {}), ...(dept ? { dept } : {}), ...(yes ? { yes } : {}) });
