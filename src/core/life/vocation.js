@@ -9,7 +9,7 @@ import { table } from './country.js';
 import * as desk from './desk.js';
 import { P, VOC, VOCATIONS, TRADES, TRADES_OF, COMPANIES, RIVALS, inWorks, chapter, marketAt, flowOf, idleOf, feltMarket, valueOf, costOf, workersOf, paidOf, pushCost, active, eraPrice, companyName, titleFor, titleText } from './vocation-table.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   vocation: { dept: 'all' }, set_vocation: { dept: 'sindaco' },
 };
