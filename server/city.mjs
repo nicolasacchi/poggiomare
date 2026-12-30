@@ -21,7 +21,7 @@ import { followRegion, snapshotOf, joinError, lastRead } from '../src/core/regio
 import { Clock } from './clock.mjs';
 import { Allowance } from './scheduler.mjs';
 import { authorize, theirs, tableInput, payers, Purse, TABLE } from './gate.mjs';
-import { listed } from './commands.mjs';
+import { listed, halfway } from './commands.mjs';
 import { needs, free as freeNow, size as gb } from './memory.mjs';
 import { Proposals, sameAs } from './proposals.mjs';
 import { textSteps } from '../src/core/save.js';
@@ -51,9 +51,10 @@ const PLAYED = new Set(['command', 'undo', 'policy', 'money', 'life']);
 export class City {
   /** out(message): to the main thread. pack(text): what travels, already compressed. packLater: the same beside the game, a promise, for whole pictures. clock: milliseconds that never go back. */
   constructor({ id, game, meta = {}, out = () => {}, pack = text => ({ text }), packLater = null, clock = () => performance.now(), grow = true, land = WIDEST, free = freeNow }) {
-    Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(), waiters: [], surveys: new Map(), signing: null });
+    Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(undefined, meta.books?.asked), waiters: [], surveys: new Map(), signing: null });
     const now = clock(); this.at = now; this.next = now; this.liveAt = now; this.window = now; this.reported = { at: now, text: '' }; this.time = new Clock({ alone: meta.alone, left: meta.clock?.left, stopped: meta.clock?.stopped ?? null, ceiling: meta.ceiling ?? 1, now });
     this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.governed(meta.office?.id); this.plots(); this.result(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.shot = this.journal.seq; this.absence = meta.absence || this.leaving();
+    if (meta.kept) { this.props.take(meta.kept.props); this.sift(); for (const [who, name] of meta.kept.pauses) if (this.council.isIn(who)) { this.time.pauses.set(who, name); this.time.gone.set(who, now); } }
   }
   know(meta) { this.council.know(meta); if (this.game) this.council.sit(this.game.state); this.owner = this.council.owner; this.filmed = meta.film !== false; if (!this.filmed) this.refilm(); }
   /** The film no longer has what the memory of the recorder goes on from (switched off, or a record not written): the next one is a whole picture. */
@@ -66,7 +67,10 @@ export class City {
   plots() { const alive = new Set((this.game.state.districts?.list || []).map(d => d.id)), C = this.council, all = [...[...C.areas.values()].map(a => a.ids), ...[...C.keys.values()].map(k => k.areas || [])].flat(); if (all.some(d => !alive.has(d))) this.out({ t: 'areas', alive: [...alive] }); }
   /** The first district taken back leaves no slot, and numbers start again: a grant must not wait for the new one. */
   sweep({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
-  monthly() { onlyThose(this.game.state, id => (id[0] === 'k' && this.council.keys.has(id.slice(1)) ? !!this.council.key({ key: id.slice(1) }) : this.council.isIn(id))); this.governed(this.officer); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
+  /** Who has left the city leaves the lists of the vote and the office: at the end of each month, and on the days when a vote may come, or a town could choose somebody who is no longer there. */
+  onlyHere() { const C = this.council; onlyThose(this.game.state, id => (id[0] === 'k' && C.keys.has(id.slice(1)) ? !!C.key({ key: id.slice(1) }) : C.isIn(id))); this.governed(this.officer); }
+  dawn() { const { politics: p, totalDays } = this.game.state; if (p?.on && p.next <= totalDays + 1) this.onlyHere(); }
+  monthly() { this.onlyHere(); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
   /** A record of the film, in slices between two days. A film that fails is a month without film: the city goes on. */
   shoot(ms) {
     const t = this.clock(); try { do { const { done, value: r } = this.shooting.next(); if (!done) continue; this.shooting = null; this.shot = this.journal.seq; if (r) { this.reel = r.last; this.out({ t: 'film', day: this.game.state.totalDays, whole: !!r.whole, bytes: r.bytes }); } return true; } while (this.clock() - t < ms); } catch (e) { console.error(`città ${this.id}: ripresa del film non riuscita`, e); this.shooting = null; this.reel = undefined; /* the next one is a whole picture */ } return true;
@@ -98,11 +102,11 @@ export class City {
     const dt = Math.max(0, Math.min(1000, now - this.at)); this.at = now; if (still || this.fast || this.job?.holds) g.acc = 0; else { const due = dt * SPEEDS[speed], most = Math.max(DAY_MS * 4, BACKLOG * SPEEDS[speed]); g.acc += due; this.want += due; if (g.acc > most) { this.lost += g.acc - most; g.acc = most; } }
     this.wakeUp(now); this.gulfTurn(now); if (this.gulf?.waits) await this.gulfAnswer(now); this.report(now); this.measure(now); if (this.draw(ms)) return true; if (this.lines.size && now >= this.next && !this.painting) { this.tell(now); return true; }
     if (this.moving) return this.move(ms); if (this.shooting) return this.shoot(ms); if (this.saving) return this.write(ms); if ((this.job || this.jobs.length) && now >= this.rest && !this.gulf?.waits) { await this.work(ms); const used = this.clock() - now; if (used > ms) this.rest = this.clock() + used; return true; } // after a long job the others get as much
-    if (this.finishing && !this.job && !this.jobs.length && !this.fast && !(this.lines.size && (this.dones.length || this.painting))) { this.still = true; this.report(now, true); this.finishing(); this.finishing = null; return true; }
+    if (this.finishing && !this.job && !this.jobs.length && !this.fast && !this.midday && !(this.lines.size && (this.dones.length || this.painting))) { this.still = true; this.report(now, true); this.finishing(); this.finishing = null; return true; }
     const h = g.horizon, drawing = !!h?.want && (still && !this.fast && !this.midday && !this.time.held && !this.job?.holds ? !!h.idle(Math.min(h.pace, ms)) || !!h.job : (h.pump(Math.min(h.pace, ms)), false)); // while the clock stands still the land comes as soon as it is drawn
     if (g.utilitiesPending) { g.pumpUtilities(ms); return true; } if (this.job?.holds) return false;
     if (this.widening && !this.midday) { const size = this.widening; this.widening = 0; if (!this.fits(size)) return true; this.moving = Game.widenSteps(g, size); return true; }
-    if (this.fast) return this.hurry(ms); if (!this.midday) { if (still || g.acc < DAY_MS) return drawing; g.acc -= DAY_MS; this.midday = true; } // the day is paid for when it begins
+    if (this.fast) return this.hurry(ms); if (!this.midday) { if (still || g.acc < DAY_MS) return drawing; g.acc -= DAY_MS; this.midday = true; this.dawn(); } // the day is paid for when it begins
     if (g.sim.step(ms)) { this.midday = false; this.dayDone(); this.time.day(now); } return true;
   }
   dayDone() { if (this.monthEnd) { this.monthEnd = false; this.monthly(); } if (this.game.state.challenge) this.result(); }
@@ -123,14 +127,15 @@ export class City {
   }
   /** A save always falls between two days, and is made in turns like everything else; meanwhile the commands of this city wait. */
   save() { if (this.saving) return this.saving.done; const q = this.saving = {}; q.done = new Promise((ok, no) => Object.assign(q, { ok, no })); return q.done; }
-  /** Before the city closes with people in it: what they have asked is carried out and answered, then this copy stands still and can only be saved. Resolves at that moment; go() takes it back. */
-  finish() { this.stopFast(MOVING); this.wakeUp(Infinity); return new Promise(ok => { this.finishing = () => ok({}); }); }
+  /** Before the city closes with people in it: what they have asked is carried out and answered, the day that has begun ends (with its month: the vote, the picture for the film), then this copy stands still and
+   * can only be saved. Resolves at that moment with what no save holds, the proposals and the pauses, for the copy that goes on elsewhere; go() takes it back. */
+  finish() { this.stopFast(MOVING); this.wakeUp(Infinity); return new Promise(ok => { this.finishing = () => ok({ kept: { props: this.props.carry(), pauses: [...this.time.pauses] } }); }); }
   go() { this.still = false; this.finishing = null; this.at = this.clock(); }
   write(ms) {
     const { game: g, saving: q } = this, t = this.clock(); if (this.midday) { if (g.sim.step(ms)) { this.midday = false; this.dayDone(); this.time.day(t); } return true; } if (!q.it) { q.it = g.saveSteps(); this.touched = false; }
     do { const { done, value } = q.it.next(); if (done && !q.texts) { q.texts = true; q.it = textSteps(value); } else if (done) { this.saving = null; if (value.length > HEAVY) this.halt('il salvataggio è già troppo grande'); q.ok({ text: value, ...this.record(), read: lastRead(this.game) }); return true; } } while (this.clock() - t < ms); return true;
   }
-  record() { const t = this.time; return { card: cardOf(this.game), clock: { left: Number.isFinite(t.left) ? t.left : null, stopped: t.stopped }, runs: t.runsAlone && !this.game.state.over && !this.game.state.editor, absence: this.absence, pendingEra: this.game.pendingEra || undefined, books: { ...this.council.record(this.game.state), ...(this.game.state.challenge ? { played: this.played } : {}) } }; }
+  record() { const t = this.time; return { card: cardOf(this.game), clock: { left: Number.isFinite(t.left) ? t.left : null, stopped: t.stopped }, runs: t.runsAlone && !this.game.state.over && !this.game.state.editor, absence: this.absence, pendingEra: this.game.pendingEra || undefined, books: { ...this.council.record(this.game.state), asked: this.props.seq, ...(this.game.state.challenge ? { played: this.played } : {}) } }; }
   touch() { if (!this.touched) { this.touched = true; this.out({ t: 'touched' }); } }
   /** Now and then the main thread hears how the city is, to know when to save it and what to show in the list. */
   report(now, always) { if (!always && now - this.reported.at < 1000) return; this.reported.at = now; const { absence, books, ...r } = this.record(), text = JSON.stringify(r); if (text === this.reported.text) return; this.reported.text = text; this.out({ t: 'card', ...r }); }
@@ -243,7 +248,7 @@ export class City {
   // ---- asking the others (proposals.mjs)
   /** A command that others have to agree to. A plan that fails throws the reason of the game here, and nothing is asked. */
   async ask({ actor, why }, { command, value, needs, own, from, danger }) {
-    const { api, name } = this.voice(actor), now = await api.estimate(command, value), to = needs.includes(own) ? own : needs[0], p = this.props.add({ by: { ...actor, name }, from, to, needs, command: command.name, input: copy(value), cost: now.cost, yearly: now.yearly, text: now.text, why, danger }, this.game.state.totalDays); this.soon(); const h = this.council.help(needs);
+    const { api, name } = this.voice(actor), now = await api.estimate(command, value), to = needs.includes(own) ? own : needs[0], p = this.props.add({ by: { ...actor, name }, from, to, needs, command: command.name, input: copy(value), cost: now.cost, yearly: now.yearly, text: now.text, why, danger }, this.game.state.totalDays); this.soon(); this.touch(); /* its number must be in the next save */ const h = this.council.help(needs);
     return { ok: true, command: command.name, pending: true, data: { proposal: p.id, status: 'waiting', to, needs, cost: p.cost, ...(p.yearly ? { yearly_cost: p.yearly } : {}), asks: p.text, message: `Proposta inviata a ${h.map(q => q.name).join(' e ')}. L'esito è in proposals.`, who: h } };
   }
   /** answer_proposal, withdraw_proposal, departments, proposals. */
@@ -330,7 +335,7 @@ export class City {
   }
   stopFast(why) { if (this.fast) this.fast.why ||= why; }
   hurry(ms) {
-    const f = this.fast, g = this.game, s = g.state; f.why ||= this.time.held ? WHY[this.time.held] : null; if (f.why && !this.midday) return this.rested(); const t = this.clock(); this.midday = true; const day = g.sim.step(ms); this.voice(f.j.actor).purse.spend((this.clock() - t) / 10); if (!day) return true; this.midday = false; this.dayDone(); if (this.time.alone.mode === 'termine') this.time.day(this.clock()); // only a tenth: these days have the lowest place in line
+    const f = this.fast, g = this.game, s = g.state; f.why ||= this.time.held ? WHY[this.time.held] : null; if (f.why && !this.midday) return this.rested(); const t = this.clock(); if (!this.midday) { this.midday = true; this.dawn(); } const day = g.sim.step(ms); this.voice(f.j.actor).purse.spend((this.clock() - t) / 10); if (!day) return true; this.midday = false; this.dayDone(); if (this.time.alone.mode === 'termine') this.time.day(this.clock()); // only a tenth: these days have the lowest place in line
     const turning = f.until === 'event' && this.journal.list.find(e => e.seq > f.seq && (e.alarm || TURNING.has(e.kind)) && !(e.kind === 'disaster' && e.phase === 'end')), month = s.month !== f.month, year = s.year !== f.year; f.month = s.month;
     f.why ||= s.over ? 'il mandato è finito' : f.until === 'month' && month ? 'fine del mese' : f.until === 'year' && year ? 'fine dell\'anno' : turning ? `evento: ${turning.text}` : f.condition && month && f.reached() ? 'condizione raggiunta' : null;
     if (f.why || s.totalDays - f.start >= f.max) return this.rested(); if (this.clock() - f.began > PATIENCE) { f.late = true; f.why = 'tempo di risposta esaurito: chiama ancora advance per i giorni che mancano'; return this.rested(); } return true;
@@ -347,12 +352,15 @@ export class City {
   undos(who) { const n = this.actors.get(who.id)?.name; return n === undefined ? 0 : this.game.undoStack.filter(e => e.actor === n && this.game.undoable(e)).length; }
   people(visitor) {
     const now = this.clock(), at = new Map(), C = this.council.sit(this.game.state), st = this.game.state; for (const l of this.lines.values()) if (l.look) at.set(l.who.id, l.look); const { alone, ...clock } = this.time.report(st.speed, now), here = this.time.people(now).filter(p => p.here).map(({ id, name }) => ({ id, name, ...at.get(id) })), seats = Object.fromEntries(SEATS.map(k => [k, C.holder(k)]));
-    return visitor ? say.people(seats, here, clock) : say.people(seats, here, { ...clock, alone }, { members: [{ ...C.owner, mayor: true }, ...[...C.members].map(([id, name]) => ({ id, name, ...this.standing(id) }))], books: C.books(st), agents: C.agents(st) });
+    // a visitor reads who governs and who is there, by name: ids are the names people enter the server with
+    if (visitor) { const bare = ({ id, ...q }) => q; return say.people(Object.fromEntries(Object.entries(seats).map(([d, q]) => [d, bare(q)])), here.map(bare), { ...clock, pauses: clock.pauses.map(bare) }); }
+    return say.people(seats, here, { ...clock, alone }, { members: [{ ...C.owner, mayor: true }, ...[...C.members].map(([id, name]) => ({ id, name, ...this.standing(id) }))], books: C.books(st), agents: C.agents(st) });
   }
   group(name) { return (this.streams[name] ||= { stream: new CityStream(this.game, { audience: name }), ring: new Ring(LIMITS.ring) }); }
   of(name) { return [...this.lines.values()].filter(l => name === 'all' || l.group === name); }
-  join({ line, who, role, tab, epoch, since }) {
-    const group = role === 'visitor' ? 'visitors' : 'members', { stream, ring } = this.group(group), now = this.clock(), l = { line, who, role, tab: `${who.id}:${tab}`, group, maps: [], wait: null };
+  /** maps: the data maps on the screen of who was already here when the city closed and opened again. */
+  join({ line, who, role, tab, epoch, since, maps = [] }) {
+    const group = role === 'visitor' ? 'visitors' : 'members', { stream, ring } = this.group(group), now = this.clock(), l = { line, who, role, tab: `${who.id}:${tab}`, group, maps, wait: null };
     if (!this.painting) this.show(group, true); this.lines.set(line, l); if (role !== 'visitor') this.time.join(line, who.id, who.name); const missed = stream.knows(epoch) && since !== undefined ? ring.after(since, stream.rev) : null;
     if (missed) { this.to(l, JSON.stringify({ ...say.same(stream.rev, epoch, this.you(l)), people: this.people(role === 'visitor') })); for (const p of missed) this.out({ t: 'to', line, ...p }); this.papers(l); if (this.pace < 1) this.to(l, JSON.stringify(say.load(this.pace))); } else this.whole(l); this.next = Math.min(this.next, now + LIMITS.frameEvery); this.told = '';
   }
@@ -365,7 +373,7 @@ export class City {
     const G = Object.values(this.streams).find(q => q.picture && !q.picture.sent); if (!G) return false; const P = G.picture, t = this.clock(); let r; do r = P.it.next(); while (!r.done && this.clock() - t < ms); if (!r.done) return true;
     P.sent = true; const L = P.lines.filter(l => this.lines.get(l.line) === l), texts = L.map(l => { const { t: _, ...people } = this.people(l.role === 'visitor'); return `${r.value.slice(0, -1)},"you":${JSON.stringify(this.you(l))},"people":${JSON.stringify(people)}}`; });
     const gone = packed => { G.picture = null; L.forEach((l, k) => {
-      if (this.lines.get(l.line) !== l) return; this.out({ t: 'to', line: l.line, ...packed[k], whole: true }); const w = l.wait; l.wait = null; for (const k of l.maps) this.to(l, JSON.stringify(G.stream.map(k))); this.papers(l); if (this.pace < 1) this.to(l, JSON.stringify(say.load(this.pace))); for (const m of w) this.to(l, m);
+      if (this.lines.get(l.line) !== l) return; this.out({ t: 'to', line: l.line, ...packed[k], whole: true }); const w = l.wait; l.wait = null; for (const k of l.maps) this.to(l, JSON.stringify(G.stream.map(k))); this.papers(l); if (this.pace < 1) this.to(l, JSON.stringify(say.load(this.pace))); for (const m of w) this.to(l, ...m);
     }); for (const l of P.after || []) this.whole(l); this.told = ''; this.next = Math.min(this.next, this.clock() + LIMITS.afterCommand); };
     if (!this.packLater) gone(texts.map(q => this.pack(q))); else Promise.all(texts.map(q => this.packLater(q))).then(gone).catch(e => this.ill(e)); return true;
   }
@@ -375,7 +383,8 @@ export class City {
     const l = this.lines.get(line); if (!l) return; this.lines.delete(line); this.time.leave(line, this.clock()); this.gather(l.group);
   }
   gather(group) { this.streams[group]?.stream.watch([...new Set(this.of(group).flatMap(l => l.maps))]); }
-  to(l, text) { if (l.wait) l.wait.push(text); else this.out({ t: 'to', line: l.line, ...this.pack(text) }); }
+  /** n: the number of the command or question it answers, for the main thread, which keeps those without an answer. */
+  to(l, text, n) { if (l.wait) l.wait.push([text, n]); else this.out({ t: 'to', line: l.line, ...(n === undefined ? {} : { n }), ...this.pack(text) }); }
   cast(group, text) { const p = this.pack(text); for (const g of group === 'all' ? ['members', 'visitors'] : [group]) { const all = this.of(g), who = all.filter(l => !l.wait); if (who.length) this.out({ t: 'cast', group: g, ...(who.length < all.length ? { lines: who.map(l => l.line) } : {}), ...p }); } return p; }
   /** What has changed, to who follows this stream. */
   show(group, live) {
@@ -395,20 +404,20 @@ export class City {
       case 'seen': return this.time.seen(m.line, now); case 'away': return this.time.hide(m.line); case 'look': l.look = { x: m.x, y: m.y }; return;
       case 'clock': if (m.pause === undefined ? !mayor : l.role === 'visitor' || !mayor && !this.council.seatsOf(l.who.id).length) return; if (m.pause === undefined) { this.setSpeed(m.speed, l.who.name); if (m.speed) this.time.halt(l.who.id, l.who.name, false, true); } else this.time.halt(l.who.id, l.who.name, m.pause, mayor); this.touch(); this.next = Math.min(this.next, now + LIMITS.afterCommand); return;
       case 'watch': { const old = l.maps; l.maps = m.layers; this.gather(l.group); for (const k of m.layers) if (!old.includes(k)) this.to(l, JSON.stringify(this.group(l.group).stream.map(k))); return; }
-      case 'cmd': return this.command(l, m); case 'ask': return this.order({ actor: this.actor(l), name: 'ask', reply: r => this.reply(l.line, l.tab, say.answer(m.n, r)), ...this.asked(l, m) });
+      case 'cmd': return this.command(l, m); case 'ask': return this.order({ actor: this.actor(l), name: 'ask', reply: r => this.reply(l.line, l.tab, m.n, JSON.stringify(say.answer(m.n, r))), ...this.asked(l, m) });
     }
   }
   actor({ who, role }) { return { id: who.id, name: who.name, role }; }
   /** A number that comes again is answered, not executed. */
   command(l, { n, name, input, why, propose }) {
-    let T = this.tabs.get(l.tab); if (!T) { if (this.tabs.size >= TABS) this.tabs.delete(this.tabs.keys().next().value); this.tabs.set(l.tab, T = new Map()); } const old = T.get(n); if (old) { if (old.text) this.to(l, old.text); return; } const e = { text: null }; T.set(n, e); if (T.size > LIMITS.results) T.delete(T.keys().next().value);
+    let T = this.tabs.get(l.tab); if (!T) { if (this.tabs.size >= TABS) this.tabs.delete(this.tabs.keys().next().value); this.tabs.set(l.tab, T = new Map()); } const old = T.get(n); if (old) { if (old.text) this.to(l, old.text, n); return; } const e = { text: null }; T.set(n, e); if (T.size > LIMITS.results) T.delete(T.keys().next().value);
     this.order({ actor: this.actor(l), name, input, why, propose, once: `${l.tab}-${n}`.replace(/[^\w-]/g, '-').slice(-60), reply: r => {
-      const { shown, ...result } = r, send = rev => { e.text = JSON.stringify(say.done(n, result, rev, this.undos(l.who))); this.reply(l.line, l.tab, e.text); }; if (r.error?.code === 'busy') T.delete(n); // not executed: the same number may try again
+      const { shown, ...result } = r, send = rev => { e.text = JSON.stringify(say.done(n, result, rev, this.undos(l.who))); this.reply(l.line, l.tab, n, e.text); }; if (r.error?.code === 'busy') T.delete(n); // not executed: the same number may try again
       if (shown) this.dones.push(() => send(this.group(l.group).stream.rev)); else send();
     } });
   }
   /** To the line that asked or, when it has dropped meanwhile, to the one the same page has now. */
-  reply(line, tab, m) { const l = this.lines.get(line) || [...this.lines.values()].find(q => q.tab === tab); if (l) this.to(l, typeof m === 'string' ? m : JSON.stringify(m)); }
+  reply(line, tab, n, text) { const l = this.lines.get(line) || [...this.lines.values()].find(q => q.tab === tab); if (l) this.to(l, text, n); }
   /** Questions of the interface. The answers of the API layer already speak in names. */
   asked(l, m) {
     const g = this.game, w = g.world, ok = data => ({ ok: true, data: copy(data) }), names = q => { if (q && Number.isFinite(q.x)) { q.x -= w.ox; q.y -= w.oy; } return q; };
@@ -421,14 +430,20 @@ export class City {
     };
     return { step: ms => { if (l.role === 'visitor' && m.q !== 'tile' && m.q !== 'digest') return failed('ask', 'not_allowed', 'Sei in visita: questo lo sa solo chi governa.'); if (g.utilitiesPending && m.q !== 'digest' && !g.pumpUtilities(ms)) return undefined; return run[m.q](ms); } };
   }
+  /** Proposals of who is no longer here, and every yes of who no longer holds the department. */
+  sift() { const C = this.council; this.props.sift(by => (by.key ? !C.key(by) : !C.isIn(by.id))); for (const p of this.props.list.values()) for (const [d, by] of p.given) if (!C.power(by).has(d)) { p.given.delete(d); this.props.fresh.add(p.id); } }
   /** Something is about to change who holds what: fn does it. before: who governed, when it has already changed. */
   moved(fn, before) {
     const C = this.council, was = Object.fromEntries(SEATS.map(d => [d, before !== undefined && C.holder(d).free ? before : C.holder(d).id])); fn(); const moved = new Map(); for (const d of SEATS) { const h = C.holder(d); if (h.id !== was[d]) moved.set(h.id, [...(moved.get(h.id) || []), d]); } for (const [id, l] of moved) this.journal.write('council', `${l.map(d => DEPARTMENTS[d].name).join(', ')}: ora se ne occupa ${C.nameOf(id)}`, { actor: this.owner.name });
-    this.props.sift(by => (by.key ? !C.key(by) : !C.isIn(by.id))); for (const p of this.props.list.values()) for (const [d, by] of p.given) if (!C.power(by).has(d)) { p.given.delete(d); this.props.fresh.add(p.id); } for (const id of [...this.time.pauses.keys()]) if (id !== C.owner.id && !C.seatsOf(id).length) this.time.pauses.delete(id); if (this.fast?.j.actor.key && !C.key(this.fast.j.actor)) this.stopFast('la chiave è stata fermata'); this.touch(); this.soon();
+    this.sift(); for (const id of [...this.time.pauses.keys()]) if (id !== C.owner.id && !C.seatsOf(id).length) this.time.pauses.delete(id); if (this.fast?.j.actor.key && !C.key(this.fast.j.actor)) this.stopFast('la chiave è stata fermata'); this.touch(); this.soon();
   }
   setMeta(meta) {
     this.moved(() => this.know(meta)); this.time.ceiling = meta.ceiling ?? 1; if (JSON.stringify(meta.alone) !== JSON.stringify(this.time.alone)) this.time.setAlone(meta.alone); this.told = ''; this.report(this.clock(), true); }
   hold(why) { this.time.held = why || null; }
-  dispose() { this.saving?.no(new Error('la città si chiude')); this.finishing?.(); for (const j of [this.job, this.fast?.j, ...this.jobs.splice(0)]) j?.reply(failed(j.name, 'busy', MOVING, undefined, 1000)); this.job = null; this.off?.forEach(f => f()); for (const s of Object.values(this.streams)) s.stream.dispose(); this.lines.clear(); this.moving = null; }
+  /** Whoever still waits is answered: what has not begun was not done, of the rest nobody can say. For a page what was begun is said by the main thread, which knows what has no answer (Line.fallen). */
+  dispose() {
+    this.saving?.no(new Error('la città si chiude')); this.finishing?.(); const tell = (j, r) => { try { j.reply(r); } catch (e) { console.error(`città ${this.id}: risposta non data`, e); } };
+    for (const j of [this.job, this.fast?.j, ...this.jobs.splice(0), ...this.waiters.splice(0).map(q => q.j)]) if (j?.begun) { if (!j.once) tell(j, halfway(j.name)); } else if (j) tell(j, failed(j.name, 'busy', this.broken ? 'Il motore della città è ripartito prima di cominciare questo lavoro: non è stato fatto.' : MOVING, undefined, 1000)); this.job = null; this.off?.forEach(f => f()); for (const s of Object.values(this.streams)) s.stream.dispose(); this.lines.clear(); this.moving = null;
+  }
 }
 const entry = ({ seq, kind, date, text, actor, x, y, cost, tone, why, who, agent, dept, yes }) => ({ seq, kind, date, text, ...(actor ? { by: actor } : {}), ...(x === undefined ? {} : { x, y }), ...(cost ? { cost } : {}), ...(tone && tone !== 'neutral' ? { tone } : {}), ...(why ? { why } : {}), ...(who ? { who } : {}), ...(agent ? { agent } : {}), ...(dept ? { dept } : {}), ...(yes ? { yes } : {}) });

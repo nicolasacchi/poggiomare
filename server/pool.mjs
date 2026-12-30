@@ -49,7 +49,12 @@ export class Pool {
   send(id, m) { const r = this.where.get(id); if (!r) return false; r.post({ ...m, city: id }); return true; }
   ask(id, m) { return new Promise((ok, no) => { const re = ++this.seq; if (!this.where.has(id)) return no(new Lost('La città dorme')); this.waiting.set(re, { ok, no, city: id }); this.send(id, { ...m, re }); }); }
   /** Whoever comes back while the city is closing may have opened it again, even in another worker: that one stays. */
-  async close(id) { const room = this.where.get(id), slot = room?.cities.get(id); try { return await this.ask(id, { t: 'close' }); } finally { if (room && room.cities.get(id) === slot) { if (this.where.get(id) === room) this.forget(id); else room.cities.delete(id); } } }
+  async close(id) {
+    const room = this.where.get(id), slot = room?.cities.get(id), last = this.seq + 1; try { return await this.ask(id, { t: 'close' }); } finally {
+      if (room && room.cities.get(id) === slot) { if (this.where.get(id) === room) this.forget(id); else room.cities.delete(id); }
+      for (const [n, w] of this.waiting) if (w.city === id && n <= last) { this.waiting.delete(n); w.no(new Lost()); } // what was asked before and the city, closing, has not answered: nobody else will
+    }
+  }
   all(m) { for (const r of this.rooms) r.post(m); }
   stats() { return Promise.all(this.rooms.map(r => new Promise(ok => { const re = ++this.seq; this.waiting.set(re, { ok, no: () => ok(null), city: null }); r.post({ t: 'stats', re }); }))); }
   async end() { if (this.closed) return; this.closed = true; clearInterval(this.watch); for (const w of this.waiting.values()) w.no(new Lost('Il server si ferma')); this.waiting.clear(); await Promise.all(this.rooms.map(r => { r.ended = true; clearTimeout(r.nap); return r.worker?.terminate(); })); }

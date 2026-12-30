@@ -1,4 +1,5 @@
-// What somebody asks to who holds a department (docs/COMUNE.md, 2.7). Plain data, one list for each city awake: it is not saved, and empties when the city falls asleep.
+// What somebody asks to who holds a department (docs/COMUNE.md, 2.7). Plain data, one list for each city awake: it is not saved, and empties when the city falls asleep. It goes along with a city that
+// moves to another worker (carry). A number is never used twice: a page or a program may still have in hand the one it read before the city closed, and say yes to it.
 // Nothing is decided or executed here: the city (city.mjs) plans again at the yes, in the turn that executes.
 import { ApiError } from '../src/api/index.js';
 
@@ -7,7 +8,10 @@ const no = (code, message, hint, extra) => { throw new ApiError(code, message, h
 
 export class Proposals {
   /** list: those that wait. fresh, over: what the pages have not been told yet. */
-  constructor(most = WAITING) { this.most = most; this.list = new Map(); this.seq = 0; this.fresh = new Set(); this.over = []; this.ended = new Map(); }
+  constructor(most = WAITING, seq = 0) { this.most = most; this.list = new Map(); this.seq = Number.isInteger(seq) && seq > 0 ? seq : 0; this.fresh = new Set(); this.over = []; this.ended = new Map(); }
+  /** All of it, to go on in another copy of the same city: take() on the other side. */
+  carry() { return { list: this.list, ended: this.ended, over: this.over, seq: this.seq }; }
+  take({ list, ended, over, seq }) { Object.assign(this, { list, ended, over, seq: Math.max(seq, this.seq) }); }
   /** p: { by: actor, from, to, needs, command, input (names), cost, yearly, text, why, danger }. The same question asked twice stays one, with the figures of now. */
   add(p, day) {
     const says = JSON.stringify([p.command, p.input]); for (const q of this.list.values()) if (q.by.id === p.by.id && q.says === says) { if (q.text !== p.text || p.cost > q.cost || p.yearly > q.yearly || String(q.needs) !== String(p.needs)) this.renew(q, p); else if (p.why && p.why !== q.why) { q.why = p.why; this.fresh.add(q.id); } return q; }

@@ -10,6 +10,7 @@ import { cleanName } from './auth.mjs';
 import { Buckets, Bucket } from './limits.mjs';
 import { mark, same, secret, newKey, kept, holderIn, isFlorins } from './keys.mjs';
 import { Council } from '../src/core/council/council.js';
+import { halfway } from './commands.mjs';
 import { DEPT_IDS, suggest } from '../src/core/council/departments.js';
 import { ready } from '../src/core/life/index.js';
 import { VERSION, challengeOf } from '../src/core/life/challenge.js';
@@ -25,25 +26,37 @@ const no = (code, text, status, wait) => { throw new Refused(code, text, status,
 export const NOBODY = () => new Refused('unknown', 'Questa città non c’è, o non è aperta a te.', 404);
 
 /** One open page of one person. */
+/** Said to who waits when the engine of his city falls (see Line.fallen), and to the page that sees the city go back. */
+const UNSURE = { code: 'unsure', message: 'Il motore della città è ripartito: non so se questo lavoro è stato fatto. Quella che vedi adesso è la città com’è.' }, ASK_AGAIN = { code: 'offline', message: 'Il motore della città è ripartito: chiedilo di nuovo.' };
+const BUSY = { code: 'busy', message: 'Troppe richieste: aspetta un momento.', wait: 1000 }, wentBack = ms => { const m = Math.max(1, Math.ceil(ms / MINUTE)); return `Il motore della città è ripartito. Quello che è successo ${m === 1 ? 'nell’ultimo minuto' : `negli ultimi ${m} minuti`} può essere andato perso, e le proposte senza risposta vanno rifatte.`; };
+/** What a page says again and again counts only the last time. */
+const kindOf = m => (m.t === 'cmd' || m.t === 'ask' ? null : m.t === 'away' ? 'seen' : m.t === 'clock' ? (m.pause === undefined ? 'speed' : 'pause') : m.t);
 class Line {
   constructor(home, ws, who) {
-    Object.assign(this, { home, ws, who, id: ++home.lineSeq, city: null, role: null, tab: null, joined: false, behind: 0, asked: false, early: [], born: Date.now(), heard: Date.now(), looked: 0 }); this.talk = new Bucket(60, 300);
+    Object.assign(this, { home, ws, who, id: ++home.lineSeq, city: null, role: null, tab: null, joined: false, behind: 0, asked: false, early: [], open: new Map(), maps: [], born: Date.now(), heard: Date.now(), looked: 0 }); this.talk = new Bucket(60, 300);
     this.wait = setTimeout(() => ws.close(CLOSE.MISUSE, 'manca il saluto'), home.helloWithin); ws.onpong = ws.onping = () => { this.heard = Date.now(); if (!this.talk.take()) ws.close(CLOSE.MISUSE, 'troppi messaggi'); };
     ws.onmessage = t => { this.heard = Date.now(); try { this.hear(t); } catch (e) { home.log(`errore in un messaggio: ${e.stack || e}`); ws.close(1011, 'errore interno'); } }; ws.ondrain = () => this.drained(); ws.onclose = () => { clearTimeout(this.wait); home.gone(this); };
   }
   hear(t) {
     if (!this.talk.take()) return this.ws.close(CLOSE.MISUSE, 'troppi messaggi'); const r = fromPage(t); if (!r.ok) return this.ws.close(CLOSE.MISUSE, r.why); const { m } = r;
     if (m.t === 'hello') { if (this.city) return this.ws.close(CLOSE.MISUSE, 'saluto ripetuto'); clearTimeout(this.wait); if (m.v !== CITY_PROTOCOL) return this.ws.close(CLOSE.RELOAD, 'versione diversa: ricarica la pagina'); this.city = m.city; this.tab = m.tab; return void this.home.enter(this, m); }
-    if (!this.city) return this.ws.close(CLOSE.MISUSE, 'prima il saluto'); if (!this.joined || this.held) { if (this.early.length < 64) this.early.push(m); return; } this.pass(m);
+    if (!this.city) return this.ws.close(CLOSE.MISUSE, 'prima il saluto'); if (m.t === 'watch') this.maps = m.layers; if (!this.joined || this.held) return this.keep(m); this.pass(m);
   }
+  /** The city is not there yet, or is moving: what the page says waits. A command that finds no room is refused, never lost without a word. */
+  keep(m) { const k = kindOf(m); if (k) this.early = this.early.filter(q => kindOf(q) !== k); else if (this.early.length >= 64) return this.tell(m, BUSY); this.early.push(m); }
+  /** An answer that the city has not given. */
+  tell({ t, n }, error) { const r = { ok: false, error }; this.ws.send(JSON.stringify(t === 'cmd' ? say.done(n, r) : say.answer(n, r))); }
   pass(m) {
-    const { home, who } = this; if ((m.t === 'cmd' || m.t === 'ask') && !home.orders.take(who.id)) { const r = { ok: false, error: { code: 'busy', message: 'Troppe richieste: aspetta un momento.', wait: 1000 } }; return this.ws.send(JSON.stringify(m.t === 'cmd' ? say.done(m.n, r) : say.answer(m.n, r))); }
-    if (m.t === 'look') { if (Date.now() - this.looked < LIMITS.lookEvery * 0.8) return; this.looked = Date.now(); } home.pool.send(this.city, { ...m, line: this.id });
+    const { home, who } = this, asks = m.t === 'cmd' || m.t === 'ask'; if (asks && !home.orders.take(who.id)) return this.tell(m, BUSY);
+    if (m.t === 'look') { if (Date.now() - this.looked < LIMITS.lookEvery * 0.8) return; this.looked = Date.now(); } if (asks) this.open.set(m.n, m.t); home.pool.send(this.city, { ...m, line: this.id });
   }
+  /** The engine of the city has fallen: what it had not answered it never will. Whoever waits is told that nobody knows; the city as it is comes right after. */
+  fallen() { this.joined = false; const l = [...this.open]; this.open.clear(); for (const [n, t] of l) this.tell({ t, n }, t === 'cmd' ? UNSURE : ASK_AGAIN); }
   /** Held while its city closes (see shut): what the page says meanwhile waits in `early`. */
   free() { this.held = false; if (this.joined) for (const m of this.early.splice(0)) this.pass(m); }
   /** What a worker has made ready: z is the same text already compressed. `whole` puts back in step a line that was left behind. */
   give(m) {
+    if (m.n !== undefined) this.open.delete(m.n);
     if (this.behind) { if (m.whole) { this.behind = 0; this.asked = false; } else if (m.t === 'cast') return; } if (this.ws.waiting < LIMITS.waiting) this.large = 0; if (this.ws.waiting > (8 << 20) + (this.large || 0)) return this.ws.close(CLOSE.SLOW, 'linea troppo lenta');
     if (m.whole) this.large = (this.large || 0) + (m.z?.length ?? m.text.length); // the picture of a wide city is many megabytes, and takes its time
     if (m.z !== undefined && this.ws.deflate) this.ws.sendCompressed(m.z); else this.ws.send(m.text ?? this.home.unpack(m.z)); if (this.ws.waiting > LIMITS.waiting + (this.large || 0) && !this.behind) this.behind = Date.now();
@@ -85,13 +98,14 @@ export class Cities {
     const m = this.meta(id); if (!m) return Promise.reject(NOBODY()); const c = this.of(id); if (c.changing) return c.changing.then(() => this.wake(id, { alone })); if (c.state === 'awake') return Promise.resolve(c); if (c.opening) return c.opening; if (this.closing) return Promise.reject(new Refused('closing', 'Il server si sta riavviando.', 503, 5000));
     if (m.quarantine) return Promise.reject(new Refused('quarantine', 'Questa città ha fermato il server due volte: si può esportare o riportare a una versione precedente, non aprire.')); if (m.lost) return Promise.reject(new Refused('lost', 'Di questa città non è rimasta una copia integra.'));
     if (!alone) { let all = 0, own = 0; for (const q of this.live.values()) if (q !== c && q.state !== 'asleep') { all++; if (this.meta(q.id)?.owner === m.owner) own++; } if (own >= this.most.awakeEach) return Promise.reject(new Refused('awake_each', `Ci sono già ${own} città sveglie dello stesso sindaco: una si addormenta dieci minuti dopo che tutti l'hanno lasciata.`)); if (all >= this.most.awake) return Promise.reject(new Refused('awake', 'Il server tiene sveglie troppe città: riprova più tardi.')); }
-    c.state = 'loading'; c.heard = this.now(); return c.opening = this.load(c, m).then(() => { c.state = 'awake'; c.opening = null; if (this.holding) this.pool.send(id, { t: 'hold', why: 'disco' }); if (c.listeners.size) this.pool.send(id, { t: 'listen', on: true }); return c; }, e => { c.state = 'asleep'; c.opening = null; throw e; });
+    c.state = 'loading'; c.heard = this.now(); const over = e => { if (c.opening) return c.opening; throw e ?? new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); }; // the engine fell meanwhile (see fell): this opening counts no more, the next one does
+    const mine = c.opening = this.load(c, m).then(() => { if (c.opening !== mine) return over(); c.state = 'awake'; c.opening = null; if (this.holding) this.pool.send(id, { t: 'hold', why: 'disco' }); if (c.listeners.size) this.pool.send(id, { t: 'listen', on: true }); return c; }, e => { if (c.opening !== mine) return over(e); c.state = 'asleep'; c.opening = null; throw e; }); return mine;
   }
   /** The newest save that opens. */
   async load(c, m) {
     const tries = [...m.versions].sort((a, b) => (b.n === m.current) - (a.n === m.current) || b.n - a.n).slice(0, 4); let last;
     for (const v of tries) try {
-      const gz = await this.vault.read(c.id, v.n), r = await this.pool.open(c.id, { gz, meta: { ...this.forWorker(m), gulf: this.gulfs?.brief(c.id) } }, this.gulfs?.of(c.id)); Object.assign(c, { card: r.card, days: r.card.days, savedDays: r.card.days, savedAt: this.now(), touched: 0, runs: r.runs }); if (v !== tries[0]) { this.log(`città ${c.id}: aperta la copia ${v.n}`); c.touched = this.now(); }
+      const gz = await this.vault.read(c.id, v.n), r = await this.pool.open(c.id, { gz, meta: { ...this.forWorker(m), gulf: this.gulfs?.brief(c.id), kept: c.kept, ...(c.fallen ? { books: { ...m.books, asked: (m.books?.asked || 0) + 100 } } : {}) /* numbers of proposals given after the last save */ } }, this.gulfs?.of(c.id)); c.kept = null; c.fallen = false; Object.assign(c, { card: r.card, days: r.card.days, savedDays: r.card.days, savedAt: this.now(), touched: 0, runs: r.runs }); if (v !== tries[0]) { this.log(`città ${c.id}: aperta la copia ${v.n}`); c.touched = this.now(); }
       if (r.converted) this.vault.change(c.id, q => { const old = q.versions.find(k => k.n === v.n); if (old && !old.name) old.name = 'Prima dell’aggiornamento'; }).catch(() => {}); return;
     } catch (e) { if (e.lost) throw new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); if (e.message === TOO_WIDE) { this.log(`città ${c.id}: non aperta, memoria libera insufficiente per la sua terra`); throw new Refused('memory', TOO_WIDE, 503, 60000); } last = e; this.log(`città ${c.id}: la copia ${v.n} non si apre (${e.message.slice(0, 120)})`); }
     throw new Refused('damaged', 'La città non si riesce ad aprire. Si può esportare o riportare a una versione precedente.', 409, last && undefined);
@@ -122,7 +136,7 @@ export class Cities {
    */
   async shut(c) {
     const { id } = c, lines = [...c.lines]; for (const l of lines) l.held = true;
-    try { await this.pool.ask(id, { t: 'finish' }); if (c.touched || c.days !== c.savedDays) await this.save(id); } catch (e) { this.pool.send(id, { t: 'go' }); for (const l of lines) l.free(); throw e; }
+    try { const { kept } = await this.pool.ask(id, { t: 'finish' }); c.kept = kept; if (c.touched || c.days !== c.savedDays) await this.save(id); } catch (e) { c.kept = null; this.pool.send(id, { t: 'go' }); for (const l of lines) l.free(); throw e; }
     if (c.state === 'awake') { c.state = 'asleep'; await this.pool.close(id).catch(() => {}); }
   }
   /** Programs that listen to this city are told that it is over. */
@@ -157,8 +171,8 @@ export class Cities {
   }
   /** A worker had to be stopped. The others go on from their last save; who caused it twice stays closed. */
   fell({ why, culprit, ids }) {
-    this.log(`motore fermato (${why})${culprit ? `, girava la città ${culprit}` : ''}: riapro ${ids.length} città`); const back = []; for (const id of ids) { const c = this.of(id); c.state = 'asleep'; c.opening = null; c.saving = false; for (const l of c.lines) l.joined = false; this.hush(c); if (id !== culprit) back.push(id); }
-    const again = id => { const c = this.of(id); if (c.lines.size || c.runs) this.reopen(c, { alone: c.runs }); };
+    this.log(`motore fermato (${why})${culprit ? `, girava la città ${culprit}` : ''}: riapro ${ids.length} città`); const back = []; for (const id of ids) { const c = this.of(id); c.state = 'asleep'; c.opening = null; c.saving = false; const lost = c.touched || c.days !== c.savedDays ? this.now() - c.savedAt : 0; for (const l of c.lines) l.fallen(); this.hush(c); c.fallen = true; c.kept = null; c.back = lost && wentBack(lost); if (id !== culprit) back.push(id); }
+    const again = id => { const c = this.of(id); if (c.lines.size || c.runs) this.reopen(c, { alone: c.runs }).then(() => { if (c.back && c.state === 'awake') this.pool.send(id, { t: 'warn', text: c.back }); c.back = null; }); };
     if (this.closing) return; back.forEach(again); if (!culprit || !this.meta(culprit)) return;
     const t = this.now(); this.vault.change(culprit, m => { m.falls = [...(m.falls || []).filter(q => t - q < this.times.falls), t]; if (m.falls.length >= 2) { m.quarantine = { at: t, why: String(why).slice(0, 80) }; m.runs = false; } }).then(m => { if (m.quarantine) this.log(`città ${culprit}: in quarantena`); }, () => {}).finally(() => again(culprit));
   }
@@ -173,7 +187,7 @@ export class Cities {
     try { await this.wake(hello.city); } catch (e) { if (!(e instanceof Refused)) this.log(`città ${hello.city}: ${e.stack || e}`); return ws.close(['quarantine', 'lost', 'damaged', 'unknown'].includes(e.code) ? CLOSE.GONE : CLOSE.SLOW, (e instanceof Refused ? e.message : 'la città non si apre').slice(0, 110)); }
     if (c.lines.has(line)) this.join(line);
   }
-  join(l) { if (l.joined) return; const { tab, epoch, since } = l.hello; l.held = false; l.behind = 0; l.asked = false; if (!this.pool.send(l.city, { t: 'join', line: l.id, who: { id: l.who.id, name: l.who.name }, role: l.role, tab, epoch, since })) return; l.joined = true; if (l.role !== 'visitor') this.gulfs?.presence(l.city); const early = l.early; l.early = []; for (const m of early) l.pass(m); }
+  join(l) { if (l.joined) return; const { tab, epoch, since } = l.hello; l.held = false; l.behind = 0; l.asked = false; if (!this.pool.send(l.city, { t: 'join', line: l.id, who: { id: l.who.id, name: l.who.name }, role: l.role, tab, epoch, since, maps: l.maps })) return; l.joined = true; if (l.role !== 'visitor') this.gulfs?.presence(l.city); const early = l.early; l.early = []; for (const m of early) l.pass(m); }
   gone(l) { if (!this.lines.delete(l.id) || !l.city) return; const c = this.live.get(l.city); if (c?.lines.delete(l)) { c.heard = this.now(); if (l.joined) this.pool.send(l.city, { t: 'leave', line: l.id }); if (l.role !== 'visitor') this.gulfs?.presence(l.city); } }
   /** Lines and keys of who may no longer be there. was: the keys there were before. */
   sift(id, was = []) { const c = this.live.get(id), m = this.meta(id), keys = m?.keys || [], inside = k => ['mayor', 'member'].includes(this.roleOf(m, { id: k.by })); this.disarm([...was.filter(k => !keys.some(q => q.id === k)), ...keys.filter(k => !inside(k)).map(k => k.id)]); if (c) for (const l of [...c.lines]) { const r = this.roleOf(m, l.who); if (r !== l.role) l.ws.close(r ? CLOSE.RESTART : CLOSE.GONE, r ? 'la tua parte in città è cambiata' : 'la città è stata chiusa'); } }
@@ -191,7 +205,7 @@ export class Cities {
   async command(id, actor, name, input, { signal, why, propose } = {}) {
     if (!this.orders.take(actor.id)) return { ok: false, command: name, error: { code: 'busy', message: 'Troppe richieste.', hint: `Al massimo ${LIMITS.commandsPerSecond} al secondo.`, wait: 1000 } };
     const c = await this.wake(id); if (signal?.aborted) return { ok: false, command: name, error: { code: 'offline', message: 'Chi l’aveva chiesto se n’è andato mentre la città si apriva: non è stato fatto nulla.' } }; c.heard = this.now(); c.asked = (c.asked || 0) + 1; const tag = secret(), stop = () => this.pool.send(id, { t: 'cancel', tag }); signal?.addEventListener('abort', stop, { once: true });
-    try { return (await this.pool.ask(id, { t: 'call', tag, actor, name, input, why, propose })).result; } catch (e) { if (e.lost) return { ok: false, command: name, error: { code: 'offline', message: 'Il motore della città è ripartito a metà del comando.', hint: 'Non so se è stato eseguito: controlla con changes.' } }; throw e; } finally { signal?.removeEventListener('abort', stop); c.asked--; c.heard = this.now(); }
+    try { return (await this.pool.ask(id, { t: 'call', tag, actor, name, input, why, propose })).result; } catch (e) { if (e.lost) return halfway(name); throw e; } finally { signal?.removeEventListener('abort', stop); c.asked--; c.heard = this.now(); }
   }
   async listen(id, fn) { const c = await this.wake(id); c.listeners.add(fn); this.pool.send(id, { t: 'listen', on: true }); return () => { c.listeners.delete(fn); c.heard = this.now(); if (!c.listeners.size) this.pool.send(id, { t: 'listen', on: false }); }; }
 
@@ -275,7 +289,7 @@ const ACTIONS = {
     try {
       await this.alter(c, async () => {
         const gz = await this.vault.read(id, b.n), v = m.versions.find(q => q.n === b.n); if (c.opening) await c.opening.catch(() => {}); if (c.state === 'awake') await this.shut(c).catch(busy);
-        await this.vault.save(id, gz, { card: { ...m.card, ...(v.date ? { year: v.date[0], month: v.date[1], day: v.date[2], population: v.population } : {}) }, more: q => { delete q.quarantine; delete q.falls; delete q.clock; delete q.absence; delete q.pendingEra; q.runs = false; q.restored = b.n; } }).catch(busy); c.card = null; c.runs = false;
+        await this.vault.save(id, gz, { card: { ...m.card, ...(v.date ? { year: v.date[0], month: v.date[1], day: v.date[2], population: v.population } : {}) }, more: q => { delete q.quarantine; delete q.falls; delete q.clock; delete q.absence; delete q.pendingEra; delete q.office; /* the vote may not have been held yet: the city says so when it opens */ q.runs = false; q.restored = b.n; } }).catch(busy); c.card = null; c.runs = false; c.kept = null; // what had been proposed was about the city of a moment ago
       });
     } finally { if (c.state === 'asleep' && (c.lines.size || c.listeners.size)) await this.reopen(c, { alone: true }); } return this.card(id, who);
   },
