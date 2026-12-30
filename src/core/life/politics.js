@@ -1,6 +1,6 @@
 // B - Elezioni (docs/VITA.md, 4). State in state.politics; who may give each command is said here and decided by the gate of the server.
 // The parts: politics-areas (who votes), politics-vote (how), politics-choices (about what), politics-groups (committees), politics-measures (promises), politics-words (rivals and what they say).
-import { dayOf, at, elide } from '../sim/util.js';
+import { dayOf, at, elide, toWhen } from '../sim/util.js';
 import { MONTH_NAMES } from '../constants.js';
 import { breaks, boundText, choiceText, holds, impose, lawOf, same, unfit } from './politics-choices.js';
 import { areasOf } from './politics-areas.js';
@@ -50,7 +50,7 @@ export function check(p, { state }) {
 }
 /** Why this command cannot be given now, in Italian, or null. input: in places. Pure: the page asks the same to grey out a control. */
 export function barred(game, command, input) {
-  const s = game.state, p = s.politics; if (!p?.on) return null; for (const b of p.binds || []) if (b.until > s.totalDays && breaks(s, b, command, input)) return `${boundText(b)}: l'${b.by === 'vote' ? 'hanno deciso le elezioni' : 'ha deciso un referendum'}, fino a ${whenText(s, b.until)}.`; return null;
+  const s = game.state, p = s.politics; if (!p?.on) return null; for (const b of p.binds || []) if (b.until > s.totalDays && breaks(s, b, command, input)) return `${boundText(b)}: l'${b.by === 'vote' ? 'hanno deciso le elezioni' : 'ha deciso un referendum'}, fino ${toWhen(whenText(s, b.until))}.`; return null;
 }
 /** Words not kept weigh in the poll for some months, everywhere. */
 export function worries(sim, w) { const p = sim.state.politics; if (p?.on && p.sour > 0.2) w.promises = Math.min(0.9, p.sour * 0.16); }
@@ -109,7 +109,7 @@ export const room = p => (p.binds || []).length < MOST_BINDS;
 export function answer(sim, p, q, A, today) {
   const { state, game } = sim, c = { kind: q.kind, key: q.key, op: q.op || 'is', value: q.value }, text = choiceText(c); q.yes = yes(sim, p, c, A, q.by === 'mayor'); q.state = q.yes > 50 ? 'passed' : 'failed'; if (q.by === 'mayor') sim.goodwill += q.state === 'passed' ? 1.5 : -1.5;
   if (q.state === 'passed' && !unfit(state, c)) { p.binds = [...(p.binds || []).filter(b => !same(b, c)), { id: p.seq++, ...c, until: p.next, by: 'referendum' }].slice(-MOST_BINDS); game.decree(() => impose(game, c)); }
-  news(sim, { type: 'vote', headline: `Referendum: ${q.state === 'passed' ? 'passa' : 'non passa'}, sì ${at(Math.round(q.yes))}%`, body: `${text}. ${q.state === 'passed' ? `Vale fino a ${whenText(state, p.next)}.` : 'Tutto resta com\'è, e per un anno non se ne riparla.'}` });
+  news(sim, { type: 'vote', headline: `Referendum: ${q.state === 'passed' ? 'passa' : 'non passa'}, sì ${at(Math.round(q.yes))}%`, body: `${text}. ${q.state === 'passed' ? `Vale fino ${toWhen(whenText(state, p.next))}.` : 'Tutto resta com\'è, e per un anno non se ne riparla.'}` });
 }
 
 // ---------------------------------------------------------------- the vote

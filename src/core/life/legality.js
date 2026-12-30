@@ -4,7 +4,7 @@
 //   works[].wait   while the building is gone: the day it went (an undo may give it back); while it stands: the day somebody said «aspetta»
 import { NET, WATER, ZONE } from '../constants.js';
 import { defOf, capacityOf } from '../sim/shared.js';
-import { SimRng, hashSeed, clamp, clamp01, florins, fmt } from '../sim/util.js';
+import { SimRng, hashSeed, clamp, clamp01, florins, fmt, toWhen } from '../sim/util.js';
 import { deptOfBuilding } from '../council/departments.js';
 import * as desk from './desk.js';
 import * as wear from './wear.js';
@@ -225,4 +225,4 @@ export function summary(game, since) {
   if (late) return late === 1 ? 'Un cantiere è in ritardo.' : `${late} cantieri sono in ritardo.`; if (n >= 10) return `${fmt(n)} case senza licenza${L.sum.slopes ? `, ${fmt(L.sum.slopes)} su un pendio` : ''}.`; return null;
 }
 /** «a marzo», «a marzo 1962» when it is not this year or the next months. */
-export const opening = (state, until) => { const d = dateOf(state, until), near = until - state.totalDays < 300; return `a ${whenText(state, until).split(' ')[0]}${near ? '' : ` ${d.year}`}`; };
+export const opening = (state, until) => { const d = dateOf(state, until), near = until - state.totalDays < 300; return `${toWhen(whenText(state, until).split(' ')[0])}${near ? '' : ` ${d.year}`}`; };

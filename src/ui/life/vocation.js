@@ -6,6 +6,7 @@ import { h, s, btn, fmt, money, slider, segmented, waiting, isPhone } from '../d
 import { icon } from '../icons.js';
 import { TOOLS } from '../../core/catalog.js';
 import { MONTH_NAMES } from '../../core/constants.js';
+import { toWhen } from '../../core/sim/util.js';
 import { placeIn } from '../../api/names.js';
 import { P, VOC, VOCATIONS, TRADES, EFFORTS, LEVEL_NAMES, marketAt, pushCost, titleText, becoming } from '../../core/life/vocation-table.js';
 import { lockReason } from '../catalogue.js';
@@ -82,7 +83,7 @@ export function install(app) {
   const at = id => { const q = id && G().world.buildings.get(id); return q ? see(q.x, q.y, 'sulla mappa') : null; };
   const company = (b, d) => {
     const L = d.company, B = d.contest, Y = d.young; if (L || B) b.append(h('h3', { class: 'sec' }, 'La grande azienda')); if (B) b.append(h('p', null, `${B.name} sta scegliendo dove andare: qui verrebbe con probabilità ${B.chance}%. Risponde il ${B.answer}.`));
-    if (L) b.append(h('div', { class: 'v-firm' }, h('p', { class: 'grow' }, h('b', null, L.name), `: ${fmt(L.jobs)} persone lavorano per lei. È ${L.mood}${L.leaving ? `, e se ne va: ${monthWords(L.leaving)}` : L.terms_until ? `, ed è impegnata fino a ${monthWords(L.terms_until)}` : ''}.`), at(L.building)));
+    if (L) b.append(h('div', { class: 'v-firm' }, h('p', { class: 'grow' }, h('b', null, L.name), `: ${fmt(L.jobs)} persone lavorano per lei. È ${L.mood}${L.leaving ? `, e se ne va: ${monthWords(L.leaving)}` : L.terms_until ? `, ed è impegnata fino ${toWhen(monthWords(L.terms_until))}` : ''}.`), at(L.building)));
     if (Y.born) { b.append(h('h3', { class: 'sec' }, 'Imprese giovani'), h('p', null, Y.text)); if (Y.open.length) b.append(h('ul', { class: 'rows' }, Y.open.map(f => h('li', null, icon('voc_young', 22), h('span', { class: 'grow' }, h('b', null, f.name), h('small', null, `${VOCATIONS[f.vocation].name}${f.rent ? `, affitto ${f.rent > 1.05 ? 'caro' : f.rent > .85 ? 'giusto' : 'basso'}` : ''}`)), at(f.building))))); }
   };
 

@@ -87,3 +87,5 @@ export function stampMax(f, n, cx, cy, r, v, A) {
     f[i] = f[i] > k ? f[i] + k * 0.25 : k + f[i] * 0.25;
   }
 }
+/** «a marzo 1968», «ad agosto 1968»: the little word before a month, or before any other word. */
+export const toWhen = t => `${/^a/i.test(t) ? 'ad' : 'a'} ${t}`;
