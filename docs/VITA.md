@@ -400,7 +400,7 @@ Window «Linee» (list with load and wait; one line; drawing on the map stop by 
 
 - **No city is worse off for having drawn lines**, in cars or in minutes, the two of more than 100.000 people included. In large litoranea four lines change little (-1.7 points is near what two runs differ by): there the usual buses carry a lot already. More lines do more: with seven, all the game proposes there, -6.5 points and -1.3 minutes for 320 florins a year; in medium lampare nine lines give -19.8 points of cars and -5.7 minutes, for 1230 florins a year.
 - In the five other cities there are no tracks long enough for a line of trams. In demo small the game now proposes none; the row gives the two it proposed before.
-- **Three rules were tried** on the same lines, those of the old proposal, the same months. *Alone*: as above. *Reach*: within four tiles of a stop nobody gets on the usual service of that mode any more, elsewhere it stays. *Added*: the usual service stays everywhere. A fourth, where the usual service stops only at the stops of the line within its reach, lies between the last two.
+- **Three rules were tried** on the same lines, those of the old proposal, the same months. *Alone*: as above. *Reach*: within four tiles of a stop nobody gets on the usual service of that mode any more, elsewhere it stays. *Added*: the usual service stays everywhere. A fourth, where within the reach of a line the usual service stops only at the stops of the line, left fewer cars than *reach* in the two large cities and more in the others. *Added* left the fewest cars in every city, and no other rule was quicker in any.
 
 | Same lines, cars in points and commute in minutes | alone | reach | added |
 |---|---|---|---|
