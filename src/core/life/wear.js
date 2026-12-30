@@ -13,7 +13,7 @@ import * as times from './times.js';
 import { hubsOf } from './lines-names.js';
 import { GRAIN, MOST, FRESH, GROUPS, GROUP_OF, BRIDGES, KINDS, KIND_WORD, LIFE, SPAN_LIFE, MONTHS, SPAN_MONTHS, POLICY, W, dear, mending, leakOf, policyOf, mean, bill, worth, forecast, spread, SLOWER, wornStep, ACCIDENTS, GARAGE, CLOUDBURST } from './wear-table.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   upkeep: { dept: 'all' }, set_upkeep: { dept: (game, i) => upkeepDepts(i) }, set_streets: { dept: 'strade' },
 };

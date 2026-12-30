@@ -12,7 +12,7 @@ import * as wear from './wear.js';
 import { nearBy } from './wear.js';
 import { T, PHASE, NEXT, PHASE_NAME, HARD, SENSE, ILLS, MEASURE, RATION, PLOUGH, BLOW_NAME, shockOf, pos, neg, snowDays, guardPrice, ground, sickMonth, sickOver, outlook, dry } from './times-table.js';
 
-export const ready = false;
+export const ready = true;
 export const commands = {
   times: { dept: 'all' }, set_protection: { dept: 'servizi' },
 };
