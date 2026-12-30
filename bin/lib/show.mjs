@@ -35,11 +35,12 @@ const terms = d => [
 ].filter(Boolean);
 /** A job that finds its work already there has not failed: with on_error continue it only has nothing to do. */
 export const there = e => /già costruito|già così/.test(e.error || '');
+const ended = t => t.replace(/([^.!?…])$/, '$1.');
 const yearly = v => (v > 0 ? `, poi ${n(v)} l'anno` : '');
 function batch(d) {
   const E = d.errors || [], old = E.filter(there), job = e => `  lavoro ${e.index}${e.tool ? ` (${e.tool})` : ''}: `;
   return [d.dry_run ? `Prova: ${d.would_do} lavori su ${d.of}, ${n(d.total_cost)} fiorini${yearly(d.yearly_cost)}. Non è stato costruito nulla.` : `Fatti ${d.done} lavori su ${d.of}, ${n(d.total_cost)} fiorini${yearly(d.yearly_cost)}. In cassa ${n(d.funds)}.${d.stopped_at !== undefined ? ` Fermo al lavoro ${d.stopped_at}: quelli dopo non sono stati provati.` : ''}`,
-    ...(old.length ? [`Già a posto: ${old.map(e => e.index).join(', ')}`] : []), ...E.filter(e => !there(e)).map(e => `${job(e)}${[e.error, told(e.said), e.hint].filter(Boolean).join(' ')}`), ...(d.warnings || []).map(e => `${job(e)}${e.warning ?? told(e.said)}`)].join('\n');
+    ...(old.length ? [`Già a posto: ${old.map(e => e.index).join(', ')}`] : []), ...E.filter(e => !there(e)).map(e => `${job(e)}${[e.error && ended(e.error), told(e.said), e.hint && ended(e.hint)].filter(Boolean).join(' ')}`), ...(d.warnings || []).map(e => `${job(e)}${e.warning ?? told(e.said)}`)].join('\n');
 }
 const VIEWS = {
   batch,
@@ -60,4 +61,4 @@ export function show(name, r) {
 }
 /** The card of a command: what it does and its fields. */
 export const cardText = c => clean(`${c.name} - ${c.title} (${c.kind === 'read' ? 'guarda' : 'agisce'}${c.danger ? ', aspetta sempre il sì di una persona' : ''})`) + `\n${c.description}\n${Object.entries(c.input.properties || {}).map(([k, p]) => `  ${(k + (c.input.required?.includes(k) ? ' *' : '')).padEnd(14)}${p.description || ''}${p.enum ? (p.enum.length < 16 ? ` [${p.enum.join('|')}]` : ` [${p.enum.length} valori, vedi catalog]`) : ''}${p.default !== undefined ? ` (se manca: ${JSON.stringify(p.default)})` : ''}`).join('\n') || '  nessun campo'}${c.example ? `\nEsempio: do ${c.name} '${JSON.stringify(c.example)}'` : ''}`;
-export const showError = r => { const e = r.error, end = t => t.replace(/([^.!?…])$/, '$1.'); return clean([end(e.message), e.hint && end(e.hint), told(e.said), e.code === 'not_yours' && 'Per chiederlo: --propose.'].filter(Boolean).join(' ')); };
+export const showError = r => { const e = r.error; return clean([ended(e.message), e.hint && ended(e.hint), told(e.said), e.code === 'not_yours' && 'Per chiederlo: --propose.'].filter(Boolean).join(' ')); };

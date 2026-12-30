@@ -24,14 +24,14 @@ Le altre chiavi si fanno dal gioco: «Affida un settore a un programma». Una ch
 
 - Apre **una** città e vale per i settori scelti, finché chi l'ha fatta li tiene. Dura 30 giorni, al massimo 180. Tre a testa per città.
 - **`guarda`** legge e basta. **`propone`**: ogni azione diventa una proposta. **`agisce`**: lavora da sola nei suoi settori, entro un tetto di spesa al mese, e deve dire perché (`why`).
-- Non può mai: cambiare la velocità, modellare la terra, dare settori, creare o cancellare città e chiavi.
+- Non può mai: cambiare la velocità, modellare la terra, dare settori, accendere le parti della città (economia, politica, manutenzione…), creare o cancellare città e chiavi. Promesse, comitati e referendum sono di chi governa; candidarsi (`stand`) solo se il sindaco lo ha permesso ai programmi.
 - Disastri, prestiti chiesti da una chiave e opzioni rischiose aspettano sempre il sì di una persona.
 - «Fermala subito» la spegne, chiude i suoi collegamenti e ritira le sue proposte. Una chiave sbagliata, scaduta o fermata riceve sempre lo stesso 401.
 - **Il tetto** conta le costruzioni, i prestiti estinti, le penali e le **spese che si ripetono**: gestione, fondi, ordinanze, rate, contratti. Di queste conta un dodicesimo al mese finché durano; annullare o demolire libera il margine. Anche un settore può avere un tetto, messo dal sindaco: vale il più stretto.
 
 ## Più mani sulla stessa città
 
-`status` è il punto della situazione per chi tiene la chiave: `key` (modo, tetto, scadenza), `departments` con la spesa di ognuno, `permissions.left_this_month`, fino a tre `problems` che può risolvere lei con il comando in `fix`, `proposals` che la riguardano. `departments` dice chi si occupa di che cosa.
+`status` è il punto della situazione per chi tiene la chiave: `key` (modo, tetto, scadenza), `departments` con la spesa di ognuno, `permissions.left_this_month`, fino a tre `problems` che può risolvere lei con il comando in `fix`, `proposals` che la riguardano. Ci sono anche `desk` (la domanda aperta sulla scrivania e quando scade), `politics` (fra quanto si vota), `promised` (le promesse fatte ai cittadini, con il posto e la scadenza) e, in una sfida, `challenge`. `departments` dice chi si occupa di che cosa.
 
 **`why` e `propose`** si scrivono accanto ai campi di ogni comando che agisce:
 
@@ -83,7 +83,9 @@ Le chiavi sono in inglese, i testi in italiano. Le coordinate sono quelle di `st
 
 **Cursori.** `status`, `advance`, `changes` ed `events` restituiscono un `cursor`. `changes` con quel cursore dice solo che cosa è cambiato: cifre, edifici nati e spariti, eventi, chi ha agito. Ogni lettore ha il suo. `reset: true` vuol dire che è di un'altra città o troppo vecchio.
 
-**Lavori lunghi.** `advance` risponde entro circa 45 secondi: se non ha finito dà `days_left`, e basta richiamarlo. Chi chiude la richiesta HTTP, o annulla quella MCP, lo ferma.
+**Lavori lunghi.** `advance` risponde entro circa 45 secondi: se non ha finito dà `days_left`, e basta richiamarlo. Chi chiude la richiesta HTTP, o annulla quella MCP, lo ferma. Con `until: "event"` si ferma anche quando arriva una domanda sulla scrivania (`kind: "question"` nel registro): `matters` la racconta, `answer_matter` risponde.
+
+**Caselle saltate.** Una zona o una strada libera che trova caselle dove non si può costruire fa le altre e scrive in `left_out` quante ne ha saltate e perché. In un `batch` lo dicono i `warnings`, insieme agli edifici rimasti senza un filo.
 
 ## Riga di comando
 
@@ -93,8 +95,9 @@ node bin/poggiomare.mjs <verbo> [argomenti] [opzioni]
 status                il punto della situazione    watch        il registro in diretta (--count N)
 map [x0 y0 x1 y1]     mappa in testo               repl         comandi uno dopo l'altro
 do <comando> [campi]  qualsiasi comando            mcp          per i modelli (--compact: pochi strumenti)
-batch <file|->        lista di lavori JSON         commands     elenco, o scheda di uno
+batch <file|-|'[…]'>  lista di lavori JSON         commands     elenco, o scheda di uno
 advance [giorni]      fa passare il tempo          guide        regole e strategia
+challenge [mese]      la sfida del mese
 ```
 
 `do` si può omettere. I campi si scrivono `nome=valore`: `build tool=road x0=3 y0=4 x1=9 y1=4`. Le liste con le virgole (`layers=base,power`), gli oggetti col punto (`near.x=4 near.y=5`), oppure tutto in JSON; `-` legge il JSON da standard input.
@@ -151,7 +154,7 @@ Revisione del protocollo 2026-07-28; sono accettati anche i clienti che comincia
 
 ### Pochi strumenti, per modelli con poca memoria
 
-L'elenco completo ha 56 strumenti e circa 52.000 caratteri di schemi: per alcuni modelli è troppo. Con `mcp --compact` gli strumenti sono dieci e i caratteri circa 7.300: `status`, `problems`, `sites`, `map`, `build`, `batch`, `advance`, `modern`, `help` e `command`, la porta per tutti gli altri:
+L'elenco completo ha 97 strumenti e circa 95.000 caratteri di schemi: per alcuni modelli è troppo. Con `mcp --compact` gli strumenti sono dieci e i caratteri circa 9.100: `status`, `problems`, `sites`, `map`, `build`, `batch`, `advance`, `modern`, `help` e `command`, la porta per tutti gli altri:
 
 ```json
 {"name": "command", "arguments": {"name": "set_tax", "input": {"key": "R", "percent": 11, "why": "I conti non reggono"}}}
@@ -587,7 +590,7 @@ I campi, il raccolto, l'acqua, il pesce e quanta tavola riempiono; le feste, la 
 
 #### `vocation` La vocazione della città
 
-Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che cosa manca per crescere, quanto costa e quanto rende. Con vocation, una sola in dettaglio, con i motivi e i passi che la aiuterebbero di più.
+Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che cosa manca per crescere, quanto costa e quanto rende. Con vocation, una sola in dettaglio, con i motivi (why) e i passi che la aiuterebbero di più, con il loro comando (missing). Senza, a una chiave racconta per intero solo la direzione scelta o la più forte, e delle altre una riga.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -597,7 +600,9 @@ Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che c
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
 
-Nessun campo.
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `past` | Quante delle ultime risposte. Se manca, a una chiave cinque | intero da 0 a 24 |
 
 #### `politics` Vita politica
 
@@ -643,7 +648,7 @@ Esempio: `do build '{"tool":"z_rl","x0":10,"y0":13,"x1":20,"y1":15}'`
 
 #### `batch` Più lavori insieme
 
-Esegue una lista di lavori nell'ordine dato e rende il costo totale. index parte da 0. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova tutto senza costruire.
+Esegue una lista di lavori nell'ordine dato e rende il costo totale. index parte da 0. on_error: stop si ferma al primo rifiuto e tiene il già fatto, continue salta i rifiutati, none li prova prima tutti e non fa nulla se uno solo non va. dry_run prova senza costruire: anche la prova si ferma al primo rifiuto, se on_error non è continue.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -998,7 +1003,7 @@ Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella de
 |---|---|---|
 | `district` (serve) | Numero del quartiere | intero da 1 a 255 |
 | `rule` (serve) | Regola | nome |
-| `value` (serve) | Valore, o null per togliere la regola |  |
+| `value` (serve) | Valore, o null per togliere la regola. tax_r: un numero intero da −5 a 5; tax_c: un numero intero da −5 a 5; tax_i: un numero intero da −5 a 5; height: un livello da 1 a 5; calm: true o false; rentals: una percentuale da 0 a 100; style: uno di questi stili: calce, mattone, pastello, pietra; quiet: true o false; green: un livello da 1 a 3; historic: true o false; trade: uno di questi mestieri: motori, digitale, mare, sapori, salute, arte, turismo, energia; relief: una percentuale da 0 a 50 |  |
 
 Esempio: `do set_district_rule '{"district":1,"rule":"height","value":3}'`
 
@@ -1103,7 +1108,7 @@ Esempio: `do set_protection '{"level":60}'`
 
 #### `set_upkeep` Decidi la manutenzione
 
-Quanto curare un tipo di opere o tutte (senza kind), quando fare i lavori, riparare subito un ponte (mend, con il suo numero in upkeep), e se raddoppiare le fogne: quello non torna indietro. preview dice solo quanto costa.
+Quanto curare un tipo di opere o tutte (senza kind), quando fare i lavori, riparare subito un ponte (mend, con il suo numero in upkeep), e se raddoppiare le fogne: quello non torna indietro. preview dice solo quanto costa: yearly_cost è la spesa di un anno dopo la scelta, was quella di adesso.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -1238,13 +1243,13 @@ Esempio: `do call_referendum '{"kind":"tax","key":"R","value":8}'`
 
 #### `stand` Candidati
 
-Chi chiama si presenta al prossimo voto, con un programma di due o tre scelte che vincoleranno chi vince.
+Chi chiama si presenta al prossimo voto, con un programma di una, due o tre scelte che vincoleranno chi vince. Ogni scelta ha kind (tax, law, fund), key come in set_tax, set_ordinance o set_funding, op (max: non più di, min: non meno di, is: proprio così) e value: una percentuale, oppure 1 e 0 per un'ordinanza. Chiamato di nuovo cambia il programma.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
 | `plan` (serve) | Il programma | lista |
 
-Esempio: `do stand '{"plan":[{"kind":"tax","key":"R","op":"max","value":9}]}'`
+Esempio: `do stand '{"plan":[{"kind":"tax","key":"R","op":"max","value":9},{"kind":"fund","key":"health","op":"min","value":100}]}'`
 
 #### `stand_down` Ritira la candidatura
 

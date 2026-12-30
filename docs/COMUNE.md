@@ -184,7 +184,7 @@ All dynamic addresses stay under `region/`: installed service workers already re
 | Address | |
 |---|---|
 | `GET region/me`, `GET region/cities` | who I am (and `programs: { port }` when the door for programs is open, so that the keys panel can show the address); my cities, invitations, places I may visit |
-| `POST region/city` | new city or scenario, same options as `new_game` |
+| `POST region/city` | new city or scenario, same options as `new_game`, plus `systems`: which parts of the life of the city are on (`wear`, `times`, `margins`, `legality`, `country`, `vocation`). Without it none is, and only the owner can switch them on later, from the page |
 | `POST region/city/import` | gzip of a save |
 | `GET region/city/<id>/export` | mayor only, same format as today, without seats or keys |
 | `POST region/city/<id>/<action>` | `invite accept seats ceiling alone open close handover versions restore delete keys` |
