@@ -215,6 +215,11 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
 | Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
 | Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
+| Magazzino comunale | 2×2 | 150 | 30 |  | 12 |  |  |  |  | 1900 |
+| Vasca di pioggia | 2×2 | 150 | 4 |  |  |  |  | 240 |  | 1900 |
+| Autosilo | 2×2 | 790 | 19 |  | 4 |  |  |  |  | 1958 |
+| Sala della protezione civile | 2×1 | 230 | 25 |  | 9 |  |  |  |  | 1960 |
+| Casa di quartiere | 2×2 | 175 | 10 |  | 3 |  | 12 | 640 |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |
