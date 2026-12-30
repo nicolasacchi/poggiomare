@@ -30,8 +30,8 @@ describe('doors and maps of a small town', () => {
   it('one alone is not worth a fold, and none is lost', () => { const l = ['a', 'b', 'c', 'd']; expect(fold(l, q => q === 'b')).toEqual({ near: l, far: [] }); expect(fold(l, q => 'bd'.includes(q))).toEqual({ near: ['a', 'c'], far: ['b', 'd'] }); });
 });
 describe('headings of the drawers', () => {
-  const service = GROUPS.find(g => g.id === 'service'); let all, open;
-  beforeEach(() => { all = toolsOf(service, young); open = (head, s, more) => headOpen(head, under(head, all), s, more); });
+  const drawers = GROUPS.filter(g => ['service', 'leisure'].includes(g.id)); let all, open;
+  beforeEach(() => { all = drawers.flatMap(g => toolsOf(g, young)); open = (head, s, more) => headOpen(head, under(head, all), s, more); });
   it('are closed in a young town and open later', () => { for (const k of LATE) { expect(SUBHEAD[k]).toBeTruthy(); expect(under(k, all).length, k).toBeGreaterThan(1); expect(open(k, young), k).toBe(false); expect(open(k, big), k).toBe(true); } expect(open('service', young)).toBe(true); });
   it('a thousand people in the first two years are not enough', () => { young.population = 3000; young.totalDays = 700; expect(open('hall', young)).toBe(false); young.totalDays = 720; expect(open('hall', young)).toBe(true); });
   it('people without a home open homes and care', () => { young.margins.street = 14; expect(LATE.filter(k => open(k, young))).toEqual(['care', 'lodge']); });
