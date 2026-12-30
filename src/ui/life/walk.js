@@ -6,7 +6,7 @@ import { api } from '../bridge.js';
 import { Street } from '../../audio/street.js';
 import { MONTH_NAMES } from '../../core/constants.js';
 import { person, card } from './walk-people.js';
-export const ready = false;
+export const ready = true;
 
 const PREFS = 'poggiomare.walk', prefs = () => { try { const o = JSON.parse(localStorage.getItem(PREFS)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, keep = o => { try { localStorage.setItem(PREFS, JSON.stringify({ ...prefs(), ...o })); } catch { /* storage denied */ } };
 const ON = { car: ['Sali in auto', 'Sei in auto'], bus: ['Sali sull’autobus', 'Sei sull’autobus'], tram: ['Sali sul tram', 'Sei sul tram'], train: ['Sali sul treno', 'Sei sul treno'], ferry: ['Sali sul traghetto', 'Sei sul traghetto'] }, OFF = { car: 'Fatti lasciare qui', bus: 'Scendi alla prossima', tram: 'Scendi alla prossima', train: 'Scendi alla prossima', ferry: 'Scendi a riva' };
