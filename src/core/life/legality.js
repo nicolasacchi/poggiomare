@@ -65,17 +65,17 @@ const RISK = [[.12, 'basso'], [.25, 'medio'], [2, 'alto']], word = p => RISK.fin
 export function offers(state, def) { const k = state.legality?.sum?.k ?? H.even; return TENDERS.map(how => { const T = H.tender[how], n = waitOf(def, how); return { how, factor: T.price, days: n, opens: n ? state.totalDays + n : 0, late: ratio(Math.max(0, T.late[0] - T.late[1] * k), 100), risk: word(T.bad[0] - T.bad[1] * k) }; }); }
 const rubble = plan => { const l = plan.draft?.cells.hazard; if (!l) return false; for (const v of l.values()) if (!v) return true; return false; };
 /** Times the price of what a plan builds. input: the command as it came, with `tender` when somebody has chosen one. */
-export function price(game, plan, input) { const b = plan.draft?.added[0]; if (!b || !byTender(game.state, defOf(b.type)) || rubble(plan)) return 1; return H.tender[howOf(game.state, input)].price; }
+export function price(game, plan, input) { const b = plan.draft?.added[0]; if (!b || !byTender(game.state, defOf(b.type))) return 1; if (rubble(plan)) { rubbled.add(b); return 1; } return H.tender[howOf(game.state, input)].price; }
+const rubbled = new WeakSet(); // the buildings of a plan that rise again where something fell: price() reads the plan, built() sees only the building
 const howOf = (state, input) => (Object.hasOwn(H.tender, input?.tender ?? '') ? input.tender : state.legality.tender);
 
 /** A building was placed by a command. how: { command } or { back: true }, when an undo has put it back. */
 export function built(sim, b, how) {
   const { state, game } = sim, L = slot(sim), t = day(sim), list = L.open ?? [], d = defOf(b.type); if (how.back) { const q = L.works?.find(same(b)); if (q) delete q.wait; if (b.shut) L.open = sorted([...list.filter(o => o.id !== b.id), { id: b.id, at: { x: b.x, y: b.y }, until: b.shut }]).slice(0, H.open); return; }
-  if (!byTender(state, d) || how.command?.rebuilt || onRubble(sim, b)) return; const given = howOf(state, how.command), tied = L.traces?.find(q => q.bound); if (tied) delete tied.bound; // the firm that has paid gets this one: at the price that was read, with its own way of working
+  if (!byTender(state, d) || rubbled.has(b)) return; const given = howOf(state, how.command), tied = L.traces?.find(q => q.bound); if (tied) delete tied.bound; // the firm that has paid gets this one: at the price that was read, with its own way of working
   const n = list.length < H.open ? waitOf(d, given) : 0; if (n) { game.changeBuilding(b, { shut: t + n }); L.open = sorted([...list.filter(o => o.id !== b.id), { id: b.id, at: { x: b.x, y: b.y }, until: t + n }]); }
   const works = (L.works ?? []).filter(q => q.id !== b.id); works.push({ id: b.id, type: b.type, born: b.builtDay ?? t, at: { x: b.x, y: b.y }, day: t, how: tied ? 'ribasso' : given, cost: Math.round(d.cost * H.tender[given].price) }); L.works = room(sorted(works));
 }
-const rubbled = new WeakMap(); /* building -> was it laid on rubble */ const onRubble = (sim, b) => rubbled.get(b) === true;
 const sorted = l => l.sort((a, b) => a.id - b.id), same = b => q => q.id === b.id && q.type === b.type && q.born === (b.builtDay ?? q.born);
 /** No more than a hundred and twenty works are followed: the first to go are the oldest of those that are sound or mended, then the oldest. */
 function room(l) { while (l.length > 120) { const old = (a, q) => (!a || q.day < a.day ? q : a), out = l.filter(q => q.fixed || q.flaw < H.sound).reduce(old, null) ?? l.reduce(old, null); l.splice(l.indexOf(out), 1); } return l; }
