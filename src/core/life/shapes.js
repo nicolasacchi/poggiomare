@@ -92,10 +92,12 @@ export const country = rec({ land: word(/^(aperta|tutelata)$/), water: int(0, 2)
 // ------------------------------------------------------------------------------------------------ vita J: vocation
 const VOC = one('motori', 'digitale', 'mare', 'sapori', 'salute', 'arte', 'turismo', 'energia'), PART = real(0, 2);
 export const vocation = rec({ effort: int(1, 3), train: int(0, 150) }, {
-  goal: VOC, since: figure(DAYS), rng: dark(DICE),
-  v: figure(dict(rec({ craft: PART, fame: PART }, { turn: PART, cyc: real(-10, 10), stance: word(/^(rinnova|difendi|lascia)$/), shield: DAYS, title: DAYS, held: int(0, 24), low: int(0, 61), share: PART, near: PART, chain: PART, place: PART, market: PART, power: PART, level: int(0, 4), crisis: flag() }), 8, /^[a-z]{4,8}$/)),
-  lead: figure(rec({ k: VOC, name: text(40), jobs: int(0, 3000), until: DAYS, day: DAYS, mood: PERCENT }, { id: int(1, 2e9), aid: closed(MONEY), leaving: DAYS })), young: figure(list(rec({ id: int(1, 2e9), k: VOC, name: text(40), day: DAYS }, { big: flag() }), 8, { key: 'id' })),
-  past: figure(list(rec({ day: DAYS, kind: TERM, k: VOC }, { n: int(-1e9, 1e9), at: spot() }), 40)), sum: figure(rec({}, { dep: SHARE, best: VOC, cost: closed(MONEY), gain: closed(MONEY) })),
+  goal: VOC, from: DAYS, since: figure(DAYS), rng: dark(DICE),                                                                    // from: the day of the last choice of a direction; it stays when the direction goes
+  v: figure(dict(rec({ craft: PART, fame: PART }, { turn: PART, cyc: real(-10, 10), stance: word(/^(rinnova|difendi|lascia)$/), shield: DAYS, title: DAYS, called: int(0, 2), held: int(0, 24), low: int(0, 61), share: PART, near: PART, chain: PART, place: PART, seed: PART, market: PART, power: PART, lived: PART, grief: PART, zoned: COUNT, level: int(0, 4), crisis: flag() }), 8, /^[a-z]{4,8}$/)), // lived: the share people still remember; grief: how much its bad market hurts
+  bid: figure(rec({ k: VOC, jobs: int(0, 3000), odds: PERCENT, until: DAYS, name: text(40), to: text(40) }, { full: flag(), pay: closed(MONEY), aid: closed(MONEY) })), // a company that is choosing between this town and two others
+  lead: figure(rec({ k: VOC, name: text(40), jobs: int(0, 3000), until: DAYS, day: DAYS, mood: PERCENT }, { first: int(0, 3000), id: int(1, 2e9), aid: closed(MONEY), leaving: DAYS })), young: figure(list(rec({ id: int(1, 2e9), k: VOC, name: text(40), day: DAYS }, { big: flag(), rent: real(0, 100) }), 8, { key: 'id' })),
+  past: figure(list(rec({ day: DAYS, kind: TERM, k: VOC }, { n: int(-1e9, 1e9), at: spot() }), 40)),
+  sum: figure(rec({}, { dep: SHARE, best: VOC, cost: closed(MONEY), gain: closed(MONEY), work: COUNT, trades: dict(COUNT, 40, /^\d{1,2}$/), season: PART, open: SHARE, hill: SHARE, born: WHOLE, shut: WHOLE, dear: WHOLE, grown: WHOLE, told: DAYS })), // work: workers of shops, offices and workshops; born, shut, dear, grown: young firms
 });
 
 // ------------------------------------------------------------------------------------------------ the desk (desk.js): there as long as one of the six is
