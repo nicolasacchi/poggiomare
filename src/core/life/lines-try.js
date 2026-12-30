@@ -11,7 +11,7 @@ export class Trial {
   constructor(game) {
     const { sim } = game, w = sim.world, T = sim.traffic, S = this.S = T.twin(), n = T.n, A = this.A = sim.area; this.w = w; this.n = n; this.L = T.L;
     const part = a => { const o = new a.constructor(a.length); for (let y = A.y0; y < A.y1; y++) o.set(a.subarray(y * n + A.x0, y * n + A.x1), y * n + A.x0); return o; };
-    S.mask = part(T.mask); S.board = part(T.board); S.link = part(T.link); S.lane = T.lane.slice(); S.fee = new Uint16Array(T.L); S.tolls = new Int16Array(3); S.tolled = false; S.lines = null;
+    S.mask = part(T.mask); S.board = part(T.board); S.link = part(T.link); S.lane = T.lane.slice(); S.had = T.had.slice(); S.fee = new Uint16Array(T.L); S.tolls = new Int16Array(3); S.tolled = false; S.lines = null;
     S.key = new Int32Array(T.L * MODES); S.par = new Int32Array(T.L * MODES); S.head = new Int32Array(T.head.length); S.nxt = new Int32Array(T.nxt.length); S.val = new Int32Array(T.val.length); S.use = new Int32Array(MODES); S.res = { cost: 0, mode: 0, end: -1, found: 0 };
     S.g = 0; S.stepCost = -1; S.carCost = T.carCost || 10; S.transitK = T.transitK || 1; this.share = T.carShare || 0.8; this.draw = Math.max(60, Math.min(700, (T.jobTotal || 0) * 0.1)); this.one = T.weight || 1;
     // the positions still open early and late in the month: half of the workers find the first, half the second

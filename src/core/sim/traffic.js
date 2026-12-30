@@ -35,7 +35,7 @@ export class Traffic {
     this.sink = new Uint8Array(N);
     this.axis = new Uint8Array(N);           // bridges and tunnels only join along their axis: 1 = east-west, 2 = north-south
     this.flow = new Float32Array(N); this.foot = new Float32Array(N); this.footfall = new Float32Array(N);
-    this.key = this.par = this.lane = this.at = null; this.g = this.aw = this.L = 0; this.x0 = this.y0 = 0;
+    this.key = this.par = this.lane = this.had = this.at = null; this.g = this.aw = this.L = 0; this.x0 = this.y0 = 0;
     this.gate = new Uint8Array(N); this.stepCost = -1;
     this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(bare ? 0 : POOL); this.val = new Int32Array(bare ? 0 : POOL); this.top = 0;
     this.sign = new Uint16Array(N); this.stops = []; this.era = -1; // what the graph was built from
@@ -57,7 +57,7 @@ export class Traffic {
   resize() {
     const A = this.sim.area, w = this.aw = A.x1 - A.x0, h = A.y1 - A.y0, L = this.L = w * h; this.x0 = A.x0; this.y0 = A.y0; this.era = -1; this.g = 0;
     const o = this.reached, n = this.n; for (let y = A.y0; y < A.y1; y++) if (!o || y < o.y0 || y >= o.y1) this.access.fill(-1, y * n + A.x0, y * n + A.x1); else { this.access.fill(-1, y * n + A.x0, y * n + o.x0); this.access.fill(-1, y * n + o.x1, y * n + A.x1); } this.reached = { ...A };
-    this.key = new Int32Array(L * MODES); this.par = new Int32Array(L * MODES); this.lane = new Uint8Array(L * MODES); this.fee = new Uint16Array(L); this.tolled = false; const at = this.at = new Int32Array(L);
+    this.key = new Int32Array(L * MODES); this.par = new Int32Array(L * MODES); this.lane = new Uint8Array(L * MODES); this.had = new Uint16Array(L); this.fee = new Uint16Array(L); this.tolled = false; const at = this.at = new Int32Array(L);
     for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++) at[k++] = (A.y0 + y) * this.n + A.x0 + x;
   }
   /** The nearest door of any tile, or -1. */
@@ -144,13 +144,14 @@ export class Traffic {
   }
   // The moves open at every tile of every layer in one byte: the searches settle thousands of nodes for each trip and would
   // otherwise read the masks and the axes of the four neighbours every time.
+  // Only the layers that a tile has are worked out: nobody ever stands on the others (the board counts too: a track under rubble keeps its stop). What was there before goes back to zero, and what is zero is
+  // not written: most of a wide land never costs these nine bytes. had: the layers written the last time.
   lanes(from, to) {
-    const { n, L, aw, mask, board, axis, lane, link } = this, { net } = this.sim.world, last = L - aw;
+    const { n, L, aw, mask, board, axis, lane, link, had } = this, { net } = this.sim.world, last = L - aw;
     for (let t = from, q = this.loc(from); t < to; t++, q++) {
-      const k = mask[t], x = q % aw, on = board[t], here = axis[t];
-      for (let m = 0; m < MODES; m++) {
-        const node = m * L + q, bit = 1 << m; if (!k && !link[t]) { if (lane[node]) lane[node] = 0; continue; } // what is zero is not written: most of a wide land never costs these nine bytes
-       
+      const k = mask[t], on = board[t], set = k ? k | on : 0, all = set | had[q]; if (!all) continue; const x = q % aw, here = axis[t]; had[q] = set;
+      for (let m = 0; all >> m; m++) {
+        const node = m * L + q, bit = 1 << m; if (!(set & bit)) { if (all & bit) lane[node] = 0; continue; }
         const free = m >= METRO && m !== BIKE; let v = 0;                          // tunnels of the metro and ferries know no axis
         if (free || here !== 2) { if (x > 0 && mask[t - 1] & bit && (free || axis[t - 1] !== 2)) v |= WEST; if (x < aw - 1 && mask[t + 1] & bit && (free || axis[t + 1] !== 2)) v |= EAST; }
         if (free || here !== 1) { if (q >= aw && mask[t - n] & bit && (free || axis[t - n] !== 1)) v |= NORTH; if (q < last && mask[t + n] & bit && (free || axis[t + n] !== 1)) v |= SOUTH; }

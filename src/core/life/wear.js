@@ -48,28 +48,34 @@ export function spanOn(w, s) { if (!w.inb(s.at.x, s.at.y)) return null; const i 
 export function spanHere(game, x, y) { const w = game.world, l = game.state.wear?.spans; if (!l?.length || !w.inb(x, y) || !(w.net[y * w.size + x] & (NET.BRIDGE | NET.TUNNEL))) return null; const q = spanAt(w, x, y); if (!q) return null; const on = new Set(q.tiles); return l.find(s => on.has(s.at.y * w.size + s.at.x)) ?? null; }
 
 // ------------------------------------------------------------------------------------------------ what each square owns
-/** One pass over the worked land and one over the buildings: value of each kind, streets, crossings, traffic, what is built, low streets, people. only: a Set of squares, when the others do not matter. */
-export function* survey(sim, g = GRAIN, only = null) {
-  const { world: w, state, n, area: A } = sim, cells = new Map(), spans = [], seen = new Set(), own = w.own; let k = 0;
-  const blank = key => ({ key, v: [0, 0, 0, 0, 0], roads: 0, load: 0, cross: 0, hot: 0, paved: 0, green: 0, land: 0, sea: 0, low: 0, people: 0, villas: 0, jobs: 0, basin: 0, silo: 0, keep: [0, 0, 0, 0, 0], age: 0, blds: 0 }), at = (x, y) => { const key = keyAt(w, g, x, y); let c = cells.get(key); if (!c) cells.set(key, c = blank(key)); return c; };
-  const { net, under, water, bld, trees, traffic } = w, STREET = NET.ROAD | NET.HIGHWAY, OVER = NET.BRIDGE | NET.TUNNEL, SEA = WATER.SEA, road = i => net[i] & NET.ROAD;
-  for (let y = A.y0; y < A.y1; y++) {
-    const row = y * n; for (let x = A.x0; x < A.x1;) {
-      const edge = Math.min(A.x1, x + g - (((x - w.ox) % g) + g) % g); if (only && !only.has(keyAt(w, g, x, y))) { x = edge; continue; } const c = at(x, y); let land = 0, sea = 0, paved = 0, green = 0;
-      for (; x < edge; x++) {
-        const i = row + x, v = net[i], wet = water[i]; if (wet && !v) { if (wet === SEA) sea++; continue; } land++; if (wet === SEA) sea++;
+const blank = key => ({ key, v: [0, 0, 0, 0, 0], roads: 0, load: 0, cross: 0, hot: 0, paved: 0, green: 0, land: 0, sea: 0, low: 0, people: 0, villas: 0, jobs: 0, basin: 0, silo: 0, keep: [0, 0, 0, 0, 0], age: 0, blds: 0 });
+const squareAt = (cells, key) => { let c = cells.get(key); if (!c) cells.set(key, c = blank(key)); return c; };
+/** Sixteen rows of `survey`, in a plain function: the engine compiles those while they run, the body of a generator only between two calls. row: the squares met by the rows of now, so that their names are written once. */
+function rowsOf({ world: w, n, area: A }, g, only, S, from, to) {
+  const { net, under, water, bld, trees, traffic, height, own, ox, oy } = w, { cells, seen } = S, row = [], STREET = NET.ROAD | NET.HIGHWAY, OVER = NET.BRIDGE | NET.TUNNEL, SEA = WATER.SEA, ROAD = NET.ROAD, level = w.seaLevel, M = n + 1; let last = NaN;
+  for (let y = from; y < to; y++) {
+    const Y = Math.floor((y - oy) / g), X0 = Math.floor((A.x0 - ox) / g), base = y * n; if (Y !== last) { last = Y; row.length = 0; for (let X = X0; X * g + ox < A.x1; X++) { const key = `${X}_${Y}`; row.push(!only || only.has(key) ? squareAt(cells, key) : null); } }
+    for (let q = 0; q < row.length; q++) {
+      const c = row[q], x0 = Math.max(A.x0, (X0 + q) * g + ox), x1 = Math.min(A.x1, (X0 + q + 1) * g + ox); if (!c) continue; let land = 0, sea = 0, paved = 0, green = 0; const { v: V, keep } = c;
+      for (let x = x0, i = base + x0; x < x1; x++, i++) {
+        const v = net[i]; if (water[i]) { if (water[i] === SEA) sea++; if (!v) continue; } land++;
         if (v & STREET || bld[i]) paved++; else if (trees[i]) green++; const u = under[i]; if (!v && !u || own && own[i] & 1) continue; // the region keeps what it carried here
-        if (v & OVER) { if (v & WAYS && !seen.has(i)) { const s = spanAt(w, x, y); if (s) { for (const t of s.tiles) seen.add(t); spans.push(s); } } } else if (v) {
-          if (v & NET.ROAD) { const T = traffic[i], cross = (x + 1 < w.x1 && road(i + 1) ? 1 : 0) + (x > w.x0 && road(i - 1) ? 1 : 0) + (y + 1 < w.y1 && road(i + n) ? 1 : 0) + (y > w.y0 && road(i - n) ? 1 : 0) > 2; c.v[0] += TOOL_PRICE.road; c.keep[0] += LINE_KEEP.road; c.roads++; c.load += T; if (cross) c.cross++; c.hot += T / 255 * (cross ? 2.5 : 1); if (w.minH(x, y) - w.seaLevel <= 1.5) c.low++; }
-          if (v & (NET.HIGHWAY | NET.RAMP)) { c.v[0] += TOOL_PRICE.highway; c.keep[0] += LINE_KEEP.highway; c.roads++; c.load += traffic[i]; } if (v & NET.BIKE) { c.v[0] += TOOL_PRICE.bike; c.keep[0] += LINE_KEEP.bike; }
-          if (v & NET.RAIL) { c.v[3] += TOOL_PRICE.rail; c.keep[1] += LINE_KEEP.rail; } if (v & NET.TRAM) { c.v[3] += TOOL_PRICE.tram; c.keep[1] += LINE_KEEP.tram; }
+        if (v & OVER) { if (v & WAYS && !seen.has(i)) { const s = spanAt(w, x, y); if (s) { for (const t of s.tiles) seen.add(t); S.spans.push(s); } } } else if (v) {
+          if (v & ROAD) { const T = traffic[i], cross = (x + 1 < w.x1 && net[i + 1] & ROAD ? 1 : 0) + (x > w.x0 && net[i - 1] & ROAD ? 1 : 0) + (y + 1 < w.y1 && net[i + n] & ROAD ? 1 : 0) + (y > w.y0 && net[i - n] & ROAD ? 1 : 0) > 2, h = y * M + x; V[0] += TOOL_PRICE.road; keep[0] += LINE_KEEP.road; c.roads++; c.load += T; if (cross) c.cross++; c.hot += T / 255 * (cross ? 2.5 : 1); if (Math.min(height[h], height[h + 1], height[h + M], height[h + M + 1]) - level <= 1.5) c.low++; }
+          if (v & (NET.HIGHWAY | NET.RAMP)) { V[0] += TOOL_PRICE.highway; keep[0] += LINE_KEEP.highway; c.roads++; c.load += traffic[i]; } if (v & NET.BIKE) { V[0] += TOOL_PRICE.bike; keep[0] += LINE_KEEP.bike; }
+          if (v & NET.RAIL) { V[3] += TOOL_PRICE.rail; keep[1] += LINE_KEEP.rail; } if (v & NET.TRAM) { V[3] += TOOL_PRICE.tram; keep[1] += LINE_KEEP.tram; }
         }
-        if (u & UNDER.METRO) { c.v[3] += TOOL_PRICE.metro * .35; c.keep[1] += LINE_KEEP.metro; } if (u & UNDER.PIPE) { c.v[1] += TOOL_PRICE.pipe; c.v[2] += W.drain; c.keep[2] += LINE_KEEP.pipe; }
+        if (u & UNDER.METRO) { V[3] += TOOL_PRICE.metro * .35; keep[1] += LINE_KEEP.metro; } if (u & UNDER.PIPE) { V[1] += TOOL_PRICE.pipe; V[2] += W.drain; keep[2] += LINE_KEEP.pipe; }
       }
       c.land += land; c.sea += sea; c.paved += paved; c.green += green;
     }
-    if ((y & 15) === 15) yield;
   }
+}
+/** One pass over the worked land and one over the buildings: value of each kind, streets, crossings, traffic, what is built, low streets, people. only: a Set of squares, when the others do not matter. */
+export function* survey(sim, g = GRAIN, only = null) {
+  const { world: w, state, area: A } = sim, cells = new Map(), S = { cells, spans: [], seen: new Set() }; let k = 0;
+  for (let y = A.y0; y < A.y1; y += 16) { rowsOf(sim, g, only, S, y, Math.min(A.y1, y + 16)); if (y + 16 <= A.y1) yield; }
+  const { spans } = S, at = (x, y) => squareAt(cells, keyAt(w, g, x, y));
   yield; const wide = [], halls = []; for (const b of w.buildings.values()) {
     if ((++k & 1023) === 0) yield; const d = defOf(b.type); if (!d) continue; if (only && !only.has(keyAt(w, g, b.x, b.y))) { if (b.type === 'e_basin' && !b.abandoned) wide.push(['basin', b]); continue; } const c = at(b.x, b.y); c.blds++; c.age += Math.max(0, state.totalDays - (b.builtDay ?? 0)) / YEAR; if (b.abandoned) continue;
     if (d.g) { if (d.sector === 'R') { c.people += b.people || 0; if (d.grow === 'RL') c.villas += b.people || 0; } else c.jobs += b.people || 0; continue; } c.jobs += d.jobs || 0; if (d.housing) c.people += b.people || 0; if (d.cat === 'leisure') c.green += d.w * d.h;
