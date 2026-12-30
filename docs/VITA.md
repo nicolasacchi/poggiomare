@@ -190,7 +190,7 @@ Each has something in favour and something against; the window says both before 
 |---|---|---|---|
 | `tax_r tax_c tax_i` | -5..5 points | `taxPoints`; `sproutRate` of that sector `1 - 0.06*p` **[c 0.03..0.10]**; the poll of the residents through `figures` | income |
 | `height` | 1..5 | `maxLevel` for what grows, both densities; what is already higher stays | fewer homes and offices; with 1 or 2, `sproutRate` 0.9 **[c]** |
-| `calm` | true | on streets of the district the expected traffic is `max(traffic, 150)` **[c 110..200]** for everybody, by `felt` (one array for all: who lives there pays it too, on the first and last tiles); pollution of those streets -10% | longer trips and more traffic around; 30 florins a year for each 10 streets **[c]** |
+| `calm` | true | on streets of the district the expected traffic is `max(traffic, 140)` **[c 110..200]** for everybody, by `felt` (one array for all: who lives there pays it too, on the first and last tiles); pollution of those streets -10% | longer trips and more traffic around; 30 florins a year for each 10 streets **[c]** |
 | `rentals` | 0..100 % | under 100: visitors x `1 - 0.5*(1-r)*share` of the homes of the city, pull R up to +0.03 **[c]** | tourism |
 | `style` | one of 4 families written by A | the look of what grows **from now on**: a family is a few of the 8 `variant` a building has already, chosen in `growth.js` after the usual draw (the draw stays, so without the rule nothing moves; no new models); value +2 **[c 0..4]** where at least 60% of the houses have it | `sproutRate` 0.93 **[c]** |
 | `quiet` | true | crime -6%, value of homes +3 **[c]** | shops: `taxC` people x 0.97; tourism -0.5% for each such district with shops, to -4% |
@@ -214,6 +214,23 @@ Window «Quartieri» (list, one district, rules with effect and price, figures, 
 4. `calm` on a street that cuts through lowers its traffic by 20% or more and raises that around; total trips made within 2%.
 5. A member with a district builds inside with every tool and not one tile outside (extend `tests/life-gate.test.js` with the real commands).
 6. A month with 32 districts within the share of R5.
+
+## 2.7 Measured
+Town of 45,000 people, one district with a third of them, three years with and without the rule, average of the last year. Two runs of the same town differ by about 2% in people and up to 25% in the jobs of one district, so a smaller change is said as «not seen».
+
+| Rule | Result | Numbers kept |
+|---|---|---|
+| taxes +5 / -5 | income of the district +54% / -64%, contentment -12% / +11% | `sproutRate` 0.06 a point |
+| `height` 2 | people -11%, jobs -20% | 0.9 |
+| `calm` | traffic on its streets -26%, their pollution -30%, traffic of the whole city -2.0%, around it +0.4% (not seen). At 170 it was -44% but the city lost 6% | **140**, cost 3 florins a street tile: said 636, paid 636 |
+| `rentals` 0 | visitors -17%, demand for homes +6% | 0.5, 0.03 |
+| `style` | no loss that can be seen; value +2 when 60% of the houses have it | 0.93 |
+| `quiet` | crime -7.5%, value of homes +3.5% | 6%, +3 |
+| `green` 3 | value of homes +2.3%, pollution -2.8% (expected more: the wind brings that of the others); said 509, paid 509 | 4%, +1, 0.8 |
+
+- Two lots joined are a new building: over the height of the rule they are not joined. New data maps keep a part of what they were (0.45 to 0.6 of it), so each month adds only the part of the change that gives the declared one in the end.
+- A month (61,000 people, 970 buildings, median of 16 runs, against the common ground at the same moment, noise 4%): 32 districts without rules **-0.1%**; eight ruled districts and an old town **+1.5%**; every rule in all 32 districts and everything old protected **+6.8%**, over the share of 4. The longest slice of the monthly count is 3 to 5 ms.
+- `styled` and `streets` were added to the figures, `lifted` (day and number of buildings that lost protection) to the two slots.
 
 # 3. Centro storico (A)
 
@@ -244,6 +261,16 @@ Section «Età e cura» in «Ispezione» for every building (year, state, button
 4. Tourism and value in the declared ranges; a wholly protected town grows less than a free one: both windows say it.
 5. Without the slot nothing of a building changes in 50 years (R1).
 6. Drawing: same calls and time of a frame with every house old.
+
+## 3.6 Measured
+Two towns of 45,000 and 61,000 people whose houses are 44 to 60 years old, 12 to 33 years.
+
+- `wear` is **0.19** instead of 0.12: with 0.12 a house of 60 years needed 30 years to be neglected, now 20. Fund 100: decay 0.15 a year. Fund 150: back to 0 and there. Above what is needed `use_k` divides, or a dark house would heal faster.
+- Fund 0: first neglected at 18 years, half of them at 24, ten lost at 30 years, 34 at 33. Fund 100: none in 21 years.
+- The decay of a building is written once a year, a twelfth of the town each month: same sum, a twelfth of the work.
+- An old house nobody has protected costs 30% of the care (the owners do the rest). 600 old houses, none protected: 1,050 florins a year of 34,000; all protected: 3,000 to 4,200.
+- A whole town protected: visitors +19 to +25% (`charm` 114 to 220, most 0.25), average value +1 to +4, balance worse by 3,500 a year. Where the land allows more it grows less: after high density was allowed everywhere, 8 years gave +3,900 people free and +300 protected. In a town that has nothing to rebuild the number of people does not change.
+- The frame: same drawing calls (52) with every house old; 22.4 ms against 23.9 ms on a loaded machine, within the noise of 3 ms.
 
 # 4. Elezioni (B)
 

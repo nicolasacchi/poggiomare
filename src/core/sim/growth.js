@@ -4,6 +4,7 @@ import { defOf, capacityOf } from './shared.js';
 import { pickSector } from './industry.js';
 import { clamp, clamp01, curve } from './util.js';
 import { kept, maxLevel, sproutRate } from '../life/index.js';
+import { dressed, tooHigh } from '../life/districts.js';
 
 const DENSE = [false, false, true, false, true, false, true];
 const KIND = [null, 'RL', 'RH', 'CL', 'CH', 'IL', 'IH'];
@@ -89,7 +90,7 @@ export class Growth {
     if (rng.chance(0.3) && this.buildable(x, y, 2, z)) w = 2;
     if (dense && w === 2 && s > 0.45 && state.population > 3000 && rng.chance(0.35) && this.buildable(x, y, 3, z)) w = 3;
     if (w === 1 && !this.buildable(x, y, 1, z)) return;
-    const b = game.addBuilding(`${kind}_${w}`, x, y, { level: 1, variant: rng.int(8), free: true });
+    const b = game.addBuilding(`${kind}_${w}`, x, y, { level: 1, variant: dressed(game, i, rng.int(8)), free: true });
     if (!b) return;
     b.powered = true; b.watered = world.watered[i] === 1; b.stress = 0;
     if (sector === 'I') b.sector = pickSector(sim, dense);
@@ -127,7 +128,7 @@ export class Growth {
     if (b.abandoned) {
       b.empty = (b.empty || 0) + 1;
       if (pain < 0.2 && dem > 0.08 && rng.chance(0.12 + 0.3 * dem)) {
-        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; delete b.commute; delete b.freight; game.changeBuilding(b, { abandoned: false, level: Math.max(1, b.level - 1) });
+        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; delete b.fill; delete b.commute; delete b.freight; game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, b.level - 1) });
         b.people = Math.round(capacityOf(b) * 0.4); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b)); this.mark(b, 30); sim.count.recovered++;
       } else if (b.empty > 30 && rng.chance(0.1) && !kept(game, b)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
       return;
@@ -145,10 +146,10 @@ export class Growth {
     // land promoted to high density is rebuilt house by house
     if (d.grow[1] === 'L' && !kept(game, b) && DENSE[world.zone[i]] && dem > 0.03 && pain < 0.3 && b.watered && sim.quota[sector] > 0 && rng.chance((0.05 + 0.25 * dem) * (0.5 + s))) { this.rebuild(b, d, cap); return; }
     // --- changing level
-    const top = Math.min(this.ceiling(b, d, s), maxLevel(sim, b, i));
-    if (b.level < top && sim.quota[sector] > 0 && dem > 0.03 && pain < 0.3 && b.people > cap * (sector === 'R' ? 0.6 : 0.5) && (sector === 'R' || sim.traffic.labour(i) > 0.5) && rng.chance((0.05 + 0.32 * dem) * sim.pace * (0.6 + s))) {
+    const top = this.ceiling(b, d, s); // the limits of districts and old houses never go under what is there: they are asked last, only for who would rise
+    if (b.level < top && sim.quota[sector] > 0 && dem > 0.03 && pain < 0.3 && b.people > cap * (sector === 'R' ? 0.6 : 0.5) && (sector === 'R' || sim.traffic.labour(i) > 0.5) && b.level < maxLevel(sim, b, i) && rng.chance((0.05 + 0.32 * dem) * sim.pace * (0.6 + s))) {
       const before = cap; game.changeBuilding(b, { level: b.level + 1 }); this.consume(sector, capacityOf(b, d) - before); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b, d) - before); this.mark(b, 34); sim.count.improved++;
-    } else if (b.level > top && rng.chance(0.05 * (b.level - top))) { game.changeBuilding(b, { level: b.level - 1 }); b.people = Math.min(b.people, capacityOf(b, d)); this.mark(b, -30); }
+    } else if (b.level > top && !kept(game, b) && rng.chance(0.05 * (b.level - top))) { game.changeBuilding(b, { level: b.level - 1 }); b.people = Math.min(b.people, capacityOf(b, d)); this.mark(b, -30); }
     else if (dem > 0.05 && pain < 0.3 && b.level >= 2 && b.people > cap * 0.65 && rng.chance(0.09)) this.merge(b, d, i, n);
     // an industry whose market died retools for something else
     if (sector === 'I' && this.sectorPull(b) < 0.55 && rng.chance(0.02)) b.sector = pickSector(sim, d.grow === 'IH');
@@ -156,7 +157,7 @@ export class Growth {
   rebuild(b, d, cap) {
     const { sim } = this, { game, rng } = sim, keep = { people: b.people, commute: b.commute, fill: b.fill, freight: b.freight };
     game.removeBuilding(b.id, { rubble: false });
-    const nb = game.addBuilding(`${d.sector}H_${d.w}`, b.x, b.y, { level: 1, variant: rng.int(8), free: true });
+    const nb = game.addBuilding(`${d.sector}H_${d.w}`, b.x, b.y, { level: 1, variant: dressed(game, b.y * sim.n + b.x, rng.int(8)), free: true });
     if (!nb) return;
     Object.assign(nb, { people: Math.min(keep.people, capacityOf(nb)), powered: true, watered: b.watered, stress: 0 });
     if (d.sector === 'I') nb.sector = pickSector(sim, true);
@@ -174,9 +175,10 @@ export class Growth {
       if (x + w < b.x + b.w || y + w < b.y + b.h || !this.buildable(x, y, w, zone, own)) continue;
       let people = 0, com = 0, cn = 0; const ids = sim.tmpIds; ids.length = 0;
       for (let yy = y; yy < y + w; yy++) for (let xx = x; xx < x + w; xx++) { const id = world.bld[yy * n + xx]; if (id && !ids.includes(id)) { ids.push(id); const o = world.buildings.get(id); people += o.people || 0; if (o.commute !== undefined) { com += o.commute; cn++; } } }
+      if (tooHigh(game, lvl, y * n + x)) return;
       const sector = b.sector, fill = b.fill, freight = b.freight;
       for (const id of ids) game.removeBuilding(id, { rubble: false });
-      const nb = game.addBuilding(`${d.grow}_${w}`, x, y, { level: lvl, variant: rng.int(8), free: true });
+      const nb = game.addBuilding(`${d.grow}_${w}`, x, y, { level: lvl, variant: dressed(game, y * n + x, rng.int(8)), free: true });
       if (!nb) return;
       nb.people = Math.min(people, capacityOf(nb)); nb.powered = true; nb.watered = b.watered; nb.stress = 0;
       if (cn) nb.commute = com / cn; if (sector) nb.sector = sector; if (fill !== undefined) nb.fill = fill; if (freight !== undefined) nb.freight = freight;

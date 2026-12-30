@@ -56,7 +56,7 @@ export class Input {
   get view() { return this.app.view; } get tool() { return this.app.tool; }
   dispose() { this.cleanup.forEach(f => f()); this.cleanup = []; }
   drawing(e) { return this.tool && !NAVIGATE.has(this.tool.id) && !(e.pointerType !== 'mouse' && this.app.panMode); }
-  needConfirm(type, r) { const c = this.app.settings.confirmBuild; if (this.tool.mode === 'point') return false; return c === 'always' || type !== 'mouse' && (c === 'touch' || c === 'dear' && this.dear(r)); }
+  needConfirm(type, r) { const c = this.app.settings.confirmBuild; if (this.tool.mode === 'point' || this.tool.light && c !== 'always') return false; /* light: free, and undone with one touch, like a stroke of districts */ return c === 'always' || type !== 'mouse' && (c === 'touch' || c === 'dear' && this.dear(r)); }
   /** Worth a second thought: what cannot be done, what knocks things down, what takes a real bite out of the till. */
   dear(r) { return !r?.ok || this.tool.group === 'bulldoze' || r.cost > Math.max(300, this.app.game.state.funds * 0.03); }
   down(e) {
