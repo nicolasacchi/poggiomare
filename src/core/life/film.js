@@ -5,7 +5,7 @@ import { BUILDINGS } from '../catalog.js';
 import * as C from './film-codec.js';
 const { KIND, Out, Tiles } = C;
 
-export const ready = false;
+export const ready = true;
 
 // ------------------------------------------------------------------------------------------------ what is on a tile
 /** How tall what is built is, measured on the models of the page (world units); what is not here is .9. */

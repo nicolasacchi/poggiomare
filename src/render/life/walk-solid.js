@@ -4,7 +4,7 @@ import { NET, WATER, HEIGHT_SCALE as HS } from '../../core/constants.js';
 import { terraces } from '../grounds.js';
 
 /** One tile is about twenty metres. Cells of a tile; height of the eye; half the width of a body; the highest step taken without thinking; the deepest; and what is over the head no longer matters. */
-export const CELL = 32, EYE = .0825, BODY = .019, STEP = .034, DROP = .075, HEAD = .090;
+export const CELL = 32, EYE = .0825, BODY = .019, STEP = .034, DROP = .075, HEAD = .090, TALL = .062;
 export const ROADBED = .0145, KERB = .0050, PAVE = ROADBED + KERB, HALF = .29;
 const C2 = CELL * CELL, HARD = NET.TUNNEL, TOWN = NET.ROAD | NET.TRAM | NET.BIKE;
 const DIRS = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]];
@@ -36,19 +36,19 @@ function over(T, F, fn) {
 }
 /** Lifts the floor by steps: list as readFloors gives it. */
 export function lift(list, F, step = STEP) { list.sort((a, b) => Math.max(a[1], a[4], a[7]) - Math.max(b[1], b[4], b[7])); for (const T of list) over(T, F, (c, y) => { const d = y - F.y[c]; if (d > 0 && d <= step) F.y[c] = y; }); }
-/** Closes the cells where a triangle is at the height of a body. The triangle is cut to that band first: a tower costs as much as a wall. */
+/** Closes the cells where a triangle is at the height of a body: 1, and 3 when it also stands before the eyes. The triangle is cut to that band first: a tower costs as much as a wall. */
 export function* close(g, m, F, every = 500) {
   let lo = Infinity, hi = -Infinity; for (let k = 0; k < F.y.length; k++) { if (F.y[k] < lo) lo = F.y[k]; if (F.y[k] > hi) hi = F.y[k]; } lo += STEP; hi += HEAD; const T = new Float64Array(9), n = only(g);
   for (let k = 0; k < n; k++) {
     if (k % every === every - 1) yield; tri(g.pos, g.idx, pick(g, k), m, T); if (Math.min(T[1], T[4], T[7]) > hi || Math.max(T[1], T[4], T[7]) < lo || outside(T, F)) continue;
     let P = [[T[0], T[1], T[2]], [T[3], T[4], T[5]], [T[6], T[7], T[8]]]; for (const [s, e] of [[1, lo], [-1, hi]]) { const Q = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], da = (a[1] - e) * s, db = (b[1] - e) * s; if (da >= 0) Q.push(a); if (da * db < 0) { const t = da / (da - db); Q.push([a[0] + (b[0] - a[0]) * t, e, a[2] + (b[2] - a[2]) * t]); } } P = Q; if (P.length < 2) break; }
-    for (let i = 1; i + 1 < P.length; i++) { const a = P[0], b = P[i], c = P[i + 1]; T[0] = a[0]; T[1] = a[1]; T[2] = a[2]; T[3] = b[0]; T[4] = b[1]; T[5] = b[2]; T[6] = c[0]; T[7] = c[1]; T[8] = c[2]; over(T, F, (q, y) => { const d = y - F.y[q]; if (d > STEP && d < HEAD) F.b[q] = 1; }); }
+    for (let i = 1; i + 1 < P.length; i++) { const a = P[0], b = P[i], c = P[i + 1]; T[0] = a[0]; T[1] = a[1]; T[2] = a[2]; T[3] = b[0]; T[4] = b[1]; T[5] = b[2]; T[6] = c[0]; T[7] = c[1]; T[8] = c[2]; const top = Math.max(a[1], b[1], c[1]); over(T, F, (q, y) => { const d = y - F.y[q]; if (d > STEP && d < HEAD) F.b[q] |= top - F.y[q] > TALL ? 3 : 1; }); }
   }
 }
 /** Inside a closed wall there is nobody: what cannot be reached from the edge of the map of cells is closed too. */
 export function hollow(F) {
   const { w, h, b, y } = F, seen = new Uint8Array(w * h), Q = []; const add = (c, from) => { if (!seen[c] && !b[c] && (from < 0 || Math.abs(y[c] - y[from]) <= DROP)) { seen[c] = 1; Q.push(c); } }; for (let i = 0; i < w; i++) { add(i, -1); add((h - 1) * w + i, -1); } for (let j = 0; j < h; j++) { add(j * w, -1); add(j * w + w - 1, -1); }
-  for (let q = 0; q < Q.length; q++) { const c = Q[q], i = c % w; if (i) add(c - 1, c); if (i < w - 1) add(c + 1, c); if (c >= w) add(c - w, c); if (c < w * (h - 1)) add(c + w, c); } let open = 0; for (let c = 0; c < seen.length; c++) if (seen[c]) open++; else b[c] = 1; F.open = open / seen.length; return F;
+  for (let q = 0; q < Q.length; q++) { const c = Q[q], i = c % w; if (i) add(c - 1, c); if (i < w - 1) add(c + 1, c); if (c >= w) add(c - w, c); if (c < w * (h - 1)) add(c + w, c); } let open = 0; for (let c = 0; c < seen.length; c++) if (seen[c]) open++; else b[c] ||= 1; F.open = open / seen.length; return F;
 }
 
 /** Where the outer stairs of a lot above the street run (grounds.js draws them): { x0, z0, side, k, lo, Y, drop }, or null. */
@@ -133,6 +133,16 @@ export class Solid {
   }
   /** Not a closed pocket: from here one can go at least a few steps some way. */
   roomy(x, z) { const h = this.floor(x, z), seen = new Set(['0,0']), Q = [[0, 0, h]]; for (let q = 0; q < Q.length && Q.length < 60; q++) for (const [dx, dz] of DIRS) { const i = Q[q][0] + dx, j = Q[q][1] + dz, k = i + ',' + j; if (seen.has(k)) continue; seen.add(k); const X = x + i * .04, Z = z + j * .04; if (this.free(X, Z, Q[q][2])) Q.push([i, j, this.floor(X, Z)]); } return Q.length >= 60; }
+  // ---------------------------------------------------------------- walls before the eyes
+  /** How far one sees from (x, z), with the feet at y, before a wall, a hedge or a shop window stands there. Posts and low things do not count. */
+  sight(x, z, y, yaw, far = 1.4) { const s = Math.sin(yaw) * .02, c = Math.cos(yaw) * .02, n = Math.round(far / .02); for (let k = 1; k <= n; k++) { const q = this.cell(x + s * k, z + c * k); if (q && (q.b & 2 || q.y - y > TALL)) return k * .02; } return far; }
+  /** The nearest wall within R: { d, x, z }, the way out of it as a unit vector; null when there is none. */
+  wall(px, pz, y, R = .13) {
+    const n = Math.ceil(R * CELL), X = Math.floor(px * CELL), Z = Math.floor(pz * CELL); let d = R, x = 0, z = 0, sx = 0, sz = 0; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const q = this.cell((X + i + .5) / CELL, (Z + j + .5) / CELL); if (!q || !(q.b & 2 || q.y - y > TALL)) continue; const ax = px - Math.max((X + i) / CELL, Math.min((X + i + 1) / CELL, px)), az = pz - Math.max((Z + j) / CELL, Math.min((Z + j + 1) / CELL, pz)), l = Math.hypot(ax, az); if (l >= R || l < 1e-6) continue; const k = (1 - l / R) ** 2 / l; sx += ax * k; sz += az * k; if (l < d) { d = l; x = ax / l; z = az / l; } }
+    if (d >= R) return null; const l = Math.hypot(sx, sz); return l > 1e-6 && (sx * x + sz * z) / l > .5 ? { d, x: sx / l, z: sz / l } : { d, x, z };
+  }
+  /** Can one go straight on from here for L, without sliding along anything? */
+  straight(x, z, y, dx, dz, L = .17) { let here = y; for (let k = 1; k <= 12; k++) { const X = x + dx * L * k / 12, Z = z + dz * L * k / 12; if (!this.free(X, Z, here)) return false; here = this.floor(X, Z); } return true; }
   // ---------------------------------------------------------------- keeping up
   /** Works for at most `ms`: tiles around (x, z) are made ready, those that have changed are made again, those left behind are let go. */
   pump(x, z, ms = 1.5, r = 2) {

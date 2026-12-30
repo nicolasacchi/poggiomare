@@ -31,3 +31,6 @@ export function person(g, { x, y, who = 0, side = null }) {
   const i = home ? home.y * w.size + home.x : y * w.size + x, own = home && home.powered === false ? 'power' : num(w.crime?.[i]) > 130 ? 'crime' : num(w.pollution?.[i]) > 120 ? 'pollution' : null, I = (Array.isArray(s.poll?.issues) ? s.poll.issues : []).filter(q => q && Object.hasOwn(SAYS, q.id)), sour = 1 - Math.max(0, Math.min(100, num(s.approval ?? 60))) / 115; const d = r(), e = r(); if (!about || r() < .4) about = own && d < .75 ? own : e < sour + .12 ? pickBy(r(), I, q => Math.max(1, num(q.share)))?.id || null : null;
   const L = about ? SAYS[about] : CONTENT; return { name, her, age, home: home ? defOf(home).name : null, homeAt: home ? { x: home.x, y: home.y } : null, work, way: way && WAYS[way], minutes, says: L[Math.floor(r() * L.length)], about, word: about ? ISSUES[about] : null };
 }
+const MONEY = /[ƒƑ]|fiorin|\b(bilanci|debit|prestit|cass[ae])/i;
+/** What the card of a house says: two problems, six facts, a note. Who only visits the city reads nothing about its money. */
+export function card(q, guest = false) { const fit = t => !guest || !MONEY.test(t); return { problems: q.problems.filter(fit).slice(0, 2), facts: q.facts.filter(f => !/^(Quota|Confine)$/.test(f.label) && fit(`${f.label} ${f.value}`)).slice(0, 6), notes: q.notes.filter(fit).slice(0, 1) }; }
