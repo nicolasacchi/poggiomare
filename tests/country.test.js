@@ -8,6 +8,7 @@ import { farmable, SHAPES, changed } from '../src/core/life/index.js';
 import { clean } from '../src/core/life/shape.js';
 import * as desk from '../src/core/life/desk.js';
 import { SimRng } from '../src/core/sim/util.js';
+import { landView } from '../src/core/life/country-view.js';
 import { COUNTRY_NEWS } from '../src/core/life/country-news.js';
 import { farmTown, reopen, fields, counts, named, plain } from './country-town.js';
 import { demo } from './land-town.js';
@@ -56,7 +57,8 @@ describe('water and harvests', () => {
   const usual = m => [.62, .6, .55, .52, .5, .44, .4, .39, .45, .55, .6, .63][m], arid = m => [.45, .42, .38, .33, .28, .22, .17, .15, .2, .3, .35, .4][m];
   it('an ordinary year gives an ordinary crop', () => { const y = year(usual, .6); for (let k = 1; k <= 7; k++) { expect(y[k], land.CROPS[k].id).toBeGreaterThan(.75); expect(y[k], land.CROPS[k].id).toBeLessThan(1.05); } });
   it('a drought halves it without water, and water saves it', () => { const dry = year(arid, 0), wet = year(arid, 1); for (const k of [2, 4]) { expect(dry[k]).toBeLessThan(.55); expect(wet[k]).toBeGreaterThan(.75); } });
-  it('houses drink first', () => { const g = reopen(old), s = g.state; s.country.water = 2; s.water.shortage = 0; expect(land.coverOf(s, null)).toBe(1); s.water.shortage = .1; expect(land.coverOf(s, null)).toBe(0); s.water.shortage = 0; expect(land.coverOf(s, { kind: 'drought', act: 'razionamento' })).toBe(0); expect(land.coverOf(s, { kind: 'drought' })).toBe(.5); expect(land.coverOf(s, { kind: 'drought', act: 'niente' })).toBe(1); expect(land.coverOf(s, { kind: 'flu' })).toBe(1); });
+  it('houses drink first', () => { const g = reopen(old), s = g.state; s.country.water = 2; s.water.shortage = 0; expect(land.coverOf(s, null)).toBe(1); s.water.shortage = .1; expect(land.coverOf(s, null)).toBe(0); s.water.shortage = 0; expect(land.coverOf(s, { kind: 'drought', act: 'razionamento' })).toBe(0); expect(land.coverOf(s, { kind: 'drought', act: 'invito' })).toBe(.5); expect(land.coverOf(s, { kind: 'drought' })).toBe(1); expect(land.coverOf(s, { kind: 'drought', act: 'niente' })).toBe(1); expect(land.coverOf(s, { kind: 'flu' })).toBe(1); });
+  it('and the reason is told', () => { const g = reopen(old), s = g.state; s.country.water = 2; s.water.shortage = 0; expect(land.heldBack(s, null)).toBeNull(); expect(land.heldBack(s, { kind: 'drought', act: 'invito' })).toMatch(/metà/); expect(land.heldBack(s, { kind: 'drought', act: 'razionamento' })).toMatch(/razionata/); s.water.shortage = .1; expect(landView(g).held).toMatch(/prima bevono le case/); s.country.water = 0; expect(land.heldBack(s, null)).toBeNull(); });
   it('is asked of the mains and never over a quarter', () => { const g = reopen(old), c = g.state.country; expect(country.gives(g.state).water.hose).toBeLessThanOrEqual(.25); c.mean.water = 900; expect(country.gives(g.state).water.hose).toBe(.25); expect(land.thirst(c.crops, 6, .2, 1)).toBeGreaterThan(land.thirst(c.crops, 6, .2, .6)); expect(land.thirst(c.crops, 6, .2, 0)).toBe(0); });
   it('a sick crop gives less', () => { const c = { crops: land.newCrops(), blight: { crop: 4, k: .45, until: 9e5 } }, well = { crops: land.newCrops() }, by = [0, 9, 9, 9, 9, 9, 9, 9, 0]; for (const q of [c, well]) { const d = new SimRng(5); for (let m = 0; m < 12; m++) land.grow(q, { month: m, weather: { wetness: .6 } }, by, 0, 0, d); } expect(c.crops[3].y / well.crops[3].y).toBeCloseTo(.45, 1); expect(c.crops[0].y).toBe(well.crops[0].y); });
 });

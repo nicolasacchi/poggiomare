@@ -91,7 +91,9 @@ export function choose(s, { X, Y, up, slope, water, coast, town, far, was, lives
 /** How wet a crop is, by the sky and with the hose, 0..1. hose: part of what is missing that is given. */
 export const wetOf = (crop, wetness, cover) => { const C = CROPS[crop], sky = clamp01((wetness - C.dry[0]) / (C.dry[1] - C.dry[0])); return { sky, all: sky + (C.thirst ? (1 - sky) * cover * HOSE : 0) }; };
 /** The part of the thirst of the fields that is given: the mayor's setting, less what a drought has made him decide, nothing while the houses are short of water. */
-export function coverOf(state, blow) { if ((state.water.shortage || 0) > SHORT) return 0; const set = COVER[state.country.water] ?? 0; if (blow?.kind !== 'drought') return set; const act = String(blow.act ?? ''); return /^(raz|rat|hard|cut)/.test(act) ? 0 : /^(nie|no|leave)/.test(act) ? set : set / 2; }
+export function coverOf(state, blow) { if ((state.water.shortage || 0) > SHORT) return 0; const set = COVER[state.country.water] ?? 0; if (blow?.kind !== 'drought') return set; const act = String(blow.act ?? ''); return act === 'razionamento' ? 0 : act === 'invito' ? set / 2 : set; }
+/** Why the fields have less water than the mayor has set, in words; null when they have it all. */
+export function heldBack(state, blow) { const set = COVER[state.country.water] ?? 0, now = coverOf(state, blow); return now >= set ? null : (state.water.shortage || 0) > SHORT ? 'In città manca l’acqua: prima bevono le case, e ai campi non ne arriva.' : now ? 'Con l’invito a risparmiare, ai campi arriva metà dell’acqua.' : 'Finché l’acqua è razionata, ai campi non ne arriva.'; }
 /** m3 (thousands) asked of the mains this month, in the same unit as state.water.demand. */
 export function thirst(crops, month, wetness, cover) { let ask = 0; if (cover > 0) for (let k = 1; k < FALLOW; k++) { const C = CROPS[k]; if (C.thirst && crops[k - 1].n && C.grows.includes(month)) ask += crops[k - 1].n * HA * C.thirst * NEED[month] * (1 - wetOf(k, wetness, 0).sky) * cover; } return ask / 1000 * 1.05; }
 /** How the smoke of the city weighs on the fields: 1 none. */

@@ -30,7 +30,7 @@ export function landView(game) {
     table: { all: T.all, parts: Object.keys(land.BASKET).map(id => ({ id, name: land.FOODS[id], share: T[id], weight: land.BASKET[id] })) },
     crops: (c.crops || []).map((q, j) => { const C = land.CROPS[j + 1]; return { crop: j + 1, id: C.id, name: C.name, tiles: q.n, last: r(q.y, 100), word: harvestWord(q.y), sow: C.sow, harvest: C.harvest, grows: C.grows, sick: c.blight?.crop === j + 1, thirsty: C.grows.includes(s.month) && C.thirst > 0 && land.wetOf(j + 1, s.weather.wetness, cover).all < .35, price: r(land.landPrice(j + 1 | 2 << 4) * k, 10) }; }),
     sea: S ? { stock: S.stock, boats: r(S.boats), tonnes: r(land.fishOf(s)), rest: S.rest > s.totalDays ? dayOf(s, S.rest) : null, quota: !!S.quota } : null,
-    dry: m.dry || 0, watered: cover, water_now: (m.water || 0) / 1000, water_dry: [0, 1, 2].map(q => hoseAt(s, q)), rooms: r(m.stays), blight: c.blight ? { crop: c.blight.crop, name: land.CROPS[c.blight.crop]?.name, until: dayOf(s, c.blight.until), part: c.blight.k } : null,
+    dry: m.dry || 0, watered: cover, held: land.heldBack(s, blow(sim)), water_now: (m.water || 0) / 1000, water_dry: [0, 1, 2].map(q => hoseAt(s, q)), rooms: r(m.stays), blight: c.blight ? { crop: c.blight.crop, name: land.CROPS[c.blight.crop]?.name, until: dayOf(s, c.blight.until), part: c.blight.k } : null,
     lost, gone: lostShare(c), law: k, keep: r(tiles * land.L.keep), set: { land: c.land, water: c.water, stays: c.stays },
   };
 }
