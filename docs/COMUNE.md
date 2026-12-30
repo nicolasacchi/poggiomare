@@ -44,7 +44,7 @@
 - **States:** `privata` (default), `invitati`, `visitabile` (whoever may enter the server can look).
 - **Invitation:** one-use link, 128 random bits, valid 7 days, tied to the identity that accepts it. It grants membership, not a department.
 - **Closing to guests:** cuts their lines at once and suspends their keys. What they built stays.
-- **Handover:** the mayor may pass the city on; the other must accept. Sending that person out, or closing the city, withdraws the offer.
+- **Handover:** the mayor may pass the city on; the other must accept. Sending that person out, or closing the city, withdraws the offer. Money that the mayor of before took in secret stays theirs: the new one does not read of it, and if it comes out pays half (`legality.hand`).
 - **Scenarios:** same life. They stay out of the gulf, as do cities without spending limits.
 
 ## 2.4 Clock
@@ -100,7 +100,7 @@
 One function, `authorize(actor, name, input)`, called in the worker **in the same turn that executes the command**. For `batch`, it runs for each job at the moment that job runs.
 
 1. The actor belongs to the city and the line belongs to the actor.
-2. The command exists (`Object.hasOwn`) and the input passes its schema. Unknown fields are refused; there is no `department` or `as` field.
+2. The command exists (`Object.hasOwn`) and the input passes its schema. Unknown fields are refused; there is no `department` or `as` field. What is nested too deep, or uses a reserved name, is refused with 400 before it reaches the worker.
 3. The work is within the limits (section 2.13).
 4. The department comes from the table. No answer means refusal.
 5. The plan is computed. If it fails, the game's reason is given and nothing else happens.
@@ -126,7 +126,7 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 - On a yes the server plans again. If the price rose by more than 2% + ƒ 5, or the meaning changed, the proposal returns to waiting with the new figures.
 - It is carried out in the name of the asker with the consent of the approver, who must still hold the seat at that moment. It counts against the approver's ceiling.
 - **Dangerous commands** (`trigger_disaster`, `set_option` for disasters and replacement, `take_loan` by an agent) always wait for a person.
-- At most 12 waiting per asker and 40 per city. They expire after 60 game days, or when the city sleeps.
+- At most 12 waiting per asker and 40 per city. They expire after 60 game days, or when the city sleeps. When a city only moves (it enters a gulf, its worker changes) they go along, and so do the pauses. A number is never used twice, not even after a sleep or a crash.
 
 ## 2.8 Money
 
@@ -169,10 +169,11 @@ A refusal always says who can help: «Le strade le traccia Trasporti. Vuoi propo
 
 - **Rhythm:** 4 frames a second, one 20 ms after a command, none when nothing changed. Power, water, traffic, density, pollution, hazard timers and all buildings every 2 s, because the renderer always needs them.
 - **Exact shapes** are in the comments of `src/net/city-protocol.js`. The layer of building numbers is never sent: the page derives it from the buildings.
-- **Two streams.** Members get everything. Visitors get a stream built from a **list of allowed fields**, never by removing forbidden ones, and never receive funds, loans, budget, offers, proposals, log or gulf books.
+- **Two streams.** Members get everything but what a shape calls `dark`. Visitors get a stream built from a **list of allowed fields**, never by removing forbidden ones, and never receive funds, loans, budget, offers, proposals, log or gulf books. Of the persons of the city they get the names, not the ids.
 - **`epoch`** is random at every loading and changes when the land grows. Layer changes refer to the rectangle of their epoch.
 - **Coming back:** the server keeps 120 frames. If `since` is too old or `epoch` is not one of this waking, it sends the whole city. An `epoch` from before the land grew is good too: `same` repeats it, and the missed `land` frames bring the page to the present one.
 - **Repeats:** results are kept by `tab` and `n`, the last 200. With the same epoch the page resends what had no answer. With another epoch it does not, and says «Gli ultimi lavori potrebbero non essere arrivati».
+- **After a crash of the engine** nobody waits for ever. The main thread knows what each line has asked and not been answered: a command gets `done` with the code `unsure` («non so se questo lavoro è stato fatto»), a question gets «chiedilo di nuovo», a program and MCP get the same words as an error. The page receives the whole city as it now is, and a notice says how many minutes may be lost. What the page had put on (a data map, the place it looks at) is asked again by the server.
 - **Slow line:** above 256 KB waiting, frames stop. When it empties, one whole picture is sent. After 30 s stuck the line closes with 1013.
 - **Coordinates** are always those seen from outside. They may be negative once land grows north or west.
 - **Close codes:** 1001 restart, 1008 misuse, 1013 slow, 4001 identity to renew, 4002 too many lines, 4003 reload the page, 4004 no longer admitted.

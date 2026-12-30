@@ -66,7 +66,7 @@ export const wear = rec({ policy: dict(word(/^(rimanda|normale|previeni)$/), 5, 
   cells: figure(dict(list(int(-1, 1000), 5), 4096, SQUARE)),                                                                    // condition x10: streets, pipes, drains, rails, buildings; -1 where there is nothing
   spans: figure(list(rec({ id: ID, at: spot(), c: int(0, 1000) }, { state: word(/^(limit|shut|risk)$/), day: DAYS }), 200, { key: 'id' })), works: figure(list(rec({ cell: word(SQUARE), kind: int(0, 4), left: int(0, 1e4) }, { tiles: path(12) }), 40)),
   purse: figure(closed(int(-1e12, 1e12))), spent: figure(closed(list(int(0, 1e12), 12))), floods: figure(list(rec({ at: spot(), day: DAYS, n: int(1, 4) }), 12)),
-  sum: figure(rec({}, { c: list(int(-1, 1000), 5), backlog: COUNT, leak: SHARE, hurt: COUNT, tight: SHARE, low: SHARE, blocked: WHOLE, need: closed(list(COUNT, 5)), care: closed(list(COUNT, 5)), calm: closed(COUNT), stalls: closed(COUNT), mains: closed(COUNT) })), since: figure(DAYS),
+  sum: figure(rec({}, { c: list(int(-1, 1000), 5), backlog: closed(COUNT), leak: SHARE, hurt: COUNT, tight: SHARE, low: SHARE, blocked: WHOLE, need: closed(list(COUNT, 5)), care: closed(list(COUNT, 5)), calm: closed(COUNT), stalls: closed(COUNT), mains: closed(COUNT) })), since: figure(DAYS),
   was: figure(closed(dict(list(int(0, 1e9), 5), 4096, SQUARE))),                                                                  // what each square was worth last month, kind by kind: what has been laid since is new
 });
 // ------------------------------------------------------------------------------------------------ vita G: margins
@@ -79,7 +79,7 @@ export const margins = rec({ aid: word(/^(minimo|normale|largo)$/) }, {
 export const legality = rec({ controls: word(/^(leggeri|normali|fitti)$/), tender: word(/^(ribasso|equa|rapida)$/), safe: flag(), books: flag() }, {
   works: dark(list(rec({ id: int(1, 2e9), type: word(/^[a-z][a-z0-9_]{0,23}$/), born: DAYS, at: spot(), day: DAYS, how: TERM, cost: WHOLE }, { late: WHOLE, flaw: int(0, 100), known: DAYS, fixed: flag(), wait: DAYS }), 120, { key: 'id' })),
   open: figure(list(rec({ id: int(1, 2e9), at: spot(), until: DAYS }, { late: flag() }), 24, { key: 'id' })), known: dark(list(rec({ id: int(1, 2e9), at: spot(), dept: TERM, price: WHOLE, day: DAYS }), 24, { key: 'id' })),
-  grip: dark(dict(PERCENT, 512, SQUARE)), shield: dark(dict(DAYS, 8, SQUARE)), kept: figure(int(0, 400)), amnesty: figure(DAYS), seen: figure(WHOLE), traces: dark(list(rec({ day: DAYS, gain: WHOLE, by: text(80) }, { bound: flag() }), 24)),
+  grip: dark(dict(PERCENT, 512, SQUARE)), shield: dark(dict(DAYS, 8, SQUARE)), kept: figure(int(0, 400)), amnesty: figure(DAYS), seen: figure(WHOLE), traces: dark(list(rec({ day: DAYS, gain: WHOLE, by: text(80) }, { bound: flag() }), 24)), hand: dark(text(80)), // hand: in a city of the server, who owned it when the last of them was seen (server/city.mjs, signed)
   trust: figure(rec({ from: DAYS, until: DAYS, big: SHARE })), boost: figure(DAYS), asked: figure(closed(dict(DAYS, 8))), rng: dark(DICE), sum: figure(closed(rec({}, { k: SHARE, grip: SHARE, leak: COUNT, houses: WHOLE, slopes: WHOLE, waiting: WHOLE }))),
 });
 // ------------------------------------------------------------------------------------------------ vita I: country
@@ -110,7 +110,7 @@ export const desk = closed(rec({ next: figure(ID) }, {
   last: figure(DAYS), open: figure(matter), queue: figure(list(matter, 6, { key: 'id' })), thrift: figure(rec({ on: flag(), red: int(0, 999), black: int(0, 999) }, { since: DAYS })), asked: figure(list(DAYS, 12)),
   rest: dark(dict(rec({ day: DAYS, blank: int(0, 3) }, { years: real(0, 100) }), 48, KIND)),                                                              // dark: it would tell that the mayor has had an offer
   past: figure(list(rec({ id: ID, kind: word(KIND), day: DAYS, choice: TERM, by: one('person', 'default') }, { who: text(40), label: text(60) }), 24)),
-  since: figure(dict(DAYS, 6, KIND)), turned: figure(DAYS), thanks: figure(real(-12, 10)),                                       // the day each system was switched on; the last time a switch was touched; goodwill given by the six that still stands
+  since: figure(dict(DAYS, 6, KIND)), turned: figure(DAYS), thanks: dark(real(-12, 10)),                                         // the day each system was switched on; the last time a switch was touched; goodwill given by the six that still stands: dark, because it moves by how a private letter was answered
 }));
 
 /** Slot -> shape, in the order in which the features work each month: what comes later reads this month's figures of what comes before, and last month's the other way round. The film has no slot: its record is a file of the server. */

@@ -72,7 +72,6 @@ export function* projectTask(sim) {
   book(sim, inc, exp);
   // Everything is quoted in the money of the day.
   for (const key of ['taxR', 'taxC', 'taxI', 'fares', 'tourism', 'trade']) inc[key] *= price;
-  inc.taxC += quietly(state); // vita H
   state.cityValue = Math.round(value);
   yield;
 }
@@ -90,6 +89,7 @@ export function publishBudget(sim) {
 export function closeMonth(sim) {
   const { state, proj } = sim, y = state.budget.ytd; let net = 0;
   for (const k in proj.income) { const v = proj.income[k] / 12; y.income[k] = (y.income[k] || 0) + v; net += v; }
+  const quiet = quietly(state) / 12; if (quiet) { y.income.taxC = (y.income.taxC || 0) + quiet; net += quiet; } // vita H: only when the month is closed. In the row of the whole year it would jump the day the mayor says yes
   for (const k in proj.expense) { if (k === 'loans') continue; const v = proj.expense[k] / 12; y.expense[k] = (y.expense[k] || 0) + v; net -= v; }
   for (let i = state.loans.length - 1; i >= 0; i--) {
     const l = state.loans[i], interest = l.remaining * l.rate / 1200, pay = Math.min((l.payment ?? l.remaining / 20) / 12, l.remaining + interest);

@@ -53,10 +53,10 @@ export class City {
   constructor({ id, game, meta = {}, out = () => {}, pack = text => ({ text }), packLater = null, clock = () => performance.now(), grow = true, land = WIDEST, free = freeNow }) {
     Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(undefined, meta.books?.asked), waiters: [], surveys: new Map(), signing: null });
     const now = clock(); this.at = now; this.next = now; this.liveAt = now; this.window = now; this.reported = { at: now, text: '' }; this.time = new Clock({ alone: meta.alone, left: meta.clock?.left, stopped: meta.clock?.stopped ?? null, ceiling: meta.ceiling ?? 1, now });
-    this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.governed(meta.office?.id); this.plots(); this.result(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.shot = this.journal.seq; this.absence = meta.absence || this.leaving();
+    this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.signed(); this.governed(meta.office?.id); this.plots(); this.result(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.shot = this.journal.seq; this.absence = meta.absence || this.leaving();
     if (meta.kept) { this.props.take(meta.kept.props); this.sift(); for (const [who, name] of meta.kept.pauses) if (this.council.isIn(who)) { this.time.pauses.set(who, name); this.time.gone.set(who, now); } }
   }
-  know(meta) { this.council.know(meta); if (this.game) this.council.sit(this.game.state); this.owner = this.council.owner; this.filmed = meta.film !== false; if (!this.filmed) this.refilm(); }
+  know(meta) { this.council.know(meta); if (this.game) this.council.sit(this.game.state); this.owner = this.council.owner; this.signed(); this.filmed = meta.film !== false; if (!this.filmed) this.refilm(); }
   /** The film no longer has what the memory of the recorder goes on from (switched off, or a record not written): the next one is a whole picture. */
   refilm() { this.reel = undefined; this.shooting = null; }
 
@@ -67,9 +67,14 @@ export class City {
   plots() { const alive = new Set((this.game.state.districts?.list || []).map(d => d.id)), C = this.council, all = [...[...C.areas.values()].map(a => a.ids), ...[...C.keys.values()].map(k => k.areas || [])].flat(); if (all.some(d => !alive.has(d))) this.out({ t: 'areas', alive: [...alive] }); }
   /** The first district taken back leaves no slot, and numbers start again: a grant must not wait for the new one. */
   sweep({ of }) { if (of !== 'districts' || this.game.state.districts) return; const l = [...this.council.areas.values()], k = [...this.council.keys.values()].filter(q => q.areas?.length); if (l.some(a => a.ids.length) || k.length) this.out({ t: 'areas', alive: [] }); for (const a of l) a.ids = []; for (const q of k) q.areas = []; }
+  /** What a firm gave in secret is signed with the name of the mayor in the save, which stays the same when the city is given to somebody else. Whoever has it now did not take that money: neither reads of it nor pays for it whole. */
+  signed() {
+    const s = this.game?.state, L = s?.legality, me = this.owner.id; if (!L || !me || !L.traces?.length && L.hand === undefined) return; if (L.hand !== undefined && L.hand !== me) { const name = String(s.mayor ?? '').slice(0, 80); L.traces = (L.traces ?? []).map(q => (q.by === name ? { ...q, by: '' } : q)); }
+    if (L.traces?.length) L.hand = me; else delete L.hand;
+  }
   /** Who has left the city leaves the lists of the vote and the office: at the end of each month, and on the days when a vote may come, or a town could choose somebody who is no longer there. */
   onlyHere() { const C = this.council; onlyThose(this.game.state, id => (id[0] === 'k' && C.keys.has(id.slice(1)) ? !!C.key({ key: id.slice(1) }) : C.isIn(id))); this.governed(this.officer); }
-  dawn() { const { politics: p, totalDays } = this.game.state; if (p?.on && p.next <= totalDays + 1) this.onlyHere(); }
+  dawn() { this.signed(); const { politics: p, totalDays } = this.game.state; if (p?.on && p.next <= totalDays + 1) this.onlyHere(); }
   monthly() { this.onlyHere(); this.plots(); if (ready('film') && this.filmed && !this.game.state.editor) this.shooting = filming.record(this.game, this.reel, this.journal.list.filter(e => e.seq > this.shot && !e.actor)); }
   /** A record of the film, in slices between two days. A film that fails is a month without film: the city goes on. */
   shoot(ms) {
@@ -126,7 +131,7 @@ export class City {
     const t = this.clock(); do { const { done, value: g } = this.moving.next(); if (done) { this.moving = null; g.acc = this.game.acc; g.state.speed = this.game.state.speed; this.adopt(g); this.next = t; return true; } } while (this.clock() - t < ms); return true;
   }
   /** A save always falls between two days, and is made in turns like everything else; meanwhile the commands of this city wait. */
-  save() { if (this.saving) return this.saving.done; const q = this.saving = {}; q.done = new Promise((ok, no) => Object.assign(q, { ok, no })); return q.done; }
+  save() { this.signed(); if (this.saving) return this.saving.done; const q = this.saving = {}; q.done = new Promise((ok, no) => Object.assign(q, { ok, no })); return q.done; }
   /** Before the city closes with people in it: what they have asked is carried out and answered, the day that has begun ends (with its month: the vote, the picture for the film), then this copy stands still and
    * can only be saved. Resolves at that moment with what no save holds, the proposals and the pauses, for the copy that goes on elsewhere; go() takes it back. */
   finish() { this.stopFast(MOVING); this.wakeUp(Infinity); return new Promise(ok => { this.finishing = () => ok({ kept: { props: this.props.carry(), pauses: [...this.time.pauses] } }); }); }

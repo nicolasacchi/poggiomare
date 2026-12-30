@@ -103,7 +103,7 @@ export function check(L, { world, state }) {
 export function effects(sim, fx) { const L = slot(sim); fx.demandC -= H.demand * (L.sum?.grip || 0); fx.approval += H.thanks * keen(L); }
 /** What the shops give to who blackmails them is not declared; where somebody looks, more people declare. */
 export function taxes(sim, t) { const L = slot(sim), more = 1 + H.paid * keen(L); t.R *= more; t.I *= more; t.C *= more * (1 - H.leak * (L.sum?.grip || 0)); }
-/** What a firm gives in secret is paid a twelfth each month for a year, among the taxes of the shops: a jump in the accounts, which everybody reads, would tell the choice. */
+/** What a firm gives in secret in a year. A twelfth goes among the taxes of the shops when each month is closed (economy.js) and in no forecast: a jump in the accounts, which everybody reads, would tell the choice. */
 export const quietly = state => { let v = 0; for (const q of state.legality?.traces ?? []) if (state.totalDays - q.day < 360) v += q.gain; return v; };
 /** The street of a shop that pays is a little less safe. */
 export function field(sim, name) {
@@ -152,7 +152,7 @@ export function* month(sim) {
   for (const q of L.traces ?? []) { if (t - q.day > H.forgets) continue; if (rng.next() < (H.trace[0] + H.trace[1] * k) * (t - q.day > H.fades ? .5 : 1) * (vote >= 0 && vote <= H.vote ? 3 : 1)) out(sim, L, q, Q.safe); else traces.push(q); } L.traces = traces;
   // --- a firm offers something for the next work
   const offer = pop > H.town && still.some(q => t - q.day < H.recent) && rng.next() < H.favour * (1 - .6 * k), gain = Math.round(Math.max(500, sim.lastIncome || 0) * (H.gain[0] + (H.gain[1] - H.gain[0]) * rng.next())); save();
-  const houses = list.length, taken = Math.max(0, (state.budget.current.income.taxC || 0) - quietly(state)); L.sum = { k: ratio(k), grip: ratio(mean), leak: ratio(taken / Math.max(.1, 1 - H.leak * mean) * H.leak * mean, 1), houses, slopes: slopes.length, waiting: L.open?.length || 0 }; if (came) game.emit('life', { of: 'legality' });
+  const houses = list.length, taken = Math.max(0, state.budget.current.income.taxC || 0); L.sum = { k: ratio(k), grip: ratio(mean), leak: ratio(taken / Math.max(.1, 1 - H.leak * mean) * H.leak * mean, 1), houses, slopes: slopes.length, waiting: L.open?.length || 0 }; if (came) game.emit('life', { of: 'legality' });
   const asks = []; if (offer) asks.push({ kind: 'favour', data: { gain } }); if (houses - (L.seen || 0) >= h.step) asks.push({ kind: 'houses', data: { houses, slopes: slopes.length } }); if (hot > H.hot) asks.push({ kind: 'blackmail' });
   if (flaw) asks.push({ kind: 'flaw', at: flaw.at, data: { id: flaw.id, price: repair(flaw) } }); askOne(sim, 'legality', asks);
 }

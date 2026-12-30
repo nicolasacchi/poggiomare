@@ -23,6 +23,7 @@ legality: {
   grip:  dark(figure(dict(int 0..100, 512, SQUARE))), shield: dark(figure(dict(int day, 8, SQUARE)))
   kept:  figure(int 0..400)   houses regularised so far        amnesty?: figure(int day)      seen: figure(int)   houses at the last question
   traces: dark(figure(list({ day, gain: int, by: text(40), bound?: flag }, 24)))              by: id of who said yes
+  hand?: dark(figure(text(80)))   in a city of the server: who owned it when these were signed (13)
   trust?: figure({ from: day, until: day, big: real 0..1 })      boost?: figure(int day)
   asked: closed(figure(dict(int day, 8)))
   rng:   dark(figure(int 0..2^32-1))      state of its own SimRng, seed hashSeed(seed + ':regole')
@@ -213,7 +214,10 @@ In the 0.5% of G and H together. `site()` is at most 1,600 cheap looks a month. 
 
 # 13. As built
 Where the game differs from the text above:
-- **Money taken in secret** (3.5) does not come at once in the row `grants`: everybody reads the accounts and would have seen it. It comes a twelfth each month for a year inside `taxC`. What the window says is lost to blackmail leaves it out.
+- **Money taken in secret** (3.5) does not come at once in the row `grants`: everybody reads the accounts and would have seen it. It comes a twelfth each month for a year inside `taxC`, **when the month is closed**, and is in no forecast: neither in the income of a year nor in the balance, the credit or the words of the advisors. In the row of the year it jumped by the whole sum the day of the yes. `sum.leak` is worked out from the whole row: without the secret part, whoever knew the mean grip could have worked that part out. What cannot be hidden is the money itself: who writes down each month the cash and every row can find a twelfth too much.
+- **The goodwill of the answers** (`desk.thanks`) is `dark`: accepting gives 0, refusing half a point, and every member received the figure.
+- **A city given to another person** (server): a favour is signed `state.mayor`, which does not change. `hand` says who owned the city: when it is another, the signature goes, so the new mayor does not read of it and pays half.
+- **With E on**, a hidden bad work can still be guessed: `wear.shoddy` (section 3) lowers the condition of its square at once, and that is public.
 - **What a bad work costs more each year** is in the row of its department, among the upkeep, not in `legality`: that row would have told everybody that there is one.
 - **`bound`**: the preview and the price stay those of the tender that was chosen; only the odds are those of the cheap way. Only the answer to the mayor says it (`next_work_is_theirs`).
 - **The buildings with lowered shutters** are not drawn in the town: pictures and the film are for everybody, and that figure is dark. It is only on the map «Regole» of who may know it; the others see there the houses without a licence and the works not open yet.

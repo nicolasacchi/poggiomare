@@ -31,7 +31,7 @@ wear: {
   purse:   closed(figure(int))      the fund of the works
   spent:   closed(figure(list(int, 12)))     the last twelve months
   floods:  figure(list({ at: spot, day, n: int 1..4 }, 12))
-  sum:     figure({ c: list(int,5), backlog, leak, hurt, tight, low, blocked })   what windows and effects read
+  sum:     figure({ c: list(int,5), backlog (closed), leak, hurt, tight, low, blocked })   what windows and effects read
   since:   int                      day it was switched on
 }
 ```
@@ -40,7 +40,7 @@ wear: {
 - More than 200 bridges: the extra ones follow the average of `cells` for streets, without limits or closure.
 - `check`: sorts, takes away spans whose tile has no bridge or tunnel, squares without assets are dropped at the next monthly step.
 - Undo covers `policy`, `when`, `streets`, `kerbs`. Works, answers and conversions do not come back.
-- Visitors: condition, floods, works, closed bridges. Not the purse nor what is spent.
+- Visitors: condition, floods, works, closed bridges. Not the purse, nor what is spent, nor the backlog, which is money.
 
 # 4. The monthly step
 Runs in `month(sim)`, a generator (yield every 4000 tiles), after `modern.month`. Four parts. It ends with `sim.traffic.feel()`, and with `stale()` if a bridge has opened or closed: `felt` and `ways` read only the slot, so a city saved and opened again finds the same streets.
