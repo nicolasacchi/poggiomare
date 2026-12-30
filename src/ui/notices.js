@@ -15,7 +15,7 @@ export const SPEED_NAMES = ['Ferma', 'Lenta', 'Normale', 'Veloce'];
 /** An emergency makes a fast calendar slow, and nobody said so. chosen: the speed asked for last, now: the one that runs, alarms: emergencies still on. Gives { text, action } when the last is over, or null. */
 export const slowed = (chosen, now, alarms) => (!alarms && now === 1 && chosen > 1 ? { text: 'Per l’emergenza il calendario era sceso a «Lenta».', action: `Torna a «${SPEED_NAMES[chosen]}»` } : null);
 /** While the film runs the city goes on, but only an alarm may be read over it; the rest waits. Pure: { now, later }, later being at most two slips, the last ones. */
-export const overFilm = (held, t) => (/^(dis-|film)/.test(t.slot || '') ? { now: t, later: held } : { now: null, later: [...held.filter(q => !t.slot || q.slot !== t.slot), t].slice(-2) });
+export const overFilm = (held, t) => (/^dis-/.test(t.slot || '') && t.tone === 'bad' || /^film/.test(t.slot || '') ? { now: t, later: held } : { now: null, later: [...held.filter(q => !t.slot || q.slot !== t.slot), t].slice(-2) });
 /** list: [{kind,text,name?,tone,x?,y?}] raised in the same instant. ctx: {now, lastNews, busy, muted, desk: proposals waiting}. Returns the notices to show, most important first. */
 export function pickNotices(list, { now = 0, lastNews = -Infinity, busy = false, muted = false, desk = 0 } = {}) {
   const over = new Set(list.filter(n => n.kind === 'calm' && n.slot).map(n => n.slot)); let out = gather(list.filter(n => n.text && !(n.kind === 'disaster' && over.has(n.slot))), desk); // no call for help once it is over

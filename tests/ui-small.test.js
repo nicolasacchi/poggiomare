@@ -6,13 +6,17 @@ import { Server } from '../src/ui/server.js';
 import { PROTOCOL_VERSION } from '../src/net/protocol.js';
 import { CITY_PROTOCOL } from '../src/net/city-protocol.js';
 import { App } from '../src/ui/app.js';
+import { Hud } from '../src/ui/hud.js';
 import { TEMPLATES } from '../src/core/newspaper.js';
 
 describe('slips while the film runs', () => {
   let app, shown; const slip = (text, more = {}) => ({ text, ...more });
-  beforeEach(() => { shown = []; app = { stage: { id: 'film' }, playing: true, hud: { toast: t => shown.push(t.text) }, canvas: { focus() {} }, emit() {}, toast(t) { App.prototype.toast.call(this, t); } }; globalThis.document ??= { body: { classList: { remove() {} } } }; });
+  beforeEach(() => { shown = []; app = { stage: { id: 'film' }, playing: true, hud: { toast: t => shown.push(t.text) }, canvas: { focus() {} }, emit() {}, toast(t) { App.prototype.toast.call(this, t); } }; globalThis.document ??= { body: { classList: { add() {}, remove() {} } } }; });
   it('wait for the end, the last two of them', () => { for (const t of ['uno', 'due', 'tre']) app.toast(slip(t)); expect(shown).toEqual([]); App.prototype.leaveStage.call(app); expect(shown).toEqual(['due', 'tre']); });
-  it('an alarm is read at once, and so is what the film itself has to say', () => { app.toast(slip('Incendio!', { slot: 'dis-fire' })); app.toast(slip('Locandina salvata.', { slot: 'filmposter' })); expect(shown).toEqual(['Incendio!', 'Locandina salvata.']); });
+  it('an alarm is read at once, and so is what the film itself has to say', () => { app.toast(slip('Incendio!', { slot: 'dis-fire', tone: 'bad' })); app.toast(slip('Locandina salvata.', { slot: 'filmposter' })); expect(shown).toEqual(['Incendio!', 'Locandina salvata.']); });
+  it('the end of an emergency is no alarm: it waits', () => { app.toast(slip('Emergenza finita: incendio.', { slot: 'dis-fire', tone: 'good' })); expect(shown).toEqual([]); App.prototype.leaveStage.call(app); expect(shown).toEqual(['Emergenza finita: incendio.']); });
+  it('what was on screen when it begins is put aside too', () => { app.stage = null; Object.assign(app, { leaveStage() {}, setPhoto() {}, setTool() {}, windows: { closeAll() {} }, palette: { close() {} }, input: { reset() {} } }); app.hud.putAside = () => [slip('uno'), slip('Frana!', { slot: 'dis-slide', tone: 'bad' })]; App.prototype.enter.call(app, { id: 'film' }); expect(shown).toEqual(['Frana!']); App.prototype.leaveStage.call(app); expect(shown).toEqual(['Frana!', 'uno']); });
+  it('a note that can wait is not spent on it', () => { const hud = { waiting: [{ key: 'a', text: 'nota', day: 0 }], toasts: { children: [], childElementCount: 0 }, app: { playing: true, stage: { id: 'film' }, windows: {}, game: { state: { totalDays: 1, disasters: [] } } }, toast: t => shown.push(t.text) }; Hud.prototype.next.call(hud); expect(shown).toEqual([]); hud.app.stage = null; Hud.prototype.next.call(hud); expect(shown).toEqual(['nota']); });
   it('a newer word on the same matter takes the place of the older', () => { const l = [slip('a', { slot: 'offer' }), slip('b')]; expect(overFilm(l, slip('c', { slot: 'offer' })).later.map(t => t.text)).toEqual(['b', 'c']); });
   it('on the map, or in the street, nothing waits', () => { app.stage = { id: 'walk' }; app.toast(slip('uno')); app.stage = null; app.toast(slip('due')); expect(shown).toEqual(['uno', 'due']); });
 });

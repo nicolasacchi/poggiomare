@@ -193,7 +193,7 @@ export class App {
    * The whole screen for something that is not building: the walk, the film. { id, frame(dt), key?(e) -> bool, leave?(), draws? }. The bars go away, the gestures of the map are still, Escape leaves.
    * draws: true: it draws by itself and the town is not drawn meanwhile. What it adds to the page goes in an element with class `stage`.
    */
-  enter(stage) { this.leaveStage(); this.setPhoto(false); this.windows.closeAll(); this.palette.close(); this.setTool(null); this.input.reset(); this.stage = stage; document.body.classList.add('staged'); this.emit('stage', stage.id); }
+  enter(stage) { this.leaveStage(); this.setPhoto(false); this.windows.closeAll(); this.palette.close(); this.setTool(null); this.input.reset(); this.stage = stage; if (stage.id === 'film') this.hud.putAside().forEach(t => this.toast(t)); document.body.classList.add('staged'); this.emit('stage', stage.id); }
   leaveStage() { const s = this.stage; if (!s) return false; this.stage = null; document.body.classList.remove('staged'); s.leave?.(); const l = this.heldSlips || []; this.heldSlips = null; if (this.playing) l.forEach(t => this.toast(t)); this.last = performance.now(); this.view?.wake(1); this.canvas.focus({ preventScroll: true }); this.emit('stage', null); return true; }
   heaps() { let n = 0; for (const v of this.game.world.hazard) if (v === HAZ.RUBBLE) n++; return n; }
   /** Every heap in town at once: there is nothing to aim at, so it asks and does. */

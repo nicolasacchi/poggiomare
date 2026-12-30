@@ -122,14 +122,17 @@ export class Hud {
   later(note) { if (this.waiting.length < 6 && !this.waiting.some(q => q.key === note.key)) this.waiting.push({ ...note, day: this.app.game?.state.totalDays ?? 0 }); this.next(); }
   next() {
     const today = this.app.game?.state.totalDays ?? 0; this.waiting = this.waiting.filter(q => today - q.day <= 45); // a heat wave explained at Christmas helps nobody: it will come back with the next one
-    if (!this.waiting.length || !this.app.playing || this.app.tutorial?.el || this.app.game.state.disasters?.length || [...this.toasts.children].some(t => t.dataset.slot === 'note') || this.toasts.childElementCount > 1 || this.ph && this.app.windows.covering) return;
+    if (!this.waiting.length || !this.app.playing || this.app.stage?.id === 'film' || this.app.tutorial?.el || this.app.game.state.disasters?.length || [...this.toasts.children].some(t => t.dataset.slot === 'note') || this.toasts.childElementCount > 1 || this.ph && this.app.windows.covering) return;
     const n = this.waiting.shift(); this.toast({ ...n, slot: 'note' }); n.onShow?.();
   }
-  toast({ text, tone, x, y, action, onAction, ms, slot }) {
+  /** Takes the slips away from the screen and gives them back as they were said. */
+  putAside() { return [...this.toasts.children].map(el => { clearTimeout(el.timer); el.remove(); return el.said; }).filter(Boolean); }
+  toast(said) {
+    const { text, tone, x, y, action, onAction, ms, slot } = said;
     if (!text) return; const same = [...this.toasts.children].find(t => t.dataset.text === text); if (same) { clearTimeout(same.timer); same.timer = setTimeout(() => same.remove(), 4000); return; }
     if (slot) [...this.toasts.children].find(t => t.dataset.slot === slot)?.remove(); // news on the same matter takes the place of the old slip
     const place = Number.isFinite(x) && Number.isFinite(y), el = h('div', { class: `toast t-${tone || 'info'}${text.length > 60 ? ' long' : ''}`, dataset: slot ? { text, slot } : { text } }, h('span', null, text), place && h('button', { type: 'button', onclick: () => { this.app.jump(x, y); el.remove(); } }, 'Vai'), action && h('button', { type: 'button', onclick: () => { onAction(); el.remove(); } }, action), h('button', { type: 'button', 'aria-label': 'Chiudi avviso', onclick: () => el.remove() }, icon('close', 15)));
-    this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.covering || this.app.tutorial?.el ? 1 : 2) : 2)) ([...this.toasts.children].slice(0, -1).find(t => t.dataset.slot !== 'note') || this.toasts.firstChild).remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
+    el.said = said; this.toasts.append(el); while (this.toasts.children.length > (isPhone() ? (this.app.windows.covering || this.app.tutorial?.el ? 1 : 2) : 2)) ([...this.toasts.children].slice(0, -1).find(t => t.dataset.slot !== 'note') || this.toasts.firstChild).remove(); el.timer = setTimeout(() => el.remove(), ms || (place || action ? 8000 : 4500));
   }
 }
 export const legendBody = (id, m = MAP_META[id]) => m.cat ? h('ul', { class: 'cats' }, m.cat.map(([n, c, sign, look]) => h('li', null, h('i', { class: sign ? 'sw has-sign' : 'sw', style: { '--c': look || c } }, sign && icon(sign, 15)), n))) : h('div', null, h('div', { class: 'ramp', style: { background: `linear-gradient(90deg,${legendStops(id, 8).join(',')})` } }), h('div', { class: 'ramp-l' }, h('span', null, m.lo), h('span', null, m.hi)));
