@@ -16,7 +16,7 @@ export function nextStep(v) {
   return 'Se tutto resta com’è, il prossimo gradino non arriva nemmeno in vent’anni.';
 }
 /** Pure: the line under a trade in the list. */
-export const lineOf = v => (v.level ? `${v.level_name}, ${v.strength} su 100${v.in_trouble ? '. Ora non tira' : ''}` : v.fit_text);
+export const lineOf = v => (v.level ? `${v.level_name}, ${v.strength} su 100${v.in_trouble ? '. Ora non tira' : ''}` : v.rooted && v.fit === 'good' ? (v.rooted === 'easy' ? 'Adatta, e in paese lo sanno già fare.' : 'Adatta, ma qui non lo ha mai fatto nessuno.') : v.fit_text);
 /** Four marks on a bar: the steps of the ladder. */
 const ladder = v => h('div', { class: 'v-ladder', role: 'meter', 'aria-label': 'Quanto è forte', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': v.strength, 'aria-valuetext': `${v.strength} su 100: ${v.level_name}` }, h('i', { style: { width: `${Math.max(1, v.strength)}%`, background: VOCATIONS[v.id].color } }), P.LEVEL.map((t, i) => h('b', { class: v.level > i ? 'is-on' : '', style: { left: `${t * 100}%` }, title: LEVEL_NAMES[i + 1] })));
 const force = f => h('li', null, h('span', { class: 'v-force' }, h('b', null, f.name), h('span', { class: 'v-fig' }, fmt(f.value))), h('div', { class: 'meter', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.max(1, f.value)}%` } })), h('small', null, f.text));
@@ -51,7 +51,7 @@ export function install(app) {
   const reasons = (b, v, main) => {
     b.append(h('h3', { class: 'sec' }, 'Perché'), h('ul', { class: 'rows v-why' }, v.why.map(force))); b.append(h('p', { class: 'v-next' }, nextStep(v)));
     if (!app.visiting && v.missing?.length) b.append(h('h3', { class: 'sec' }, 'Che cosa aiuterebbe di più'), h('ul', { class: 'rows v-need' }, v.missing.map((r, i) => help(v, r, i))));
-    if (v.effects?.length) b.append(h('h3', { class: 'sec' }, 'Che cosa fa alla città, adesso'), h('ul', { class: 'v-effects' }, v.effects.slice(0, main ? 6 : 12).map(e => h('li', { class: e.good ? 'is-good' : 'is-bad' }, icon(e.good ? 'plus' : 'minus', 15), h('span', null, e.what), h('b', null, e.value)))));
+    if (v.effects?.length) b.append(h('h3', { class: 'sec' }, 'Che cosa fa alla città, adesso'), h('div', null, [true, false].map(good => { const l = v.effects.filter(e => e.good === good).slice(0, main ? 4 : 9); return l.length > 0 && h('div', { class: `v-gives ${good ? 'is-good' : 'is-bad'}` }, h('b', null, good ? 'Dà' : 'Toglie'), h('ul', { class: 'v-effects' }, l.map(e => h('li', null, h('span', null, e.what), h('b', null, e.value))))); })));
   };
 
   // ---- what the city is becoming

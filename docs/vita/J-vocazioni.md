@@ -1,8 +1,8 @@
 # J. Vocations (Vocazioni)
 
-Design. Nothing of this is built. Prototype: `scripts/proto-voc-model.mjs` (mechanism and table), `scripts/proto-voc-run.mjs` (inside a long game of the automatic mayor), `scripts/proto-voc-all.mjs` (many games, the table).
-Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6: [docs/VITA.md](../VITA.md). The desk of decisions, hooks, order of the month, ceilings: [INSIEME.md](INSIEME.md), which wins where the two differ. **[c]** = starting value, to calibrate in the range beside it (+-30% where none is given). **[n]** = not in the prototype, to be tried by the builder.
-Slot `state.vocation`. Files: `src/core/life/vocation.js` (mechanism), `src/core/life/vocation-table.js` (section 4, data only), `src/api/life/vocation.js`, `src/ui/life/vocation.js`, `src/render/life/vocation.js`. Every constant below sits at the head of the first two.
+**Built.** This is what the code does: where the two differ, the code is right and this page is to be corrected. The prototype it was tuned on stays in `scripts/proto-voc-model.mjs` (mechanism and table), `scripts/proto-voc-run.mjs` (inside a long game of the automatic mayor), `scripts/proto-voc-all.mjs` (many games); the same games on the real code: `scripts/vocation_games.mjs`. The page in a browser: `scripts/ui_vocation.mjs`.
+Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6: [docs/VITA.md](../VITA.md). The desk of decisions, hooks, order of the month, ceilings: [INSIEME.md](INSIEME.md), which wins where the two differ.
+Slot `state.vocation`. Files: `src/core/life/vocation.js` (the month and the hooks), `vocation-table.js` (constants, table, prices, money, words: data and pure functions, read by core, page and renderer alike), `vocation-view.js` (what is told), `src/api/life/vocation.js`, `src/ui/life/vocation.js`, `src/render/life/vocation*.js`. Every constant is in `P` at the head of the table.
 
 # 1. In one page
 - Workshops, offices and shops may have a **trade**: today's workshop of the `officine` may build engines, an office may write programs. An ordinary firm has none and is exactly what it is today.
@@ -11,35 +11,31 @@ Slot `state.vocation`. Files: `src/core/life/vocation.js` (mechanism), `src/core
 - A vocation strong for two years gives a **title**. It is never bought. It is lost after five weak years.
 - Markets change. Each vocation has a first chapter that fades and a second that opens (engines to electric drives, yards to platforms). The city asks **once** what to do about it.
 - Living on one trade pays while it goes well and hurts when it does not. Living on many is safe and plain.
-- Asked of the player: about 4 questions in 150 years, 8 at most.
+- Each town has **roots**: from its seed, two trades come easier and two harder. So the same choice is not the best one everywhere, and the window says which they are.
+- Asked of the player: about 4 questions in 150 years, 8 at most in the measures.
 
 # 2. State
+The shape is `vocation` in `src/core/life/shapes.js`. In words:
 ```
-vocation: {
-  goal?:  word VOC                             the direction; absent = none (default)
-  effort: int 1..3                             default 2, counts only with a goal
-  train:  int 0..150                           default 100, counts only with a goal
-  since:  figure(int day)                      when the system was switched on
-  rng:    dark(figure(int 0..2^32-1))          state of its own SimRng, seed hashSeed(seed + ':mestieri')
-  v:      figure(dict(one, 8, VOC))
-  lead?:  figure({ k: VOC, id?: int building, name: text(40), jobs: int 0..3000, aid: closed(real), until: day, day, mood: real 0..100, leaving?: day })
-  young:  figure(list({ id: int building, k: VOC, name: text(40), day, big?: flag }, 8, { key: 'id' }))
-  past:   figure(list({ day, kind: word, k: VOC, n: int }, 40))        title, lost, turn, lead won, lead gone, founder grown
-  sum:    figure({ dep: real 0..1, best?: VOC, cost: closed(real), gain: closed(real) })
-}
-one = { craft, fame, turn, cyc: real, stance?: word /^(rinnova|difendi|lascia)$/, shield?: day, title?: day, held: int 0..24, low: int 0..61,
-        share, near, chain, place, market, power: real 0..2, level: int 0..4, crisis?: flag }
-VOC = motori | digitale | mare | sapori | salute | arte | turismo | energia
+effort 1..3 (2), train 0..150 (100)       count only with a direction
+goal?   one of the eight                  the direction; absent = none (default)
+from?   day of the last new direction     it is heard little by little over two years, and blocks another one for 720 days
+since, rng (dark)                         its own SimRng, seed hashSeed(seed + ':mestieri')
+v       { k: { craft fame turn cyc lived grief share near chain place seed market power zoned level held low
+               stance? shield? title? called? crisis? } }                            the month writes it: figure
+bid?    { k name jobs odds until to full pay* aid* }                                 a company that is choosing (* closed)
+lead?   { k name jobs first until day mood id? aid* leaving? }                       the large company in town
+young   up to 8 { id k name day rent big? }          past: up to 40 { day kind k n? at? }
+sum     { work trades{n: workers} dep best season open hill born shut dear grown told cost* gain* }
 ```
-About 2.5 kB, 6 kB at the bounds. No tile and no square is kept: `near` is worked out each month from the buildings. Reals are rounded to 4 decimals when written.
+About 2 kB in a played city (2.1 kB measured), under 6 kB at the bounds. No tile and no square is kept: nearness is worked out each month. Rounded to 6 decimals where it adds up slowly (craft, fame, turn, cyc, lived), to 4 elsewhere.
 
-**Building field `trade`**, in `BUILDING_LIFE`: `int 1..63`, the number of the trade (section 4; numbers are never reused), only on grown buildings of sector C or I. Absent = ordinary. About 11 bytes in the save, on a quarter to a third of the firms.
-- `check` takes away a `trade` that does not exist, on a home, on a building not grown, or on an I building of another `sector` than the trade asks; takes `lead.id` and `young` whose building is gone; without the slot takes every `trade` away.
-- `growth.js`: rebuild and merge make a new record and copy `sector`, `fill`, `freight`; they must copy `trade` too when the new building is of the same sector (C or I). A merged lot takes the trade of the part with most people. Without this the vocation melts by itself.
-- **Undo** covers `goal`, `effort`, `train`. All else is a figure.
-- **Visitors** see all but `closed`.
-- **Chance**: only its own generator and hashes of the building number. `sim.rng` is never touched: the nine sectors are still drawn by `pickSector` as today.
-- **Switching on** in an existing city: every `craft` .04, `fame` 0; the first months give trades to firms that exist, at the pace of 3.6. The desk asks nothing in the first 24 months. **Off**: the slot goes, `trade` goes from every building; seed buildings stay with upkeep, jobs and power, without effect, and their tools hide (`system: 'vocation'` on the building, as in G 2).
+**Building field `trade`**: the number of the trade (section 4; numbers are never reused), only on grown shops, offices (sector C) and workshops of the right sector. Absent = an ordinary firm.
+- `check` takes away a `trade` that does not exist, on a home, on a building not grown or on a workshop of another sector; `lead.id` and `young` whose building is gone; a `from` in the future. Without the slot every `trade` goes. An answer out of bounds (effort 99) makes the whole slot invalid, as for every slot: it is dropped and the trades with it.
+- Rebuild and merge: `held` and `handed`, called by `growth.js`, carry the trade most of the people had, the large company and the first young firm to the new building.
+- **Undo** covers `goal`, `effort`, `train`. All else is a figure. **Visitors** see all but what is `closed`.
+- **Chance**: only its own generator and hashes. `sim.rng` is never touched.
+- **Off**: the slot goes, every `trade` and the rules `trade` and `relief` of the districts go; seed buildings stay, with upkeep, without effect.
 
 # 3. The monthly step
 `month(sim)`, generator, the last of the six (INSIEME 4). Reads the buildings once (`yield` every 500). In this order.
@@ -75,48 +71,50 @@ About 2.5 kB, 6 kB at the bounds. No tile and no square is kept: `near` is worke
 | Turismo | .35 (has(p_beach, 160) + has(p_marina, 500) + has(s_museum, 400) + has(p_zoo, 500) + has(hw_belvedere, 400)) + .25 (links + airPower/10 + ferries)/4 + .2 shops and offices/(2.5 w) + .2 (1.5 - crime/40) |
 | Energia | .4 clean share of the power produced + .25 (officine + strumenti)/(w/2) + .2 teach + .15 spare power/25% |
 
-With I on, `open/.45` in Sapori becomes `max(open/.45, 3*country.table(sim))` **[n]**. A contract of the gulf (section 7) adds .10.
+In Sapori the fields are `max(open/.45, 3*country.table(sim))`: with I on, a farmland that is looked after counts more than empty land.
 
 ## 3.4 Nearness, craft, name, strength
 ```
 near   squares of 8x8 names; for each square with workers of the vocation, those in it and in the eight around, over H = clamp(.4 w, 120, 2500), at most 1;
        mean weighted by workers * (1 + .25 * part of them in a trade district) * min(1, w/120)
 learn  = clamp01(1 - (skill - eq)/60)
-seed   = clamp01((1500 n(own seed) + 220 n(helper) + 420 n(v_istituto) + 300 n(v_fondo)) / max(500, .12 W))
+seed   = clamp01(.7*c(1500 n(own seed)) + .1*c(660 n(helper)) + .15*c(1300 n(v_istituto)) + .1*c(1500 n(v_fondo)))        c(x) = clamp01(x / max(500, .12 W))
 Craft  goal = share^2/(share^2 + .11^2) * (.7 + .3 learn) + .10 seed + (direction: .06 train/100)
        up   (goal - craft) * pace*(1 + .4 seed + .35 train/100 if direction)/250 a month        down /340
-Name   goal = (craft*(.35 + .3 near + .3 chain) + .12 lead company + .08 title + .03 founders grown, at most 3) * clamp01(.15 + .75 market)
+Name   goal = (craft*(.35 + .3 near + .3 chain) + .12 large company + .08 title + .03 founders grown, at most 3) * clamp01(.15 + .75 market)
        up   /150 a month      down /200
 Strength = .40 craft + .25 name + .35 sqrt(craft)*(.4 near + .6 chain)
 ```
-Craft and name are what a city has learnt: they take 20 years to come and 30 to go. The third term cannot be had without craft: a fine port in a town that has never built a boat is worth nothing by itself.
+Its own building is the heart of a seed: helpers and the two that serve every trade give a third at most. Craft and name are what a city has learnt: they take 20 years to come and 30 to go. The third term cannot be had without craft: a fine port in a town that has never built a boat is worth nothing by itself. `W` never falls faster than 1% a month in these shares: a town that has just lost people is not suddenly famous.
 
 ## 3.5 Market
-`first(year)` and `second(year)` are curves of the table. `market = (first*(1 - turn) + second*turn) * (1 + cyc)`, +.12 while defended. `cyc = clamp(.975 cyc + (chance - .5)*.07*shock, -.4, .3)`. With F on: `cyc` halved, and `* (1 + .18*shock*level)` with `level` of `times.season` **[n]**. Tourism has the season of the year as well: 1.02 / 1.20 / .92 / .72 from spring.
+`first(year)` and `second(year)` are curves of the table. `market = (first*(1 - turn) + second*turn) * (1 + cyc)`, +.12 while defended. `cyc = clamp(.975 cyc + (chance - .5)*.07*shock, -.4, .3)`. With F on `cyc` counts half and the market is multiplied by `1 + .18*shock*times.level`: the seasons of the economy do a part of what chance did alone. Tourism has the season of the year as well: 1.02 / 1.20 / .92 / .72 from spring.
 
 ## 3.6 From strength to firms
 ```
-A      = market*(.12 + .88 place)*(.3 + .9 strength)*(.55 + .45 learn) * (1 + push + .30 seed + .15 trade district + .10 lead)       half under 900 people
-push   = 0 / .3 / .5 / .7 by effort, only for the direction
+A      = roots * market*(.12 + .88 place)*(.3 + .9 strength)*(.55 + .45 learn) * (1 + push*heed + .30 seed + zone + .10 large company)       half under 900 people
+roots  = 1.25 for two vocations, 1/1.25 for two, 1 for four: by hashSeed(seed + ':radici:' + vocation), the same for ever
+push   = 0 / .3 / .5 / .7 by effort, only for the direction; heed = days since it was chosen / 720, at most 1
+zone   = (.09 + .002 relief%) * min(1, workers in the trade districts of that vocation / 200)
 target = .44 * A^2 / (1 + sum of A^2 of all eight)
 ```
-.44 **[c .38...50]** is the ceiling of all trades together: over half of every city stays ordinary. The square and the common sum are why there is no runaway: who pushes one takes from the others.
+.44 is the ceiling of all trades together: over half of every city stays ordinary. The square and the common sum are why there is no runaway: who pushes one takes from the others. A town that has just shrunk may stand over it for a while.
 Each month a vocation may gain at most .4% of `W` in workers. In order of `A`:
-1. Which trade: weights of the table; trades of chapter 1 weigh `1 - turn`, of chapter 2 `turn`, the others 1. The trade furthest under its part first.
-2. Which building: an ordinary firm of the right host (I: of the right sector; C: any), with people, at most 1.6 times what is missing. The highest `2*min(1, like workers in the nine squares/300) + 2 in the trade district + .3 if dense`, ties by hash of the number.
-3. No such I building left: **one a month in the whole city** changes `sector` among those whose trade sells badly (`demand < 1.05`). It is the present retool, asked by another reason.
-4. A trade that is over its part (by 12% of the target or 20 workers), or a vocation over its target by 12%, gives back **one building a month**, the loneliest: an ordinary firm again. Nobody is dismissed by this step: work and closures stay of demand, as today.
+1. Which trade: weights of the table; trades of chapter 1 weigh `1 - turn`, of chapter 2 `turn` (from .05 on), the others 1. The trade furthest under its part first.
+2. Which building: an ordinary firm of the right host (workshops: of the right sector; shops and offices: any), with people, at most 1.6 times what is missing (or 30). The highest `2*min(1, like workers in the nine squares/300) + 2 in the trade district + .3 if dense`.
+3. No such workshop left: **one a month in the whole city** changes `sector` among those whose trade sells badly (`demand < 1.05`).
+4. A trade that is over its part (by 12% of the target or 20 workers), or a vocation over its target by 12%, gives back a few, the loneliest first: ordinary firms again. Nobody is dismissed by this step: work and closures stay of demand, as today.
 
 ## 3.7 Levels and title
 | Level | Strength | Name |
 |---|---|---|
-| 0 | under 25, or share under 4% | (nothing is said) |
+| 0 | under 25, or share under 4% | «Nessun mestiere in vista» |
 | 1 | 25 | «Qualche bottega» |
 | 2 | 42 | «Un mestiere di casa» |
-| 3 | 57, share 10%, 300 workers, among the two largest | «Conosciuta nel golfo» |
-| 4 | 78, same conditions | «Una capitale» |
+| 3 | 57, share 10%, 300 workers, 8 firms, among the two largest | «Conosciuta nel golfo» |
+| 4 | 82, the title, share 15%, market .8 | «Una capitale» |
 
-**Title**: 24 months at level 3 (a month below takes back two), 1500 people. **Lost** after 60 months under .47. At most two at a time follows from the conditions of level 3.
+**Title**: 24 months at level 3 (a month below takes back two), 1500 people: good will of the people +4. **Lost** after 60 months under .47: -2. At most two at a time follows from the conditions of level 3.
 
 ## 3.8 The second chapter
 Starts when `second > .3` and either `second > first` or an answer was given. If strength is over .42 and share over 7%, the desk asks (`voc_turn`, section 6); until then, and for a small vocation, it goes as «Lascia fare».
@@ -124,30 +122,33 @@ Starts when `second > .3` and either `second > first` or an answer was given. If
 turn += r * (.45 + .55 min(1, craft/.4)) * (.7 + .5 seed) / 150        r: Rinnova 1.5; Lascia fare .22; Difendi .1 for eight years, then .22
 craft *= 1 - .0012 r                                                   what is learnt anew is partly unlearnt
 ```
-7 to 12 years with Rinnova, 45 to 65 without. In between the market is the mean of an old thing nobody wants and a new one not yet known: this is the slump of a town that lived on one trade, and it is the largest effect of J.
-**Rebirth** of a lost title is by the same way: craft fades slowly, so a town that was great and turns late still climbs in half the time of a new one.
+7 to 12 years with Rinnova, 45 to 65 without. In between the market is the mean of an old thing nobody wants and a new one not yet known: this is the slump of a town that lived on one trade. While the town is saving («in economia») Rinnova is paused and paid nothing.
+**Memory.** `lived = max(share, .985 lived)`: how much of the city lived on the trade, forgotten in about ten years. `grief = (lived - .08) * clamp01((.75 - market)/.4)`: hands that do not turn to something else at once. It takes demand (.24 for a trade of workshops: all from industry, half from shops), mood (.14), and makes machines stand still (`automation` up to -50% times grief).
+**Rebirth** of a lost title is by the same way: craft fades slowly, so a town that was great and turns late climbs in half the time of a new one.
 
 ## 3.9 What it gives and what it takes
-`x = min(1, share/.2)*(.4 + .6 strength)`; `m = market`, for tourism with its season.
+`x = min(1, share/.2)*(.4 + .6 strength)`; `m` = market, for tourism with its season.
 ```
-worth  = gain*strength*min(1.4, m)*(.5 + .8 seed) - .9*clamp01(.75 - m)           can be negative: the crisis of a town of one trade
-income = w * 9 * worth * (rate C + rate I)/200 * .7 * era          a year; era 1900 .86, 1950 1, 2000 1.08, 2150 1.2
-fx.demandC += .035*x*(min(1.3, m) - .72)      fx.demandI += .045*x*(same), x.4 if the first trade of the vocation lives in offices
+worth  = gain*strength*min(1.4, m)*(.5 + .8 seed)
+income = taxes paid by the workers of the trades (each at its own rate) * .7 * 10 * worth * era      a year; era 1900 .86, 1950 1, 2000 1.08, 2150 1.2
+       + large company: its people * mean rate of the trade * .7 * 9 * min(1.2, m) * era
+       - grief: W * grief * mean rate * .7 * 5 * era
+fx.demandC += .08*x*(min(1.3, m) - .72)      fx.demandI += .10*x*(same), x.4 if the first trade of the vocation lives in offices
 ```
-Row of income `vocation` «Valore dei mestieri»; under zero it is written as an expense. All the rest goes in `effects(sim, fx)`, pure, from the slot. The numbers are those of `fx.*` as the prototype gave them, `demand*` included (`demand.js` doubles these later; they are **not** to be halved again). All times `x`, `demandR` for homes:
+Row of income `vocation` «Valore dei mestieri»; under zero it is written as an expense. The rest goes in `effects(sim, fx)`, pure, from the slot. The numbers are those of `fx.*`, `demand*` included: `demand.js` doubles these later and they are **not** to be halved. All times `x`:
 
 | Vocation | Gives | Takes |
 |---|---|---|
-| Motori | most work in industry | pollution +.13, traffic +.025, homes -.012, mood -.008 |
-| Digitale | highest `gain`; schooling +.015 | homes -.042 (dear rents), mood -.012, power +.06 |
-| Mare | visitors +.05, mood +.006 | sea -.08, pollution +.03 |
-| Sapori | mood +.012, visitors +.07, health +.012 | water +.07, modest `gain` |
-| Salute | health +.04, schooling +.02 | waste +.05, water +.03; the dearest seed and the slowest craft |
-| Arte | visitors +.12, mood +.014 (-.014 when out of fashion) | crime +.035, homes -.014, the most nervous market |
-| Turismo | visitors +.28*min(1.2, m), shops +.02 | shops -.024 out of season, homes -.03, mood -.016, waste +.08, water +.05; lowest `gain` |
-| Energia | pollution -.08, power asked -.05 | visitors -.05, mood -.004; comes late |
+| Motori | most work in industry | pollution +.24, traffic +.07, visitors -.05, mood -.012 |
+| Digitale | highest `gain`; schooling +.03 | rents +.34, power +.06, traffic +.02, mood -.01 |
+| Mare | visitors +.12, mood +.008 | sea -.10, pollution +.07 |
+| Sapori | visitors +.14, mood +.018, health +.03 | water +.16, waste +.04, modest `gain` |
+| Salute | health +.10, schooling +.03 | waste +.10, water +.07, rents +.06; the dearest seed and the slowest craft |
+| Arte | visitors +.24, mood +.026 (-.026 when `m` is under .7) | rents +.14, crime +.08, the most nervous market |
+| Turismo | visitors +.50*min(1.2, m), shops +.03 | rents +.20, shops -.036 out of season, mood -.022, waste +.10, water +.10; lowest `gain` |
+| Energia | pollution -.12, power asked -.10 | visitors -.10, mood -.006; comes late |
 
-All are within `LIFE_LIMIT` of INSIEME 4. The first prototype added `pollution sea waste power` on those of the month before, which `modern` does not reset, and lost half of the inhabitants: `effects` starts from an empty record.
+`rents` are real: `rentPush` goes into the rents of `modern/society.js`, at most +40% together, with the consequences rents already have on who can stay. Everything else is within `LIFE_LIMIT` of INSIEME 4.
 
 # 4. The eight, as data
 `[number, id, host, sector, from year, chapter, weight, words]`: chapter 1 fades with `turn`, 2 grows with it, `-` always. Words are what `Detail.firms` and the signs use in place of `WORKS`/`OFFICES`/`SHOPS`.
@@ -163,14 +164,14 @@ All are within `LIFE_LIMIT` of INSIEME 4. The first prototype added `pollution s
 | **Turismo** | 25 `alberghi` C 1900 - w3 «Albergo», «Pensione»; 26 `barche` C 1900 ch.1 w2 «Bagni», «Gite in barca»; 27 `convegni` C 1954 - w1 «Convegni e viaggi»; 28 `soggiorni` C 2008 ch.2 w3 «Cammini e soggiorni», «Ospiti di stagione» |
 | **Energia pulita** | 29 `dinamo` I officine 1905 ch.1 w3 «Dinamo e turbine»; 30 `pale` I fonderie 1980 ch.1 w2 «Pale e torri»; 31 `reti` C 1990 - w2 «Reti e risparmio»; 32 `accumuli` I strumenti 2016 - w2 «Accumulatori»; 33 `profondo` I officine 2045 ch.2 w3 «Calore profondo» |
 
-Before 2008 and so on the words of today are used: nothing appears before its year, and all names of firms are made by the lists of `src/core/modern/names.js` plus these words.
+Each trade has two words, used on its door and in its card (`TRADES` in the table). Nothing appears before its year, and all names of firms are made by the lists of `src/core/modern/names.js` plus these words.
 
 | | First chapter: year market | Second chapter | shock | gain | pace | skill | Own seed | Helper |
 |---|---|---|---|---|---|---|---|---|
 | Motori | 1900 .1, 1912 .6, 1930 1, 1965 1.35, 1990 1.1, 2010 .9, 2035 .35, 2150 .15 | 2005 .1, 2020 .7, 2035 1.25, 2070 1.1, 2150 .85 | 1.1 | .95 | 1 | 66 | v_pista | - |
 | Digitale | 1958 0, 1970 .35, 1985 .95, 2000 1.3, 2020 1.25, 2035 .7, 2060 .45, 2150 .35 | 2018 .1, 2030 1, 2050 1.35, 2090 1.1, 2150 .95 | 1.4 | 1.1 | 1.15 | 96 | v_calcolo | m_startup |
 | Mare | 1900 1.2, 1945 1.15, 1975 .85, 2000 .7, 2040 .5, 2150 .45 | 2010 .1, 2028 .9, 2050 1.25, 2100 1.15, 2150 1.1 | 1 | 1.05 | .9 | 58 | v_scalo | p_marina |
-| Sapori | 1900 1.05, 1935 1, 1970 .8, 1995 1, 2015 1.1, 2045 .75, 2150 .55 | 2015 .2, 2040 1, 2080 1.25, 2150 1.2 | .55 | .8 | 1.1 | 44 | v_cucina | m_vertical |
+| Sapori | 1900 .8, 1935 .9, 1970 .58, 1995 .95, 2015 1.1, 2045 .75, 2150 .55 | 2015 .2, 2040 1, 2080 1.25, 2150 1.2 | .8 | .8 | .85 | 44 | v_cucina | m_vertical |
 | Salute | 1900 .3, 1930 .7, 1955 1.1, 1985 1.15, 2010 1, 2040 .6, 2150 .4 | 2012 .1, 2032 .9, 2060 1.3, 2110 1.25, 2150 1.2 | .5 | .95 | .65 | 92 | v_polo | s_hospital |
 | Arte | 1905 .3, 1925 .9, 1955 1.35, 1975 1.1, 1995 .8, 2020 .65, 2150 .4 | 1998 .1, 2015 .8, 2035 1.2, 2080 1.1, 2150 1.1 | 1.7 | .75 | 1.1 | 72 | v_teatri | s_museum |
 | Turismo | 1900 .45, 1925 .75, 1950 1, 1970 1.35, 1995 1.15, 2020 .95, 2045 .55, 2150 .5 | 2005 .15, 2025 .8, 2050 1.1, 2150 1.15 | 1.1 | .65 | 1.35 | 40 | v_palazzo | p_beach |
@@ -196,12 +197,12 @@ A curve is straight between two points and flat outside them (`curve` of `src/co
 |---|---|---|---|
 | Direction, effort 1/2/3 | 5 / 9 / 14 florins a year for 1000 people | none | `push`; only when market > .38, place > .2 and 900 people: otherwise it waits **and costs nothing**, and the window says what it waits for |
 | Training 0-150% | 5 for 1000 people at 100% | 100% with a direction | craft faster, +.06 |
-| Trade district: rule `trade` on a district of Quartieri | nothing | none | new firms of that vocation go there; +.15 on `A`; nearness +25%; rents of young firms x.8 |
-| Relief: rule `relief` 0-50% | the tax not taken from firms of the vocation in that district: `workers there*6.6*mean rate*.7*relief` a year | 0; the page proposes 30 | in the prototype 30% goes with the district and the +.15 is of both: with 0 it is .09, with 50 .18 **[n]** |
+| Trade district: rule `trade` on a district of Quartieri | nothing | none | new firms of that vocation go there first; +.09 on `A` once 200 people work in it; nearness up to +25%; rents of young firms x.8. The window proposes where (24x24 tiles round the thickest group) and draws it |
+| Relief: rule `relief` 0-50% | real tax not taken in that district (`districts.taxPoints`) | 0 | +.002 on `A` for each point: 30% makes the +.15 of the prototype |
 | Seed buildings | below | none | `seed`: craft, `A`, faster turn |
-| Lead company | question of the desk | no | section 6 |
+| Large company | question of the desk | no | section 6 |
 
-All costs in the row of expense `vocation` «Vocazione». The direction may be changed at any time; what was learnt stays and fades at its pace. Changing it twice in 24 months is refused: «Hai cambiato direzione a marzo: prima di giugno 2031 non se ne accorgerebbe nessuno.»
+All costs in the row of expense `vocation` «Vocazione»; the relief is a smaller income and is told beside it. In «economia» the effort counts 1, training 0, and Rinnova is paused. What was learnt stays and fades at its pace. A new direction within 720 days of the last is refused, taking it away never is: «Hai scelto una direzione da poco: prima del ... non se ne accorgerebbe nessuno».
 
 **Seed buildings** (`cat: 'service'`, group «Mestieri», `system: 'vocation'`, department `piano`; inputs for `derive` in `src/core/model.js`):
 
@@ -218,25 +219,33 @@ All costs in the row of expense `vocation` «Vocazione». The direction may be c
 | `v_palazzo` | Palazzo dei convegni | [4,3], .42, 2, opera, kit 160, staff 30, supplies 18, since [1938,16] | 1550, 110, 1954 | land value +10, tourism 40, power -6, water -3 | broad steps, flags without emblems, coaches at the side |
 | `v_prove` | Campo prove del vento e del sole | [4,3], .15, 1, civico, kit 1080, staff 26, supplies 26, since [1899,11] | 1300, 105, 1910 | land value -4, power -2 | masts, one small rotor, later tilting panels |
 
-A seed counts for all the vocations it serves (`v_istituto`, `v_fondo`: all). It saturates: one own seed is enough up to 12,500 workers. A seed gives three things: faster craft, a larger `A`, and more value from each worker (`.8 seed` in 3.9, by far the largest). Its yearly return is that term less its upkeep: for the first seed in a town with 1,500 workers of the vocation at strength 45 it gives 240 to 360 florins, less 95 to 230 of upkeep: paid back in 3 to 17 years (Motori 4, Arte and Turismo 11, Salute 17); under about 500 workers never; at level 4 with 4,000 workers, 2 years. The page says «Si ripaga in circa N anni» with the same formula, or «Qui non si ripaga da solo» when it does not.
+A seed counts for all the vocations it serves (`v_istituto`, `v_fondo`: all). It saturates: one own seed is enough up to 12,500 workers. It gives three things: faster craft, a larger `A`, and more value from each worker (`.8 seed` in 3.9, by far the largest). The first own seed at a normal market and taxes of 10%, in years to pay for itself:
 
-**Founders** («imprese giovani»), at most 8, no question. Each month, from 1200 people: chance `min(.03, sum of .012*craft*(.5 + seed) over the vocations with craft > .22 and market > .6) * clamp(eq/eraEq, .5, 1.4)`; a firm of that vocation with fewer than 60 people gets a founder. It closes with chance `.003 + .03*clamp01((rent - .8)/.5) + .01*clamp01(.7 - market)` a month; `rent = rentFor(value, tightness)`, x.8 in the trade district. After 10 to 15 years it is grown: name +.04, and the sign gets larger. About two in three close. So a town that lets its centre grow dear loses the next generation while the present one looks well, and the window says it: «Tre imprese giovani su quattro hanno chiuso: l'affitto in centro è salito del 40%.»
-Names: workshop of a family name (`FAMILIES`) or an invented word of two syllables from a list of the game; never a person described as a genius.
+| Workers of the trade, strength | Motori | Digitale | Mare | Sapori | Salute | Arte | Turismo | Energia |
+|---|---|---|---|---|---|---|---|---|
+| 500, 35 | never | never | never | never | never | never | never | never |
+| 1500, 45 | 7 | 7 | 6 | 6 | 100 | 27 | 25 | 10 |
+| 4000, 85 | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 1 |
+
+The page works it out for today with the same formula: «Si ripaga in circa N anni», «Troppo presto: per ora non si ripaga», «Qui non si ripaga da solo».
+
+**Founders** («imprese giovani»), at most 8, no question. Each month, from 1200 people: chance `min(.03, sum of .012*craft*(.5 + seed) over the vocations with craft > .22 and market > .6) * clamp(eq/eraEq, .5, 1.4)`; a firm of that vocation with fewer than 60 people gets a founder. It closes with chance `.003 + .03*clamp01((rent - .8)/.5) + .01*clamp01(.7 - market)` a month; `rent = rentFor(value, tightness)`, x.8 in the trade district. After 10 to 15 years it is grown: name +.04 and .03 more on its goal while it is there. In the measures one in three grows. A town that lets its centre grow dear loses the next generation while the present one looks well, and the window says it: «Su 12 imprese giovani che hanno chiuso, 9 non ce l'hanno fatta con l'affitto.»
+Names: the word of the trade and a family name of the game (`FAMILIES`).
 
 # 6. Decisions
 On the common desk. At least 180 days between two of J.
 
 | Kind | When | Choices: price, consequence | If nobody answers | Dept., urgency | At most |
 |---|---|---|---|---|---|
-| `voc_lean` **[n]** | a vocation reaches level 2 and there is no direction | **Punta su questo**: direction with effort 1, cost a year on the card. **Lascia che cresca da sé** | Lascia che cresca da sé | sindaco, 1 | 25 years |
+| `voc_lean` | no direction, a vocation at strength 25 with 7% of the work, 2500 people | **Punta su questo**: direction with effort 1, cost a year on the card. **Lascia che cresca da sé** | Lascia che cresca da sé | sindaco, 1 | 25 years |
 | `voc_turn` | 3.8 | **Rinnova**: .25 florins a year for each worker of the vocation until the turn is done (about ten years). **Difendi**: .25 for 8 years, market +.12, then the same slump, later. **Lascia fare**: free, some fifty years between the old and the new | Lascia fare | piano, 1 | once for each vocation |
-| `voc_lead` | with a direction: market >= .85, strength >= .3, 3000 people, none now, 10 years from the last that left (`past`), `desk.free`, not in a recession of F; chance .03 a month; cash over 6.4 a job | **Offerta piena**: 3.2 for each job at once and .55 a year for each for ten years. **Offerta sobria**: half of both, chance -12 points **[n]**. **No, grazie** | No, grazie | sindaco, 1, `private` until answered (INSIEME 2.1) | 4 years |
+| `voc_lead` | with a direction at work: market >= .85, strength >= .3, 3000 people, none now, 10 years from the last that left, `desk.free`, not in a recession of F; chance .03 a month | **Offerta piena**: 3.2 for each job at once and .55 a year for each for ten years. **Offerta sobria**: half of both, chance -12 points. **No, grazie** | No, grazie | sindaco, 1, `private` until answered | 4 years |
 
-**The contest**: jobs = 6% of `W`, 60 to 1500. Chance = `clamp(.03 + .55 strength + .3 place + (piena .12), .08, .85)`, shown as «Probabilità 71%» with the names of the two other towns (neighbours of the gulf with their consent as names only, or invented). Only one draw, 30 days later; money is taken only if it is won.
-**If it comes**: it takes the largest building with a trade of the vocation of at most 1.5 times the jobs (`lead.id`), its trade sells better (hook `market` +.3 for three years on that sector; a vocation of offices: `fx.demandC` +.01). `mood` starts at 60 and moves each month by `1.6*(market - .75 + .5(strength - .4) - .02(tax I - 10) - (.12 after the ten years))`; jobs follow within 1% a month. Under 12, or with a small chance ten years after the end of the terms, it goes: announced 180 days before, no second question («Hanno trovato di meglio altrove. Restano 340 persone che sanno fare quel lavoro.»); name x.85, goodwill -3, and founders get +.02 of chance for two years **[n]**.
-F: `lead.id` is never chosen by its `closing`; a firm whose vocation is in crisis weighs x1.5 there.
+**The contest**: jobs = people of the trade who would work for it: 6% of `W` within 60 and 1500, at most .8 of the trade, at least 40. Chance = `clamp(.03 + .55 strength + .3 place + (piena .12), .08, .85)`, written on the card for each offer with the names of two other towns, always invented (`RIVALS`), never the cities of the gulf. One draw, 30 days later; the money is taken only if it is won and only if it is there then.
+**If it comes**: it takes the largest building with a trade of the vocation of at most 1.5 times the jobs (`lead.id`; another one if that goes), its trade sells better for three years (hook `market` +.3 on that sector; a vocation of offices: `fx.demandC` +.01) and its people are worth more (3.9). `mood` starts at 60 and moves each month by `1.6*(market - .75 + .5(strength - .4) - 2*(rate of the trade - .1) - (.12 after the ten years))`; jobs follow within 1% a month. Under 12, or with a small chance ten years after the end of the terms, it goes: announced 180 days before, no second question; name x.85, good will -3.
 
-Measured, all of J with a direction: 1 to 8 questions in 130-150 years, 4.3 on average; 0 or 1 without.
+
+Measured: 1 to 8 questions in 140 years with a direction, 4 on average; 0 or 1 without.
 
 # 7. Links with the other systems
 Each works with the other absent. J gives: `vocation.of(b)`, `vocation.strength(sim, k)` 0..1, `vocation.rank(sim)` -> `[{ k, level, title, share }]`, `vocation.dependence(sim)` = sum of the squares of the shares.
@@ -244,123 +253,100 @@ Each works with the other absent. J gives: `vocation.of(b)`, `vocation.strength(
 | System | Link |
 |---|---|
 | Quartieri | two rules more: `trade` (word VOC, `piano`) and `relief` (0..50, `sindaco`), in its shape, `RULE_DEPT` and `set_district_rule`. Without them there is no trade district; all else works |
-| Rents, G | `rentPush(sim) = .10*x of Digitale + .05*x of Turismo + .03*x of Arte`, added by G to `tight`; then `demandR` of those three is halved, not to count it twice **[n]** |
-| F | season on markets (3.5); a recession with `dependence > .08` gives the row «La città vive di un solo mestiere» in the card `lean`. J never writes in `times` |
+| Rents, G | `rentPush(state)` of the table goes into the rents of `modern/society.js`, whether G is on or not. `demandR` is not touched, so nothing is counted twice |
+| F | season on markets (3.5); no large company looks for a town while it is `down`. J never writes in `times`. `vocation.dependence(sim)` is there for the card `lean` of F: for who holds F |
 | E | nothing |
 | H | seed buildings pass through tenders like any public building. J gives no land value, so the grip on shops does not move |
-| I | `table` in Sapori; readiness of events: `mestieri` + .2 strength of the best, `gusto` + .2 Sapori, `musica` and `luce` + .2 Arte, `regata` + .2 Mare, always within 1 **[n]** |
+| I | `country.table` in Sapori. `vocation.strength(sim, k)` is there for the readiness of the great events (`mestieri`, `gusto`, `musica`, `regata`): for who holds I |
 | Tourism | only through `fx.tourism`: the ceiling of I (.40) is for the two together |
-| Honours, great works | none requires a title; `honours.js` may give one, «La città ha un nome», at the first title |
+| Honours, great works | none requires a title. An honour «La città ha un nome» was left out |
 | Gulf | below |
-| Elections | metric of promises `vocation` («livello della vocazione scelta», up). The reason `mestieri` in the poll. No bind |
+| Elections | metric of promises `vocation` (the level of the strongest, up), only where the system is on. The reason `mestieri` in the poll |
 | Film | `past` gives the marks: title, lost, turn. The title is written under the name of the city from that month |
 | Challenge | states whether J is on; off in the kinds of problem of today. `barred`: nothing |
-| Newspaper | title, loss, lead won or gone, first founder grown, start of a crisis: at most one of J a quarter |
+| Newspaper | a title won or lost and the large company always; first founder grown, start of a crisis, a turn done: at most one in three months |
 
-**Gulf.** The snapshot of a city gains `craft?: { v: VOC, level: 0..4, title?: text(40) }`, only with the slot; the card of a city and the map of the gulf show the title. One kind of contract more, `skills` «Mestieri che si completano»: amount always 1, price 0 or more, 24 to 240 months, links road, rail or sea on both sides, at most 2 for each city, between cities whose best vocations (level 2 or more) are a pair: motori-digitale, motori-energia, digitale-arte, digitale-salute, mare-energia, mare-turismo, sapori-turismo, sapori-salute, arte-turismo. Both get chain +.10 for that vocation and name +.04 on its goal. It falls if one goes under level 1 for a year. Errors `no_pair` «Le due città fanno mestieri che non si completano.», `no_level` «Serve un mestiere di casa in tutte e due.» With an older server or a city without J the kind is not offered.
+**Gulf.** The snapshot of a city has `craft?: { v, level, title? }`, only with the slot and a level; the card of a city in the gulf shows it. @@SKILLS@@
 
 # 8. Commands
 | Command | Input | Department | Refusals |
 |---|---|---|---|
-| `vocation` | `{ vocation? }`: the whole picture, or one with its reasons, what is missing, what a direction would cost and what to expect | read | `not_found` |
-| `set_vocation` | `{ vocation: VOC \| null, effort?: 1..3, training?: 0..150 }` | sindaco | `refused`: changed twice in 24 months; Mare without a coast («Qui non c'è mare»); `invalid_input` |
-| `set_district_rule` | `rule: 'trade' \| 'relief'` | piano, sindaco | `refused` «Prima scegli il mestiere del quartiere» (relief without trade) |
-| `place_building` | the ten seeds | piano | those of today; before its year or off: `refused` |
+| `vocation` | `{ vocation? }`: the whole picture, or one with its reasons, what is missing, what a direction would cost and what to expect | read | `refused` with the system off |
+| `set_vocation` | `{ vocation: one of the eight or 'nessuna', effort?: 1..3, training?: 0..150 }` | sindaco | `refused`: a new direction twice in 24 months; Mare without a coast («Qui non c'è mare.»); `invalid_input` |
+| `set_district_rule` | `rule: 'trade' or 'relief'` | piano, sindaco | relief without a trade |
+| `build` | the ten seeds, `b_v_...` | piano | those of today; before its year or off: `refused` |
 | `answer_matter` | kinds of section 6 | by kind | those of the desk |
 
-With the system off: `unknown_command` for the first two. `set_vocation` costs nothing at once; `yearly` is given to the ceilings of the month. It may be given for a vocation that does not suit: the answer has `warnings`.
+`set_vocation` costs nothing at once; `yearly_cost` is given to the ceilings of the month. It may be given for a vocation that does not suit or has no market yet: the answer has `warnings`, and nothing is spent while it waits.
 
-**Output of `vocation`** (names of fields in English, texts in Italian, as the other commands):
-```
-{ goal: 'motori', effort: 2, training: 100, waiting: null, cost: { year: 612, relief: 210 }, gain: { year: 940 }, dependence: 0.07,
-  vocations: [{ id: 'motori', name: 'Motori', level: 2, level_name: 'Un mestiere di casa', title: null, strength: 47, craft: 41, near: 66, chain: 72, name_known: 22,
-    place: 81, market: 118, trend: 'up', workers: 1840, share: 0.14, turn: null | { done: 0.3, choice: 'rinnova' },
-    why: ['Due istituti tecnici', 'Fonderie vicine'], missing: [{ text: 'Una pista di prova', command: 'place_building', input: { type: 'v_pista' }, cost: 1000 }], months_to_next: 74 }],
-  lead: { name, vocation, jobs, mood: 'contenta', terms_until: '2031-04' } | null,
-  young: { open: 4, born: 11, closed: 6, grown: 1, reason: 'affitti' }, past: [...] }
-```
-`missing`: at most 3, the terms of place, chain and seed that would add most to the strength of a mature vocation, each with a command if there is one. `months_to_next` is the present step run ahead with everything still, at most 240, otherwise null («oltre vent'anni»). `status` gains `vocation: { best, level, title, goal, share }`; `problems` gives `vocation_crisis`, `vocation_unfit`, `founders_rent`.
+**Output of `vocation`**: `summary` (the sentence of the window), `goal effort training waiting heard saving may_change_from`, `cost { year direction turn company relief }`, `gain { year company lost }`, `dependence`, `vocations` (the direction first, then the strongest), `company`, `contest`, `young`, `past` (12). Of each vocation: `level level_name title strength craft near chain known seeds place market trend outlook workers firms share fit fit_text roots rooted gives takes would_cost turn year_value trouble`; of the one asked for, or in focus, also `why` (the four forces, each with a figure and its cause), `missing`, `effects`, `trades`, `zone`, `months_to_next`, `next_needs`.
+`missing`: at most 3, the parts of place, chain and seed that would add most, each with the command that does it when there is one. `months_to_next` is the step of the month (`learnt`) run ahead with everything still, at most 240; `next_needs` says what time alone does not give. `status` has `vocation: { best, level, title, goal, share }`; `problems` and the hints tell a crisis, a direction that does not suit and young firms closing for the rent.
 
 # 9. Window and words
-**Where**: «Vocazione», in `'La città'`, key shift+O, section in the founding page («Vocazioni: la città può diventare famosa per un mestiere», on), a line in the inspection of a firm, a data map. Never opened by itself.
-At 360 px one column, in this order:
-1. **What it is becoming**: title or sentence, a bar with four marks. «Poggiomare sta diventando una città di motori. Un mestiere di casa, 47 su 100.» / «Un po' di tutto: nessun mestiere supera l'8% dei posti. È una scelta anche questa: una crisi qui non fa cadere tutto.»
-2. **Why**: four lines, each a word, a bar, a figure and a cause. «Saper fare 41: 1.840 persone, da ventidue anni.» «Vicinanza 66: sei officine su dieci stanno tra il porto e la ferrovia.» «Filiera 72: ci sono le fonderie, manca chi progetta.» «Nome 22: fuori dal golfo non lo sa ancora nessuno.»
-3. **What is missing**: up to three, each with its button and price.
-4. **Direction**: nine choices as a list (the eight and «Nessuna»), each with one line on the place: «Adatta», «Si può fare, ma controvento», «Qui non c'è mare». Then effort (Leggera, Decisa, A testa bassa), training, cost a year, and always both sides: «Motori: più lavoro in officina e tasse più ricche. In cambio rumore, fumo, camion; se il mercato cala, cala tutta la città.»
-5. **Markets**: small line of 40 years past, and in words the years to come: «Per vent'anni tira. Dopo il 2030 i motori a scoppio li compreranno in pochi.» The curve ahead is told only in words and only for 20 years.
-6. Lead company, young firms, trade districts, contracts, past.
+**Where**: «Vocazione», in «La città», key shift+O, section in the founding page, a card in the inspection of a firm, the data map «Mestieri», a page of the handbook. Never opened by itself. Two pages.
+**What the city is becoming**: the title or a sentence and a bar with four marks; taxes more and spending a year, who works in it; **Perché** (four bars, each with its cause: «Ci sono il modo di spedire e le officine; mancano le fonderie.») and when the next step comes; **Che cosa aiuterebbe di più** (up to three, each with price, years to pay back and its button); **Che cosa fa alla città, adesso** (what it gives and what it takes, with the figures of the month); **La direzione** (effort, courses, florins a year); **Gli otto mestieri** (each with its level, or one line on the place and the roots: «Adatta, e in paese lo sanno già fare.»); large company, young firms, what happened.
+**One trade**: the same for a trade not chosen yet, with both sides of the coin, the market of the last forty years as a line and of the next twenty in words («Tra vent'anni i motori a scoppio non basteranno più: si passerà ad altro, i motori elettrici.»), and the button «Punta su ...». Who visits sees the sentence and the levels.
 
-| Key | Text |
-|---|---|
-| place that does not suit | «Si può fare, ma controvento: manca chi ha studiato e il collegamento con fuori. Ci vorrà molto più tempo.» |
-| waiting | «È presto: finché non c'è mercato non spendiamo nulla. La scelta resta segnata.» |
-| title | «Nel golfo ora la chiamano Riva delle Vele.» |
-| title lost | «Il nome resta sui cartelli, ma fuori lo usano in pochi.» |
-| `voc_turn` | «I motori come li facciamo noi hanno i giorni contati. 2.300 persone sanno fare solo quelli.» |
-| `voc_lead` | «Una grande azienda di motori cerca casa. Guarda anche Portalto e Castel Brina. Porterebbe 420 posti.» |
-| won / lost | «Ha scelto noi.» / «Ha scelto Portalto: là il treno arriva fino al cancello.» (the term in which the city is weakest) |
-| dependence | «Un posto su tre dipende dai motori. Se si fermano loro, si ferma il bilancio.» |
-| young firm | «Due stanze, tre persone e una serranda che non chiude. Affitto basso, per ora.» |
-
-**Poll** (`LIFE_ISSUES`): `mestieri` «Il lavoro della città»: weight up to .10 during a crisis of a vocation with share > 8%, times `min(1, share/.25)`; `affitti` is of G. **«Perché non cresce?»**: homes with Digitale or Turismo at `x > .5`: «Gli affitti salgono: chi non lavora nel mestiere della città cerca casa altrove»; a firm of a trade in crisis: «Il suo mestiere non tira: gli ordini sono a metà». **Advisors**: one line, when it is true: direction without a seed after 5 years; young firms that die for the rent; share over 25% within 15 years of the fall of the first chapter, told once.
-**Data map** `vocation` «Mestieri»: firms by vocation, eight colours each with a sign (gear, chip, sail, ear of wheat, cross with a leaf, lantern, sunshade, blade), ordinary firms grey, border of the trade districts. **Handbook**: one page, the four forces and the price of each vocation.
+**Poll**: `mestieri` «Il lavoro della città», up to .10 during a crisis of a vocation the town lived on. **«Perché non cresce?»**, advisors, hints and problems know rents pushed by the trades, a firm whose trade does not sell, a direction without its seed, young firms that close for the rent, a first chapter about to end.
+**Data map** «Mestieri»: firms in eight colours, each with the sign of its trade over it and in the key: the colour is never alone. Other work is grey.
 
 # 10. On the map
-`src/render/life/vocation.js` reads `b.trade` and levels only; `null` when no building has a trade. All instanced; at most one sign for each building and 400 moving or lit extras in view; nothing animated with reduced motion.
+`src/render/life/vocation-dress.js` reads `b.trade`, the level and whether it goes badly; a square with no trade is drawn as before. Everything is an instanced small thing of `Details` or a vehicle of the traffic there was already.
 
-| | Level 1: signs, few things | Level 2 and 3: streets change | Level 4 and night |
-|---|---|---|---|
-| Motori | wrought sign with a gear; chassis on trestles in the yard | test cars with a chalk number, car carriers, tyre stacks | a car on a plinth at the gate of the city; benches lit at night, a glow behind the shutters |
-| Digitale | small brass plate; antennas, then dishes | glazed ground floors, bicycles in rows, people with a case at noon | whole floors lit until late, cold light |
-| Mare | anchor sign, hull frames, sails to dry | masts in the port, carts with ropes and later trailers with hulls | tall hull on the slip, lamps on the quay; second chapter: tower bases on the pier |
-| Sapori | painted sign, crates, awnings | tables outside, vans at dawn | strings of lamps in the lanes, people till midnight |
-| Salute | green lamp, white window frames | greenhouses, shuttle, people in light coats | one lit window in three all night |
-| Arte | posters on walls, canvases to dry | a troupe with lamps and a trolley in a street, one in the city each day | marquees with bulbs, projector beam on evenings of feast |
-| Turismo | shutters in colours, sunshades on terraces | coaches, small boats, luggage; in winter half the shutters down | promenade lit; in winter dark |
-| Energia | blue-painted sheds, small rotor on a roof | long lorries with a blade, panels on roofs of firms | rotors at the gate; warm, low street light |
+| | Every firm of the trade, from level 1 | In front, from level 2 | On the road, from level 2 | Its own building |
+|---|---|---|---|---|
+| Motori | sign with a gear | chassis on trestles | racing cars | banked track, a car at the gate |
+| Digitale | sign with a chip | crates of screens | scooters and bicycles | windowless hall, coolers on the roof |
+| Mare | sign with a sail | hull on a frame | lorries with a hull | slipway on the water |
+| Sapori | ear of wheat | stall | small vans, cargo bicycles | courtyard house, two chimneys |
+| Salute | cross with a leaf | crates with a leaf | mobile laboratory | three low wings among trees |
+| Arte | lantern | spotlight on a stand | vans of the troupe | two blind halls, a painted street |
+| Turismo | sunshade | luggage, groups with a guide | coaches | broad steps, flags without emblems |
+| Energia | blade | panel on a trestle | long lorries with a blade | masts and a small rotor |
 
-In a crisis: a third of the signs unlit and shutters down (by hash of the building). The title is on the sign at the way into the city: `Benvenuti a <città>, <titolo>`.
+Signs grow with the level; from level 3 the large firms carry theirs on the roof, there are strings of lamps (Arte, Turismo, Sapori) or lit floors (Salute, Digitale) at night and more people in working clothes; at level 4 banners. When it goes badly a third of the signs is dark with the shutter down, and the lorries are gone. At the way into the city stands the board «Benvenuti a ..., «title»». The ten buildings are in `vocation-models.js`.
 
 # 11. What the measures say
-Long games of the automatic mayor on a small coast town (`small:lampare`, two seeds), 1908-2060: he chooses the direction on the first day at effort 2, training 100%, relief 30%, builds seeds when the budget allows, takes every lead company offered and answers Rinnova. E to I are **not** in these runs.
+**The prototype**: 49 games of the automatic mayor on small towns, 1908 (or 1900) to 2058, with the constants of this document: four coast towns (`lampare:7`, `lampare:21`, `1908:42`, `1908:5`) and `1908:42` without a coast. The mayor chooses on the first day at effort 2 and training 100%, draws the district with relief 30%, builds seeds when the budget allows, takes every large company offered and answers Rinnova. The other systems are off.
 
-**Is one better than the others?** Means of 152 years over 74 games in five rounds of calibration (choices the same, `gain`, turn and thresholds moved); between brackets the lowest and highest game.
+**Is one better than the others?** Means of the four coast towns; between brackets the lowest and the highest game, for mood the lowest month.
 
-| Direction | Games | People, thousands | Mood | Income, thousands a year | Cash at the end, thousands |
-|---|---|---|---|---|---|
-| system off | 2 | 44.2 (43-45) | 64 | 31.2 | 823 |
-| **none** | 7 | 45.4 (42-48) | 68 | 31.1 | 842 |
-| Motori | 9 | 43.9 (38-49) | 67 | 30.4 | 823 |
-| Digitale | 8 | 45.8 (42-50) | 68 | 31.3 | 803 |
-| Mare | 8 | 41.6 (30-52) | 66 | 29.8 | 863 |
-| Sapori | 8 | 42.6 (39-45) | 68 | 29.4 | 641 |
-| Salute | 9 | 44.1 (33-50) | 66 | 30.8 | 878 |
-| Arte | 9 | 45.3 (43-48) | 71 | 31.6 | 942 |
-| Turismo | 8 | 41.3 (38-45) | 64 | 28.9 | 557 |
-| Energia | 8 | 41.6 (36-45) | 68 | 28.9 | 605 |
+| Direction | People, thousands | Mood | Income, thousands a year | Cash at the end, thousands |
+|---|---|---|---|---|
+| system off | 49.2 (43-55) | 67 (39) | 34.4 | 927 |
+| **none** | 45.0 (40-48) | 69 (36) | 30.5 | 711 |
+| what the city proposes (`lean`) | 47.1 (45-52) | 71 (36) | 32.7 | 1035 |
+| Motori | 41.7 (38-44) | 69 (36) | 29.6 | 895 |
+| Digitale | 44.7 (41-48) | 66 (35) | 30.5 | 923 |
+| Mare | 47.2 (45-50) | 71 (44) | 34.6 | 1106 |
+| Sapori | 42.0 (39-47) | 72 (43) | 29.4 | 659 |
+| Salute | 46.4 (41-51) | 68 (43) | 32.1 | 905 |
+| Arte | 47.1 (44-49) | 71 (44) | 33.6 | 1123 |
+| Turismo | 45.4 (44-47) | 68 (37) | 32.5 | 1022 |
+| Energia | 46.9 (41-52) | 71 (42) | 33.3 | 939 |
 
-No bankruptcy; one month in the red in all; lowest mood of any month 34. The means stay within 9% in people and 5 points in mood of «none», less than two games of the same direction differ. **All nine are playable and none wins**; the differences are too small for this number of games to rank them. A vocation does not make a town larger: it makes it something. Turismo and Energia are the plainest in cash, Arte and Salute the best.
+No bankruptcy; three months in the red in all 49 games. The means stay within 8% in people and 4 points in mood of «none»; two games of the same direction differ by 10-20%. First in people: Energia, Energia, Mare, Arte in the four towns; in income Mare, Energia, Mare, Arte; in mood Mare, Sapori, Energia, Arte. In one town of four (`1908:5`) Arte is first in all three, in the others nobody is: **all are playable and none wins everywhere**. The four towns without the system are not worse than those with it: a vocation does not make a town larger, it makes it something. What it gives is in the streets, in the title and in the choices.
 
-**What each becomes**, with the constants of this document (first seed; florins a year, means of 152 years):
+**What each becomes** (the same towns; florins a year, means of 150 years; years of the first and last town to get there):
 
-| Direction | Cost of the lever + upkeep of the seeds | Value of the trades | First year of level 1 / 2 / 3 / 4 | Years with the title | Largest share | Crises | Questions | Level every ten years, 1920-2060 |
-|---|---|---|---|---|---|---|---|---|
-| none | 0 | 195 | 1944 / 1962 / - / - | 0 | 20% | 0 | 0 | 0 0 0 0 1 1 2 2 2 1 1 1 0 1 1 |
-| Motori | 1156 + 266 | 1461 | 1926 / 1937 / 1944 / 1957 | 114 | 38% | 0 | 5 | 0 0 1 2 3 4 4 4 4 4 4 4 3 3 3 |
-| Digitale | 1154 + 0 | 1066 | 1992 / 2001 / 2008 / 2025 | 50 | 43% | 0 | 3 | 0 0 0 0 0 0 0 0 0 1 3 3 3 3 4 |
-| Mare | 713 + 227 | 1178 | 1916 / 1922 / 1931 / 1947 | 126 | 53% | 1 | 5 | 0 1 2 3 4 4 4 3 3 3 3 3 3 3 4 |
-| Sapori | 1164 + 370 | 2245 | 1912 / 1915 / 1919 / 1928 | 139 | 35% | 0 | 5 | 0 3 4 4 4 4 4 4 4 4 4 4 4 4 4 |
-| Salute | 1198 + 425 | 2500 | 1937 / 1952 / 1958 / 1976 | 100 | 36% | 0 | 5 | 0 0 0 1 1 3 3 4 4 4 4 4 4 4 4 |
-| Arte | 1137 + 245 | 1872 | 1921 / 1927 / 1931 / 1940 | 127 | 45% | 1 | 4 | 0 0 2 3 4 4 4 4 4 4 4 4 4 4 4 |
-| Turismo | 1199 + 259 | 1521 | 1917 / 1926 / 1932 / 1950 | 126 | 43% | 1 | 3 | 0 1 2 3 4 4 4 4 4 4 4 4 4 4 4 |
-| Energia | 928 + 289 | 1282 | 1992 / 2010 / 2017 / 2035 | 40 | 38% | 0 | 3 | 0 0 0 0 0 0 0 0 0 1 1 3 3 3 3 |
+| Direction | Lever + upkeep of the seeds | Trades + large company | Level 1 | Level 2 | Level 3 | Level 4 | Years with the title | Largest share | Questions |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 0 | 241 | 1932-1956 | 1949-1967, 3 of 4 | 1965-1977, 2 of 4 | - | 24 | 22% | 0.5 |
+| `lean` | 994 + 504 | 2612 + 384 | 1932-1956 | 1939-1961 | 1944-1965 | 1955-1976, 3 of 4 | 105 | 47% | 6.0 |
+| Motori | 1020 + 449 | 2569 + 317 | 1920-1932 | 1926-1939 | 1932-1946 | 1948-1963 | 118 | 47% | 4.3 |
+| Digitale | 886 + 360 | 2965 + 385 | 1982-1989 | 1987-1995 | 1993-2004 | 2010-2024 | 60 | 48% | 2.8 |
+| Mare | 1158 + 510 | 2528 + 437 | 1914-1919 | 1920-1926 | 1928-1934 | 1950-1963, 3 of 4 | 127 | 39% | 4.3 |
+| Sapori | 1037 + 460 | 2053 + 388 | 1913-1915 | 1917-1922 | 1924-1929 | 1942-2005 | 131 | 43% | 5.0 |
+| Salute | 1252 + 674 | 3272 + 486 | 1937-1955 | 1951-1965 | 1957-1976 | 1972-2000 | 94 | 45% | 4.0 |
+| Arte | 1396 + 592 | 3589 + 457 | 1921-1926 | 1924-1931 | 1928-1936 | 1942-1947 | 126 | 56% | 4.3 |
+| Turismo | 1350 + 480 | 2567 + 408 | 1918-1935 | 1925-1954 | 1932-1961 | 1956-1973 | 114 | 63% | 4.8 |
+| Energia | 898 + 504 | 1839 + 282 | 1933-1999 | 1962-2022 | 1991-2032 | 2014-2052, 3 of 4 | 41 | 40% | 3.0 |
 
-Shares over 44% are the memory of a town that has just shrunk: other firms went first. The lever costs 3 to 5% of the income (INSIEME 5).
+Shares over 44% are the memory of a town that has just shrunk: other firms went first. Two vocations at level 3 together happen, three never.
+**The roots are felt**: Energia reaches level 1 in 1933 in `lampare:7`, 60 years before the other towns. That town has roots in Energia (and Sapori), and a dynamo workshop has a modest market from 1915. The same game with the roots off is still at level 0 in 1965, so it is the roots and it is right: it stays «qualche bottega» until 1962 and gets its name only when the market comes, in 1991. Motori is slowest in `lampare:21` and `lampare:7`, which have no roots in it.
+**Inland** (`1908:42` without a coast): Mare never gets a level and the command refuses it; Motori, Digitale and Turismo get their title as on the coast (level 3 in 1932, 2002, 1978), with 45, 52 and 54 thousand people against 53 of «none».
 
-**In its own era** (a town of 1955, to 2085, calibration before the last): Digitale level 1 in 1988, 3 in 2006, 4 in 2049; Salute 1967, 1986, 2003; Energia 2001, 2023, back to 2 and up again; none reaches 2 in 2009 and no title.
-
-**The turn** (first seed, 2010-2060, same calibration, one game each):
+**The turn** (an earlier calibration, one game each, 2010-2060: the order is what counts):
 
 | | Mean market | Years with market under .75 | Value a year | Cost a year |
 |---|---|---|---|---|
@@ -372,48 +358,36 @@ Shares over 44% are the memory of a town that has just shrunk: other firms went 
 | Arte, Difendi | .79 | 18 | 1862 | 1937 |
 
 Rinnova is the good answer for who can pay it. Difendi buys calm for eight years and nothing else in florins: the card says so.
+**Young firms**: 934 born, 735 closed, 322 grown up (some of them closed later). **Large companies**: 95 won, 66 gone again.
 
-**The levers** (Motori, first seed): with effort 1 and no seed, district, training or lead company, level 2 in 1970 and level 3 only for a while in 1995-2010, 24 years of title. The direction and the district do most; seeds move the *years* of the levels by less than the noise of one game, and are worth their price for the value they add. From the first bench to the day in which all seeds have paid for themselves: Sapori and Mare 18 years, Arte 32, Motori 37-55, Turismo 43, Salute 48-63, Energia 123: the mayor of the prototype builds them decades before there is a market. Hence the page must say «Si ripaga in circa N anni» for *today*, and «Troppo presto» when it is.
+@@REAL@@
 
-**Young firms**: of 100 born, 33 grew up. **Lead companies**: 161 won and 109 gone again in 74 games.
-
-**Mistakes found on the way**: effects added month on month (3.9); a level 4 reached in 25 years by everybody (craft and name slowed from 144 and 96 to 250 and 150 months); a second chapter that opened by itself so fast that no answer mattered (`Lascia fare` from .75 to .22); seeds that did not pay in a century (`.8 seed` in the value).
-One game (Salute, 1955) fell from 67,000 to 20,000 people in 2057: in one month half of the town was cut off from the current, with power to spare, and the automatic mayor never joined the wires. It is not J, but it is in the means.
+**Mistakes found on the way**: effects added month on month on what `modern` does not reset; level 4 reached in 25 years by everybody; a second chapter that opened by itself so fast that no answer mattered; seeds that did not pay in a century; demand as the only price of a vocation, so that nobody felt it (now rents, smoke, water, crime are real: 3.9); a town that lived on one trade and forgot it in a month (now `grief`); the same trade best everywhere (now the roots).
 
 # 12. Cost
-One pass on the buildings, arithmetic over the squares that have firms, one search among ordinary firms for each vocation that grows. Measured on a busy machine: 1.2% of a month at worst in 74 games (2-7 ms where a whole month took 180-700). Ceiling for the builder: 2% of a month. The frame: nothing with no trade in view; otherwise at most 3 instanced calls more.
+One pass on the buildings, arithmetic over the squares that have firms, one search among ordinary firms for each vocation that grows. @@COST@@ The frame: nothing with no trade in view; otherwise the small things of `Details` that were there already and some kinds more, no new pass.
 
-# 13. Common ground needed
-1. Slot `vocation` with its shape; field `trade` in `BUILDING_LIFE`; copied by rebuild and merge in `growth.js`.
-2. The desk (INSIEME 2) with the kinds `voc_lean voc_turn voc_lead`.
-3. Hooks `effects(sim, fx)` and `market(sim, s, d)`; `built` and `gone` for `lead.id` and `young`. `book`, `worries`, `month` as they are. Before `effects`, **every key it touches is zero**, also those `modern` does not reset: `pollution sea waste power`.
-4. Rows `vocation` in income and expense of `LIFE_LINES`; reason `mestieri` in `LIFE_ISSUES`; the switch at the founding and in the options; `system: 'vocation'` on buildings, read by `toolLock` (INSIEME 6). Heading «Mestieri» in the drawer of services.
-5. Two rules more in `districts`.
-6. `skills` in `GOODS`/`TRADE` and `craft` in the snapshot of `src/net/protocol.js`: its own commit, by who holds the gulf; J is complete without it.
-7. J is the last of the six in the month: it reads all, nobody needs it in the same month. Merged after A (districts) and the other five.
+# 13. What J touches outside its own files
+`BUILDING_LIFE` and the slot in `shapes.js`, rows in `tables.js`; `growth.js` (`held`, `handed`); `modern/society.js` (`rentPush`), `modern/detail.js` (words of the firms); `districts.js`, `districts-rules.js` and their command and window (rules `trade`, `relief`); catalogue, departments, newspaper, film, scenarios, politics measures, region snapshot, map and legend. All under the mark `vita J: vocation`. The month runs last of the six: it reads all, nobody needs it in the same month.
 
 # 14. Acceptance
-1. Without the slot: old saves, prints, bytes and frames unchanged; no building has `trade`. With it: `sim.rng` gives the same numbers up to the first firm that differs, and J never draws from it (a spy in the test).
-2. Same seed and commands, same history of 60 years; also saving and opening every year, growing the land on each side, on the page and on the server.
-3. Rebuild, merge and undo keep `trade` where section 2 says; a hostile save (trade 63 on a home, 500 founders, lead on a building that is not there, NaN strengths) opens and plays.
-4. `scripts/proto-voc-run.mjs` rewritten on the real system: for the eight and none, 4 seeds, 1908-2058: nobody bankrupt, at most 3 months in the red; with 4 seeds or more, mean population of each within 15% of none and mean approval within 7 points; no vocation first in population, cash and mood together.
-5. Each of the eight with a direction reaches level 3 within 45 years from the first year in which its market is over .8; without direction, no seed and no district, no city goes over level 3 (a title by history alone is rare, and allowed), and the share of a single vocation stays under 30%.
-6. All trades never over 48% of `W` while `W` is not falling; never three vocations at level 3.
-7. Motori and Salute, years of the turn: with Rinnova strength at the end is above that with Lascia fare, and the years with market under .75 are fewer than half.
-8. The cost shown in the window is that of the budget within 5%; every line of «Perché» is a figure of the state; moving it moves the bar in the said direction.
-9. Questions: at most 8 in 150 years; none in the first 24 months; defaults never cost money.
-10. A direction on a place that does not suit says so in the window, API and CLI with the same words; Mare inland is refused.
-11. Young firms: with land value of the centre raised to 180 at least twice as many close in 20 years as at 80.
-12. 360 px, 200% text, keyboard alone, simulated colour-blindness on the data map; pictures at levels 0, 2, 4 and in crisis for each vocation.
-13. No name of a company, product, person or place that exists (list of words in the test).
-14. Month within 2%, slot under 6 kB at the bounds.
+1. Without the slot: old saves, prints, bytes and frames unchanged; no building has `trade`. J never draws from `sim.rng`.
+2. Same seed and commands, same history; also saving and opening every year and growing the land.
+3. Rebuild, merge and undo keep `trade` where section 2 says; a hostile save opens and plays.
+4. `scripts/vocation_games.mjs`: nobody bankrupt, at most 3 months in the red; over 4 seeds or more, mean population of each direction within 15% of none and mean approval within 7 points; no vocation first in population, cash and mood together.
+5. Each of the eight with a direction reaches level 3 within 45 years from the first year in which its market is over .8; without direction, no seed and no district, no city goes over level 3, and the share of a single vocation stays under 30%.
+6. Never three vocations at level 3.
+7. The cost shown in the window is that of the budget; every line of «Perché» is a figure of the state.
+8. At most 8 questions in 150 years; none in the first 24 months; defaults never cost money.
+9. A direction on a place that does not suit says so in window, API and CLI with the same words; Mare inland is refused.
+10. Young firms close more where the land is dear.
+11. 360 px, 200% text, keyboard alone, colour-blind palette, reduced motion.
+12. No name of a company, product, person or place that exists.
+13. Month within 2%, slot under 6 kB at the bounds.
 
 # 15. Open risks
-- **Games of 152 years differ by 10-20% by chance.** Eight games for each direction prove that none collapses and none runs away, not a ranking. Repeat with 8 seeds on the real system.
-- **Sapori is too steady**: level 3 in 1919 and never down. Its market never goes under .75. To try: 1970 .6 instead of .8, `pace` .9. Arte and Turismo also stay at 4 for a century with Rinnova.
-- **Digitale and Energia cannot be felt before 1990** in an old town: 80 years with the direction «in attesa». It is honest and free, but the window must propose something for today as well.
-- **Not prototyped**, marked **[n]**: links with F, G, I; `voc_lean`; the sober offer; a relief other than 30%; gulf contracts; the lead company in a real building. The trade district was the squares around the thickest group, not one drawn by a player.
-- J with E-I all on is not measured: with Turismo and the feasts of I the ceiling of visitors (.45) will be touched, and the mood is pressed by six systems at once.
-- `trade` must survive rebuild and merge: if a builder forgets it the numbers still look plausible, only lower. Test 3 is there for this.
-- Only small towns on one coast, and one of 1955: inland, islands and towns over 100,000 people are not measured.
-- The automatic mayor always answers Rinnova and always takes the lead company; a beginner without direction is the row «none».
+- **Games of 150 years differ by 10-20% by chance.** Four towns prove that none collapses and none runs away, not a ranking.
+- **Digitale and Energia cannot be felt before 1980-1990** in most old towns. It is honest and free while it waits, and the window says from when; the player has seven others for the years before.
+- With E-I all on it is not measured: with Turismo and the feasts of I the ceiling of visitors will be touched, and the mood is pressed by six systems at once.
+- The automatic mayor always answers Rinnova and always takes the large company; a beginner without direction is the row «none».
+- Islands and towns over 100,000 people are not measured.

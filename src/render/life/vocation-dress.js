@@ -11,11 +11,18 @@ export function craftsOf(game) { const v = game.state.vocation?.v; if (!v) retur
 /** A number that changes when a square has to be drawn again. */
 export const craftKey = c => { let n = 0; if (c) for (const k of VOC) n = n * 11 + (c[k] ? c[k].level * 2 + (c[k].bad ? 1 : 0) : 0); return n % 1e9; };
 const hash = (E, b, c) => h2(b.x - E.w.ox + 13, b.y - E.w.oy + 17, c);
+/** The part of the roof that the trade takes for itself: index in f.flat, or -1. The panels and aerials of the other houses (modern/place.js) leave it free. */
+export function roofOf(E, b, f) {
+  const t = TRADES[b.trade], C = t && E.crafts?.[t.k], n = f.flat.length; if (!n || !C || C.bad && hash(E, b, 1) < .34 || hash(E, b, 7) > [0, .3, .5, .7, .85][C.level]) return -1; if (!crowned(b, C, f)) return hash(E, b, 8) * n | 0;
+  const top = f.flat.indexOf(front(f)); return n < 2 ? -1 : (top + 1 + (hash(E, b, 8) * (n - 1) | 0)) % n;
+}
+const front = f => f.flat.reduce((a, r) => (r.z > a.z ? r : a)), crowned = (b, C, f) => b.w > 1 && C.level >= 3 && f.flat.length > 0;
 /** Sign, shutter, lights and banner of one firm. f: walls of its shape (modern/roofs.js). */
 export function dressTrade(E, it, f) {
   const b = it.b, t = TRADES[b.trade], C = t && E.crafts?.[t.k], o = f.front[0]; if (!C || !o || E.q <= .15) return; const H = c => hash(E, b, c), c = Math.cos(it.rot), s = Math.sin(it.rot), [sx, sy, sz] = it.sc, on = (kind, x, y, z, yaw = 0, size = 1, p = 0) => E.put(kind, it.cx + x * sx * c + z * sz * s, it.y + y * sy, it.cz - x * sx * s + z * sz * c, it.rot + yaw, size, p);
-  const wide = o.x1 - o.x0, off = C.bad && H(1) < .34, X = o.x0 + wide * (.3 + .4 * H(2)), up = o.low + Math.min(.21, (o.top - o.low) * .62), big = b.w > 1 && C.level >= 3 && !off;
-  if (big && f.flat.length) { const q = f.flat.reduce((a, r) => (r.z > a.z ? r : a)); on(`j_${t.k}_alto`, q.x, q.y, q.z, 0, 1 + .16 * (b.w - 2)); } else on(`j_${t.k}${off ? '_no' : ''}`, X, up, o.z + .016, 0, .9 + .1 * Math.min(3, C.level) + (b.w > 1 ? .25 : 0));
+  const wide = o.x1 - o.x0, off = C.bad && H(1) < .34, X = o.x0 + wide * (.3 + .4 * H(2)), up = o.low + Math.min(.21, (o.top - o.low) * .62), big = !off && crowned(b, C, f), roof = roofOf(E, b, f);
+  if (roof >= 0) { const q = f.flat[roof]; on(`j_tetto_${t.k}`, q.x, q.y, q.z, H(9) < .5 ? 0 : Math.PI, .98 * q.s); }
+  if (big) { const q = front(f); on(`j_${t.k}_alto`, q.x, q.y, q.z, 0, 1 + .16 * (b.w - 2)); } else on(`j_${t.k}${off ? '_no' : ''}`, X, up, o.z + .016, 0, .9 + .1 * Math.min(3, C.level) + (b.w > 1 ? .25 : 0));
   if (off) { if (o.low < .12) on('j_serranda', X, o.low, o.z + .008); return; }
   if (C.level >= 3 && E.q > .3) { if ((t.k === 'arte' || t.k === 'turismo' || t.k === 'sapori') && H(3) < .55) on('j_lanterne', X, up - .03, o.z + .006, 0, Math.min(1.3, wide / .36)); else if ((t.k === 'salute' || t.k === 'digitale') && H(3) < .6 && o.top - o.low > .4) on('j_veglia', X, o.low + (o.top - o.low) * .72, o.z + .005, 0, Math.min(1.2, wide / .32)); }
   if (C.level >= 4 && H(4) < .5) on('j_stendardo', H(5) < .5 ? o.x0 + .03 : o.x1 - .03, Math.max(o.low, o.top - .52), o.z + .004, 0, Math.min(1, (o.top - o.low) / .5), COLOR[t.k]);
