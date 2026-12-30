@@ -3,6 +3,7 @@ import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { MONTH_NAMES } from './constants.js';
 import { DISASTERS } from './catalog.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { COUNTRY_NEWS } from './life/country-news.js';
 
 export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
@@ -38,12 +39,37 @@ export const TEMPLATES = {
   timesWoodsSpared: [['Il bosco è ancora lì', '{how} {ready}']],
 
   // vita G: margins
+  marginsHomes: [['{n} famiglie nelle case del Comune', 'Una sedia alla finestra, i nomi nuovi sul citofono: la chiave numero {n} l\'ha ritirata una nonna con il cappello buono.'], ['La chiave numero {n}', 'Le case comunali hanno {n} famiglie. In cortile hanno già litigato per il fico, e fatto pace.']],
+  marginsMarket: [['Apre il mercato coperto', 'Banchi sotto il vetro anche quando piove. Il primo pesce spada è stato applaudito.']],
+  marginsDear: [['Dove gli affitti corrono', 'C\'è un quartiere in cui il fornaio non può più abitare sopra il forno. Il valore sale, e con lui gli scatoloni sul marciapiede.'], ['Bella via, cara via', 'In un quartiere di {city} le case valgono di più ogni anno: chi ha la stessa paga di prima fa i conti due volte.']],
 
   // vita H: legality
+  legalityOpen: [['{name}: si apre', 'Tolti i ponteggi, spazzata la soglia. La prima persona è entrata prima ancora che finissero i discorsi.'], ['Aperto: {name}', 'La gru se n\'è andata di notte, senza salutare. Da stamattina la porta è aperta.']],
+  legalityLateOpen: [['{name} apre, finalmente', 'Con calma, ma apre. Il guardiano del cantiere ha chiesto se può restare.'], ['{name}: si apre in ritardo', 'I bambini che avevano visto la prima buca sono cresciuti di una taglia. Ma la porta, oggi, è aperta.']],
+  legalityLate: [['{name}: il cantiere rallenta', 'Mancano le travi, poi manca chi le monta. Ora si parla di {when}.'], ['Ritardi al cantiere: {name}', 'La gru gira piano e i manovali fanno la settimana corta. Nuova data: {when}.']],
+  legalitySlide: [['Frana il pendio, giù una casa', 'La pioggia ha portato via un pezzo di collina e una casa costruita senza licenza. I vicini hanno dormito nella palestra.']],
+  legalityBroke: [['{name}: ha ceduto', 'Un rumore secco, poi la polvere. Nessun ferito, molta vergogna: i materiali erano più poveri di quelli pagati. Rimetterlo a posto costa {cost}.'], ['Cede un pezzo: {name}', 'Qualcuno aveva risparmiato sul cemento, e il conto è arrivato oggi: {cost}.']],
+  legalityTrace: [['Un favore viene a galla', 'La città aveva preso soldi da una ditta che voleva un cantiere. Multa di {fine}, e al mercato non si parla d\'altro. {how}']],
+  legalityOldTrace: [['Un vecchio favore viene a galla', 'È una storia della giunta di allora, ma la multa la paga la città: {fine}. {how}']],
+  legalityWon: [['{name}: ripara la ditta', 'Il giudice ha dato ragione alla città: il lavoro era fatto male e chi l\'ha fatto lo rifà, gratis.']],
+  legalityLost: [['{name}: causa persa', 'Per il giudice le prove non bastano. La ditta saluta, la città paga l\'avvocato.']],
+  legalityAmnesty: [['Case senza licenza, si regolarizza', '{n} case hanno un numero civico e le tasse da pagare. Sul pendio, intanto, c\'è chi misura il terreno.']],
+  legalityTogether: [['La fila davanti al forno', 'Il panettiere ha raccontato tutto, e stamattina la fila girava l\'angolo. Le botteghe della via hanno deciso di parlare insieme.']],
+  legalityTold: [['La lettera è finita dal giudice', 'Una ditta offriva soldi per avere un cantiere. Il comune ha risposto no, e ha portato la lettera in tribunale.']],
 
   // vita I: country
+  ...COUNTRY_NEWS,
 
   // vita J: vocation
+  vocTitle: [['«{title}»', 'Nel golfo {city} ormai la chiamano così. Nessuno ricorda chi ha cominciato, e in tre dicono di essere stati loro.'], ['Un nome per {city}', 'Fuori di qui la chiamano «{title}». In municipio si rifanno i cartelli all\'ingresso della città.']],
+  vocLost: [['Il nome resta solo sui muri', '«{title}»: in città si dice ancora, fuori non lo usa più nessuno.'], ['Una volta la chiamavano «{title}»', 'Da qualche anno nel golfo dicono soltanto {city}. I cartelli nuovi sono più corti.']],
+  vocTurned: [['Stesse mani, mestiere nuovo', 'Prima {first}, adesso {second}. Chi ha imparato da capo insegna a chi arriva.'], ['Finiti gli anni di mezzo', 'I corsi serali hanno chiuso le iscrizioni: {first} li insegna la nonna, in officina si parla d\'altro, {second}.']],
+  vocCrisis: [['Pochi ordini, molte sedie vuote', '{line} In città {n} persone vivono di questo mestiere.'], ['Il mestiere della città non tira', '{line} Se ne parla in {n} famiglie, e a bassa voce al mercato.']],
+  vocGrown: [['{name}: dal garage all\'insegna grande', 'Erano due stanze e una serranda che non chiudeva. Adesso cercano personale.'], ['Ce l\'hanno fatta: {name}', 'Più di dieci anni con i conti in un quaderno, e da oggi una sede vera.']],
+  vocWon: [['{name} ha scelto {city}', '{n} persone del mestiere lavoreranno per loro, con paghe più alte. Il bar di fronte ha ordinato altre sedie.'], ['La grande azienda viene qui', '{name} apre in città: {n} posti pagati meglio, e una fila di curiosi al cancello.']],
+  vocMissed: [['{name} ha scelto {to}', 'Il motivo, detto a mezza voce: {why}.'], ['Sarà per un\'altra volta', '{name} apre a {to}: {why}.']],
+  vocNotice: [['{name} prepara le casse', 'Fra sei mesi se ne va: hanno trovato di meglio altrove. Restano {n} persone che sanno fare quel lavoro.'], ['Un cartello al cancello', '{name} lascia {city} fra sei mesi. In {n} cercano già un altro banco.']],
+  vocGone: [['{name}: cancello chiuso', '{n} persone tornano alle ditte di prima, con paghe più basse. Qualcuno pensa di mettersi in proprio.'], ['L\'ultimo turno di {name}', 'La grande azienda se n\'è andata. Il mestiere resta: lo sanno fare in {n}.']],
 
   // the desk of the second group
   lean: [['Il comune va in economia', 'La cassa è in rosso da due mesi: manutenzioni, controlli e aiuti scendono al minimo. Torna tutto come prima dopo sei mesi in attivo.'], ['Si spegne una lampadina su due', 'Conti in rosso: ogni voce che si può stringere è stata stretta, e in municipio si scrive sul retro dei fogli.']],

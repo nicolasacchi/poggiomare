@@ -1,12 +1,13 @@
 // Rents, visitors who sleep in other people's homes, parcels against shop windows, young firms, the old and those who look after them.
 import { clamp, clamp01, curve, dec } from '../sim/util.js';
 import { share } from './mobility.js';
+import { rentPush } from '../life/vocation-table.js';
 
 const letsWish = y => curve([[2009, 0], [2016, .5], [2024, 1], [2100, 1]], y);
 const online = y => curve([[1997, 0], [2010, .06], [2020, .16], [2035, .26], [2080, .36]], y);  // share of the shopping done on a screen
 /** Florins a year for a home of two and a half people on a tile of this value: a hundred days of work are one florin, in every age. */
 export const rentFor = (value, tight) => (.36 + .85 * (value / 255) ** 1.25) * tight;
-export const tightness = M => { const { state: s, st } = M, law = s.ordinances; return (1 + .3 * clamp(s.demand.R, -.5, 1)) * (1 + .9 * st.housing.shortLets) * (law.affitto_calmo ? .84 : 1) * (law.case_comune ? .93 : 1); };
+export const tightness = M => { const { state: s, st } = M, law = s.ordinances; return (1 + .3 * clamp(s.demand.R, -.5, 1)) * (1 + .9 * st.housing.shortLets) * (law.affitto_calmo ? .84 : 1) * (law.case_comune ? .93 : 1) * (1 + rentPush(s)); }; // rentPush: 0 without the slot of vocations
 /** What a home earns: workers x 250 days, less those without a job, more where people have studied. */
 export const homeIncome = M => { const s = M.state, eq = clamp(s.eq / Math.max(30, M.sim.eraEq || 60), .75, 1.35); return 2.4 * (M.sim.workShare || .5) * 2.5 * (1 - s.unemployment / 100) * (.55 + .45 * eq) * (1 - (s.taxes.R - 10) * .006); };
 

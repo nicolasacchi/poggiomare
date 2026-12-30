@@ -1,7 +1,7 @@
 // Every placeable building + every tool. Pure data shared by sim, renderer and UI.
 // Prices, upkeep (florins a year), outputs, radii, capacities, footprints, lifespans and years come from the economic model (model.js, explained in DESIGN.md);
 // here live names, words and the character of each place. power: MW produced (>0) or used (<0). water likewise. w = front, h = depth, in tiles.
-import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive } from './model.js';
+import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive, lodged } from './model.js';
 import { LIFE_OVERLAYS } from './life/overlays.js';
 import { modernBuildings, MODERN_ORDINANCES, MODERN_OVERLAYS } from './modern/definitions.js';
 import { GREAT, greatOf, greatTotal } from './great.js';
@@ -97,12 +97,38 @@ export const BUILDINGS = Object.fromEntries([
   B('f_shelter','Casa di quartiere','service',{system:'times',power:-1,landValue:7,dept:'parks',desc:'Tavoli, giochi di carte e una campanella. Se serve, duecentocinquanta letti in un pomeriggio.'}),
 
   // vita G: margins
-
+  ...[['h_court','Corte comunale',-1,-1,3,'Tre piani intorno a un cortile, un fico e i fili del bucato. L\'affitto lo decide il Comune.'],
+    ['h_block','Palazzina comunale',-2,-3,0,'Due corpi lunghi con le logge colorate. Bene se è mescolata alle altre case.'],
+    ['h_tower','Caseggiato comunale',-6,-9,0,'Nove piani e un portico lungo quanto la via: tante case in poco posto, tutte insieme.']].map(([id,name,power,water,landValue,desc]) => B(id,name,'service',{power,water,landValue,housing:lodged(id),social:true,dept:'admin',system:'margins',desc})),
+  B('s_nursery','Nido','service',{power:-1,water:-1,landValue:5,dept:'school',system:'margins',desc:'Finestre tonde ad altezza di bambino. Chi ha figli piccoli può tornare al lavoro.'}),
+  B('s_elders','Residenza per anziani','service',{power:-2,water:-3,landValue:4,dept:'health',system:'margins',desc:'Balconi a mezzogiorno e un giardino con il corrimano.'}),
+  B('s_daycentre','Centro diurno','service',{power:-1,water:-1,landValue:5,dept:'health',system:'margins',desc:'Una veranda, il campo da bocce e qualcuno con cui pranzare.'}),
+  B('s_hostel','Locanda dei passi','service',{power:-1,water:-2,dept:'health',system:'margins',desc:'Ottanta letti, una tavola lunga e la porta sempre illuminata per chi ha perso la casa.'}),
+  B('s_desk','Sportello della casa','service',{power:-1,dept:'admin',system:'margins',desc:'Cerca una casa a chi l\'ha persa e segue le pratiche fino alle chiavi.'}),
+  B('s_cemetery','Camposanto','service',{water:-1,landValue:-3,dept:'health',system:'margins',desc:'Muri bianchi, cipressi e lumini la sera. I posti tornano liberi dopo trent\'anni.'}),
+  B('c_hall','Palazzo del comune','service',{power:-3,water:-2,landValue:16,unique:true,dept:'admin',system:['margins','legality'],desc:'Portico, orologio e balcone. Con gli uffici sotto un tetto solo si spende meno e si controlla meglio.'}),
+  B('c_market','Mercato coperto','service',{power:-2,water:-2,landValue:12,dept:'parks',system:'margins',desc:'Una volta di ferro e vetro sopra i banchi: chi ha poco compra meglio, e le botteghe si fanno compagnia.'}),
+  B('c_meeting','Casa del raccoglimento','service',{power:-1,landValue:8,dept:'parks',system:'margins',desc:'Una sala tonda con la luce dall\'alto, senza segni di nessuno: ci si trova in silenzio, ognuno a modo suo.'}),
   // vita H: legality
-
+  B('c_law','Palazzo di giustizia','service',{power:-2,water:-1,landValue:9,dept:'admin',system:['legality','margins'],desc:'Gradini larghi e finestre alte. I controlli pesano di più e molte liti finiscono prima dello sfratto.'}),
   // vita I: country
+  B('k_press','Frantoio e cantina','leisure',{system:'country',power:-1,water:-1,landValue:2,desc:'Una ruota di pietra, le botti in fila e le olive di tutti. Vino e olio rendono un quinto in più.'}),
+  B('k_landing','Approdo delle lampare','leisure',{system:'country',terrain:'coast',landValue:6,tourism:4,desc:'Un pontile di legno per dodici barche, con le reti stese ad asciugare.'}),
+  B('k_pitch','Campo della domenica','leisure',{system:'country',landValue:10,desc:'Erba, righe di gesso e una tribuna di legno: la squadra gioca in casa.'}),
+  B('k_fair','Prato delle feste','leisure',{system:'country',landValue:14,desc:'Una pedana, i pali per le luci e molto spazio: qui si tengono mercati, concerti e grandi eventi.'}),
+  B('k_pavilion','Padiglione del golfo','leisure',{system:'country',power:-2,landValue:18,tourism:22,desc:'Una sala di vetro con il tetto a vela. Mostre tutto l\'anno; dopo un grande evento può essere gratis.'}),
 
   // vita J: vocation
+  B('v_istituto','Istituto tecnico','service',{system:'vocation',dept:'college',power:-4,water:-3,desc:'Banchi la mattina, torni il pomeriggio. Serve a ogni mestiere della città.'}),
+  B('v_fondo','Fondo per le imprese','service',{system:'vocation',dept:'college',power:-1,desc:'Una scrivania, una cassaforte piccola e una panca sempre occupata. Aiuta chi apre, in ogni mestiere.'}),
+  B('v_pista','Pista di prova','service',{system:'vocation',dept:'college',power:-2,landValue:-14,tourism:10,desc:'Un anello di cemento dove i motori imparano a non rompersi. Si sente da lontano.'}),
+  B('v_calcolo','Centro di calcolo','service',{system:'vocation',dept:'college',power:-9,desc:'Una sala senza finestre e una scala di vetro: dentro si contano cose che a mano non finirebbero mai.'}),
+  B('v_scalo','Scalo dei maestri d’ascia','service',{system:'vocation',dept:'college',power:-4,landValue:-4,terrain:'coast',desc:'Uno scafo in costruzione, sempre. Quando scende in acqua se ne comincia un altro.'}),
+  B('v_cucina','Scuola di cucina','service',{system:'vocation',dept:'college',power:-3,water:-3,landValue:5,tourism:8,desc:'Tavoli lunghi, due camini e l’esame che si mangia.'}),
+  B('v_polo','Polo della ricerca','service',{system:'vocation',dept:'college',power:-12,water:-7,desc:'Tre ali basse tra gli alberi, con la luce accesa fino a tardi.'}),
+  B('v_teatri','Teatri di posa','service',{system:'vocation',dept:'college',power:-8,tourism:16,desc:'Due capannoni ciechi e una via dipinta, aperta sul retro.'}),
+  B('v_palazzo','Palazzo dei convegni','service',{system:'vocation',dept:'college',power:-6,water:-3,landValue:10,tourism:40,desc:'Gradini larghi e bandiere senza stemma. Chi viene per lavoro si ferma a cena.'}),
+  B('v_prove','Campo prove del vento e del sole','service',{system:'vocation',dept:'college',power:-2,landValue:-4,desc:'Pali, una piccola elica e tutto quello che ancora non si sa se funziona.'}),
 
 ]);
 /** Footprints of the first edition of the game: towns saved then keep the lots they were built on. */

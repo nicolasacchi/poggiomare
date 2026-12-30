@@ -1,6 +1,6 @@
 # I. Countryside and city life (Campagna e vita cittadina)
 
-Design. Nothing of this is built. Prototype: `scripts/proto-i-model.mjs` (the step), run by `proto-i-run.mjs` (whole histories), `proto-i-pair.mjs` (same town with and without), `proto-i-stress.mjs` (drought, great event), `proto-i-league.mjs` (the team alone), `proto-i-trace.mjs`, `proto-i-tables.mjs` (prices).
+Built: section 18 says what is there and where it differs from the design. Prototype: `scripts/proto-i-model.mjs` (the step), run by `proto-i-run.mjs` (whole histories), `proto-i-pair.mjs` (same town with and without), `proto-i-stress.mjs` (drought, great event), `proto-i-league.mjs` (the team alone), `proto-i-trace.mjs`, `proto-i-tables.mjs` (prices).
 Common ground and words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks): [docs/VITA.md](../VITA.md). The desk of decisions and the new hooks: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** = starting value, to calibrate. Slot `state.country`, one switch for the whole system.
 Files: `src/core/life/country.js` (hooks, entry), `country-land.js` (fields, sea), `country-town.js` (feasts, team, events), `src/api/life/country.js`, `src/ui/life/country.js`, `src/render/life/country.js`. Every constant below sits in one table at the head of the file that uses it.
 **What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
@@ -345,3 +345,45 @@ Getters used if present: `times.dryness(sim)` and the answer to the drought (F),
 6. **Fields are poor beside houses**: a tile of wheat gives a tenth of a florin. `tutelata` is chosen for looks, table and value, and the window must say so, not promise money.
 7. **Farmers' squares show** on flat ground as 4x4 blocks: the drawing should break edges with paths and hedges, without changing who works what.
 8. Questions of all systems: E and F under .5 a year, I about .3, G at most .6, H at most .8 by their own documents: about 2 a year together, far from the ceiling of one a month. Tried together they are 1.0 to 1.6 a year (INSIEME.md 9); `club` and `village` are gone all the same.
+
+# 18. As built
+`core/life/country.js` (hooks, questions), `country-land.js` (fields, water, sea, table), `country-town.js` (calendar, team, events), `country-view.js` (what windows, commands and advisors read), `country-news.js`; `api/life/country.js`; `ui/life/country.js` and `.css`; in `render/life`: `country.js` (entry), `country-ground.js` (the colours of the months, inside the ground), `country-props.js` (vines, trees, bales, greenhouses), `country-feast.js`, `country-glow.js` (lights of the evening), `country-tint.js` (the map), `country-models.js` (the five buildings).
+Tests: `tests/country.test.js`, `tests/country-view.test.js`, `tests/life-cases/country.js`. Measures on the real code: `scripts/country_years.mjs` (whole histories), `scripts/country_pair.mjs` (the same town with and without). In a browser: `scripts/ui_country.mjs`.
+
+**Different from the design**
+- `sign` (0..11) is one figure more in the slot: the month of the feast and the name of the team come from the seed, and a visitor is not told the seed.
+- Care pays back more than in the prototype: feasts over the usual please more (`T.please` .17, it was .02), and a country in good health is worth a little mood of its own (`L.pride`, up to +.014 and down to -.010 around a vigour of `L.usual`). The ceilings of section 7 are applied to the parts themselves, so the parts the window tells add up to what counts.
+- `fields_law` is asked when over a quarter of the fields is gone and 30 in five years (it was 30% and 60: in small towns it never came). `bid`: chance .05 a month (it was .03), and four years of rest after a no (it was six).
+- With a drought that nobody has answered yet the fields keep the water that was set. The window says why they have less.
+- The free pavilion is a placement with no price within two years, by the ordinary tool.
+- The film of the city shows the fields by crop with their rows, all in one season.
+- In the walking view fields, trees, stalls and lights are the same as on the map; nothing was made for it alone.
+
+**The same town for 8 years, nobody building, disasters off** (means of the last 6 years; careful: funds 125 and 100, all irrigated, four of the buildings, answers to every question; "nothing": both funds zero, no water, no rooms).
+
+| Town | | approval | visitors | people | net a year | income a year |
+|---|---|---|---|---|---|---|
+| Lampare 1935, seed 7 | off / ignore / careful / nothing | 51.8 / 53.3 / 56.1 / 48.2 | 2,107 / 2,327 / 2,448 / 2,233 | 30,071 / 30,481 / 30,121 / 30,318 | 1,156 / 1,222 / -112 / 1,389 | 15,772 |
+| Lampare 1950, seed 3 | | 45.6 / 46.6 / 49.4 / 41.4 | 2,304 / 2,509 / 2,599 / 2,397 | 18,675 / 18,862 / 19,026 / 19,675 | -2,773 / -2,753 / -3,316 / -2,265 | 9,599 |
+| Empty land, 1960, seed 42 | | 44.0 / 45.7 / 48.4 / 40.8 | 2,034 / 2,206 / 2,323 / 2,103 | 40,620 / 40,630 / 40,567 / 40,207 | 4,444 / 4,444 / 3,093 / 4,521 | 22,729 |
+| Lampare 1975, seed 21 | | 49.0 / 49.1 / 51.5 / 44.0 | 3,549 / 3,788 / 3,904 / 3,603 | 48,414 / 48,212 / 49,200 / 48,322 | 9,645 / 9,015 / 7,989 / 9,461 | 30,517 |
+
+Who ignores it: 0 to +1.7 points of approval, 7 to 10% more visitors, at most 2% of the income. Who takes care: 2.4 to 2.8 points over who ignores it (2.5 to 4.4 over a city without), for 3 to 8% of the income. Care gives approval, not money.
+
+**Whole histories**, 1908 to 1985, the automatic mayor, disasters on (four towns: small Lampare seeds 3, 7, 21, small empty land seed 42), before the last change to the questions:
+
+| | off | ignore | careful |
+|---|---|---|---|
+| mean approval | 64.2 | 67.4 | 70.6 |
+| people at the end, mean of four | 41,900 | 48,400 | 59,400 |
+| questions a year | - | .10 to .13 | .29 to .31 |
+
+Nobody went bankrupt. After that change, two of these towns to 1970: .11 and .13 questions a year for who ignores them, .27 in both for who answers. The first is under the .15 of section 16 on purpose: the desk asks less often what is never answered. The approval of the careful is over that of who ignores it in all four, by 1.5 to 5.3 points; the people at the end differ by tens of thousands between two runs of the same town and prove nothing.
+
+**Cost of a month**, everything of I together (a profile of 12 months of the demo towns, other work running on the machine): small 6.4 ms of 291, 2.2%; medium 3.5 of 215, 1.6%; large 4.4 of 252, 1.7%. The monthly step alone: 3 to 5 ms on land of 128, 512 and 1024 with one town; 29 ms of 6,750 to 8,550 on 1024 with 41,000 buildings and 16,000 fields, in turns of 19 ms at most; 7.5 ms on empty land of 4096. Land of 8192 was not tried.
+**Cost of a picture**, 390x844 at twice the points on the graphics card of a desktop, low quality: one call and up to 1% more triangles; the time is the same within the noise. On a real phone it was not measured.
+
+**Weak points**
+- Care does not earn money, it costs a little; only events bring some back.
+- The visitors 7 to 10% more for all (section 17, point 4) are still there.
+- Feasts, team and fields please a town which E, F, G and H please too: they have not been tried all together here.

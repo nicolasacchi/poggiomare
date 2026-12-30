@@ -12,13 +12,16 @@ export const GROUPS = [
   { id: 'inspect', name: 'Osserva', icon: 'lens', col: '#4a5f6f', groups: ['inspect'] },
 ];
 export const FAR = 10; // tools further away than this many years wait folded at the end of their drawer
-export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore' };
+export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore', vocation: 'Mestieri della città', lodge: 'Case comunali', care: 'Cura delle persone', hall: 'Il Comune' };
 /** The heading a tool goes under inside its drawer. */
-export const headOf = t => (t.building && BUILDINGS[t.building]?.modern ? 'modern' : t.group);
+export const headOf = t => { const b = t.building && BUILDINGS[t.building]; return b?.system === 'vocation' ? 'vocation' : b?.modern ? 'modern' : b?.social ? 'lodge' : b?.system && t.group === 'service' ? (Array.isArray(b.system) ? 'hall' : 'care') : t.group; };
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
 /** The tools of a drawer; with a city, without those of a part of the game that is off in it. */
-export const toolsOf = (g, state) => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k && !(state && switchedOff(state, BUILDINGS[t.building]))).sort((a, b) => (headOf(a) === 'modern') - (headOf(b) === 'modern'))); // the modern ones last, or a heading would come twice
+export const toolsOf = (g, state) => g.groups.flatMap(k => {
+  const l = Object.values(TOOLS).filter(t => t.group === k && !(state && switchedOff(state, BUILDINGS[t.building]))), heads = [...new Set(l.map(headOf))], at = t => (headOf(t) === 'modern' ? 1e3 : heads.indexOf(headOf(t))); // under one heading what was added at different times, the modern ones last
+  return l.sort((a, b) => at(a) - at(b));
+});
 /** What is in hand may be a gesture of «vita» instead of a tool of the catalogue (App.hold): it has no drawer. */
 const GESTURE = { id: 'life', name: '', groups: [] };
 export const groupOfTool = t => (t.life ? GESTURE : GROUPS.find(g => g.groups.includes(t.group)));

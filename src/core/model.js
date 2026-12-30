@@ -113,14 +113,43 @@ export const INPUTS = {
   f_shelter:  { size: [2, 2], cover: .4, floors: 1, finish: 'corrente', kit: 55, staff: 3, places: 160, minutes: 10, by: 'piedi' },
 
   // vita G: margins
-
+  h_court:     { size: [2, 1], cover: .45, floors: 3, finish: 'corrente', kit: 6, staff: 1 },     // homes on the stairs round a yard
+  h_block:     { size: [2, 2], cover: .4, floors: 5, finish: 'corrente', kit: 14, staff: 2 },
+  h_tower:     { size: [3, 3], cover: .35, floors: 9, finish: 'corrente', kit: 90, staff: 6, since: [1938, 10] }, // nine floors want lifts
+  s_nursery:   { size: [2, 1], cover: .4, floors: 1, finish: 'civico', kit: 20, staff: 14, care: 260, minutes: 9, by: 'piedi' },
+  s_elders:    { size: [2, 2], cover: .4, floors: 3, finish: 'civico', kit: 90, staff: 26, care: 460 },
+  s_daycentre: { size: [1, 1], cover: .5, floors: 1, finish: 'civico', kit: 12, staff: 8, care: 500 },
+  s_hostel:    { size: [2, 1], cover: .5, floors: 2, finish: 'civico', kit: 24, staff: 14 },
+  s_desk:      { size: [1, 1], cover: .4, floors: 2, finish: 'civico', kit: 10, staff: 8 },
+  s_cemetery:  { size: [4, 4], green: 1, cover: .04, floors: 1, finish: 'opera', kit: 60, staff: 6 },
+  c_hall:      { size: [3, 2], cover: .45, floors: 3, finish: 'opera', kit: 120, staff: 60 },
+  c_market:    { size: [3, 2], cover: .7, floors: 1, finish: 'civico', kit: 40, staff: 10, places: 160 },
+  c_meeting:   { size: [2, 1], cover: .5, floors: 1.5, finish: 'opera', kit: 20, staff: 2, places: 320 },
   // vita H: legality
-
+  c_law:       { size: [3, 2], cover: .45, floors: 3, finish: 'civico', kit: 80, staff: 44 },
   // vita I: country
+  k_press:    { size: [2, 2], cover: .4, floors: 1, finish: 'capanno', kit: 130, staff: 12 },
+  k_landing:  { size: [2, 1], cover: .2, floors: 1, finish: 'tettoia', kit: 105, staff: 5 },
+  k_pitch:    { size: [3, 2], cover: .06, floors: 1, finish: 'tettoia', green: 1, kit: 28, staff: 3, places: 330 },
+  k_fair:     { size: [3, 3], cover: .03, floors: 1, finish: 'tettoia', green: 1, kit: 55, staff: 3, places: 260 },
+  k_pavilion: { size: [3, 2], cover: .45, floors: 1, finish: 'opera', kit: 160, staff: 14, places: 420 },
 
   // vita J: vocation
+  v_istituto: { size: [4, 3], cover: .28, floors: 2, finish: 'civico', kit: 260, staff: 46, since: [1878, 22] },
+  v_fondo:    { size: [2, 1], cover: .5, floors: 2, finish: 'civico', kit: 20, staff: 12, supplies: 90, since: [1946, 12] },
+  v_pista:    { size: [5, 4], cover: .06, finish: 'capanno', kit: 780, staff: 24, supplies: 30, since: [1907, 10] },
+  v_calcolo:  { size: [2, 2], cover: .45, floors: 2, finish: 'civico', kit: 980, staff: 24, supplies: 20, since: [1951, 12] },
+  v_scalo:    { size: [4, 2], cover: .35, finish: 'capanno', kit: 820, staff: 30, supplies: 12 },
+  v_cucina:   { size: [3, 2], cover: .4, floors: 2, finish: 'civico', kit: 240, staff: 26, supplies: 24, since: [1895, 9] },
+  v_polo:     { size: [4, 3], cover: .3, floors: 3, finish: 'civico', kit: 1250, staff: 58, supplies: 60, since: [1932, 18] },
+  v_teatri:   { size: [5, 4], cover: .4, floors: 1.3, finish: 'capanno', kit: 960, staff: 40, supplies: 26, since: [1909, 7] },
+  v_palazzo:  { size: [4, 3], cover: .42, floors: 2, finish: 'opera', kit: 160, staff: 30, supplies: 18, since: [1938, 16] },
+  v_prove:    { size: [4, 3], cover: .15, floors: 1, finish: 'civico', kit: 1080, staff: 26, supplies: 26, since: [1899, 11] },
 
 };
+
+/** People in a municipal building: 50 m² of floor for each, stairs and cellars included. */
+export const lodged = id => { const m = INPUTS[id]; return Math.round(m.size[0] * m.size[1] * TILE_AREA * 100 * m.cover * m.floors / 50); };
 
 // --- lots built by private citizens: people per tile = floor space of the level / space each one takes
 const lots = (cover, floors, each) => floors.map((f, i) => Math.round(TILE_AREA * 100 * (Array.isArray(cover) ? cover[i] : cover) * f / each));

@@ -3,8 +3,8 @@ import { TOOLS, BUILDINGS } from '../core/catalog.js';
 import { clamp } from './dom.js';
 const LONG = 480, SLOP = 9;
 /** Pure: turn a gesture into a command. */
-export function buildCmd(tool, a, b, { points, radius = 0, text, turn = null } = {}) {
-  const cmd = { tool: tool.id, x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+export function buildCmd(tool, a, b, { points, radius = 0, text, turn = null, tender = null } = {}) {
+  const cmd = { tool: tool.id, x0: a.x, y0: a.y, x1: b.x, y1: b.y }; if (tender) cmd.tender = tender;
   if (tool.mode === 'place') { const d = BUILDINGS[tool.building], [w, h] = turn ? [d.h, d.w] : [d.w, d.h]; cmd.x0 = cmd.x1 = b.x - ((w - 1) >> 1); cmd.y0 = cmd.y1 = b.y - ((h - 1) >> 1); if (d.w !== d.h) cmd.turn = turn; }
   if (tool.mode === 'point') { cmd.x0 = b.x; cmd.y0 = b.y; }
   if (tool.mode === 'brush') { cmd.points = points?.length ? points.map(p => ({ x: p.x, y: p.y })) : [{ x: b.x, y: b.y }]; cmd.radius = radius; }
@@ -38,7 +38,7 @@ export function edgePush(x, y, box, m = 34) { const k = (v, a, b) => (v < a + m 
 const NAVIGATE = new Set(['query']);
 export class Input {
   constructor(app, canvas) {
-    this.app = app; this.el = canvas; this.pts = new Map(); this.keys = new Set(); this.g = null; this.pending = null; this.kc = null; this.radius = 0; this.turn = null; this.twist = 0; this.mouse = null; this.cleanup = [];
+    this.app = app; this.el = canvas; this.pts = new Map(); this.keys = new Set(); this.g = null; this.pending = null; this.kc = null; this.radius = 0; this.turn = this.tender = null; this.twist = 0; this.mouse = null; this.cleanup = [];
     const on = (t, e, f, o) => { t.addEventListener(e, f, o); this.cleanup.push(() => t.removeEventListener(e, f, o)); };
     on(canvas, 'pointerdown', e => this.down(e)); on(canvas, 'pointermove', e => this.move(e)); on(canvas, 'pointerup', e => this.up(e)); on(canvas, 'pointercancel', e => this.cancel(e)); on(canvas, 'lostpointercapture', e => { if (this.pts.has(e.pointerId)) this.cancel(e); });
     on(canvas, 'pointerleave', e => { if (e.pointerType === 'mouse') { this.mouse = null; if (!this.g && !this.pending) this.show(null); } });
@@ -104,14 +104,14 @@ export class Input {
   }
   cancel(e) { this.pts.delete(e.pointerId); clearTimeout(this.lt); if (this.pts.size) this.g = { kind: 'done' }; else { this.g = null; this.show(this.pending?.cmd || null); } }
   reset() { this.pts.clear(); clearTimeout(this.lt); this.g = null; this.kc = null; this.setPending(null); }
-  cmd(g) { const w = this.app.game.world; return dockEnds(buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius, turn: this.turn }), (x, y) => w.bld[w.idx(x, y)] > 0); }
+  cmd(g) { const w = this.app.game.world; return dockEnds(buildCmd(this.tool, g.a, g.b, { points: g.points, radius: this.radius, turn: this.turn, tender: this.tender }), (x, y) => w.bld[w.idx(x, y)] > 0); }
   /** The tile under a point. The view aims at walls and roofs when nobody holds a tool, at the ground while one is in use: a finger has no hover to tell it. */
   aim(x, y) { const t = this.tool; return this.view.pick(x, y, { solid: !t || NAVIGATE.has(t.id) }); }
   preview() { this.want = this.cmd(this.g); }
   /** Turns a lot that is longer than wide. The first press answers what is on screen: a lot the ground has already turned goes back. */
   rotate() {
     const d = this.tool?.building && BUILDINGS[this.tool.building]; if (!d || d.w === d.h) return false; const T = this.last?.tiles || [], shown = T.length ? Math.max(...T.map(t => t.x)) - Math.min(...T.map(t => t.x)) + 1 === d.h : false;
-    const was = this.turn ?? shown; this.turn = !was; const c = this.pending?.cmd; if (c) { const [w, h] = c.turn ? [d.h, d.w] : [d.w, d.h], x = c.x0 + ((w - 1) >> 1), y = c.y0 + ((h - 1) >> 1); this.setPending(buildCmd(this.tool, { x, y }, { x, y }, { turn: this.turn })); } this.done = null; this.dirtyHover = true; if (this.kc) this.show(buildCmd(this.tool, this.kc, this.kc, { turn: this.turn })); return true;
+    const was = this.turn ?? shown; this.turn = !was; const c = this.pending?.cmd; if (c) { const [w, h] = c.turn ? [d.h, d.w] : [d.w, d.h], x = c.x0 + ((w - 1) >> 1), y = c.y0 + ((h - 1) >> 1); this.setPending(buildCmd(this.tool, { x, y }, { x, y }, { turn: this.turn, tender: this.tender })); } this.done = null; this.dirtyHover = true; if (this.kc) this.show(buildCmd(this.tool, this.kc, this.kc, { turn: this.turn, tender: this.tender })); return true;
   }
   setPending(cmd) { this.pending = cmd ? { cmd } : null; this.want = undefined; this.show(cmd); this.app.palette?.confirm(this.pending); }
   /** The yes is said once: the ghost gives way to the tiles that are arriving, and comes back when the server says no and nothing else is in hand. */
@@ -124,7 +124,7 @@ export class Input {
     const pos = this.g ? [...this.pts.values()][0] : this.kc ? this.kc.screen : this.mouse;
     this.app.palette?.tag(this.pending || !pos ? null : { r, cmd, x: pos.x, y: pos.y });
   }
-  hover() { this.dirtyHover = false; const t = this.aim(this.mouse.x, this.mouse.y); if (this.done && t && t.x === this.done.x && t.y === this.done.y) return; this.done = null; if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius, turn: this.turn })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }
+  hover() { this.dirtyHover = false; const t = this.aim(this.mouse.x, this.mouse.y); if (this.done && t && t.x === this.done.x && t.y === this.done.y) return; this.done = null; if (!t) this.show(null); else if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, t, t, { radius: this.radius, turn: this.turn, tender: this.tender })); else this.view.setCursor({ tiles: [{ ...t, ok: true }], ok: true, tool: 'query' }); }
   /** Once per frame. */
   frame(dt) {
     if (!this.app.playing) return;
@@ -152,12 +152,12 @@ export class Input {
     const w = this.app.game.world, c = this.kc || { ...(this.view.pick(innerWidth / 2, innerHeight / 2) || { x: w.x0 + (w.w >> 1), y: w.y0 + (w.h >> 1) }), a: null }; const st = e.shiftKey ? 5 : 1;
     if (this.kc) { c.x = clamp(c.x + ({ ArrowLeft: -st, ArrowRight: st }[e.key] || 0), w.x0, w.x1 - 1); c.y = clamp(c.y + ({ ArrowUp: -st, ArrowDown: st }[e.key] || 0), w.y0, w.y1 - 1); }
     c.screen = { x: innerWidth / 2, y: innerHeight / 2 }; this.kc = c; this.view.focus(c.x + 0.5, c.y + 0.5, { animate: !this.app.settings.reducedMotion });
-    if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, c.a || c, c, { radius: this.radius, turn: this.turn })); else this.view.setCursor({ tiles: [{ x: c.x, y: c.y, ok: true }], ok: true, tool: 'query' });
+    if (this.tool && !NAVIGATE.has(this.tool.id)) this.show(buildCmd(this.tool, c.a || c, c, { radius: this.radius, turn: this.turn, tender: this.tender })); else this.view.setCursor({ tiles: [{ x: c.x, y: c.y, ok: true }], ok: true, tool: 'query' });
     const nm = w.toName(c.x, c.y); this.app.say(`Colonna ${nm.x}, riga ${nm.y}${this.last?.cost ? ', ' + this.last.cost + ' fiorini' : ''}${this.last?.error ? ', ' + this.last.error : ''}`);
   }
   enter() {
     if (this.pending) return this.confirmPending(); const c = this.kc; if (!c) return; if (!this.tool || NAVIGATE.has(this.tool.id)) return this.app.query(c.x, c.y);
     if (['line', 'rect'].includes(this.tool.mode) && !c.a) { c.a = { x: c.x, y: c.y }; this.app.say('Primo angolo fissato. Muovi con le frecce e premi Invio.'); return; }
-    this.app.commit(buildCmd(this.tool, c.a || c, c, { radius: this.radius, turn: this.turn })); c.a = null;
+    this.app.commit(buildCmd(this.tool, c.a || c, c, { radius: this.radius, turn: this.turn, tender: this.tender })); c.a = null;
   }
 }

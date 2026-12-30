@@ -31,7 +31,7 @@ export function powerClimate(sim, k = {}) {
 }
 const now = {};
 export function powerNeed(sim, b, d, k = powerClimate(sim, now)) {
-  if (d.power >= 0 || b.abandoned) return 0;
+  if (d.power >= 0 || b.abandoned || b.shut) return 0;
   const load = d.g ? (0.35 + 0.65 * occupancy(b, d)) * (0.6 + 0.2 * (b.level || 1)) * 0.2 * k.era : 1;
   return -d.power * load * k.climate * k.law * (d.sector === 'R' ? k.R : d.sector === 'C' ? k.C : d.sector === 'I' ? k.I : d.timed ? sim.modern?.load(b) ?? 1 : k.S);
 }
@@ -41,7 +41,7 @@ function sameWires(cond, bld, zone, net, n, A) { let same = true; for (let y = A
 function* sumNeeds(sim, comp, cDemand) { const n = sim.n, k = powerClimate(sim); yield* inTurns(sim.world.buildings.values(), 400, b => { const d = defOf(b.type); if (d && d.power < 0) cDemand[comp[b.y * n + b.x]] += powerNeed(sim, b, d, k); }); }
 function* switchLights(sim) {
   const { world, game, n } = sim, { powered } = world;
-  yield* inTurns(world.buildings.values(), 400, b => { const p = powered[b.y * n + b.x] === 1; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } });
+  yield* inTurns(world.buildings.values(), 400, b => { const p = powered[b.y * n + b.x] === 1 && !b.shut; if (!!b.powered !== p) { b.powered = p; game.changeBuilding(b, { powered: p }); } });
 }
 // A short network: essential services first, then whoever is closer to the plant.
 function ration(sim, on, q, from, end, left) {

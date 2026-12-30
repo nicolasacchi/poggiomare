@@ -210,3 +210,15 @@ In the 0.5% of G and H together. `site()` is at most 1,600 cheap looks a month. 
 - The town founded in 2012 keeps a grip of 27% even with a careful mayor: its shops stay under 110 of value. Watch it when J gives shops a trade.
 - At k .85 the careful mayor sees very little of H: right as a reward, but `favour` is then half of what is asked. If it feels like a quiz, rest 5 years.
 - Opening after 50 to 150 days changes the rhythm of the first large works. In a town under 3,000 people nothing changes; the tutorial and the first school are outside.
+
+# 13. As built
+Where the game differs from the text above:
+- **Money taken in secret** (3.5) does not come at once in the row `grants`: everybody reads the accounts and would have seen it. It comes a twelfth each month for a year inside `taxC`. What the window says is lost to blackmail leaves it out.
+- **What a bad work costs more each year** is in the row of its department, among the upkeep, not in `legality`: that row would have told everybody that there is one.
+- **`bound`**: the preview and the price stay those of the tender that was chosen; only the odds are those of the cheap way. Only the answer to the mayor says it (`next_work_is_theirs`).
+- **The buildings with lowered shutters** are not drawn in the town: pictures and the film are for everybody, and that figure is dark. It is only on the map «Regole» of who may know it; the others see there the houses without a licence and the works not open yet.
+- The tender counts only from 700 florins and 3,000 people, never on rubble, for what is a gift, or for what grows by phases. `tender` in a small job is ignored; where H is off it is refused.
+- **Controls pay back** (new numbers): `thanks` .016 of approval and `paid` .03 of the taxes on homes and works, by how much is seen above the ordinary.
+- With G off, `strain` counts as .3 in the houses without a licence.
+- Who sees what is tried on the bytes in `tests/gente-eyes.test.js`: visitor, member without an office, head of a department, mayor, and the programs of each.
+- Measured: see G-margini.md, 13. A month of both systems takes about half a millisecond in a town of 350 buildings, where thirty days take 150 to 300.

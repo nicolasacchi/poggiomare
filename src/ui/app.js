@@ -2,6 +2,8 @@
 // Whatever changes the city goes through act() or run(), which wait for the server; the page never changes it by itself.
 import { TOOLS, BUILDINGS, OVERLAYS, DISASTERS } from '../core/catalog.js';
 import { DATA_LAYERS } from '../net/city-protocol.js';
+import { LIFE_NEEDS } from '../core/life/overlays.js';
+import { key as tenderKey } from './life/tender.js';
 import { shifted, placeIn, ON_TILES } from '../api/names.js';
 import { h, cleanText, isPhone, fmt, money } from './dom.js';
 import { loadSettings, saveSettings, sanitizeSettings, download, fileSlug, loadView, saveView } from './store.js';
@@ -170,7 +172,7 @@ export class App {
     if (id && id !== 'query' && this.guest()) return; if (this.held && !/^dispatch_/.test(id || '')) this.release();
     const t = id ? TOOLS[id] : null; if (t) this.windows.dropTucked(); if (t && t.id !== 'query' && this.game.state.over) return this.overNote(); if (t && !this.editing) { const lock = lockReason(t, this.game); if (lock) { this.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); return; } }
     if (t?.id === 'rubble') { this.clearRubble(); return; }
-    this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query' && !this.tool.life) this.prevTool = this.tool; this.drop(t); this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } this.input.turn = null; if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
+    this.input.setPending(null); this.input.kc = null; if (this.tool && t && this.tool !== t && this.tool.id !== 'query' && !this.tool.life) this.prevTool = this.tool; this.drop(t); this.tool = t; this.audio.play('tap'); this.setPanMode(false); if (t) { this.setUnderground(t.layer === 'under' || t.building === 't_metro' || t.building === 't_junction' && this.underground); } this.input.turn = this.input.tender = null; if (t && this.palette.open && isPhone()) this.palette.close(); if (this.palette.open) this.palette.render(); else this.palette.mark(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; if (!t) this.view?.setCursor(null); this.emit('tool', id);
   }
   /**
    * A gesture of «vita» in hand, as if it were a tool: { life: true, id, name, icon, mode: 'point' | 'line' | 'rect' | 'brush', tip?, price?, plan(cmd) -> { ok, cost, tiles, error? }, run(cmd) -> Promise<bool>,
@@ -178,7 +180,7 @@ export class App {
    */
   hold(t) {
     if (this.guest() || this.game.state.over) return; if (this.held) this.release(); this.windows.dropTucked(); this.input.setPending(null); this.input.kc = null; if (this.tool && this.tool.id !== 'query' && !this.tool.life) this.prevTool = this.tool; this.drop(t); this.tool = t; this.audio.play('tap'); this.setPanMode(false);
-    this.input.turn = null; this.palette.close(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; this.emit('tool', t.id);
+    this.input.turn = this.input.tender = null; this.palette.close(); this.palette.chip(); this.hud.tools(); this.input.dirtyHover = true; this.emit('tool', t.id);
   }
   /** The gesture in hand, if it is one, hears that something else takes its place. */
   drop(next) { const t = this.tool; if (t?.life && t !== next) { this.tool = null; t.drop?.(); } }
@@ -247,7 +249,7 @@ export class App {
   /** How fast the calendar really goes now: 0 while somebody has stopped it. */
   get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return !c || c.running === undefined ? this.game?.state.speed || 0 : c.running ? this.game.state.speed : 0; }
   /** Data maps the server has to send: the one on screen, and those the goals are measured on. */
-  layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc])].filter(k => DATA_LAYERS.includes(k))); }
+  layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc, ...(LIFE_NEEDS[this.overlay] || [])])].filter(k => DATA_LAYERS.includes(k))); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.layers(); this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }
   setUnderground(v) { this.underground = v; this.view?.setUnderground(v); this.hud.bUnder.setAttribute('aria-pressed', v); }
   setPanMode(v) { this.panMode = v; this.hud.bPan.setAttribute('aria-pressed', v); }
@@ -256,6 +258,7 @@ export class App {
   }
   shortcut(e) {
     if (e.shiftKey && e.code === 'KeyG' && !this.editing) { this.windows.toggle('gulf'); return true; } if (e.shiftKey && !this.editing && this.life?.shortcut(e)) return true; if (this.visiting && !['KeyU', 'KeyI', 'KeyP', 'KeyM', 'KeyH', 'KeyG'].includes(e.code) && e.key !== '?') return false;
+    if (tenderKey(this, e)) return true;
     if (/^Digit\d$/.test(e.code) && !this.editing) { const g = GROUPS[(+e.code[5] + 9) % 10]; if (g) this.palette.toggle(g.id); return true; } if (this.editing && !['BracketLeft', 'BracketRight'].includes(e.code)) return false;
     const W = w => () => this.windows.toggle(w), K = {
       Space: () => this.setSpeed(this.speed ? 0 : this.lastSpeed || 1), Comma: () => this.setSpeed(Math.max(0, this.speed - 1)), Period: () => this.setSpeed(Math.min(3, this.speed + 1)), KeyU: () => this.setUnderground(!this.underground), KeyZ: () => this.undo(), KeyX: () => this.setTool('bulldoze'), KeyI: () => this.setTool('query'), KeyP: () => this.setPhoto(true),

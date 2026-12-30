@@ -19,6 +19,7 @@ describe('the founding', () => {
 describe('a card', () => {
   let s; beforeEach(() => { s = { year: 1951, month: 11, day: 20, funds: 1000 }; });
   it('has the price in the button', () => { expect(priceOf({ cost: 0 })).toBe('Gratis'); expect(priceOf({ cost: 1240, yearly_cost: 60 })).toMatch(/1\.240 e .*60 l’anno/); expect(priceOf({ cost: 0, yearly_cost: -50 })).toMatch(/^rende /); });
+  it('does not call free what is paid only if it goes well', () => { expect(priceOf({ cost: 0, cost_if_it_goes_well: 1536 })).toMatch(/1\.536 se va bene$/); });
   it('asks again when it costs more than a tenth of what is in the bank', () => { expect([heavy({ cost: 100 }, s), heavy({ cost: 101 }, s), heavy({ cost: 0 }, s), heavy({ cost: 9e9 }, { ...s, sandbox: true }), heavy({ cost: 1 }, { ...s, funds: -5 })]).toEqual([false, true, false, false, true]); });
   it('says the day of its term, with the year when it is another one', () => { expect(dayName(s, 5)).toBe('25 dicembre'); expect(dayName(s, 30)).toBe('20 gennaio 1952'); });
   it('every kind has a name, a system, a department that exists and an urgency', () => { expect(Object.keys(KINDS).length).toBe(29); for (const [k, q] of Object.entries(KINDS)) { expect(q.name.length, k).toBeGreaterThan(5); expect(six, k).toContain(q.of); expect([1, 2, 3], k).toContain(q.urgency); if (q.dept) expect(DEPARTMENTS, k).toHaveProperty(q.dept); } expect(Object.keys(KINDS).filter(k => secret(k))).toEqual(['favour', 'voc_lead']); expect(secret('voc_lead', true)).toBe(false); expect(secret('favour', true)).toBe(true); });

@@ -31,6 +31,7 @@ export const METRICS = {
   neighbours: { label: 'Vicini collegati', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.road || q.links?.trade?.rail).length },
   railLinks: { label: 'Vicini collegati via treno', get: g => (g.state.neighbors || []).filter(q => q.links?.trade?.rail).length },
   greatWorks: { label: 'Grandi opere compiute', get: g => countBuildings(g, b => greatOf(b.type)?.done === 4) },
+  vocation: { label: 'Livello della vocazione scelta', get: g => { const V = g.state.vocation; return V?.v?.[V.goal]?.level || 0; } }, // vita J: vocation
   merits: { label: 'Lodi ottenute', get: g => g.state.honours?.merits || 0 },
   sea: { label: 'Salute del mare', unit: '%', get: g => Math.round((g.state.averages.sea || 0) * 100) },
   leisure: { label: 'Luoghi di svago', get: g => countBuildings(g, b => buildingDef(b.type).cat === 'leisure') },

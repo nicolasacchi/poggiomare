@@ -9,7 +9,7 @@ export const ready = true;
 
 // ------------------------------------------------------------------------------------------------ what is on a tile
 /** How tall what is built is, measured on the models of the page (world units); what is not here is .9. */
-const HIGH = { e_yard: .6, e_basin: .3, e_silo: 1.2, f_hall: .9, f_shelter: .6, pp_coal: 2.8, pp_oil: 1.2, pp_gas: 1.1, pp_hydro: .6, pp_wind: 1.9, pp_solar: .3, pp_nuclear: 2, pp_tidal: .5, pp_geo: 1, pp_wave: .5, pp_fusion: 2.3, w_pump: .6, w_tower: 1.4, w_treat: .5, w_desal: .7, g_landfill: .5, g_recycle: 1, g_incin: 1.9, g_reuse: 1, s_police: 1.2, s_prison: 1.2, s_fire: 1.3, s_hospital: 1.5, s_clinic: .6, s_school: 1.1, s_college: 1.6, s_library: .7, s_museum: 1, t_bus: .5, t_rail: .8, t_metro: .5, t_ferry: .6, p_garden: .15, p_plaza: .15, p_big: .15, p_zoo: .3, p_arena: 1.4, p_marina: .15, p_beach: .06, m_battery: .5, pp_offshore: 1.9, m_heat: 1.3, m_capture: 1.4, m_charge: .3, m_mobility: .4, m_shore: .5, m_locker: .3, m_droneport: 1.5, m_mast: 2.4, m_control: 1.2, m_vertical: 1.9, hw_scalinata: 1, hw_vasche: .3, hw_loggia: 1.3, hw_teatro: 1, hw_orto: .3, hw_vivaio: .3, hw_ruota: 1.5, gw_gradoni: 2, gw_laguna: .3, gw_saline: 1.6, gw_deriva: 1.8, z_runway: .06, z_terminal: .6, z_tower: 2, z_hangar: .6, z_pier: .15, z_crane: 1.5, z_cargo: .5 };
+const HIGH = { e_yard: .6, e_basin: .3, e_silo: 1.2, f_hall: .9, f_shelter: .6, pp_coal: 2.8, pp_oil: 1.2, pp_gas: 1.1, pp_hydro: .6, pp_wind: 1.9, pp_solar: .3, pp_nuclear: 2, pp_tidal: .5, pp_geo: 1, pp_wave: .5, pp_fusion: 2.3, w_pump: .6, w_tower: 1.4, w_treat: .5, w_desal: .7, g_landfill: .5, g_recycle: 1, g_incin: 1.9, g_reuse: 1, s_police: 1.2, s_prison: 1.2, s_fire: 1.3, s_hospital: 1.5, s_clinic: .6, s_school: 1.1, s_college: 1.6, s_library: .7, s_museum: 1, t_bus: .5, t_rail: .8, t_metro: .5, t_ferry: .6, p_garden: .15, p_plaza: .15, p_big: .15, p_zoo: .3, p_arena: 1.4, p_marina: .15, p_beach: .06, m_battery: .5, pp_offshore: 1.9, m_heat: 1.3, m_capture: 1.4, m_charge: .3, m_mobility: .4, m_shore: .5, m_locker: .3, m_droneport: 1.5, m_mast: 2.4, m_control: 1.2, m_vertical: 1.9, hw_scalinata: 1, hw_vasche: .3, hw_loggia: 1.3, hw_teatro: 1, hw_orto: .3, hw_vivaio: .3, hw_ruota: 1.5, gw_gradoni: 2, gw_laguna: .3, gw_saline: 1.6, gw_deriva: 1.8, z_runway: .06, z_terminal: .6, z_tower: 2, z_hangar: .6, z_pier: .15, z_crane: 1.5, z_cargo: .5, v_istituto: .9, v_fondo: .6, v_pista: .35, v_calcolo: 1.1, v_scalo: .8, v_cucina: .8, v_polo: .7, v_teatri: 1, v_palazzo: 1.1, v_prove: 1.5 };
 const CAT = { power: KIND.POWER, water: KIND.WATER, waste: KIND.WASTE, service: KIND.SERVICE, transport: KIND.TRANSPORT, leisure: KIND.LEISURE, honour: KIND.HONOUR, great: KIND.GREAT, port: KIND.PORT, airport: KIND.AIRPORT };
 const OWN = { pp_wind: KIND.WIND, pp_offshore: KIND.WIND, pp_solar: KIND.SOLAR, z_runway: KIND.RUNWAY, w_tower: KIND.WATER };
 const grew = /^([RCI][LH])_(\d)$/;
@@ -24,11 +24,13 @@ export function codeOf(b, year) {
 }
 const WAYS = NET.ROAD | NET.HIGHWAY | NET.RAIL;
 const HAZARD = { [HAZ.FIRE]: KIND.FIRE, [HAZ.RUBBLE]: KIND.RUBBLE, [HAZ.RADIATION]: KIND.TOXIC, [HAZ.FLOOD]: KIND.FLOOD, [HAZ.RIOT]: KIND.FIRE, [HAZ.TOXIC]: KIND.TOXIC, [HAZ.LAVA]: KIND.LAVA };
+/** Open land, with what grows on it (country-land.js). */
+const land = (farm, i) => KIND.LAND | (farm ? (farm[i] & 15) << 6 : 0);
 /** A tile without a building. */
 function bare(w, i, x, y) {
   const hz = w.hazard[i]; if (hz) return HAZARD[hz] ?? KIND.RUBBLE; const net = w.net[i];
   if (net & WAYS) { const kind = net & NET.HIGHWAY ? KIND.HIGHWAY : net & NET.ROAD ? net & NET.TRAM ? KIND.TRAM : KIND.STREET : KIND.RAIL, like = kind === KIND.RAIL ? NET.RAIL : NET.ROAD | NET.HIGHWAY, n = w.size; const l = (y > w.y0 && w.net[i - n] & like ? 1 : 0) | (x < w.x1 - 1 && w.net[i + 1] & like ? 2 : 0) | (y < w.y1 - 1 && w.net[i + n] & like ? 4 : 0) | (x > w.x0 && w.net[i - 1] & like ? 8 : 0); return kind | l << 6 | (net & NET.BRIDGE || w.water[i] ? C.RESTORED : 0) | (net & NET.TUNNEL ? C.FORLORN : 0); }
-  if (w.water[i]) return w.water[i] === WATER.FRESH ? KIND.FRESH : KIND.SEA; if (w.zone[i]) return KIND.ZONE + w.zone[i]; if (net & NET.WIRE) return KIND.WIRE; const t = w.trees[i]; return t ? KIND.TREES | Math.min(4, t) << 6 : KIND.LAND;
+  if (w.water[i]) return w.water[i] === WATER.FRESH ? KIND.FRESH : KIND.SEA; if (w.zone[i]) return KIND.ZONE + w.zone[i]; if (net & NET.WIRE) return KIND.WIRE; const t = w.trees[i]; return t ? KIND.TREES | Math.min(4, t) << 6 : land(w.farm, i);
 }
 
 /** The rectangle the film keeps, in places: the whole land while it is no wider than 2048 x 2048 or as much; beyond that a window of that size around the town, that only grows. was: that of the record before, in names. */
@@ -72,7 +74,7 @@ export function* record(game, last, headlines) {
   for (let y = F.y0; y < F.y1; y++) {
     const row = y * n, base = (y - F.y0) * W - F.x0; for (let x = F.x0; x < F.x1; x++) {
       const i = row + x, id = bld[i]; let v; if (id) { v = codes.get(id) ?? KIND.RUBBLE; if (hazard[i] === HAZ.FIRE) v = KIND.FIRE | v & 0x3c0; else { if (x > F.x0 && bld[i - 1] === id) v |= C.WEST; if (y > F.y0 && bld[i - n] === id) v |= C.NORTH; } }
-      else if (net[i] | zone[i] | water[i] | trees[i] | hazard[i]) v = bare(w, i, x, y); else v = KIND.LAND; if (mem[base + x] !== v) { mem[base + x] = v; T.put(base + x, v); }
+      else if (net[i] | zone[i] | water[i] | trees[i] | hazard[i]) v = bare(w, i, x, y); else v = land(w.farm, i); if (mem[base + x] !== v) { mem[base + x] = v; T.put(base + x, v); }
     } if ((left -= W) <= 0) { left = REST; yield; }
   } T.end();
   // the ground, by blocks: a block that weighs what it weighed is the same

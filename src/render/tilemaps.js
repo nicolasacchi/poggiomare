@@ -14,6 +14,8 @@ export function sendRound(t, x0, y0, x1, y1, side = 1) {
   const T = t.image.width / side, cut = (a, b) => { if (b - a + 1 >= T) return [[0, T - 1]]; a %= T; b %= T; return a <= b ? [[a, b]] : [[a, T - 1], [0, b]]; };
   for (const [a, b] of cut(y0, y1)) for (const [c, d] of cut(x0, x1)) send(t, c * side, a * side, d * side + side - 1, b * side + side - 1);
 }
+/** A worked tile, for the ground (life/country-ground.js): 16 + crop, and 16 more when the plants are old. 0 where the city has no country to look after. */
+const fieldOf = (w, i) => { const v = w.farm ? w.farm[i] : 0; return v ? 16 + (v & 15) + (v >> 4 >= 3 ? 16 : 0) : 0; };
 export class TileMaps {
   constructor(world, U) {
     this.world = world; this.U = U; const n = this.T = world.table ?? world.size; // on a very wide land the tables hold a window that goes round, see window.js
@@ -26,7 +28,7 @@ export class TileMaps {
     x0 = Math.max(w.x0, x0 - 1); y0 = Math.max(w.y0, y0 - 1); x1 = Math.min(w.x1 - 1, x1 + 1); y1 = Math.min(w.y1 - 1, y1 + 1);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * n + x, k = (y % T * T + x % T) * 4, bl = w.bld[i], net = w.net[i];
-      a[k] = !bl && !(net & ~NET.WIRE) ? w.zone[i] : 0; a[k + 1] = w.hazard[i]; a[k + 2] = w.hazardT[i]; a[k + 3] = (w.zone[i] ? 1 : 0) | (bl ? 2 : 0) | (net ? 4 : 0);
+      a[k] = !bl && !(net & ~NET.WIRE) ? w.zone[i] || fieldOf(w, i) : 0; a[k + 1] = w.hazard[i]; a[k + 2] = w.hazardT[i]; a[k + 3] = (w.zone[i] ? 1 : 0) | (bl ? 2 : 0) | (net ? 4 : 0);
       const bd = bl ? w.buildings.get(bl) : null;
       b[k] = bl ? 255 : 0;
       b[k + 1] = (net & (NET.ROAD | NET.HIGHWAY | NET.RAMP)) && !(net & NET.TUNNEL) ? 235 : bd ? (bd.powered !== false && !bd.abandoned && w.powered[i] ? 120 : 0) : 0;

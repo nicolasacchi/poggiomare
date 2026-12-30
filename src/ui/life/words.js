@@ -1,5 +1,7 @@
 import { offered } from '../../core/life/desk.js';
 import { SYSTEM_NAMES, SYSTEM_TEXT } from '../../core/life/desk-kinds.js';
+import { VOC, VOCATIONS } from '../../core/life/vocation-table.js'; // J
+const low = t => t[0].toLowerCase() + t.slice(1);
 const P = (panel, label) => ({ panel, label }), some = offered();
 // Pages of the handbook about "vita": records like TOPICS of src/ui/guide.js, written when the feature can be used; and the page that explains each window (TOPIC_OF).
 export const LIFE_TOPICS = [
@@ -68,12 +70,44 @@ export const LIFE_TOPICS = [
     'A volte un gruppo di persone cerca una città nuova. Trovano casa dove c’è posto, poco alla volta: portano lavoro e tasse. E a volte una grande fabbrica parla di chiudere: ci sono sei mesi per decidere.'] }] : []),
 
   // G: margins
+  { id: 'margins', part: 'Persone', title: 'Casa e cura', icon: 'court', words: 'affitto sfratto senza casa locanda letti comunali palazzina nido bambini anziani camposanto cimitero redditi patto quartiere caro vuoto', links: [{ panel: 'care', label: 'La cura della città' }, { overlay: 'incomes', label: 'Mappa dei redditi' }, { tool: 'b_h_court', label: 'Corte comunale' }], text: [
+    'Quando l’affitto corre più della paga, o il lavoro finisce, qualcuno perde la casa. Non è colpa sua: il numero sale se le case mancano o costano troppo, e scende con le case comunali, un lavoro e un po’ di aiuto. In «Casa e cura» si sceglie quanto: minimo, normale o largo.',
+    'Le case comunali si costruiscono come gli altri edifici. Metà dei posti va a chi è senza casa, l’altra metà alle famiglie in attesa; pagano un affitto basso, che si legge nel bilancio. Una qui e una là funzionano meglio di un quartiere intero tutto uguale: lì la scuola fa più fatica.',
+    'La Locanda dei passi ha ottanta letti; lo Sportello della casa aiuta a ritrovarne una. Il Nido fa tornare al lavoro chi ha figli piccoli; la Residenza e il Centro diurno si prendono cura di chi è vecchio. Un nido basta per 3.600 abitanti. Dove si sta bene la gente arriva più volentieri, ed è più contenta di chi governa.',
+    'Un quartiere può diventare troppo caro o svuotarsi. Sulla scrivania arriva una domanda: un patto sugli affitti, riaprire le case chiuse, o lasciar fare. Sulla mappa «Redditi» una freccia in su dice dove si sale, una in giù dove si scende.',
+    'Dal terzo migliaio di abitanti serve un camposanto. I posti tornano liberi dopo trent’anni, o prima se lo decidi. Se manca, chi muore riposa nei paesi vicini, e in città ci restano male.'] },
 
   // H: legality
+  { id: 'legality', part: 'Governare', title: 'Regole e controlli', icon: 'rules', words: 'appalto gara ribasso cantiere ritardo lavoro fatto male licenza abusivo pendio frana ricatto botteghe fiducia favore denuncia tribunale', links: [{ panel: 'care', label: 'La cura della città' }, { overlay: 'legality', label: 'Mappa delle regole' }, { tool: 'b_c_law', label: 'Palazzo di giustizia' }], text: [
+    'Dai tremila abitanti i lavori da 700 fiorini in su si danno con un appalto. Al ribasso costa meno, ma più spesso è in ritardo o fatto male; la gara equa costa il giusto; quella rapida costa di più e apre subito. Vale la scelta di «Regole e controlli», oppure si cambia con lo strumento in mano: tasti 1, 2 e 3.',
+    'Un lavoro grande apre dopo qualche mese: intanto si vedono i ponteggi, e l’edificio non serve ancora a nessuno. Centrali, acquedotti e discariche invece lavorano dal primo giorno.',
+    'Dove le case mancano o costano troppo, qualcuna viene su senza licenza: mattoni nudi e ferri sul tetto. Non paga tasse, e su un pendio può franare. Si può regolarizzare, demolire o lasciar stare.',
+    'Dove le botteghe sono sole e la zona è trascurata, c’è chi chiede soldi ai negozianti per lasciarli in pace. Chi paga dichiara meno. Aiutano i controlli, la polizia vicina, un mercato coperto e strade dove si sta bene.',
+    'Qualche volta una ditta offre soldi alla città per avere il prossimo cantiere. La lettera la legge solo il sindaco. Quello che si accetta può venire fuori anche dopo anni, più facilmente poco prima del voto: multa doppia e tre anni di sfiducia.',
+    'I controlli si pagano ogni anno, ma chi guarda bene trova meno lavori fatti male, meno case senza licenza, e più persone che pagano le tasse.'] },
 
   // I: country
+  ...(some.includes('country') ? [{ id: 'country', part: 'Governare', title: 'La campagna', icon: 'country', words: 'campi campagna raccolto grano orto vigna ulivi agrumi serre pascolo incolto contadini siccità sete acqua pesce barche lampare reti poderi agriturismo tutela terra cibo frantoio cantina', links: [P('country', 'Campagna e feste'), { overlay: 'crops', label: 'Mappa dei campi' }, { tool: 'b_k_press', label: 'Frantoio e cantina' }], text: [
+    'Dove nessuno costruisce, vicino alle strade, la terra si coltiva da sola: grano, orti, vigne, ulivi, agrumi, pascoli e, dagli anni Sessanta, serre. Che cosa cresce dipende dal terreno, dall’acqua e da quanto il posto è in salita. I colori cambiano con i mesi.',
+    'I campi danno da mangiare alla città. Più la tavola è piena di roba di qui, meglio sta la gente. Se la campagna è curata, il paesaggio porta visitatori e le cascine affittano stanze.',
+    'Le zone vincono sempre: se tracci case su un campo il campo sparisce, e chi lo coltivava va pagato. Una vigna o un uliveto vecchio costano di più del grano. Nei primi due anni non si paga niente. In «Campagna e feste» puoi tutelare i campi: costruirci costa il triplo. Si fa per il paesaggio, non per i soldi.',
+    'In un’estate secca i campi hanno sete. L’acqua che ricevono la decidi tu, e viene dalla stessa rete delle case: se alle case non basta, ai campi non ne arriva.',
+    'Con il mare vicino ci sono barche e reti. Se si pesca più di quanto nasce, le reti tornano leggere: aiutano un periodo di riposo, un mare pulito e meno barche.'] },
+  { id: 'feasts', part: 'Governare', title: 'Feste, squadra e grandi eventi', icon: 'country_fair', words: 'festa mercato bancarelle concerto polena patrono lampare squadra campionato classifica partita tifosi evento candidatura regata padiglione prato piazza luci calendario biglietti', links: [P('country', 'Campagna e feste'), { tool: 'b_k_fair', label: 'Prato delle feste' }, { tool: 'b_k_pitch', label: 'Campo della domenica' }], text: [
+    'Da centocinquanta abitanti il paese fa le sue feste: mercati, concerti, la notte delle lampare e, una volta l’anno, la Festa della Polena. Si tengono nel Prato delle feste; se non c’è, all’arena, in piazza o nelle vie dei negozi. Vai a vedere: ci sono le bancarelle, la gente e la sera le luci.',
+    'Il fondo delle feste decide quanto sono belle. Il cursore dice prima che cosa costano e che cosa danno. Senza fondo non c’è festa, e dopo un po’ manca a tutti. Sopra il cento per cento la gente piano piano ci si abitua: il di più vale sempre un po’ meno.',
+    'Da novecento abitanti nasce la squadra. Gioca da settembre a primavera in un girone di otto: la prima sale di categoria e tutta la città fa festa, l’ultima scende. Contano il fondo, un campo suo e le scuole, ma un po’ anche la fortuna.',
+    'Da tremila abitanti può arrivare sulla scrivania una candidatura per un grande evento, uno solo per volta. Costa per due anni e riempie la città per un mese. Più la città è pronta, più è facile vincere e più gente viene: la finestra dice che cosa manca. Dire di no non costa niente.'] }] : []),
 
   // J: vocation
+  ...(some.includes('vocation') ? [{ id: 'vocation', part: 'Governare', title: 'La vocazione della città', icon: 'vocation', words: `vocazione mestiere mestieri direzione titolo azienda corsi officina crisi rinnova giovani imprese ${VOC.map(k => VOCATIONS[k].name).join(' ').toLowerCase()}`, links: [P('vocation', 'Vocazione'), { overlay: 'vocation', label: 'Mappa dei mestieri' }], text: [
+    'Ogni città finisce per saper fare qualcosa meglio di altre. I mestieri sono otto: nascono da soli tra botteghe, uffici e officine, e si vedono dalle insegne. Quando uno arriva a pesare davvero, nel golfo cominciano a chiamare la città con un nome nuovo.',
+    'Quattro cose fanno forte un mestiere. L’arte: chi lo fa da anni lo sa fare, e servono decenni. Il luogo: scuole, porto, terra, visitatori, a ognuno il suo. La filiera: chi gli lavora accanto. Il nome: quanto se ne parla fuori. Ne bastano due buone, e una sola non basta.',
+    'Se non fai niente la città resta un po’ di tutto, ed è una scelta buona: quando un mercato cade se ne accorgono in pochi. Se scegli una direzione, i corsi e gli aiuti costano ogni anno e il cambiamento arriva in dieci o vent’anni, non prima.',
+    'I mercati cambiano. Un mestiere che oggi tira tra trent’anni può non bastare più: allora la città lo rinnova, lo difende o lo lascia andare. Rinnovare costa anni magri e poi rende di nuovo. Chi vive di un mestiere solo, in una crisi soffre di più: posti vuoti, umore basso, cassa magra.',
+    `Che cosa danno e che cosa chiedono. ${VOC.map(k => `${VOCATIONS[k].name}: ${low(VOCATIONS[k].good)} ${VOCATIONS[k].bad}`).join(' ')}`,
+    'Dieci edifici insegnano i mestieri: due servono a tutti, gli altri a uno solo. Stanno tra i servizi, sotto «Mestieri della città». La finestra «Vocazione» (maiuscolo e O) dice che cosa sta diventando la città, perché, che cosa manca e quanto costa.',
+  ] }] : []),
 
 ];
 export const LIFE_TOPIC_OF = {
@@ -99,7 +133,9 @@ export const LIFE_TOPIC_OF = {
   // H
 
   // I
+  ...(some.includes('country') ? { country: 'country' } : {}),
 
   // J
+  ...(some.includes('vocation') ? { vocation: 'vocation' } : {}),
 
 };
