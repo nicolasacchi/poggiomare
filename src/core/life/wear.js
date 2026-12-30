@@ -29,7 +29,7 @@ const DEPT_OF = { strade: 'strade', binari: 'strade', ponti: 'strade', acqua: 'a
 export function upkeepDepts(i) { const l = new Set(); if (i.policy !== undefined || i.when !== undefined) l.add(i.kind ? DEPT_OF[i.kind] : 'sindaco'); if (i.mend !== undefined) l.add('strade'); if (i.drains !== undefined) l.add('acqua'); return [...l]; }
 
 // ------------------------------------------------------------------------------------------------ small things
-const YEAR = 360, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]], CIVIL = { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks' };
+const YEAR = 360, CIVIL = { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks' };
 /** A fraction that goes with the city, the day and a word: the same for who plays on and for who opens the save. */
 const luck = (state, what) => new SimRng(hashSeed(`${state.seed}:usura:${what}`)).next();
 const grainOf = slot => slot.grain ?? GRAIN, keyAt = (w, g, x, y) => `${Math.floor((x - w.ox) / g)}_${Math.floor((y - w.oy) / g)}`;
@@ -48,25 +48,30 @@ export function spanOn(w, s) { if (!w.inb(s.at.x, s.at.y)) return null; const i 
 export function spanHere(game, x, y) { const w = game.world, l = game.state.wear?.spans; if (!l?.length || !w.inb(x, y) || !(w.net[y * w.size + x] & (NET.BRIDGE | NET.TUNNEL))) return null; const q = spanAt(w, x, y); if (!q) return null; const on = new Set(q.tiles); return l.find(s => on.has(s.at.y * w.size + s.at.x)) ?? null; }
 
 // ------------------------------------------------------------------------------------------------ what each square owns
-/** One pass over the worked land and one over the buildings: value of each kind, streets, crossings, traffic, what is built, low streets, people. */
-export function* survey(sim, g = GRAIN) {
+/** One pass over the worked land and one over the buildings: value of each kind, streets, crossings, traffic, what is built, low streets, people. only: a Set of squares, when the others do not matter. */
+export function* survey(sim, g = GRAIN, only = null) {
   const { world: w, state, n, area: A } = sim, cells = new Map(), spans = [], seen = new Set(), own = w.own; let k = 0;
   const blank = key => ({ key, v: [0, 0, 0, 0, 0], roads: 0, load: 0, cross: 0, hot: 0, paved: 0, green: 0, land: 0, sea: 0, low: 0, people: 0, villas: 0, jobs: 0, basin: 0, silo: 0, keep: [0, 0, 0, 0, 0], age: 0, blds: 0 }), at = (x, y) => { const key = keyAt(w, g, x, y); let c = cells.get(key); if (!c) cells.set(key, c = blank(key)); return c; };
+  const { net, under, water, bld, trees, traffic } = w, STREET = NET.ROAD | NET.HIGHWAY, OVER = NET.BRIDGE | NET.TUNNEL, SEA = WATER.SEA, road = i => net[i] & NET.ROAD;
   for (let y = A.y0; y < A.y1; y++) {
-    let c = null, edge = -1; for (let x = A.x0; x < A.x1; x++) {
-      if (x >= edge) { c = at(x, y); edge = x + g - (((x - w.ox) % g) + g) % g; } const i = y * n + x, v = w.net[i], u = w.under[i], wet = w.water[i]; if (wet === WATER.SEA && !v) { c.sea++; continue; } if (wet && !v) continue; c.land++; if (wet === WATER.SEA) c.sea++;
-      if (v & (NET.ROAD | NET.HIGHWAY) || w.bld[i]) c.paved++; else if (w.trees[i]) c.green++; if (own && own[i] & 1) continue; // the region keeps what it carried here
-      if (v & (NET.BRIDGE | NET.TUNNEL)) { if (v & WAYS && !seen.has(i)) { const s = spanAt(w, x, y); if (s) { for (const t of s.tiles) seen.add(t); spans.push(s); } } } else if (v) {
-        if (v & NET.ROAD) { c.v[0] += TOOL_PRICE.road; c.keep[0] += LINE_KEEP.road; c.roads++; c.load += w.traffic[i]; let q = 0; for (const [a, b] of SIDES) if (w.inb(x + a, y + b) && w.net[(y + b) * n + x + a] & NET.ROAD) q++; if (q > 2) c.cross++; c.hot += w.traffic[i] / 255 * (q > 2 ? 2.5 : 1); if (w.minH(x, y) - w.seaLevel <= 1.5) c.low++; }
-        if (v & (NET.HIGHWAY | NET.RAMP)) { c.v[0] += TOOL_PRICE.highway; c.keep[0] += LINE_KEEP.highway; c.roads++; c.load += w.traffic[i]; } if (v & NET.BIKE) { c.v[0] += TOOL_PRICE.bike; c.keep[0] += LINE_KEEP.bike; }
-        if (v & NET.RAIL) { c.v[3] += TOOL_PRICE.rail; c.keep[1] += LINE_KEEP.rail; } if (v & NET.TRAM) { c.v[3] += TOOL_PRICE.tram; c.keep[1] += LINE_KEEP.tram; }
+    const row = y * n; for (let x = A.x0; x < A.x1;) {
+      const edge = Math.min(A.x1, x + g - (((x - w.ox) % g) + g) % g); if (only && !only.has(keyAt(w, g, x, y))) { x = edge; continue; } const c = at(x, y); let land = 0, sea = 0, paved = 0, green = 0;
+      for (; x < edge; x++) {
+        const i = row + x, v = net[i], wet = water[i]; if (wet && !v) { if (wet === SEA) sea++; continue; } land++; if (wet === SEA) sea++;
+        if (v & STREET || bld[i]) paved++; else if (trees[i]) green++; const u = under[i]; if (!v && !u || own && own[i] & 1) continue; // the region keeps what it carried here
+        if (v & OVER) { if (v & WAYS && !seen.has(i)) { const s = spanAt(w, x, y); if (s) { for (const t of s.tiles) seen.add(t); spans.push(s); } } } else if (v) {
+          if (v & NET.ROAD) { const T = traffic[i], cross = (x + 1 < w.x1 && road(i + 1) ? 1 : 0) + (x > w.x0 && road(i - 1) ? 1 : 0) + (y + 1 < w.y1 && road(i + n) ? 1 : 0) + (y > w.y0 && road(i - n) ? 1 : 0) > 2; c.v[0] += TOOL_PRICE.road; c.keep[0] += LINE_KEEP.road; c.roads++; c.load += T; if (cross) c.cross++; c.hot += T / 255 * (cross ? 2.5 : 1); if (w.minH(x, y) - w.seaLevel <= 1.5) c.low++; }
+          if (v & (NET.HIGHWAY | NET.RAMP)) { c.v[0] += TOOL_PRICE.highway; c.keep[0] += LINE_KEEP.highway; c.roads++; c.load += traffic[i]; } if (v & NET.BIKE) { c.v[0] += TOOL_PRICE.bike; c.keep[0] += LINE_KEEP.bike; }
+          if (v & NET.RAIL) { c.v[3] += TOOL_PRICE.rail; c.keep[1] += LINE_KEEP.rail; } if (v & NET.TRAM) { c.v[3] += TOOL_PRICE.tram; c.keep[1] += LINE_KEEP.tram; }
+        }
+        if (u & UNDER.METRO) { c.v[3] += TOOL_PRICE.metro * .35; c.keep[1] += LINE_KEEP.metro; } if (u & UNDER.PIPE) { c.v[1] += TOOL_PRICE.pipe; c.v[2] += W.drain; c.keep[2] += LINE_KEEP.pipe; }
       }
-      if (u & UNDER.METRO) { c.v[3] += TOOL_PRICE.metro * .35; c.keep[1] += LINE_KEEP.metro; } if (u & UNDER.PIPE) { c.v[1] += TOOL_PRICE.pipe; c.v[2] += W.drain; c.keep[2] += LINE_KEEP.pipe; }
+      c.land += land; c.sea += sea; c.paved += paved; c.green += green;
     }
     if ((y & 15) === 15) yield;
   }
   yield; const wide = [], halls = []; for (const b of w.buildings.values()) {
-    if ((++k & 1023) === 0) yield; const d = defOf(b.type); if (!d) continue; const c = at(b.x, b.y); c.blds++; c.age += Math.max(0, state.totalDays - (b.builtDay ?? 0)) / YEAR; if (b.abandoned) continue;
+    if ((++k & 1023) === 0) yield; const d = defOf(b.type); if (!d) continue; if (only && !only.has(keyAt(w, g, b.x, b.y))) { if (b.type === 'e_basin' && !b.abandoned) wide.push(['basin', b]); continue; } const c = at(b.x, b.y); c.blds++; c.age += Math.max(0, state.totalDays - (b.builtDay ?? 0)) / YEAR; if (b.abandoned) continue;
     if (d.g) { if (d.sector === 'R') { c.people += b.people || 0; if (d.grow === 'RL') c.villas += b.people || 0; } else c.jobs += b.people || 0; continue; } c.jobs += d.jobs || 0; if (d.housing) c.people += b.people || 0; if (d.cat === 'leisure') c.green += d.w * d.h;
     if (b.type === 'e_yard') halls.push(b); else if (b.type === 'e_basin' || b.type === 'e_silo') wide.push([b.type === 'e_basin' ? 'basin' : 'silo', b]); if (isWear(d)) { c.v[4] += d.cost; c.keep[3] += d.cost * W.building; }
   }
@@ -167,16 +172,23 @@ export function relay(sim, m, how) {
 // ------------------------------------------------------------------------------------------------ rain
 /** The drains of a square against the rain of today: over 0, the water stays in the street. */
 export const doubled = (slot, key) => (slot.convert || 0) > 0 && (spread(key, 7) + 9) * 100 / 19 < slot.convert;
-function swallow(sim, slot, c, heavy) {
-  const { state } = sim, q = slot.cells?.[c.key]?.[2], fall = state.month === 9 || state.month === 10 ? .1 : 0, L = state.ordinances, built = Math.max(0, c.paved / Math.max(1, c.land) - .12 * c.green / Math.max(1, c.land) - (L.acqua_piovana ? .03 : 0) - (L.tetti_vivi ? .03 : 0));
-  return heavy * (.46 + .58 * built) * (.85 + W.lowland * c.low / Math.max(1, c.roads)) - ((.38 + .72 * (q === undefined || q < 0 ? FRESH : q / 10) / 100) * (doubled(slot, c.key) ? W.room : 1) * (1 - (policyOf(slot, 2, desk.lean(sim)) === POLICY.previeni ? .3 : 1) * fall) * (1 - .4 * clamp01(sim.wasteRatio)) + W.basin * Math.min(1, c.basin));
+/** What the drains of a square take, from the slot alone: without the ponds. */
+function holds(sim, slot, key) {
+  const { state } = sim, q = slot.cells?.[key]?.[2], fall = state.month === 9 || state.month === 10 ? .1 : 0;
+  return (.38 + .72 * (q === undefined || q < 0 ? FRESH : q / 10) / 100) * (doubled(slot, key) ? W.room : 1) * (1 - (policyOf(slot, 2, desk.lean(sim)) === POLICY.previeni ? .3 : 1) * fall) * (1 - .4 * clamp01(sim.wasteRatio));
 }
+function swallow(sim, slot, c, heavy) {
+  const L = sim.state.ordinances, built = Math.max(0, c.paved / Math.max(1, c.land) - .12 * c.green / Math.max(1, c.land) - (L.acqua_piovana ? .03 : 0) - (L.tetti_vivi ? .03 : 0));
+  return heavy * (.46 + .58 * built) * (.85 + W.lowland * c.low / Math.max(1, c.roads)) - (holds(sim, slot, c.key) + W.basin * Math.min(1, c.basin));
+}
+/** The squares where this rain could stay in the street if they were all stone and all low: the others need not be looked at. */
+function mayFlood(sim, slot, heavy) { const most = heavy * 1.04 * (.85 + W.lowland), out = new Set(); for (const k in slot.cells) if (slot.cells[k][2] >= 0 && most > holds(sim, slot, k)) out.add(k); return out; }
 /** After the weather of the day, and after F has had its say. true when something `effects` reads has changed. */
 export function rain(sim) {
   const { state, world: w, n } = sim, slot = state.wear, t = state.totalDays, sky = state.weather, last = slot.floods?.at(-1); if (last && t - last.day > 0 && t - last.day < 5) sim.dirtyUtilities = true; // the water has gone: the streets are open again for everybody on the same day
   const storm = sky.type === 'storm'; if (!slot.cells || !slot.sum || !storm && !(sky.type === 'rain' && sky.wetness > .82) || last && t - last.day < W.again) return false;
-  const heavy = (storm ? 1 : .88) * curve(CLOUDBURST, state.year) * (.5 - .088 * Math.log(1 - luck(state, 'pioggia' + t))); if (heavy < .55) return false; // most rains are only rain
-  const it = survey(sim, grainOf(slot)); let r = it.next(); while (!r.done) r = it.next(); const S = r.value, hit = []; for (const c of S.cells.values()) if (c.v[2] && c.roads >= 8) { const v = swallow(sim, slot, c, heavy); if (v > 0) hit.push([v, c]); } if (!hit.length) return false;
+  const heavy = (storm ? 1 : .88) * curve(CLOUDBURST, state.year) * (.5 - .088 * Math.log(1 - luck(state, 'pioggia' + t))); if (heavy < .55) return false; const near = mayFlood(sim, slot, heavy); if (!near.size) return false; // most rains are only rain
+  const it = survey(sim, grainOf(slot), near); let r = it.next(); while (!r.done) r = it.next(); const S = r.value, hit = []; for (const c of S.cells.values()) if (c.v[2] && c.roads >= 8) { const v = swallow(sim, slot, c, heavy); if (v > 0) hit.push([v, c]); } if (!hit.length) return false;
   hit.sort((a, b) => b[0] - a[0] || (a[1].key < b[1].key ? -1 : 1)); const all = hit.length, mixed = hit.filter(q => !doubled(slot, q[1].key)).length, G = grainOf(slot), A = sim.area, D = sim.game.disasters; let first = null, wet = 0;
   for (const [v, c] of hit.slice(0, 4)) {
     const [X, Y] = c.key.split('_').map(Number), l = []; for (let y = Math.max(A.y0, Y * G + w.oy); y < Math.min(A.y1, (Y + 1) * G + w.oy); y++) for (let x = Math.max(A.x0, X * G + w.ox); x < Math.min(A.x1, (X + 1) * G + w.ox); x++) { const i = y * n + x; if (w.net[i] & NET.ROAD && !(w.net[i] & (NET.BRIDGE | NET.TUNNEL)) && !w.hazard[i] && !w.bld[i]) l.push([w.minH(x, y), i]); }
@@ -296,9 +308,11 @@ export function felt(sim) {
   let out = expected.get(sim); if (!out || out.length !== n * n) expected.set(sim, out = new Uint8Array(n * n)); const keys = new Map();
   if (calm) for (let y = A.y0; y < A.y1; y++) for (let x = A.x0; x < A.x1; x++) if (w.net[y * n + x] & NET.ROAD) { const k = Math.floor((x - w.ox) / G) * 65536 + Math.floor((y - w.oy) / G); keys.set(k, (keys.get(k) || 0) + 1); }
   for (let y = A.y0; y < A.y1; y++) {
-    let T = SLOWER[0], slow = false, edge = -1; for (let x = A.x0, i = y * n + x; x < A.x1; x++, i++) {
-      if (x >= edge) { const X = Math.floor((x - w.ox) / G), Y = Math.floor((y - w.oy) / G), c = slot.cells?.[`${X}_${Y}`]?.[0] ?? -1; T = SLOWER[c < 0 ? 0 : wornStep(c / 10)]; slow = calm && (keys.get(X * 65536 + Y) || 0) >= 30 * (G / GRAIN) ** 2; edge = (X + 1) * G + w.ox; }
-      let v = T[w.traffic[i]]; if (flow) v = Math.round(v * W.flow); if (slow && v < W.calm && w.net[i] & NET.ROAD && !(w.net[i] & NET.HIGHWAY)) v = W.calm; out[i] = v;
+    const Y = Math.floor((y - w.oy) / G), row = y * n; for (let x = A.x0; x < A.x1;) {
+      const X = Math.floor((x - w.ox) / G), c = slot.cells?.[`${X}_${Y}`]?.[0] ?? -1, step = c < 0 ? 0 : wornStep(c / 10), T = SLOWER[step], slow = calm && (keys.get(X * 65536 + Y) || 0) >= 30 * (G / GRAIN) ** 2, edge = Math.min(A.x1, (X + 1) * G + w.ox);
+      if (!flow && !slow) { if (step) for (let i = row + x, e = row + edge; i < e; i++) out[i] = T[w.traffic[i]]; else out.set(w.traffic.subarray(row + x, row + edge), row + x); }
+      else for (let i = row + x, e = row + edge; i < e; i++) { let v = T[w.traffic[i]]; if (flow) v = Math.round(v * W.flow); if (slow && v < W.calm && w.net[i] & NET.ROAD && !(w.net[i] & NET.HIGHWAY)) v = W.calm; out[i] = v; }
+      x = edge;
     }
   }
   const floor = slot.when === 'notte' ? W.night : W.busy; for (const o of slot.works || []) for (const i of o.tiles || []) if (out[i] < floor) out[i] = floor; for (const s of slot.spans || []) if (s.state === 'limit') { const q = spanOn(w, s); if (q) for (const i of q.tiles) if (out[i] < W.oneWay) out[i] = W.oneWay; } return out;
@@ -310,9 +324,9 @@ export function ways(T, sim) {
 }
 /** Streets that are looked after are worth more, and so are the homes along them; where they fall to pieces, or the water has been, less. */
 export function field(sim, name) {
-  if (name !== 'value') return; const { state, world: w, n, area: A } = sim, slot = state.wear; if (!slot.cells) return; const G = grainOf(slot), t = state.totalDays, wet = new Set((slot.floods || []).filter(f => t - f.day < YEAR).map(f => keyAt(w, G, f.at.x, f.at.y))), loud = new Set(slot.when === 'notte' ? (slot.works || []).filter(o => o.kind < 3).map(o => o.cell) : []), by = {};
+  if (name !== 'value') return; const { state, world: w, n, area: A } = sim, { value, water } = w, slot = state.wear; if (!slot.cells) return; const G = grainOf(slot), t = state.totalDays, wet = new Set((slot.floods || []).filter(f => t - f.day < YEAR).map(f => keyAt(w, G, f.at.x, f.at.y))), loud = new Set(slot.when === 'notte' ? (slot.works || []).filter(o => o.kind < 3).map(o => o.cell) : []), by = {};
   for (const k in slot.cells) { const c = slot.cells[k][0]; let v = 0; if (c >= 0) v += W.goodValue * clamp01((c / 10 - 68) / 14) - W.badValue * clamp01((50 - c / 10) / 35); if (wet.has(k)) v -= W.floodValue; if (loud.has(k)) v -= W.noise; if (v) by[k] = v * .4; }
-  for (const k in by) { const [X, Y] = k.split('_').map(Number), e = by[k]; for (let y = Math.max(A.y0, Y * G + w.oy); y < Math.min(A.y1, (Y + 1) * G + w.oy); y++) for (let x = Math.max(A.x0, X * G + w.ox); x < Math.min(A.x1, (X + 1) * G + w.ox); x++) { const i = y * n + x, r = (((x - w.ox) * 7 + (y - w.oy) * 11) & 15) / 16 + 1 / 32; if (!w.water[i] && w.value[i]) w.value[i] = clamp(Math.floor(w.value[i] + e + r), 1, 255); } }
+  for (const k in by) { const [X, Y] = k.split('_').map(Number), D = Array.from({ length: 16 }, (_, r) => Math.floor(by[k] + r / 16 + 1 / 32)), x0 = Math.max(A.x0, X * G + w.ox), x1 = Math.min(A.x1, (X + 1) * G + w.ox), y1 = Math.min(A.y1, (Y + 1) * G + w.oy); for (let y = Math.max(A.y0, Y * G + w.oy); y < y1; y++) for (let x = x0, i = y * n + x, k = (x0 - w.ox) * 7 + (y - w.oy) * 11; x < x1; x++, i++, k += 7) { const d = D[k & 15], v = d && value[i]; if (v && !water[i]) value[i] = clamp(v + d, 1, 255); } }
 }
 /** One row, the figure of a year: what goes into the fund, more or less care than every day, thirty an hour, less what the kerbs give. It can be under zero: putting off saves on the rows of the others. */
 export function book(sim, income, expense) { expense.wear += bill(sim.state.wear, desk.lean(sim)).total; }
