@@ -48,7 +48,7 @@ const KINDS = {
     yes(sim, o) { sim.earn('grants', o.data.gain); sim.goodwill -= 1.5; sim.state.tourism = Math.round(sim.state.tourism * 1.08 + 20); },
   },
   regatta: {
-    weight: 2, make(sim) { const s = sim.state; return sim.coastShare > 0.03 && s.population > 2000 ? { title: 'La regata delle lampare', text: `I circoli velici propongono una regata notturna con barche illuminate. Costa ${florins(150 + s.population * 0.02)}, porta visitatori e buonumore.`, data: { cost: Math.round(150 + s.population * 0.02) } } : null; },
+    weight: 2, make(sim) { const s = sim.state; return sim.coastShare > 0.03 && s.population > 2000 && !s.country?.event ? { title: 'La regata delle lampare', text: `I circoli velici propongono una regata notturna con barche illuminate. Costa ${florins(150 + s.population * 0.02)}, porta visitatori e buonumore.`, data: { cost: Math.round(150 + s.population * 0.02) } } : null; },
     yes(sim, o) { sim.charge('culture', o.data.cost); sim.goodwill += 5; sim.state.tourism = Math.round(sim.state.tourism * 1.15 + 60); },
   },
   warehouse: {

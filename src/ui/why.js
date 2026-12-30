@@ -1,8 +1,14 @@
 // Pure: why does this place, or the whole town, not grow? A checklist in the order in which things must be put right, each with the tool or the register that helps.
+import { troubles } from '../core/life/country-view.js';
 import { NET, ZONE, ZONE_SECTOR, HAZ, NEUTRAL_TAX, DIFFICULTY } from '../core/constants.js';
 import { GROW, buildingDef } from '../core/catalog.js';
 import { eachSet } from '../core/scan.js';
 import { mandateLeft } from '../core/sim/economy.js';
+import { report as wearOf, spanName, worst } from '../core/life/wear.js';
+import { report as timesOf, freeHomes } from '../core/life/times.js';
+import { fmt } from '../core/sim/util.js';
+import { vocationReasons, firmReason } from '../core/life/vocation-advice.js';
+import { keyOf } from '../core/life/squares.js';
 const NAME = { R: 'di case', C: 'di botteghe', I: 'di officine' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
 const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
 const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
@@ -43,11 +49,16 @@ export function whyHere(g, x, y) {
   if (s !== 'R' && st.population > 0) { const hands = far ? far.labour ?? 1 : g.sim.traffic?.labour?.(i) ?? 1; if (b ? (b.fill ?? 1) < 0.4 : hands < 0.5) add('workers', 'bad', 'Non si trovano lavoratori', 'Servono case da cui si arrivi qui in un tempo ragionevole.', tool('z_rl', 'Case basse')); }
   if (s === 'R' && b && trip !== undefined && trip !== null && trip < 0.25) add('commute', trip < 0.14 ? 'bad' : 'warn', 'Il lavoro è troppo lontano', 'Avvicina negozi e fabbriche, oppure offri autobus, tram o treni.', map('transit', 'Mappa trasporti'));
   if (s === 'I' && b && goods !== undefined && goods !== null && Math.max(goods, (far ? far.localTrade : g.sim.localTrade) || 0) < 0.25) add('freight', 'warn', 'Le merci non trovano sbocco', 'Collega la zona a un vicino, a una ferrovia con stazione o a un porto.', panel('neighbors', 'Vicini'));
+  const firm = b && firmReason(st, b); if (firm) add('trade', 'warn', firm.title, firm.text, panel('vocation', 'Vocazione'));
   const F = [['pollution', s !== 'I' && w.pollution[i] > 60, w.pollution[i] > 120, w.pollution[i] > 120 ? 'Aria inquinata' : 'L’aria potrebbe essere più pulita', 'Allontana le fabbriche, pianta alberi, limita le emissioni.', map('pollution', 'Mappa inquinamento')], ['crime', at('crime') > 70, at('crime') > 130, at('crime') > 130 ? 'Zona poco sicura' : 'Potrebbe essere più sicura', 'Un posto di polizia vicino cambia le cose.', tool('b_s_police', 'Posto di polizia')], ['waste', at('waste') > 80, at('waste') > 120, 'Rifiuti in strada', 'Aumenta la capacità di smaltimento.', { group: 'water', label: 'Acqua e rifiuti' }], ['value', known && s !== 'I' && at('value') < 75, false, 'Luogo di poco pregio', 'Giardini, piazze e servizi lo rendono più ambito.', tool('b_p_garden', 'Giardinetto')]];
   for (const [id, on, hard, t, txt, act] of F) if (on) add(id, hard ? 'bad' : 'warn', t, txt, act);
   if (s === 'R' && b?.level >= 3 && known && at('education') < 40) add('school', 'warn', 'La scuola è lontana', 'Senza scuola le case si fermano al terzo livello.', tool('b_s_school', 'Scuola'));
   if (s === 'R' && b?.level >= 4 && known && at('health') < 30) add('health', 'warn', 'Le cure sono lontane', 'Senza un medico vicino le case si fermano al quarto livello.', tool('b_s_clinic', 'Ambulatorio'));
   if (dense && st.year < 1950 && b?.level >= (st.year < 1925 ? 3 : 4)) add('era', 'warn', 'La tecnica dell’epoca non permette palazzi più alti', `Si potrà salire dal ${st.year < 1925 ? 1925 : 1950}.`);
+  // vita G and H: what the common window and the maps know of this square; the sentence is about rents and doors, never about who lives here
+  if (b?.illegal) add('nolicence', 'warn', b.slope ? 'Senza licenza e su un pendio' : 'Costruita senza licenza', 'Resta com’è finché non è in regola: non cresce, non paga tasse. Se sono tante arriva una domanda sulla scrivania.', panel('care', 'Regole e controlli'));
+  const care = st.margins?.sum, sq = care && keyOf(w, x, y); if (care) { if (care.falling === sq) add('emptying', 'warn', 'Il quartiere si svuota', 'Troppe porte chiuse intorno: chi cerca casa guarda altrove. Servono lavoro vicino, servizi, o qualcuno che riapra.', map('incomes', 'Mappa dei redditi')); if (s === 'R' && care.rising === sq) add('dear', 'warn', 'Qui gli affitti corrono', 'Il terreno vale sempre di più e chi ha una paga normale non ce la fa. Una casa comunale in zona aiuta.', tool('b_h_court', 'Corte comunale')); if (s === 'R' && st.population > 3000 && care.nursery < .3) add('nocare', 'warn', 'Pochi posti al nido in città', 'Chi ha figli piccoli sceglie paesi dove può lavorare.', tool('b_s_nursery', 'Nido')); }
+  if (s === 'C' && st.legality?.sum?.grip > .2) add('blackmail', 'warn', 'In città c’è chi ricatta le botteghe', 'Chi vorrebbe aprire ci pensa due volte. Aiutano i controlli e la polizia vicina.', panel('care', 'Regole e controlli'));
   const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]);
   const bad = items.filter(q => q.state === 'bad').length, warn = items.filter(q => q.state === 'warn').length, stop = !st.speed && !bad; let verdict;
   if (b?.abandoned) verdict = bad ? 'Edificio abbandonato: tornerà in uso quando i problemi in rosso saranno risolti.' : 'Edificio abbandonato, ma i problemi sono risolti: presto qualcuno lo riaprirà.';
@@ -77,16 +88,20 @@ export function whyCity(g) {
   for (const s of ['R', 'C', 'I']) if (st.demand[s] <= 0.05 && has[s]) { const [t, a] = demandReasons(g, s)[0]; add('demand' + s, 'warn', `Domanda ${NAME[s]} debole`, t, a); }
   const mood = unrest(g); if (mood) add('mood', 'warn', mood.title, mood.text, mood.act);
   // vita E: wear
+  if (st.wear?.cells) { const R = wearOf(g), b = R.shut[0], c = R.condition.strade; if (b) add('bridge', 'warn', `${spanName(w, b)}: chiuso al traffico`, 'Chi passava di lì gira intorno, o non arriva. Si ripara dalla scheda del ponte.', panel('care', 'Manutenzione'), { x: b.at.x, y: b.at.y }); if (c !== undefined && c < 40) { const [q] = worst(g, 0, 1); add('streets', 'warn', 'Strade malandate', `Stanno a ${c} su 100: si viaggia piano e le case valgono meno.`, panel('care', 'Manutenzione'), q && { x: q.x, y: q.y }); } }
 
   // vita F: times
+  if (st.times) { const R = timesOf(g), b = R.blow; if (R.felt && R.phase === 'down' && R.level < -.25) add('slump', 'warn', 'Tempi magri', 'Gli affari vanno male in tutta la regione: poche ditte aprono, poca gente arriva. Di solito passa in un anno o due.', panel('budget', 'Bilancio')); if (b?.kind === 'epidemic' && !b.announced && b.ill > st.population * .01) add('ill', 'warn', b.name, `${fmt(b.ill)} persone sono malate: si lavora meno e i visitatori non vengono.`, panel('care', 'Protezione civile')); if (R.guests) { const free = freeHomes(g.world).n; if (free < R.guests.left * .5) add('nobeds', 'warn', 'Chi è arrivato non trova casa', `${fmt(R.guests.left)} persone aspettano, i posti liberi sono ${fmt(free)}. Servono case nuove.`, tool('z_rl', 'Case basse')); } }
 
   // vita G: margins
 
   // vita H: legality
 
   // vita I: country
+  if (st.country) for (const t of troubles(g)) if (t.id === 'dry_fields' || t.id === 'no_feasts') add(t.id, 'warn', t.title, t.cause, panel('country', 'Campagna e feste'));
 
   // vita J: vocation
+  for (const [id, title, text] of vocationReasons(st)) add(id, 'warn', title, text, id === 'rents' ? tool('z_rh', 'Palazzi') : panel('vocation', 'Vocazione'));
 
   if (st.funds < 0) { const left = mandateLeft(g.sim); add('red', 'warn', st.commissioner ? 'La città è commissariata' : 'Cassa in rosso', st.commissioner ? `Fra ${left <= 1 ? 'un mese' : `${left} mesi`} il mandato finisce, se la gestione è ancora in perdita.` : `Dopo ${DIFFICULTY[st.difficulty].patience[0]} mesi arriva il commissario.`, panel('budget', 'Bilancio')); }
   const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]); const bad = items.some(q => q.state === 'bad'), stop = !st.speed && !bad;

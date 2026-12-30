@@ -3,22 +3,73 @@ import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { MONTH_NAMES } from './constants.js';
 import { DISASTERS } from './catalog.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { COUNTRY_NEWS } from './life/country-news.js';
 
 export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
 // Each event has several headline/body pairs. {x} placeholders come from the event data plus city, mayor, year.
 export const TEMPLATES = {
   // vita E: wear
+  wearMended: [['{name}: si torna a passare', 'Travi nuove e asfalto liscio. Per qualche settimana resta il cantiere, poi autobus e carri passano come prima.'], ['{name} rimesso a nuovo', 'La squadra dei lavori ha finito prima del previsto e si è fermata a mangiare sul posto.']],
+  wearGood: [['Strade che si fanno guardare', 'Una buca ogni tanto, tappata il giorno dopo: le strade di {city} stanno a {streets} su 100. Le case lungo la via valgono di più.'], ['Il selciato che non fa rumore', 'Chi arriva da fuori rallenta per guardare le strade: stanno a {streets} su 100. In municipio qualcuno arrossisce.']],
+  wearShut: [['{name}: non passa più nessuno', 'I tecnici hanno messo le sbarre. Il traffico cerca un\'altra strada, finché non arriva la riparazione.'], ['Sbarre bianche e rosse', '{name} chiude al traffico: la struttura non è più sicura. I pescatori ci vanno a piedi.']],
+  wearWarn: [['{name}: i tecnici scrivono ancora', 'La struttura è aperta contro il loro parere. Una riparazione oggi costa meno di un crollo domani.'], ['Terza lettera sullo stesso argomento', '{name}: le crepe si allargano, e in municipio la pratica è sempre in cima alla pila.']],
+  wearLimit: [['{name}: si passa uno alla volta', 'La struttura è stanca. Per prudenza autobus e tram girano al largo, e davanti si fa la coda.'], ['Un cartello, una fila', '{name}: passaggio alternato finché non arrivano i lavori.']],
+  wearFall: [['{name}: il crollo all\'alba', 'La struttura ha ceduto dopo mesi di avvisi. I soccorsi sono sul posto; adesso manca una strada.']],
+  wearFlood: [['Acqua alta in {place}', 'Le fogne non hanno tenuto la pioggia: {tiles} tratti di strada sono sott\'acqua. Domani si asciuga, dicono.'], ['Stivali in vendita in {place}', 'Un\'ora di pioggia e la strada è diventata un canale. Tombini e vasche di pioggia sono l\'argomento del giorno.']],
 
   // vita F: times
+  timesUp: [['Si riaprono i cancelli', 'Gli affari riprendono: poche assunzioni, molti sospiri di sollievo.'], ['Il peggio è passato', 'Le ditte tornano a chiamare e le vetrine a cambiare.']],
+  timesBoom: [['Ordini fino a Natale', 'Gli affari corrono in tutta la regione. Davanti a tutti: {who}. I prezzi salgono un poco.'], ['Anni buoni', 'Si assume, si costruisce, si brinda. Chi è prudente mette da parte qualcosa.']],
+  timesSlow: [['Il telefono squilla meno', 'Gli affari rallentano: non è ancora una crisi, ma in fabbrica se ne parla.'], ['Aria di fiacca', 'Le ditte rimandano gli acquisti. Le prime a sentirlo: {who}.']],
+  timesDown: [['Tempi magri', 'Gli affari vanno male in tutta la regione. Chi soffre di più: {who}.'], ['La crisi bussa alle porte', 'Meno ordini, meno assunzioni. Di solito dura un anno o due, poi passa.']],
+  timesClosing: [['{name}: voci di chiusura', 'In {place} {n} persone aspettano di sapere. Se gli affari tornano, la fabbrica resta.'], ['L\'ultimo turno, forse', 'La direzione di uno stabilimento in {place} parla di chiudere fra sei mesi: {n} posti di lavoro.']],
+  timesClosed: [['{name}: spente le luci', 'In {place} hanno chiuso i cancelli: {n} persone cercano un altro posto. L\'edificio resta, e aspetta qualcuno.']],
+  timesStays: [['Ci hanno ripensato', '{name}: gli ordini sono tornati e la fabbrica in {place} resta aperta.']],
+  timesArrive: [['Valigie alla stazione', '{n} persone arrivano da fuori in cerca di casa e lavoro. Qualcuno ha portato una pentola di minestra.'], ['Facce nuove in piazza', 'Arrivano in {n}. Cercano una stanza, un mestiere e il forno migliore.']],
+  timesArrived: [['Hanno trovato casa', 'Delle {came} persone arrivate da fuori {n} vivono ormai qui. I bambini hanno già l\'accento di {city}.']],
+  timesRumour: [['Si parla di una febbre', 'Dalle città vicine arrivano notizie di malati: {ill}. I medici contano i letti.'], ['I medici guardano fuori', '{ill}: per ora è altrove. Lavarsi le mani, dicono, non è mai stato di troppo.']],
+  timesIll: [['{ill}: i primi casi in città', 'Tosse in tram, banchi vuoti a scuola. Gli ambulatori restano aperti fino a tardi.']],
+  timesIllOver: [['Le finestre si riaprono', '{ill}: è finita dopo {months} mesi. {dead} {ready}']],
+  timesDry: [['Non piove', 'I pozzi scendono e i campi si spaccano. Se continua così, l\'estate sarà lunga.'], ['Un cielo troppo bello', 'Da settimane non cade una goccia. I giardinieri guardano le nuvole che non ci sono.']],
+  timesDryOver: [['Finalmente piove', 'La siccità è finita dopo {months} mesi. {how} {ready}']],
+  timesSnow: [['Neve in arrivo', 'Fra {days} giorni ne cadrà molta. Pale, sale e candele spariscono dai negozi.']],
+  timesSnowOver: [['{cm} centimetri, poi il sole', 'Strade di nuovo libere dopo {days}.{spared} Nei cortili restano pupazzi di ogni statura.']],
+  timesWoods: [['Boschi secchi', 'In {place} basta una scintilla: caldo, vento e foglie secche a due passi dalle case.']],
+  timesWoodsSpared: [['Il bosco è ancora lì', '{how} {ready}']],
 
   // vita G: margins
+  marginsHomes: [['{n} famiglie nelle case del Comune', 'Una sedia alla finestra, i nomi nuovi sul citofono: la chiave numero {n} l\'ha ritirata una nonna con il cappello buono.'], ['La chiave numero {n}', 'Le case comunali hanno {n} famiglie. In cortile hanno già litigato per il fico, e fatto pace.']],
+  marginsMarket: [['Apre il mercato coperto', 'Banchi sotto il vetro anche quando piove. Il primo pesce spada è stato applaudito.']],
+  marginsDear: [['Dove gli affitti corrono', 'C\'è un quartiere in cui il fornaio non può più abitare sopra il forno. Il valore sale, e con lui gli scatoloni sul marciapiede.'], ['Bella via, cara via', 'In un quartiere di {city} le case valgono di più ogni anno: chi ha la stessa paga di prima fa i conti due volte.']],
 
   // vita H: legality
+  legalityOpen: [['{name}: si apre', 'Tolti i ponteggi, spazzata la soglia. La prima persona è entrata prima ancora che finissero i discorsi.'], ['Aperto: {name}', 'La gru se n\'è andata di notte, senza salutare. Da stamattina la porta è aperta.']],
+  legalityLateOpen: [['{name} apre, finalmente', 'Con calma, ma apre. Il guardiano del cantiere ha chiesto se può restare.'], ['{name}: si apre in ritardo', 'I bambini che avevano visto la prima buca sono cresciuti di una taglia. Ma la porta, oggi, è aperta.']],
+  legalityLate: [['{name}: il cantiere rallenta', 'Mancano le travi, poi manca chi le monta. Ora si parla di {when}.'], ['Ritardi al cantiere: {name}', 'La gru gira piano e i manovali fanno la settimana corta. Nuova data: {when}.']],
+  legalitySlide: [['Frana il pendio, giù una casa', 'La pioggia ha portato via un pezzo di collina e una casa costruita senza licenza. I vicini hanno dormito nella palestra.']],
+  legalityBroke: [['{name}: ha ceduto', 'Un rumore secco, poi la polvere. Nessun ferito, molta vergogna: i materiali erano più poveri di quelli pagati. Rimetterlo a posto costa {cost}.'], ['Cede un pezzo: {name}', 'Qualcuno aveva risparmiato sul cemento, e il conto è arrivato oggi: {cost}.']],
+  legalityTrace: [['Un favore viene a galla', 'La città aveva preso soldi da una ditta che voleva un cantiere. Multa di {fine}, e al mercato non si parla d\'altro. {how}']],
+  legalityOldTrace: [['Un vecchio favore viene a galla', 'È una storia della giunta di allora, ma la multa la paga la città: {fine}. {how}']],
+  legalityWon: [['{name}: ripara la ditta', 'Il giudice ha dato ragione alla città: il lavoro era fatto male e chi l\'ha fatto lo rifà, gratis.']],
+  legalityLost: [['{name}: causa persa', 'Per il giudice le prove non bastano. La ditta saluta, la città paga l\'avvocato.']],
+  legalityAmnesty: [['Case senza licenza, si regolarizza', '{n} case hanno un numero civico e le tasse da pagare. Sul pendio, intanto, c\'è chi misura il terreno.']],
+  legalityTogether: [['La fila davanti al forno', 'Il panettiere ha raccontato tutto, e stamattina la fila girava l\'angolo. Le botteghe della via hanno deciso di parlare insieme.']],
+  legalityTold: [['La lettera è finita dal giudice', 'Una ditta offriva soldi per avere un cantiere. Il comune ha risposto no, e ha portato la lettera in tribunale.']],
 
   // vita I: country
+  ...COUNTRY_NEWS,
 
   // vita J: vocation
+  vocTitle: [['«{title}»', 'Nel golfo {city} ormai la chiamano così. Nessuno ricorda chi ha cominciato, e in tre dicono di essere stati loro.'], ['Un nome per {city}', 'Fuori di qui la chiamano «{title}». In municipio si rifanno i cartelli all\'ingresso della città.']],
+  vocLost: [['Il nome resta solo sui muri', '«{title}»: in città si dice ancora, fuori non lo usa più nessuno.'], ['Una volta la chiamavano «{title}»', 'Da qualche anno nel golfo dicono soltanto {city}. I cartelli nuovi sono più corti.']],
+  vocTurned: [['Stesse mani, mestiere nuovo', 'Prima {first}, adesso {second}. Chi ha imparato da capo insegna a chi arriva.'], ['Finiti gli anni di mezzo', 'I corsi serali hanno chiuso le iscrizioni: {first} li insegna la nonna, in officina si parla d\'altro, {second}.']],
+  vocCrisis: [['Pochi ordini, molte sedie vuote', '{line} In città {n} persone vivono di questo mestiere.'], ['Il mestiere della città non tira', '{line} Se ne parla in {n} famiglie, e a bassa voce al mercato.']],
+  vocGrown: [['{name}: dal garage all\'insegna grande', 'Erano due stanze e una serranda che non chiudeva. Adesso cercano personale.'], ['Ce l\'hanno fatta: {name}', 'Più di dieci anni con i conti in un quaderno, e da oggi una sede vera.']],
+  vocWon: [['{name} ha scelto {city}', '{n} persone del mestiere lavoreranno per loro, con paghe più alte. Il bar di fronte ha ordinato altre sedie.'], ['La grande azienda viene qui', '{name} apre in città: {n} posti pagati meglio, e una fila di curiosi al cancello.']],
+  vocMissed: [['{name} ha scelto {to}', 'Il motivo, detto a mezza voce: {why}.'], ['Sarà per un\'altra volta', '{name} apre a {to}: {why}.']],
+  vocNotice: [['{name} prepara le casse', 'Fra sei mesi se ne va: hanno trovato di meglio altrove. Restano {n} persone che sanno fare quel lavoro.'], ['Un cartello al cancello', '{name} lascia {city} fra sei mesi. In {n} cercano già un altro banco.']],
+  vocGone: [['{name}: cancello chiuso', '{n} persone tornano alle ditte di prima, con paghe più basse. Qualcuno pensa di mettersi in proprio.'], ['L\'ultimo turno di {name}', 'La grande azienda se n\'è andata. Il mestiere resta: lo sanno fare in {n}.']],
 
   // the desk of the second group
   lean: [['Il comune va in economia', 'La cassa è in rosso da due mesi: manutenzioni, controlli e aiuti scendono al minimo. Torna tutto come prima dopo sei mesi in attivo.'], ['Si spegne una lampadina su due', 'Conti in rosso: ogni voce che si può stringere è stata stretta, e in municipio si scrive sul retro dei fogli.']],

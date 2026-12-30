@@ -16,8 +16,8 @@ export const LIFE_ISSUES = {
 };
 /** How far the six systems may move each effect together, before it meets laws and modern times. A railing, not the way the game works. Every key of FX_KEYS (sim/shared.js) is here. */
 export const LIFE_LIMIT = {
-  approval: [-.08, .04], health: [-.12, .05], education: [-.02, .04], tourism: [-.40, .45], demandR: [-.05, .03], demandC: [-.08, .05], demandI: [-.08, .06], water: [-.20, .35], traffic: [0, .15], transit: [-.25, 0],
-  crime: [0, .05], sea: [-.10, .02], pollution: [-.10, .15], waste: [0, .10], power: [-.05, .06], quake: [-.25, 0], fire: [-.25, 0], surge: [0, .25], slide: [0, .25], loans: [0, 2.25],
+  approval: [-.08, .04], health: [-.12, .10], education: [-.02, .04], tourism: [-.40, .55], demandR: [-.05, .03], demandC: [-.08, .05], demandI: [-.08, .06], water: [-.20, .35], traffic: [0, .15], transit: [-.25, 0],
+  crime: [0, .08], sea: [-.10, .02], pollution: [-.12, .25], waste: [0, .10], power: [-.10, .06], quake: [-.25, 0], fire: [-.25, 0], surge: [0, .25], slide: [0, .25], loans: [0, 2.25],
 };
 /** Taxes on homes, shops and workshops never fall under this part by what the six take away; how much their reasons may weigh together at the poll, by difficulty. */
 export const LEAST_TAX = .75, POLL_CAP = { easy: .35, normal: .5, hard: .6 };

@@ -215,6 +215,39 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
 | Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
 | Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
+| Magazzino comunale | 2×2 | 150 | 30 |  | 12 |  |  |  |  | 1900 |
+| Vasca di pioggia | 2×2 | 150 | 4 |  |  |  |  | 240 |  | 1900 |
+| Autosilo | 2×2 | 790 | 19 |  | 4 |  |  |  |  | 1958 |
+| Sala della protezione civile | 2×1 | 230 | 25 |  | 9 |  |  |  |  | 1960 |
+| Casa di quartiere | 2×2 | 175 | 10 |  | 3 |  | 12 | 640 |  | 1900 |
+| Istituto tecnico | 4×3 | 860 | 125 |  | 46 |  |  |  |  | 1900 |
+| Fondo per le imprese | 2×1 | 185 | 120 |  | 12 |  |  |  |  | 1958 |
+| Pista di prova | 5×4 | 1.000 | 100 |  | 24 |  |  |  |  | 1917 |
+| Centro di calcolo | 2×2 | 1.300 | 95 |  | 24 |  |  |  |  | 1963 |
+| Scalo dei maestri d’ascia | 4×2 | 980 | 100 |  | 30 |  |  |  |  | 1900 |
+| Scuola di cucina | 3×2 | 650 | 95 |  | 26 |  |  |  |  | 1904 |
+| Polo della ricerca | 4×3 | 2.150 | 230 |  | 58 |  |  |  |  | 1950 |
+| Teatri di posa | 5×4 | 1.450 | 145 |  | 40 |  |  |  |  | 1916 |
+| Palazzo dei convegni | 4×3 | 1.550 | 110 |  | 30 |  |  |  |  | 1954 |
+| Campo prove del vento e del sole | 4×3 | 1.300 | 105 |  | 26 |  |  |  |  | 1910 |
+| Corte comunale | 2×1 | 160 | 4 |  | 1 |  |  |  |  | 1900 |
+| Palazzina comunale | 2×2 | 460 | 11 |  | 2 |  |  |  |  | 1900 |
+| Caseggiato comunale | 3×3 | 1.600 | 35 |  | 6 |  |  |  |  | 1948 |
+| Nido | 2×1 | 95 | 35 |  | 14 | 3.600 | 10 |  |  | 1900 |
+| Residenza per anziani | 2×2 | 480 | 70 |  | 26 | 12.000 |  |  |  | 1900 |
+| Centro diurno | 1×1 | 60 | 21 |  | 8 | 4.000 |  |  |  | 1900 |
+| Locanda dei passi | 2×1 | 190 | 35 |  | 14 |  |  |  |  | 1900 |
+| Sportello della casa | 1×1 | 80 | 21 |  | 8 |  |  |  |  | 1900 |
+| Camposanto | 4×4 | 370 | 19 |  | 6 |  |  |  |  | 1900 |
+| Palazzo del comune | 3×2 | 1.200 | 165 |  | 60 |  |  |  |  | 1900 |
+| Mercato coperto | 3×2 | 400 | 30 |  | 10 |  |  | 960 |  | 1900 |
+| Casa del raccoglimento | 2×1 | 230 | 8 |  | 2 |  |  | 640 |  | 1900 |
+| Palazzo di giustizia | 3×2 | 730 | 120 |  | 44 |  |  |  |  | 1900 |
+| Frantoio e cantina | 2×2 | 220 | 35 |  | 12 |  |  |  |  | 1900 |
+| Approdo delle lampare | 2×1 | 130 | 14 |  | 5 |  |  |  |  | 1900 |
+| Campo della domenica | 3×2 | 115 | 9 |  | 3 |  |  | 1.980 |  | 1900 |
+| Prato delle feste | 3×3 | 185 | 10 |  | 3 |  |  | 2.340 |  | 1900 |
+| Padiglione del golfo | 3×2 | 560 | 40 |  | 14 |  |  | 2.520 |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

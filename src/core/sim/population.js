@@ -18,8 +18,8 @@ export function workingShare(state) {
 
 /** The dead of a great blow leave their homes too, or somebody else would have moved in by the end of the month. A whole number of people from each, by chance of the house and the day: never from sim.rng. */
 function empty(sim, dead) {
-  let n = 0, all = 0; for (const q of dead) n += q.n; for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) all += b.people; if (!(all > 0)) return; const part = Math.min(1, n / all), t = sim.state.totalDays;
-  for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) b.people = Math.max(0, b.people - Math.floor(b.people * part + hash2(b.id, t, 77)));
+  let n = 0, all = 0; for (const q of dead) n += q.n; for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) all += b.people; if (!(all > 0)) return; const part = Math.min(1, n / all); let due = hash2(sim.state.totalDays, n, 77), gone = 0; // what is left over goes on to the next home: together they lose just those who have been told
+  for (const b of sim.world.buildings.values()) if (b.people > 0 && sim.isHome(b)) { due += b.people * part; const k = Math.min(b.people, Math.floor(due + 1e-9) - gone); if (k > 0) { b.people -= k; gone += k; } }
 }
 /** Takes n people out of the ages, by weight; returns how many there were to take. */
 function bury(ages, { n, weights }) { let sum = 0, out = 0; for (let a = 0; a < 20; a++) sum += ages[a] * (weights[a] || 0); if (!(sum > 0)) return 0; for (let a = 0; a < 20; a++) { const v = Math.min(ages[a], n * ages[a] * (weights[a] || 0) / sum); ages[a] -= v; out += v; } return out; }

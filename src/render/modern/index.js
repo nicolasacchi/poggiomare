@@ -10,6 +10,7 @@ import { dressStreet, dressHouse, dressModern, dressWater } from './place.js';
 import { bindFields } from './overlay.js';
 import { MODERN_MODELS } from './buildings.js';
 import { pickVehicle } from './vehicles.js';
+import { craftsOf, craftKey, dressTrade, vocationVehicle } from '../life/vocation-dress.js'; // J
 export { MODERN_LEGENDS, bindFields, modernField } from './overlay.js';
 
 const SLOW = new Set(['cyclist', 'cargobike', 'scooter', 'treruote', 'tractor', 'emicro', 'buggy', 'shuttle']), PACE = { cyclist: .5, cargobike: .5, buggy: .55, tractor: .5, treruote: .75, torpedo: .8, corriera: .85, shuttle: .8 };
@@ -27,16 +28,16 @@ export class Modern {
   /** Squares out of the window (window.js) are emptied. */
   trim() { const d = this.details, w = this.w; for (const C of [...d.full]) if (C.cx < w.x0 || C.cx >= w.x1 || C.cz < w.y0 || C.cz >= w.y1) { const c = Math.floor(C.cz / PATCH) * d.nc + Math.floor(C.cx / PATCH); this.keys[c] = NaN; if (C.n) { d.begin(); d.end(c); } delete d.chunks[c]; d.full.splice(d.full.indexOf(C), 1); } }
   /** Reads the state of the town; a change that shows makes the squares be drawn again, a few per frame. */
-  look() { readState(this.v.game, this.S); let bus = false; for (const b of this.w.buildings.values()) if (b.type === 't_bus' || b.type === 'm_ebus') { bus = true; break; } this.E.bus = bus; this.stamp = stateKey(this.S) * 2 + (bus ? 1 : 0); }
+  look() { readState(this.v.game, this.S); let bus = false; for (const b of this.w.buildings.values()) if (b.type === 't_bus' || b.type === 'm_ebus') { bus = true; break; } this.E.bus = bus; this.E.crafts = craftsOf(this.v.game); /* J */ this.stamp = stateKey(this.S) * 2 + (bus ? 1 : 0) + (this.E.crafts ? craftKey(this.E.crafts) * 64 : 0); }
   /** Everything the drawing of a square depends on. */
   key(c) {
     const v = this.v, w = this.w, n = w.size, d = this.details, x0 = c % d.nc * PATCH, y0 = (c / d.nc | 0) * PATCH, items = this.v.buildings.items; let any = false; H[0] = 7 + this.stamp;
-    for (let y = Math.max(w.y0, y0 - 1); y < Math.min(w.y1, y0 + PATCH + 1); y++) for (let x = Math.max(w.x0, x0 - 1); x < Math.min(w.x1, x0 + PATCH + 1); x++) { const i = y * n + x, q = w.bld[i], e = w.net[i]; if (q || e) any = true; mix(q + 1); mix(e << 3 | (w.hazard[i] ? 4 : 0) | w.water[i]); if (e & NET.ROAD) mix(w.density[i] >> 5 | (this.S.fields?.charge ? this.S.fields.charge[i] >> 6 << 4 : 0)); if (q) { const it = items.get(q); if (it && it.b.x === x && it.b.y === y) mix(it.m ? (it.cut >= 900 ? 1 : 0) | it.level << 1 | (it.b.powered === false ? 32 : 0) | (it.b.abandoned ? 64 : 0) | (v.buildings.variantOf(it.b) & 7) << 7 | Math.round(it.rot * 4) << 11 | Math.round(it.y * 50) << 15 : 0); } }
+    for (let y = Math.max(w.y0, y0 - 1); y < Math.min(w.y1, y0 + PATCH + 1); y++) for (let x = Math.max(w.x0, x0 - 1); x < Math.min(w.x1, x0 + PATCH + 1); x++) { const i = y * n + x, q = w.bld[i], e = w.net[i]; if (q || e) any = true; mix(q + 1); mix(e << 3 | (w.hazard[i] ? 4 : 0) | w.water[i]); if (e & NET.ROAD) mix(w.density[i] >> 5 | (this.S.fields?.charge ? this.S.fields.charge[i] >> 6 << 4 : 0)); if (q) { const it = items.get(q); if (it && it.b.x === x && it.b.y === y) mix(it.m ? (it.cut >= 900 ? 1 : 0) | it.level << 1 | (it.b.powered === false ? 32 : 0) | (it.b.abandoned ? 64 : 0) | (v.buildings.variantOf(it.b) & 7) << 7 | Math.round(it.rot * 4) << 11 | Math.round(it.y * 50) << 15 : 0); if (it?.b.trade) mix(it.b.trade); /* J */ } }
     return any ? H[0] : 0;
   }
   build(c) {
     const { details: d, w, E, v } = this, n = w.size, { x0, y0, x1, y1 } = this.grid.rect(c); d.begin();
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * n + x, q = w.bld[i]; if (q) { const it = v.buildings.items.get(q); if (!it || it.b.x !== x || it.b.y !== y || it.cut < 900 || it.b.abandoned) continue; const t = it.b.type; if (MODERN_MODELS[t]) dressModern(E, it); else if (GROWN.test(t)) dressHouse(E, it, this.roofs.get(it.key, t, it.b.level, v.buildings.variantOf(it.b), it.era)); } else if (w.net[i] & NET.ROAD) dressStreet(E, x, y); else if (w.water[i]) dressWater(E, x, y); }
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * n + x, q = w.bld[i]; if (q) { const it = v.buildings.items.get(q); if (!it || it.b.x !== x || it.b.y !== y || it.cut < 900 || it.b.abandoned) continue; const t = it.b.type; if (MODERN_MODELS[t]) dressModern(E, it); else if (GROWN.test(t)) { const f = this.roofs.get(it.key, t, it.b.level, v.buildings.variantOf(it.b), it.era); dressHouse(E, it, f); if (it.b.trade) dressTrade(E, it, f); /* J */ } } else if (w.net[i] & NET.ROAD) dressStreet(E, x, y); else if (w.water[i]) dressWater(E, x, y); }
     d.end(c);
   }
   /** Looks at one square, draws it again if it changed. */
@@ -52,7 +53,7 @@ export class Modern {
     this.details.eye(rig.cam); this.details.shadows = rig.dist < T.shadow ? T.shadow : 0; const D = this.details.mesh; D.visible = !st.hide; D.castShadow = this.details.shadows > 0; if (T.air) this.air.update(dt, k, this.S, st); else this.air.clear();
   }
   /** Chooses what a new car on tile i is; the answer is shared and overwritten by the next call. */
-  vehicle(i, r = Math.random) { const w = this.w, n = w.size, z = w.zone, p = this.spot, near = a => z[a] === 5 || z[a] === 6; p.bus = this.E.bus; p.works = near(i + 1) || near(i - 1) || near(i + n) || near(i - n); p.farm = !w.density[i]; for (let b = -2; b < 3 && p.farm; b++) for (let a = -2; a < 3; a++) if (z[i + b * n + a] || w.bld[i + b * n + a]) { p.farm = false; break; } /* tractors keep to the open country */ const c = pickVehicle(this.S, p, r, this.car); if (w.net[i] & NET.HIGHWAY && SLOW.has(c.kind)) { c.kind = this.S.evShare > .5 ? 'ehatch' : this.S.year < 1968 ? 'berlina' : 'familiare'; c.L = .3; } c.v = PACE[c.kind] || 1; return c; }
+  vehicle(i, r = Math.random) { const w = this.w, n = w.size, z = w.zone, p = this.spot, near = a => z[a] === 5 || z[a] === 6; p.bus = this.E.bus; p.works = near(i + 1) || near(i - 1) || near(i + n) || near(i - n); p.farm = !w.density[i]; for (let b = -2; b < 3 && p.farm; b++) for (let a = -2; a < 3; a++) if (z[i + b * n + a] || w.bld[i + b * n + a]) { p.farm = false; break; } /* tractors keep to the open country */ const c = pickVehicle(this.S, p, r, this.car); if (this.E.crafts && w.density[i] && vocationVehicle(this.E.crafts, this.S.year, r, c)) { /* J */ if (!(w.net[i] & NET.HIGHWAY && SLOW.has(c.kind))) { c.v = PACE[c.kind] || 1; return c; } } if (w.net[i] & NET.HIGHWAY && SLOW.has(c.kind)) { c.kind = this.S.evShare > .5 ? 'ehatch' : this.S.year < 1968 ? 'berlina' : 'familiare'; c.L = .3; } c.v = PACE[c.kind] || 1; return c; }
   /** The ferry of the year. */
   get ferry() { return this.S.year >= 2030 || this.S.evShare > .5 ? 'eferry' : 'ferry'; }
   stats() { return { things: this.details.total, shown: this.details.shown, triangles: this.details.triangles, kinds: this.details.kindList.length, flying: this.air.fly.length }; }

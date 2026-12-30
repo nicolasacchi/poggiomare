@@ -16,12 +16,18 @@ import { sitesFor, areasFor, distances, centreOf, homesOf, beside, quarter } fro
 import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
 import { politicsProblems } from '../core/life/politics-advice.js';
+import { vocationProblems } from '../core/life/vocation-advice.js';
 import { rehearse } from './running.js';
 import { ISSUES } from '../core/sim/approval.js';
 import { H, restoreCost, nameOf } from '../core/life/heritage.js';
+import { troubles } from '../core/life/country-view.js';
 import { todayProblems, thirstyMachines } from './today.js';
 import { offers as offersOf } from '../core/life/desk.js';
 import { deskProblem } from './life/desk.js';
+import { wearProblems } from './life/wear.js';
+import { timesProblems } from './life/times.js';
+import { marginsProblems } from './life/margins.js';
+import { legalityProblems } from './life/legality.js';
 
 const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const SERVICE = { health: ['s_clinic', 's_hospital'], education: ['s_school', 's_library'], police: ['s_police'], fire: ['s_fire'], waste: ['g_recycle', 'g_landfill'], transit: ['t_bus'], traffic: ['t_bus'], pollution: ['p_big'], crime: ['s_police'], fireRisk: ['s_fire'] };
@@ -116,7 +122,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
 
   yield;
   // --- power: too little, or not connected
-  const P = s.power, wants = i => { const id = w.bld[i]; if (id) { const d = buildingDef(w.buildings.get(id)?.type); return !!d && d.power < 0; } return w.zone[i] > 0 && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE); }, dark = i => !w.powered[i] && wants(i), any = w.zone.some(z => z) || w.buildings.size > 0;
+  const P = s.power, wants = i => { const id = w.bld[i]; if (id) { const b = w.buildings.get(id), d = buildingDef(b?.type); return !!d && d.power < 0 && !b.shut; } return w.zone[i] > 0 && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE); }, dark = i => !w.powered[i] && wants(i), any = w.zone.some(z => z) || w.buildings.size > 0;
   if (any && !s.over) {
     handled.add('power'); const spare = P.capacity - P.demand, lack = P.demand * 1.25 - P.capacity;
     if (P.capacity <= 0) add('power', 94, 'Nessuna centrale', 'Senza corrente non cresce nulla.', () => plantChoice(game, Math.max(20, P.demand)).slice(0, 2).map(id => place([id], plantWords(id, Math.max(20, P.demand)))));
@@ -222,16 +228,22 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   }
 
   // --- vita E: wear
+  wearProblems(game, add);
 
   // --- vita F: times
+  timesProblems(game, add);
 
   // --- vita G: margins
+  if (s.margins) marginsProblems(game, add, place);
 
   // --- vita H: legality
+  if (s.legality) legalityProblems(game, add);
 
   // --- vita I: country
+  if (s.country) for (const t of troubles(game)) add(t.id, t.severity * 7, t.title, t.cause, () => [...(t.fix ? [{ command: 'set_country', input: t.fix, why: { water: 'dare più acqua ai campi', land: 'tutelare quelli che restano', feasts: 'riportare le feste al solito' }[Object.keys(t.fix)[0]] }] : []), ...(t.sea && !s.ordinances.fermo_pesca ? [{ command: 'set_ordinance', input: { id: 'fermo_pesca', active: true }, why: 'lasciare al pesce il tempo di nascere' }] : []), { command: 'country', input: { part: t.id === 'no_feasts' ? 'town' : 'land' }, why: 'vedere le cifre' }]);
 
   // --- vita J: vocation
+  vocationProblems(game, add);
 
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };

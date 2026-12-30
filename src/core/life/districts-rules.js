@@ -2,6 +2,7 @@
 import { NET, TAX_BITE, ZONE_SECTOR } from '../constants.js';
 import { defOf } from '../sim/shared.js';
 import { clamp, clamp01, curve, florins, fmt, dec } from '../sim/util.js';
+import { VOCATIONS, TRADES, P } from './vocation-table.js';
 
 /** The numbers of docs/VITA.md marked [c], measured there. */
 export const K = Object.freeze({
@@ -37,24 +38,25 @@ export const costOf = (rules, streets) => (rules?.calm ? K.calmCost * streets : 
 
 /** Everything the words below need to know of a district, counted now. For a window, not for every month. */
 export function factsOf(game, d) {
-  const { world: w, state: s } = game, n = w.size, f = { tiles: 0, streets: 0, homes: 0, people: 0, shops: 0, works: 0, jobs: 0, tall: [0, 0, 0, 0, 0], old: 0, share: 0, styled: {}, point: { tax_r: 0, tax_c: 0, tax_i: 0 }, shopTax: 0, tourism: s.tourism || 0, free: { R: 0, C: 0, I: 0 } }, layer = w.district; if (!layer) return f;
+  const { world: w, state: s } = game, n = w.size, f = { tiles: 0, streets: 0, homes: 0, people: 0, shops: 0, works: 0, jobs: 0, tall: [0, 0, 0, 0, 0], old: 0, share: 0, styled: {}, point: { tax_r: 0, tax_c: 0, tax_i: 0 }, shopTax: 0, tourism: s.tourism || 0, free: { R: 0, C: 0, I: 0 }, trade: d.rules?.trade ?? null, trades: {}, tradeTax: {}, tradeAll: {} }, layer = w.district; if (!layer) return f;
   for (let y = w.y0; y < w.y1; y++) for (let i = y * n + w.x0, to = y * n + w.x1; i < to; i++) if (layer[i] === d.id) { f.tiles++; f.streets += street(w.net[i]); const z = ZONE_SECTOR[w.zone[i]]; if (z && !w.bld[i] && f.free[z] !== undefined) f.free[z]++; }
   for (const b of w.buildings.values()) {
+    if (b.trade && !b.abandoned) { const k = TRADES[b.trade]?.k; f.tradeAll[k] = (f.tradeAll[k] || 0) + (b.people || 0); }
     if (layer[b.y * n + b.x] !== d.id) continue; const q = defOf(b.type); if (!q || b.abandoned) continue; const v = w.value[b.y * n + b.x];
     if (q.sector === 'R' || q.housing) { f.homes++; f.people += b.people || 0; } else f.jobs += q.g ? b.people || 0 : q.jobs || 0; if (!q.g) continue; f.tall[clamp((b.level || 1) - 1, 0, 4)]++; if (q.sector === 'R') { const k = STYLE_IDS[familyOf(b) - 1]; if (k) f.styled[k] = (f.styled[k] || 0) + 1; }
-    const key = { R: 'tax_r', C: 'tax_c', I: 'tax_i' }[q.sector], of = d.rules?.[key] || 0; f.point[key] += taxOf(s, b, q, v, of + 1) - taxOf(s, b, q, v, of); if (q.sector === 'C') { f.shops++; f.shopTax += taxOf(s, b, q, v, of); } else if (q.sector === 'I') f.works++;
+    const key = { R: 'tax_r', C: 'tax_c', I: 'tax_i' }[q.sector], of = d.rules?.[key] || 0; f.point[key] += taxOf(s, b, q, v, of + 1) - taxOf(s, b, q, v, of); if (b.trade) { const k = TRADES[b.trade]?.k; f.trades[k] = (f.trades[k] || 0) + (b.people || 0); f.tradeTax[k] = (f.tradeTax[k] || 0) + taxOf(s, b, q, v, of); } if (q.sector === 'C') { f.shops++; f.shopTax += taxOf(s, b, q, v, of); } else if (q.sector === 'I') f.works++;
   }
   f.share = clamp01(f.people / Math.max(1, s.population)); return f;
 }
 
-export const RULES = ['tax_r', 'tax_c', 'tax_i', 'height', 'calm', 'rentals', 'style', 'quiet', 'green', 'historic'];
-export const RULE_NAMES = { tax_r: 'Tasse sulle case', tax_c: 'Tasse sulle botteghe', tax_i: 'Tasse sulle officine', height: 'Altezza massima', calm: 'Zona 30', rentals: 'Case ai turisti', style: 'Stile delle case nuove', quiet: 'Quiete di notte', green: 'Più verde', historic: 'Centro storico' };
+export const RULES = ['tax_r', 'tax_c', 'tax_i', 'height', 'calm', 'rentals', 'style', 'quiet', 'green', 'historic', 'trade', 'relief'];
+export const RULE_NAMES = { tax_r: 'Tasse sulle case', tax_c: 'Tasse sulle botteghe', tax_i: 'Tasse sulle officine', height: 'Altezza massima', calm: 'Zona 30', rentals: 'Case ai turisti', style: 'Stile delle case nuove', quiet: 'Quiete di notte', green: 'Più verde', historic: 'Centro storico', trade: 'Mestiere del quartiere', relief: 'Sconto al mestiere' };
 const ofPct = v => { const t = pct(v), n = Math.floor(Math.round(v * 10) / 10); return `${n === 0 ? 'dello ' : n === 1 || n === 8 || n === 11 || n >= 80 && n < 90 ? 'dell’' : 'del '}${t}`; };
 const pct = v => `${dec(Math.round(v * 10) / 10)}%`, points = p => `${p > 0 ? '+' : '−'}${Math.abs(p)} ${Math.abs(p) === 1 ? 'punto' : 'punti'}`, LEVEL = ['', 'case basse', 'due piani', 'palazzine', 'palazzi', 'torri'];
 /** The value in a few words: «+2 punti», «palazzine (3)». */
 export function sayValue(rule, v) {
   if (v === null || v === undefined || v === false) return 'come in città';
-  switch (rule) { case 'tax_r': case 'tax_c': case 'tax_i': return points(v); case 'height': return `${v} su 5, ${LEVEL[v]}`; case 'rentals': return `al massimo ${v}%`; case 'style': return STYLES[v]?.name.toLowerCase() ?? v; case 'green': return ['', 'un po’', 'molto', 'dappertutto'][v]; default: return 'sì'; }
+  switch (rule) { case 'tax_r': case 'tax_c': case 'tax_i': return points(v); case 'height': return `${v} su 5, ${LEVEL[v]}`; case 'rentals': return `al massimo ${v}%`; case 'style': return STYLES[v]?.name.toLowerCase() ?? v; case 'green': return ['', 'un po’', 'molto', 'dappertutto'][v]; case 'trade': return VOCATIONS[v]?.name.toLowerCase() ?? v; case 'relief': return `${v}% di tasse in meno`; default: return 'sì'; }
 }
 /**
  * What a rule does here and what it asks: { good, bad, yearly }. good, bad: sentences; yearly: florins a year spent (positive) or earned less, as an estimate; a tax gives a negative one when it brings money.
@@ -73,6 +75,8 @@ export function noteOf(rule, v, f) {
     case 'quiet': { const y = Math.round(f.shopTax * K.quietShops); return { good: `Reati −${pct(K.quietCrime * 100)} e case un po’ più richieste.`, bad: `Le botteghe chiudono prima: circa ${florins(y)} l’anno di tasse in meno${f.jobs ? `, e i visitatori della città calano ${ofPct(K.quietTourism * 100)}` : ''}.`, yearly: y }; }
     case 'green': return { good: `Aria migliore ${ofPct(K.greenAir * v * 100)} e luogo un po’ più pregiato.`, bad: `Costa ${florins(K.greenCost * f.streets * v)} l’anno. Botteghe e officine nuove ${pct(K.greenSprout * v * 100)} più di rado.`, yearly: K.greenCost * f.streets * v };
     case 'historic': return { good: `${f.old ? `${fmt(f.old)} edifici antichi sono tutelati` : 'Gli edifici saranno tutelati quando avranno quarant’anni'}: non si demoliscono e la crescita non li sostituisce. Richiamano visitatori e danno pregio.`, bad: `Intorno a loro niente sale oltre il livello 3, e il quartiere cresce meno. ${f.old ? `La cura costa circa ${florins(f.care || 0)} l’anno, con il fondo di oggi.` : 'La cura si paga dal fondo per i restauri.'}`, yearly: f.care || 0 };
+    case 'trade': { const here = f.trades[v] || 0, all = f.tradeAll[v] || 0, T = VOCATIONS[v]; if (!T) return none; return { good: `Le ditte che prendono questo mestiere vengono prima di tutto qui, si aiutano tra vicine e alle imprese giovani l’affitto pesa un quinto in meno. Oggi ${all ? `ci lavorano ${fmt(here)} persone del mestiere su ${fmt(all)}` : 'in città non lo fa ancora nessuno'}.`, bad: `Il mestiere si raccoglie tutto qui: se un giorno va male, va male per l’intero quartiere.${f.shops + f.works ? '' : ' E qui non ci sono ancora botteghe né officine: servono zone di lavoro.'}`, yearly: 0 }; }
+    case 'relief': { const y = Math.round((f.tradeTax[f.trade] || 0) * v / 100); return { good: `Le ditte del mestiere del quartiere pagano ${v}% di tasse in meno: ne arrivano di più. Il richiamo del quartiere passa da ${pct(P.ZONE * 100)} a ${pct((P.ZONE + P.RELIEF * v) * 100)}.`, bad: `Entrano circa ${florins(y)} l’anno in meno, e di più quando il mestiere cresce.`, yearly: y }; }
   }
   return none;
 }
@@ -81,7 +85,7 @@ export function valueOf(rule, v) {
   if (v === null) return null;
   switch (rule) {
     case 'tax_r': case 'tax_c': case 'tax_i': return Number.isInteger(v) && Math.abs(v) <= 5 ? v || null : undefined; case 'height': return Number.isInteger(v) && v >= 1 && v <= 5 ? (v === 5 ? null : v) : undefined;
-    case 'rentals': return Number.isInteger(v) && v >= 0 && v <= 100 ? (v === 100 ? null : v) : undefined; case 'green': return Number.isInteger(v) && v >= 0 && v <= 3 ? v || null : undefined; case 'style': return Object.hasOwn(STYLES, v) ? v : undefined; default: return typeof v === 'boolean' ? v || null : undefined;
+    case 'rentals': return Number.isInteger(v) && v >= 0 && v <= 100 ? (v === 100 ? null : v) : undefined; case 'green': return Number.isInteger(v) && v >= 0 && v <= 3 ? v || null : undefined; case 'style': return Object.hasOwn(STYLES, v) ? v : undefined; case 'trade': return Object.hasOwn(VOCATIONS, v) ? v : undefined; case 'relief': return Number.isInteger(v) && v >= 0 && v <= 50 ? v || null : undefined; default: return typeof v === 'boolean' ? v || null : undefined;
   }
 }
-export const RANGE = { tax_r: 'un numero intero da −5 a 5', tax_c: 'un numero intero da −5 a 5', tax_i: 'un numero intero da −5 a 5', height: 'un livello da 1 a 5', calm: 'true o false', rentals: 'una percentuale da 0 a 100', style: `uno di questi stili: ${STYLE_IDS.join(', ')}`, quiet: 'true o false', green: 'un livello da 1 a 3', historic: 'true o false' };
+export const RANGE = { tax_r: 'un numero intero da −5 a 5', tax_c: 'un numero intero da −5 a 5', tax_i: 'un numero intero da −5 a 5', height: 'un livello da 1 a 5', calm: 'true o false', rentals: 'una percentuale da 0 a 100', style: `uno di questi stili: ${STYLE_IDS.join(', ')}`, quiet: 'true o false', green: 'un livello da 1 a 3', historic: 'true o false', trade: `uno di questi mestieri: ${Object.keys(VOCATIONS).join(', ')}`, relief: 'una percentuale da 0 a 50' };

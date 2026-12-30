@@ -29,6 +29,7 @@ const offered = id => (id === 'walk' ? walk.ready : id === 'care' ? care.usable(
  *   founding  (o, redraw) => node | null       a section of «Nuova città»; o.life is kept with the rest of the form
  *   options   o => ({ ... })                   what goes with it to POST region/city
  *   title     () => [{ id, title, small?, run }]buttons of the title page, for who is in
+ *   accounts  () => (() => string) | null      a line on top of the accounts («Bilancio»), read again while the window is open
  *   settings  () => node | null                a section of «Calendario», where the choices about a city are
  *   city      game => void                     a town has opened (null: none is open)
  *   escape    () => bool                       something of this feature was open and is now closed

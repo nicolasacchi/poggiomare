@@ -24,6 +24,8 @@ export class Press {
     for (let j = 0; j < N * 3; j += 3, k += 3, e += 4) { const x = P[j], z = P[j + 2], u = Q[j], w = Q[j + 2]; p[k] = x * c + z * s + X; p[k + 1] = P[j + 1] + Y; p[k + 2] = z * c - x * s + Z; n[e] = round8(u * c + w * s); n[e + 1] = round8(Q[j + 1]); n[e + 2] = round8(w * c - u * s); }
     const I = this.i, J = q.i, o = this.nv; for (let j = 0, m = this.ni; j < J.length; j++, m++) I[m] = J[j] + o; this.nv += N; this.ni += J.length;
   }
+  /** A pane of walk-rooms.js: the numbers of this window go in the whole part of its place in the drawing, that of its room in the last byte of its colour. */
+  glass(q, X, Y, Z, yaw, du, dv, room) { const o = this.nv; this.put(q, X, Y, Z, yaw); const { t, c } = this, v = Math.round(room * 255); for (let k = o; k < this.nv; k++) { t[k * 2] += du; t[k * 2 + 1] += dv; c[k * 4 + 2] = v; } }
   /** What was printed, with what is still in b; aG is the height over y0. */
   geometry(b, y0) {
     if (b?.i.length) this.put(plate(b), 0, 0, 0); if (!this.ni) return null; const n = this.nv, g = new BufferGeometry(), p = this.p.slice(0, n * 3), h = new Float32Array(n), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { const v = p[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } h[i] = p[i * 3 + 1] - y0; }

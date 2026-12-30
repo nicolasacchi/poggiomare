@@ -485,6 +485,7 @@ Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali case
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
+| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do preview '{"tool":"road","x0":10,"y0":12,"x1":24,"y1":12}'`
 
@@ -546,6 +547,52 @@ Dice se le fermate si possono unire, per dove passa, quanto dura il giro e quant
 
 Esempio: `do preview_line '{"mode":"bus","stops":[{"x":10,"y":12},{"x":24,"y":12}]}'`
 
+#### `times` I tempi
+
+Se gli affari vanno bene o male e da quanto, i prezzi, quanto la città è preparata e perché, l'emergenza in corso, chi è in arrivo.
+
+Nessun campo.
+
+#### `upkeep` Lo stato delle cose
+
+Strade, tubi, fogne, binari, edifici e ponti: come stanno, quanto manca da riparare, che cosa si sta facendo e quanto costa all'anno. Con cell, un solo quadrato di 16, 32 o 64 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `cell` | Quadrato, come nella risposta senza cell | testo |
+
+#### `margins` Casa e cura
+
+Chi ha perso la casa, i posti letto, le case comunali, nidi e anziani, il cimitero, quali quartieri salgono e quali scendono. Con square, un solo quadrato di 16 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `square` | Quadrato, come nella risposta senza square | testo |
+
+#### `legality` Regole e controlli
+
+Quanto si controlla, gli appalti, i lavori non ancora aperti, le case senza licenza, la fiducia; a chi ne ha il diritto anche i lavori fatti male e le botteghe sotto ricatto. Con square, un solo quadrato di 16 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `square` | Quadrato, come nella risposta senza square | testo |
+
+#### `country` Campagna e feste
+
+I campi, il raccolto, l'acqua, il pesce e quanta tavola riempiono; le feste, la squadra, il grande evento in preparazione; che cosa ne torna alla città. part sceglie una metà.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `part` | Quale metà | `land` `town` |
+
+#### `vocation` La vocazione della città
+
+Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che cosa manca per crescere, quanto costa e quanto rende. Con vocation, una sola in dettaglio, con i motivi e i passi che la aiuterebbero di più.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `vocation` | Quale | `motori` `digitale` `mare` `sapori` `salute` `arte` `turismo` `energia` |
+
 #### `matters` La domanda sulla scrivania
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
@@ -590,6 +637,7 @@ Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, car
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
+| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do build '{"tool":"z_rl","x0":10,"y0":13,"x1":20,"y1":15}'`
 
@@ -944,7 +992,7 @@ Esempio: `do suggest_districts '{"count":6}'`
 
 #### `set_district_rule` Una regola per un quartiere
 
-Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella della città. tax_r, tax_c e tax_i sono punti in più o in meno; height è l'altezza massima (1-5); calm limita il traffico di passaggio; rentals è la quota massima di case ai turisti; historic protegge gli edifici.
+Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella della città. tax_r, tax_c e tax_i sono punti in più o in meno; height è l'altezza massima (1-5); calm limita il traffico di passaggio; rentals è la quota massima di case ai turisti; historic protegge gli edifici; trade è il mestiere del quartiere e relief lo sconto sulle tasse di chi lo fa, se la città ha la vocazione.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -1041,6 +1089,95 @@ Disegna le linee che servono, dai tragitti di chi lavora. dry_run le descrive so
 | `dry_run` | Solo descriverle | sì o no, se manca false |
 
 Esempio: `do suggest_lines '{"mode":"bus","count":3}'`
+
+#### `set_protection` Prepara la città
+
+Il fondo della protezione civile, da 0 a 100, e che cosa fare in un'epidemia: chiudere, proteggere i più deboli, niente. La misura si cambia una volta al mese.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `level` | Quanto, da 0 a 100 | intero da 0 a 100 |
+| `measure` | In un'epidemia | `chiudi` `proteggi` `niente` |
+
+Esempio: `do set_protection '{"level":60}'`
+
+#### `set_upkeep` Decidi la manutenzione
+
+Quanto curare un tipo di opere o tutte (senza kind), quando fare i lavori, riparare subito un ponte (mend, con il suo numero in upkeep), e se raddoppiare le fogne: quello non torna indietro. preview dice solo quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `kind` | Che cosa | `strade` `binari` `acqua` `edifici` `ponti` |
+| `policy` | Quanto | `rimanda` `normale` `previeni` |
+| `when` | Quando | `subito` `estate` `notte` |
+| `mend` | Numero del ponte da riparare | intero da 1 a 1000000 |
+| `drains` | Fogne separate | `separate` |
+| `preview` | Solo quanto costa | sì o no, se manca false |
+
+Esempio: `do set_upkeep '{"kind":"strade","policy":"previeni"}'`
+
+#### `set_streets` Decidi come si usano le strade
+
+Se il traffico scorre o rallenta, e chi può lasciare la macchina lungo i marciapiedi.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `streets` | Velocità | `scorre` `normale` `calma` |
+| `kerbs` | Sosta | `libera` `pagamento` `residenti` |
+
+Esempio: `do set_streets '{"streets":"calma"}'`
+
+#### `set_margins` Decidi quanto aiutare
+
+L'aiuto a chi rischia la casa: minimo, normale o largo. preview dice quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `aid` (serve) | Aiuto | `minimo` `normale` `largo` |
+| `preview` | Solo dire quanto costa | sì o no, se manca false |
+
+Esempio: `do set_margins '{"aid":"largo"}'`
+
+#### `set_legality` Decidi le regole
+
+Quanti controlli, come si danno i lavori, se si protegge chi denuncia, se i conti dei cantieri sono aperti a tutti. preview dice quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `controls` | Controlli | `leggeri` `normali` `fitti` |
+| `tender` | Appalti | `ribasso` `equa` `rapida` |
+| `safe` | Protegge chi denuncia | sì o no |
+| `books` | Conti dei cantieri aperti | sì o no |
+| `preview` | Solo dire quanto costa | sì o no, se manca false |
+
+Esempio: `do set_legality '{"controls":"fitti"}'`
+
+#### `set_country` Decidi per la campagna e per le feste
+
+Se i campi sono tutelati, quanta acqua hanno, se le cascine affittano stanze, il fondo delle feste e quello della squadra. Ogni campo è di un settore: chi ne cambia più d'uno deve averli tutti. preview dice solo spesa ed effetto.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `land` | Campi: aperta, tutelata (costruirci sopra costa il triplo) | `aperta` `tutelata` |
+| `water` | Acqua per i campi: 0 niente, 1 normale, 2 tutta | intero da 0 a 2 |
+| `stays` | Stanze nei poderi | sì o no |
+| `feasts` | Fondo delle feste, in percento | intero da 0 a 150 |
+| `team` | Fondo della squadra, in percento | intero da 0 a 150 |
+| `preview` | Solo dire spesa ed effetto | sì o no, se manca false |
+
+Esempio: `do set_country '{"land":"tutelata"}'`
+
+#### `set_vocation` Scegli una direzione
+
+La vocazione su cui puntare, o nessuna, con quanto impegno (1 leggera, 2 decisa, 3 a testa bassa) e quanti corsi per chi lavora. Una direzione nuova si può prendere una volta ogni due anni; toglierla, sempre.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `vocation` (serve) | Quale, oppure nessuna | nome |
+| `effort` | Impegno | intero da 1 a 3 |
+| `training` | Corsi, in percento | intero da 0 a 150 |
+
+Esempio: `do set_vocation '{"vocation":"mare","effort":2}'`
 
 #### `answer_matter` Rispondi alla domanda sulla scrivania
 
