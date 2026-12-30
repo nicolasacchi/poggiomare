@@ -11,6 +11,8 @@ let kept = null;
 /** The save of the town, made once in a file of tests. */
 export const base = () => kept ??= (() => { const g = town(); g.state.totalDays += 1000; desk.founded(g, ['vocation']); g.runDays(62); return plain(g.save()); })();
 export const open = () => Game.load(structuredClone(base()));
+/** The same town in a wider land, where the names of the tiles are not their places. */
+export const grown = () => { const g = Game.open(open(), 256); g.horizon.grow(3); g.horizon.grow(0); return g; };
 /** One month of the trades alone: the rest of the city stands still. */
 export const step = (g, n = 1) => { for (let i = 0; i < n; i++) { g.state.totalDays += 30; finish(month(g.sim)); } return g.state.vocation; };
 export const firms = (g, sector) => [...g.world.buildings.values()].filter(b => { const d = defOf(b.type); return d?.g && d.sector !== 'R' && (!sector || d.sector === sector); });

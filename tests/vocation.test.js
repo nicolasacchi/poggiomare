@@ -13,7 +13,7 @@ import { cleanSnapshot } from '../src/net/protocol.js';
 import { headlinesOf } from '../src/core/life/film.js';
 import { curve } from '../src/core/sim/util.js';
 import { plain, town } from './life-town.js';
-import { base, open, step, firms, known } from './vocation-town.js';
+import { base, open, grown, step, firms, known } from './vocation-town.js';
 vi.mock('../src/core/life/vocation.js', async f => ({ ...await f(), ready: true }));
 vi.setConfig({ testTimeout: 120000, hookTimeout: 120000 });
 const { VOC, VOCATIONS, TRADES, TRADES_OF, P } = T, text = g => JSON.stringify(g.save());
@@ -96,6 +96,10 @@ describe('commands', () => {
   let api, call; beforeEach(() => { api = new CityApi(g, { actor: 'prova' }); api.room.guard.level = 'act'; call = (n, i) => api.call(n, i); });
   it('one direction in two years, and it can always be dropped', async () => { expect((await call('set_vocation', { vocation: 'motori' })).ok).toBe(true); const no = await call('set_vocation', { vocation: 'arte' }); expect(no.ok).toBe(false); expect(no.error.message).toMatch(/da poco/); expect((await call('set_vocation', { vocation: 'nessuna' })).ok).toBe(true); expect(V.goal ?? g.state.vocation.goal).toBeUndefined(); });
   it('the sea is refused where there is none', async () => { g.sim.coastShare = 0; const r = await call('set_vocation', { vocation: 'mare' }); expect(r.ok).toBe(false); expect(r.error.message).toMatch(/non c’è mare/); });
+  describe('in a land that has grown', () => {
+    let wide, ask, row; beforeEach(async () => { wide = grown(); known(wide, 'turismo', 14); step(wide); const q = new CityApi(wide, { actor: 'prova' }); q.room.guard.level = 'act'; ask = (n, i) => q.call(n, i); row = (await ask('vocation', { vocation: 'turismo' })).data.vocations[0].missing.find(m => m.command === 'create_district'); });
+    it('the district it proposes, drawn as it says, holds the firms of the trade', async () => { expect(wide.world.ox).toBeGreaterThan(0); expect(row).toBeTruthy(); const made = await ask('create_district', row.input); expect(made.ok).toBe(true); const r = await ask('set_district_rule', { district: made.data.district, rule: 'trade', value: 'turismo' }); expect(r.ok).toBe(true); const { trades, tradeAll } = (await ask('districts', { district: made.data.district })).data.facts; expect(trades.turismo).toBeGreaterThan(tradeAll.turismo / 4); });
+  });
   it('says why, what is missing and with which command', async () => { known(g, 'motori', 10); step(g); const { data } = await call('vocation', { vocation: 'motori' }), q = data.vocations[0]; expect(q.why).toHaveLength(4); expect(q.missing.length).toBeGreaterThan(0); for (const m of q.missing) { expect(m.text.length).toBeGreaterThan(5); if (m.command) expect(m.input).toBeTruthy(); } expect(JSON.stringify(data)).not.toMatch(/NaN|undefined|Infinity/); });
   it('is part of the status, and of nothing in a city without', async () => { expect((await call('status', {})).data.vocation).toBeTruthy(); const other = new CityApi(town(), { actor: 'prova' }); expect((await other.call('status', {})).data.vocation).toBeUndefined(); expect((await other.call('vocation', {})).ok).toBe(false); });
 });

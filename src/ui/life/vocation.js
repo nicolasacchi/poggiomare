@@ -5,11 +5,15 @@ import './vocation.css';
 import { h, s, btn, fmt, money, slider, segmented, waiting, isPhone } from '../dom.js';
 import { icon } from '../icons.js';
 import { TOOLS } from '../../core/catalog.js';
+import { MONTH_NAMES } from '../../core/constants.js';
+import { placeIn } from '../../api/names.js';
 import { P, VOC, VOCATIONS, TRADES, EFFORTS, LEVEL_NAMES, marketAt, pushCost, titleText, becoming } from '../../core/life/vocation-table.js';
 import { lockReason } from '../catalogue.js';
 import { vocationIcon } from './vocation-icons.js';
 
 const time = m => (m === 1 ? 'un mese' : m < 24 ? `${m} mesi` : `${Math.round(m / 12)} anni`);
+/** «01/2016», as the command tells a month, in words: «gennaio 2016». */
+export const monthWords = t => { const [m, y] = t.split('/'); return `${MONTH_NAMES[m - 1].toLowerCase()} ${y}`; };
 /** Pure: when the next step comes, in one sentence. v: a vocation as the command tells it. */
 export function nextStep(v) {
   if (v.level >= 4) return 'Più in alto di così non si sale: ora si tratta di restarci.'; if (v.next_needs) return `Per salire serve ancora: ${v.next_needs}.`; if (v.months_to_next === undefined) return ''; if (v.months_to_next) return `Se tutto resta com’è, il prossimo gradino arriva fra circa ${time(v.months_to_next)}.`;
@@ -42,7 +46,7 @@ export function install(app) {
   // ---- parts of both pages
   const district = async (v, row) => {
     const name = await W.confirm({ title: 'Un quartiere del mestiere', icon: 'districts', ok: 'Disegnalo', text: `Lo metto dove le ditte sono già vicine. Non costa nulla: le ditte di «${v.name}» vengono prima di tutto lì, e alle imprese giovani l’affitto pesa un quinto in meno. Confini, nome e uno sconto sulle tasse si cambiano quando vuoi in «Quartieri».`, input: { label: 'Nome del quartiere', value: row.input.name, max: 40 } }); if (name === null) return;
-    const r = await act('create_district', { ...row.input, name: name.trim() || row.input.name }); if (!r.ok || r.pending) return; const id = r.data.district; await act('set_district_rule', { district: id, rule: 'trade', value: v.id }); app.toast({ slot: 'district', text: 'Il quartiere del mestiere è disegnato.', tone: 'good', ms: 9000, action: 'Apri', onAction: () => W.show('districts', { id }) });
+    const r = await act('create_district', { ...placeIn(G().world, 'create_district', row.input), name: name.trim() || row.input.name }); /* the answer names the tiles, the page counts by places */ if (!r.ok || r.pending) return; const id = r.data.district; await act('set_district_rule', { district: id, rule: 'trade', value: v.id }); app.toast({ slot: 'district', text: 'Il quartiere del mestiere è disegnato.', tone: 'good', ms: 9000, action: 'Apri', onAction: () => W.show('districts', { id }) });
   };
   const help = (v, row, i) => {
     const t = row.input?.tool && TOOLS[row.input.tool], lock = t && lockReason(t, G()), k = `need-${v.id}-${i}`; return h('li', null, h('div', { class: 'grow' }, h('b', null, row.text), (row.cost || row.note) && h('small', null, [row.cost && `${money(row.cost)}${row.yearly_cost ? `, poi ${money(row.yearly_cost)} l’anno` : ''}.`, row.note].filter(Boolean).join(' '))),
@@ -78,7 +82,7 @@ export function install(app) {
   const at = id => { const q = id && G().world.buildings.get(id); return q ? see(q.x, q.y, 'sulla mappa') : null; };
   const company = (b, d) => {
     const L = d.company, B = d.contest, Y = d.young; if (L || B) b.append(h('h3', { class: 'sec' }, 'La grande azienda')); if (B) b.append(h('p', null, `${B.name} sta scegliendo dove andare: qui verrebbe con probabilità ${B.chance}%. Risponde il ${B.answer}.`));
-    if (L) b.append(h('div', { class: 'v-firm' }, h('p', { class: 'grow' }, h('b', null, L.name), `: ${fmt(L.jobs)} persone lavorano per lei. È ${L.mood}${L.leaving ? `, e se ne va: ${L.leaving}` : L.terms_until ? `, ed è impegnata fino al ${L.terms_until}` : ''}.`), at(L.building)));
+    if (L) b.append(h('div', { class: 'v-firm' }, h('p', { class: 'grow' }, h('b', null, L.name), `: ${fmt(L.jobs)} persone lavorano per lei. È ${L.mood}${L.leaving ? `, e se ne va: ${monthWords(L.leaving)}` : L.terms_until ? `, ed è impegnata fino a ${monthWords(L.terms_until)}` : ''}.`), at(L.building)));
     if (Y.born) { b.append(h('h3', { class: 'sec' }, 'Imprese giovani'), h('p', null, Y.text)); if (Y.open.length) b.append(h('ul', { class: 'rows' }, Y.open.map(f => h('li', null, icon('voc_young', 22), h('span', { class: 'grow' }, h('b', null, f.name), h('small', null, `${VOCATIONS[f.vocation].name}${f.rent ? `, affitto ${f.rent > 1.05 ? 'caro' : f.rent > .85 ? 'giusto' : 'basso'}` : ''}`)), at(f.building))))); }
   };
 
@@ -89,7 +93,7 @@ export function install(app) {
     b.append(h('h3', { class: 'sec' }, 'Il mercato'), h('div', { class: 'v-market' }, past(id, S().year, (v.turn?.done || 0) / 100), h('p', null, h('b', null, `Oggi ${v.market} su 100. `), v.outlook)));
     if (!app.visiting && v.fit !== 'no') {
       b.append(h('h3', { class: 'sec' }, mine ? 'È la direzione della città' : 'Farne la direzione della città')); const V = S().vocation, draft = w.draft?.id === id ? w.draft : V; if (v.waiting) b.append(h('p', { class: 'note' }, v.waiting));
-      b.append(push(id, mine ? V.effort : draft.effort, mine ? V.train : draft.train, mine, w)); if (!mine && d.may_change_from) b.append(h('p', { class: 'note' }, `La direzione è cambiata da poco: una nuova si può prendere dal ${d.may_change_from}.`));
+      b.append(push(id, mine ? V.effort : draft.effort, mine ? V.train : draft.train, mine, w)); if (!mine && d.may_change_from) b.append(h('p', { class: 'note' }, `La direzione è cambiata da poco: una nuova si può prendere da ${monthWords(d.may_change_from)}.`));
       b.append(h('div', { class: 'actions left' }, mine ? btn('Togli la direzione', async () => { if (await W.confirm({ title: 'Senza direzione?', icon: 'vocation', text: 'Non si spende più niente. Quello che la città ha imparato resta, e svanisce piano. Per puntare su un altro mestiere possono servire due anni.', ok: 'Togli' })) act('set_vocation', { vocation: 'nessuna' }); }, '', { 'data-k': 'drop' }) : btn(`Punta su «${T.name}»`, () => { const q = w.draft?.id === id ? w.draft : V; act('set_vocation', { vocation: id, effort: q.effort, training: q.train }, 'coin').then(r => { if (r.ok && !r.pending) W.show('vocation', { id: 0 }); }); }, 'btn-main', { 'data-k': 'choose', disabled: !!d.may_change_from })));
     }
     reasons(b, v, false); if (v.trades?.length) b.append(h('h3', { class: 'sec' }, 'Chi lavora'), h('dl', { class: 'qrows' }, v.trades.map(t => [h('dt', null, t.name), h('dd', null, fmt(t.workers))])));
