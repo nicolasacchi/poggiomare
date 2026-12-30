@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { Game } from '../src/core/game.js';
 import { DEPT_IDS } from '../src/core/council/departments.js';
 import { fresh } from '../src/core/life/politics.js';
+import { headlinesOf } from '../src/core/life/film.js';
 import { cardOf } from '../server/card.mjs';
 import { cleanAlone } from '../server/clock.mjs';
 import { City } from '../server/city.mjs';
@@ -48,6 +49,9 @@ describe('a city by itself', () => {
     make(); await go(() => c.game.state.day === 30); await go(() => c.midday && c.monthEnd, .001); out.length = 0; let gone; c.finish().then(r => { gone = r; }); await go(() => gone); expect(c.midday).toBe(false); expect(out.filter(m => m.t === 'film').length).toBe(1); expect(gone.kept.props.seq).toBe(0);
   });
   it('a pause goes along with the city, for a while', () => { make({ kept: { props: { list: new Map(), ended: new Map(), over: [], seq: 4 }, pauses: [[BRUNO.id, 'Bruno'], [IVO.id, 'Ivo']] } }); expect([...c.time.pauses.keys()]).toEqual([BRUNO.id]); expect(c.props.seq).toBe(4); });
+  it('says nothing in the film, which strangers see, of what is on the desk of the mayor', () => {
+    make(); for (const [op, more] of [['open', {}], ['default', {}]]) { c.game.emit('matter', { op, id: 3, kind: 'private', urgency: 1, ...more }); c.game.emit('matter', { op, id: 4, kind: 'bridge', title: 'Il ponte vecchio', urgency: 1, ...more }); } const told = c.journal.list.filter(e => /ponte vecchio|riservata/.test(e.text)); expect(told.length).toBe(4); expect(headlinesOf(told)).toEqual([]); expect(headlinesOf([{ kind: 'life', text: 'Il ponte vecchio è stato chiuso' }]).length).toBe(1);
+  });
   it('tells a visitor who governs and who is there by name: ids are what people enter with', async () => {
     make({ alone: undefined }); for (const [line, who, role] of [[1, ANNA, 'mayor'], [2, BRUNO, 'member'], [3, IVO, 'visitor']]) { c.join({ line, who, role, tab: `pagina-${line}-aaaa` }); c.hear({ t: 'seen', line }); } c.hear({ t: 'look', line: 1, x: 3, y: 3 }); c.hear({ t: 'clock', line: 2, pause: true }); for (let k = 0; k < 60; k++) { now += 50; await c.turn(50, now); }
     const all = out.filter(m => (m.t === 'to' && m.line === 3) || (m.t === 'cast' && m.group === 'visitors')).map(m => m.text).filter(Boolean).join('\n'); expect(all).toContain('"name":"Anna"'); expect(all).toContain('"name":"Bruno"'); expect(all).not.toContain(ANNA.id); expect(all).not.toContain(BRUNO.id);

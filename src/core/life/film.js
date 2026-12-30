@@ -38,8 +38,8 @@ export function frameOf(w, was) {
 }
 
 // ------------------------------------------------------------------------------------------------ headlines
-const WEIGHT = { gameover: 12, scenario: 11, disaster: 10, life: 9, work: 9, achievement: 8, honour: 8, strike: 7, modern: 6, news: 5, unlock: 4, link: 4 }, MONEY = /scegli|si può costruire|fiorin|\bcass[ae]\b|debit|prestit|bilanci|\d[\d. ]*\s*ƒ|ƒ\s*\d/i;
-/** The three lines of a month worth remembering: nothing that somebody ordered, nothing about money, no invitation to do something. */
+const WEIGHT = { gameover: 12, scenario: 11, disaster: 10, life: 9, work: 9, achievement: 8, honour: 8, strike: 7, modern: 6, news: 5, unlock: 4, link: 4 }, MONEY = /^sulla scrivania:|lettera riservata|: nessuno ha risposto|scegli|si può costruire|fiorin|\bcass[ae]\b|debit|prestit|bilanci|\d[\d. ]*\s*ƒ|ƒ\s*\d/i;
+/** The three lines of a month worth remembering: nothing that somebody ordered, nothing about money, no invitation to do something, nothing of what is on the desk of the mayor: strangers see the film. */
 export function headlinesOf(list) {
   const seen = new Set(), l = []; for (const [k, e] of (Array.isArray(list) ? list : []).entries()) {
     if (!e || e.actor || !WEIGHT[e.kind] || e.phase === 'end' || typeof e.text !== 'string' || MONEY.test(e.text)) continue; let t = e.text.replace(/: in corso$/, '').replace(/\s+/g, ' ').trim(); const first = /^(.{8,60}?)[.:;!?](\s|$)/.exec(t); if ([...t].length > 60) t = first ? first[1] : [...t].slice(0, 59).join('').replace(/\s+\S*$/, '') + '…'; if (!t || seen.has(t)) continue; seen.add(t); l.push({ t, k, w: WEIGHT[e.kind] + (e.alarm ? 2 : 0) });
