@@ -9,6 +9,7 @@ import { clamp, clamp01, curve, florins, dec } from './util.js';
 import { realSide, wayOf, monthHere } from '../region.js';
 import { taxPoints, book } from '../life/index.js';
 import { LIFE_LINES } from '../life/tables.js';
+import { quietly } from '../life/legality.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
@@ -71,6 +72,7 @@ export function* projectTask(sim) {
   book(sim, inc, exp);
   // Everything is quoted in the money of the day.
   for (const key of ['taxR', 'taxC', 'taxI', 'fares', 'tourism', 'trade']) inc[key] *= price;
+  inc.taxC += quietly(state); // vita H
   state.cityValue = Math.round(value);
   yield;
 }

@@ -3,6 +3,7 @@ import { NET, ZONE, ZONE_SECTOR, HAZ, NEUTRAL_TAX, DIFFICULTY } from '../core/co
 import { GROW, buildingDef } from '../core/catalog.js';
 import { eachSet } from '../core/scan.js';
 import { mandateLeft } from '../core/sim/economy.js';
+import { keyOf } from '../core/life/squares.js';
 const NAME = { R: 'di case', C: 'di botteghe', I: 'di officine' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
 const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
 const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
@@ -48,6 +49,10 @@ export function whyHere(g, x, y) {
   if (s === 'R' && b?.level >= 3 && known && at('education') < 40) add('school', 'warn', 'La scuola è lontana', 'Senza scuola le case si fermano al terzo livello.', tool('b_s_school', 'Scuola'));
   if (s === 'R' && b?.level >= 4 && known && at('health') < 30) add('health', 'warn', 'Le cure sono lontane', 'Senza un medico vicino le case si fermano al quarto livello.', tool('b_s_clinic', 'Ambulatorio'));
   if (dense && st.year < 1950 && b?.level >= (st.year < 1925 ? 3 : 4)) add('era', 'warn', 'La tecnica dell’epoca non permette palazzi più alti', `Si potrà salire dal ${st.year < 1925 ? 1925 : 1950}.`);
+  // vita G and H: what the common window and the maps know of this square; the sentence is about rents and doors, never about who lives here
+  if (b?.illegal) add('nolicence', 'warn', b.slope ? 'Senza licenza e su un pendio' : 'Costruita senza licenza', 'Resta com’è finché non è in regola: non cresce, non paga tasse. Se sono tante arriva una domanda sulla scrivania.', panel('care', 'Regole e controlli'));
+  const care = st.margins?.sum, sq = care && keyOf(w, x, y); if (care) { if (care.falling === sq) add('emptying', 'warn', 'Il quartiere si svuota', 'Troppe porte chiuse intorno: chi cerca casa guarda altrove. Servono lavoro vicino, servizi, o qualcuno che riapra.', map('incomes', 'Mappa dei redditi')); if (s === 'R' && care.rising === sq) add('dear', 'warn', 'Qui gli affitti corrono', 'Il terreno vale sempre di più e chi ha una paga normale non ce la fa. Una casa comunale in zona aiuta.', tool('b_h_court', 'Corte comunale')); if (s === 'R' && st.population > 3000 && care.nursery < .3) add('nocare', 'warn', 'Pochi posti al nido in città', 'Chi ha figli piccoli sceglie paesi dove può lavorare.', tool('b_s_nursery', 'Nido')); }
+  if (s === 'C' && st.legality?.sum?.grip > .2) add('blackmail', 'warn', 'In città c’è chi ricatta le botteghe', 'Chi vorrebbe aprire ci pensa due volte. Aiutano i controlli e la polizia vicina.', panel('care', 'Regole e controlli'));
   const rank = { bad: 0, warn: 1, ok: 2 }; items.sort((p, q) => rank[p.state] - rank[q.state]);
   const bad = items.filter(q => q.state === 'bad').length, warn = items.filter(q => q.state === 'warn').length, stop = !st.speed && !bad; let verdict;
   if (b?.abandoned) verdict = bad ? 'Edificio abbandonato: tornerà in uso quando i problemi in rosso saranno risolti.' : 'Edificio abbandonato, ma i problemi sono risolti: presto qualcuno lo riaprirà.';

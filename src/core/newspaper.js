@@ -18,6 +18,18 @@ export const TEMPLATES = {
   marginsDear: [['Dove gli affitti corrono', 'C\'è un quartiere in cui il fornaio non può più abitare sopra il forno. Il valore sale, e con lui gli scatoloni sul marciapiede.'], ['Bella via, cara via', 'In un quartiere di {city} le case valgono di più ogni anno: chi ha la stessa paga di prima fa i conti due volte.']],
 
   // vita H: legality
+  legalityOpen: [['{name}: si apre', 'Tolti i ponteggi, spazzata la soglia. La prima persona è entrata prima ancora che finissero i discorsi.'], ['Aperto: {name}', 'La gru se n\'è andata di notte, senza salutare. Da stamattina la porta è aperta.']],
+  legalityLateOpen: [['{name} apre, finalmente', 'Con calma, ma apre. Il guardiano del cantiere ha chiesto se può restare.'], ['{name}: si apre in ritardo', 'I bambini che avevano visto la prima buca sono cresciuti di una taglia. Ma la porta, oggi, è aperta.']],
+  legalityLate: [['{name}: il cantiere rallenta', 'Mancano le travi, poi manca chi le monta. Ora si parla di {when}.'], ['Ritardi al cantiere: {name}', 'La gru gira piano e i manovali fanno la settimana corta. Nuova data: {when}.']],
+  legalitySlide: [['Frana il pendio, giù una casa', 'La pioggia ha portato via un pezzo di collina e una casa costruita senza licenza. I vicini hanno dormito nella palestra.']],
+  legalityBroke: [['{name}: ha ceduto', 'Un rumore secco, poi la polvere. Nessun ferito, molta vergogna: i materiali erano più poveri di quelli pagati. Rimetterlo a posto costa {cost}.'], ['Cede un pezzo: {name}', 'Qualcuno aveva risparmiato sul cemento, e il conto è arrivato oggi: {cost}.']],
+  legalityTrace: [['Un favore viene a galla', 'La città aveva preso soldi da una ditta che voleva un cantiere. Multa di {fine}, e al mercato non si parla d\'altro. {how}']],
+  legalityOldTrace: [['Un vecchio favore viene a galla', 'È una storia della giunta di allora, ma la multa la paga la città: {fine}. {how}']],
+  legalityWon: [['{name}: ripara la ditta', 'Il giudice ha dato ragione alla città: il lavoro era fatto male e chi l\'ha fatto lo rifà, gratis.']],
+  legalityLost: [['{name}: causa persa', 'Per il giudice le prove non bastano. La ditta saluta, la città paga l\'avvocato.']],
+  legalityAmnesty: [['Case senza licenza, si regolarizza', '{n} case hanno un numero civico e le tasse da pagare. Sul pendio, intanto, c\'è chi misura il terreno.']],
+  legalityTogether: [['La fila davanti al forno', 'Il panettiere ha raccontato tutto, e stamattina la fila girava l\'angolo. Le botteghe della via hanno deciso di parlare insieme.']],
+  legalityTold: [['La lettera è finita dal giudice', 'Una ditta offriva soldi per avere un cantiere. Il comune ha risposto no, e ha portato la lettera in tribunale.']],
 
   // vita I: country
 
