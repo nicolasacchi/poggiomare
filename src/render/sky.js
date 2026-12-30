@@ -8,6 +8,10 @@ const KEYS = [
   K(7.4, 0xffd09a, 2.6, 0xb9d2ea, 0x9a8468, 1.35, 0x7fb4dc, 0xf6e2c4, 0xd8d3c6, .04), K(10, 0xfff0d2, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf0f1e2, 0xd5e4e0, 0), K(15, 0xffeccb, 3.25, 0xc4dcf0, 0xa88f6c, 1.40, 0x6fb3e2, 0xf4efdb, 0xdae3d9, 0),
   K(17.8, 0xffc27c, 2.8, 0xc9c8dc, 0xa07c60, 1.30, 0x7da3cf, 0xfbd6a4, 0xdccbb4, .05), K(19.3, 0xffb07c, 2.7, 0xcfc4e0, 0xa08a86, 1.95, 0x4f5f9f, 0xf6a07c, 0xb49aa0, .48), K(20.6, 0x9db4ea, .58, 0x5a68a4, 0x28263e, .72, 0x172350, 0x4a4a7a, 0x222b4e, 1), K(24, 0x9db4ea, .55, 0x5064a6, 0x1e2238, .62, 0x0b1430, 0x22305a, 0x141d3a, 1),
 ];
+/** How much of the daylight comes back for who works at night: windows and lamps are still lit, and streets, borders and slopes can be told apart. */
+const LAMP = .84, DAY = KEYS[4];
+/** Pure: the share of day to mix in, given how dark it is and whether someone is building. In full day nothing changes. */
+export const lamplight = (night, work) => Math.min(1, night * 1.6) * work * LAMP;
 const STEP = 1.12, SPAN = 192; // SPAN: the land that thirteen clouds are enough for
 export class Sky {
   constructor(scene, U, land) {
@@ -53,15 +57,15 @@ export class Sky {
   /** The table and its shadow follow the land. */
   setBounds(b) { const w = b.x1 - b.x0, h = b.y1 - b.y0, n = this.size = Math.max(w, h), u = this.base.material.uniforms; this.mid = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; this.from = [b.x0, b.y0]; u.uK.value = [w / 2, h / 2]; u.uH.value = n * 3; this.base.scale.setScalar(n * 6 / this.side0); this.base.position.set(this.mid[0], -1.72, this.mid[1]); this.base.updateMatrix(); this.base.updateMatrixWorld(true); }
   update(dt, cam, rig, weather, calm) {
-    const U = this.U, o = this.out, h = (this.hour % 24 + 24) % 24; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].h <= h) i++; const a = KEYS[i], b = KEYS[i + 1], t = (h - a.h) / (b.h - a.h), L = (x, y) => x + (y - x) * t;
-    for (const k of ['sun', 'sky', 'gr', 'top', 'hor', 'low']) o[k].copy(a[k]).lerp(b[k], t);
+    const U = this.U, o = this.out, h = (this.hour % 24 + 24) % 24; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].h <= h) i++; const a = KEYS[i], b = KEYS[i + 1], t = (h - a.h) / (b.h - a.h), lamp = lamplight(a.night + (b.night - a.night) * t, this.work || 0), L = k => (a[k] + (b[k] - a[k]) * t) * (1 - lamp) + DAY[k] * lamp;
+    for (const k of ['sun', 'sky', 'gr', 'top', 'hor', 'low']) o[k].copy(a[k]).lerp(b[k], t).lerp(DAY[k], lamp);
     const w = this.wx, ty = weather?.type || 'clear', e = 1 - Math.exp(-dt * .9), tgt = { cloud: { clear: .12, cloudy: .75, rain: .9, storm: 1, snow: .85, fog: .55, wind: .4, heat: .02 }[ty] ?? .2, rain: ty === 'rain' ? .65 : ty === 'storm' ? 1 : 0, snow: ty === 'snow' ? 1 : 0, fog: ty === 'fog' ? 1 : ty === 'storm' ? .35 : ty === 'rain' || ty === 'snow' ? .25 : 0, wind: weather?.wind ?? .3 }; for (const k in w) w[k] += (tgt[k] - w[k]) * e;
-    const night = L(a.night, b.night), ov = w.cloud; this.night = night; U.uNight.value = night; const grey = _c.setRGB(.55, .60, .66).multiplyScalar(1 - night * .82);
+    const night = L('night'), ov = w.cloud; this.night = night; U.uNight.value = night; const grey = _c.setRGB(.55, .60, .66).multiplyScalar(1 - night * .82);
     o.top.lerp(grey, ov * .55); o.hor.lerp(grey, ov * .42); o.low.lerp(grey, ov * .35); o.sky.lerp(_d.setRGB(.70, .75, .82), ov * .3);
     // sun path; at night the same light plays the moon. Never too low so shadows stay readable.
     const day = h > 5.6 && h < 19.9, f = day ? (h - 5.6) / 14.3 : ((h - 19.9 + 24) % 24) / 9.7, az = -1.15 + f * 2.5, el = .40 + Math.sin(Math.PI * f) * (day ? .54 + .13 * (this.warmth || 0) : .5); const ce = Math.cos(el); this.dir.set(-Math.sin(az) * ce, Math.sin(el), Math.cos(az) * ce * .75 + .18).normalize();
     // the year has its own light: white and strong in July, low and honey-coloured in autumn, pale in January. `warmth` runs from -1 (mid winter) to 1 (mid summer).
-    const W = this.warmth || 0, lum = 1 - night, au = (this.autumn || 0) * lum; this.sun.color.copy(o.sun); this.sun.color.r *= 1 + .03 * W * lum + .04 * au; this.sun.color.g *= 1 - .03 * au; this.sun.color.b *= 1 - .07 * W * lum - .16 * au; this.sun.intensity = L(a.si, b.si) * (1 - ov * .52) * (1 + .08 * W * lum); this.hemi.color.copy(o.sky); this.hemi.groundColor.copy(o.gr); this.hemi.intensity = L(a.hi, b.hi) * (1 + ov * .14);
+    const W = this.warmth || 0, lum = 1 - night, au = (this.autumn || 0) * lum; this.sun.color.copy(o.sun); this.sun.color.r *= 1 + .03 * W * lum + .04 * au; this.sun.color.g *= 1 - .03 * au; this.sun.color.b *= 1 - .07 * W * lum - .16 * au; this.sun.intensity = L('si') * (1 - ov * .52) * (1 + .08 * W * lum); this.hemi.color.copy(o.sky); this.hemi.groundColor.copy(o.gr); this.hemi.intensity = L('hi') * (1 + ov * .14);
     U.uSun.value.copy(this.dir); U.uSunCol.value.copy(o.sun).multiplyScalar(this.sun.intensity * .33); U.uSky.value.copy(o.top).lerp(o.sky, .3).multiplyScalar(1 - night * .2); U.uHorizon.value.copy(o.hor); U.uWind.value = calm ? .15 : .2 + w.wind * .9; U.uCloudAmt.value = (.10 + .32 * Math.min(1, ov * 1.6)) * (1 - night * .6) * (1 - .4 * w.rain); U.uCloud.value.x += dt * .0011 * (.5 + w.wind * 2); U.uCloud.value.y += dt * .0004; U.uWet.value += ((w.rain > .3 ? 1 : 0) - U.uWet.value) * (1 - Math.exp(-dt * .25)); const lit = h > 17 && h < 22.5 ? .74 : h >= 22.5 || h < 1 ? .46 : h < 5 ? .20 : .5; U.uLit.value += (lit - U.uLit.value) * Math.min(1, dt * .4);
     // lightning
     this.bolt = false; if (w.rain > .85) { this.nextBolt -= dt; if (this.nextBolt < 0) { this.nextBolt = 3 + Math.random() * 7; this.flash = calm ? .25 : 1; this.bolt = true; } } this.flash *= Math.exp(-dt * 5); U.uFlash.value = this.flash * (.55 + .45 * Math.sin(U.uTime.value * 60)) * .8;
