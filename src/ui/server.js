@@ -34,7 +34,7 @@ export class Server {
     else if (r.data.v !== PROTOCOL_VERSION || r.data.city !== undefined && r.data.city !== CITY_PROTOCOL) this.set('outdated'); else if (r.data.city === undefined) this.set('none'); else { this.auth = r.data.auth; this.door = r.data.programs || null; this.you = r.data.you; this.set(this.you ? 'ready' : 'enter'); } return this.state;
   }
   /** The first question of the page, with the code of the address when there is one. */
-  async start(once) { if (once) await this.enter({ once }); await this.me(); if (this.state === 'ready') await this.list(); return this.state; }
+  async start(once) { if (once) this.stale = !(await this.enter({ once })).ok; await this.me(); if (this.state === 'ready') await this.list(); return this.state; }
   async enter(m) { const r = await this.call('region/enter', { method: 'POST', json: m }); if (r.ok && r.data.you) { this.you = r.data.you; this.auth = 'local'; } return r; }
   async leave() { const r = await this.call('region/leave', { method: 'POST' }); this.you = null; this.cities = []; this.known = false; this.set('enter'); return r; }
   async list() {

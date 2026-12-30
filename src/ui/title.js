@@ -22,6 +22,8 @@ export const inOrder = cities => [...cities].sort((a, b) => !!a.quarantine - !!b
 export const waits = (srv, asking, drawn) => srv.state === 'asking' && !srv.known || srv.state === 'ready' && !!asking && !drawn;
 /** Pure: a card in one line. */
 export const cardLine = c => `${MONTH_NAMES[(c.month || 1) - 1]} ${c.year}, ${fmt(c.population)} ${c.population === 1 ? 'abitante' : 'abitanti'}`;
+/** Pure: what the door says to who is not in yet. stale: the address had a code that no longer opens; invited: it had an invitation, which waits. */
+export const doorWords = ({ stale, invited } = {}) => [...(stale ? ['L’indirizzo che hai aperto vale una volta sola: è già stato usato, o è scaduto.'] : []), ...(invited ? ['Hai un invito: si apre appena entri.'] : []), 'Il codice d’ingresso te lo dà chi ha acceso il server.'];
 export class Title {
   constructor(app) {
     this.app = app; const seed = randomSeed(); this.old = 0; this.o = { seed, size: 'medium', era: ERAS[1].id, settle: true, difficulty: 'normal', name: '', mayor: '', sandbox: false, terrain: { hills: 0.5, water: 0.4, trees: 0.5, coast: 'auto', river: 1 } };
@@ -51,7 +53,7 @@ export class Title {
     const srv = this.app.server, note = h('p', { class: 'note bad', role: 'alert', hidden: true }), f = (id, label, more) => h('label', { for: id }, label, h('input', { class: 'field', id, type: 'text', autocomplete: 'off', maxlength: 60, ...more })), code = f('ecode', 'Codice d’ingresso', { autocapitalize: 'characters' }), name = f('ename', 'Il tuo nome', { maxlength: 32 }), pass = f('epass', 'Codice di ritorno', { autocapitalize: 'characters' }); let back = false; pass.hidden = true;
     const val = l => l.lastChild.value.trim(), turn = h('button', { type: 'button', class: 'btn btn-link', onclick: () => { back = !back; name.hidden = back; pass.hidden = !back; turn.textContent = back ? 'È la prima volta' : 'Ho un codice di ritorno'; } }, 'Ho un codice di ritorno');
     return h('form', { class: 'enter', onsubmit: async e => { e.preventDefault(); note.hidden = true; const r = await srv.enter(back ? { code: val(code), pass: val(pass) } : { code: val(code), name: cleanText(val(name), 32) }); if (!r.ok) { note.textContent = r.error.text; note.hidden = false; return; } if (r.data.pass && !back) await this.app.windows.confirm({ title: `Benvenuto, ${r.data.you.name}`, text: `Il tuo codice di ritorno è ${r.data.pass}. Scrivilo: serve per rientrare da un altro browser.`, ok: 'L’ho scritto', cancel: 'Chiudi' }); await this.ask(); this.app.emit('entered'); } },
-      h('p', { class: 'lead' }, 'Chi sei?'), h('p', null, 'Il codice d’ingresso te lo dà chi ha acceso il server.'), code, name, pass, note, h('button', { type: 'submit', class: 'btn btn-main' }, 'Entra'), turn);
+      h('p', { class: 'lead' }, 'Chi sei?'), ...doorWords(srv).map(t => h('p', null, t)), code, name, pass, note, h('button', { type: 'submit', class: 'btn btn-main' }, 'Entra'), turn);
   }
   chart() { const w = new World(SIZES.large); generateTerrain(w, { hills: 0.7, water: 0.75, trees: 0.45, coast: 'W', river: 2 }, this.bgSeed ||= 7 + (Date.now() % 900)); paintMap(this.sea, w, { contours: true }); }
   /** arg.done(id): called once the city is there (the gulf asks for one of its own). */

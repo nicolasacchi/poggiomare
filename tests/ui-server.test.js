@@ -6,7 +6,7 @@ import { toApi } from '../src/ui/command.js';
 import { spell, split, daysOf, aloneText, pauseNote, backLines, about } from '../src/ui/clock.js';
 import { tileToMap, mapToTile } from '../src/ui/mapdraw.js';
 import { RemoteSim } from '../src/ui/remote-sim.js';
-import { inOrder, cardLine } from '../src/ui/title.js';
+import { inOrder, cardLine, doorWords } from '../src/ui/title.js';
 import { placeFacts, todayFacts, quotesOf, personFacts } from '../src/api/facts.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 import { PROTOCOL_VERSION } from '../src/net/protocol.js';
@@ -15,6 +15,12 @@ import { CITY_PROTOCOL } from '../src/net/city-protocol.js';
 describe('indirizzo', () => {
   it('riconosce codici e inviti', () => { expect(readHash('#entra=AbC-123_x')).toEqual({ once: 'AbC-123_x' }); expect(readHash('#invito=citta1.codice9')).toEqual({ invite: { id: 'citta1', code: 'codice9' } }); expect(readHash('#golfo=abcd')).toEqual({ gulf: 'abcd' }); });
   it('non accetta altro', () => { for (const t of ['', null, '#', '#entra=', '#entra=<b>ciao</b>', '#invito=senzapunto', '#invito=.solo', '#invito=solo.', '#altro=abcdef', '#entra=' + 'x'.repeat(200)]) expect(readHash(t), String(t)).toBeNull(); });
+  describe('la porta, per chi non è ancora dentro', () => {
+    let used, fresh; beforeEach(async () => { const say = ok => async url => new Response(JSON.stringify(String(url).includes('enter') ? (ok ? { you: { id: 'a', name: 'Anna' } } : { error: 'code', message: 'Codice non valido' }) : {}), { status: ok ? 200 : String(url).includes('enter') ? 403 : 401, headers: { 'content-type': 'application/json' } }); used = new Server({ base: 'http://x.test/', fetch: say(false) }); fresh = new Server({ base: 'http://x.test/', fetch: say(true) }); await used.start('codice-usato'); await fresh.start('codice-nuovo'); });
+    it('dice che un codice vale una volta sola quando non apre più', () => { expect(used.stale).toBe(true); expect(doorWords(used).join(' ')).toMatch(/una volta sola/); });
+    it('con un codice buono non dice niente di più', () => { expect(fresh.stale).toBe(false); expect(doorWords(fresh)).toHaveLength(1); });
+    it('dice che un invito aspetta', () => { expect(doorWords({ invited: true })[0]).toMatch(/invito/); });
+  });
 });
 
 describe('stati del server', () => {
