@@ -19,6 +19,8 @@ const HINTS = [
   // vita B
 
   // vita C
+  [/fermata|fermate|circolare/i, 'Le fermate di un autobus vanno su una strada, quelle del tram sui binari del tram, quelle della metropolitana su una stazione (t_metro) o un interscambio (t_junction): guarda map con il livello base e prova con preview_line.'],
+  [/linee (sono|al massimo)|40 linee|percorso è troppo lungo/, 'Accorcia o togli una linea: lines le elenca con i passeggeri di ognuna.'],
 
   // vita E: wear
 

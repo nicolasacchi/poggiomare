@@ -4,6 +4,7 @@ export const LIFE_OVERLAYS = {
   districts: 'Quartieri', heritage: 'Edifici storici',
 
   // C: lines
+  lines: 'Linee e fermate',
 
   // E: wear
 

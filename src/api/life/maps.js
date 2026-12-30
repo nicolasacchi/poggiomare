@@ -1,4 +1,5 @@
 // The data maps of "vita" as text, for the command map: records like SPECIAL of src/api/map.js, { title, sign(w, i), heavy(c), legend(c) }, by the id of src/core/life/overlays.js.
+import { SEEN, seenAt } from '../../core/life/lines-seen.js';
 import { byId } from '../../core/life/districts.js';
 import { guarded, isOld, stateOf } from '../../core/life/heritage.js';
 
@@ -12,6 +13,7 @@ export const LIFE_LAYERS = {
   heritage: { title: 'Edifici storici', sign: (w, i, game) => { const b = w.bld[i] && w.buildings.get(w.bld[i]); if (!b) return '.'; const s = game.state, on = s.heritage || byId(s, w.district?.[i])?.rules?.historic; if (!on && !isOld(s, b)) return 'o'; const k = { new: 'o', old: 'a', worn: 's', neglected: 't', restored: 'r' }[stateOf(s, b)]; return guarded(game, b) ? (k === 'o' ? 'A' : k.toUpperCase()) : k; }, heavy: c => '.oarsARSTt'.indexOf(c), legend: c => OLD[c] },
 
   // C: lines
+  lines: { title: 'Linee e fermate', sign: (w, i) => SEEN[seenAt(w, i)][0], heavy: c => '.-0123X'.indexOf(c), legend: c => SEEN.find(q => q[0] === c)?.[1].toLowerCase() },
 
   // E: wear
 

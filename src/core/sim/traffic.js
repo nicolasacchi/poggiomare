@@ -43,6 +43,7 @@ export class Traffic {
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
     this.use = new Int32Array(MODES); this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; this.seen = null; /* the traffic a driver expects, when it is not the one on the map: see feel() */ // every field from the start: the engine compiles search() once
+    this.fee = null; this.tolls = new Int16Array(3); this.tolled = false; this.lines = null; /* the price of getting on at the stops of the lines drawn by the player, see life/lines.js: row fee[place] of tolls, one column each for bus, tram and metro; row 0 is nothing more */
     this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; this.resize();
   }
   /**
@@ -52,7 +53,7 @@ export class Traffic {
   resize() {
     const A = this.sim.area, w = this.aw = A.x1 - A.x0, h = A.y1 - A.y0, L = this.L = w * h; this.x0 = A.x0; this.y0 = A.y0; this.era = -1; this.g = 0;
     const o = this.reached, n = this.n; for (let y = A.y0; y < A.y1; y++) if (!o || y < o.y0 || y >= o.y1) this.access.fill(-1, y * n + A.x0, y * n + A.x1); else { this.access.fill(-1, y * n + A.x0, y * n + o.x0); this.access.fill(-1, y * n + o.x1, y * n + A.x1); } this.reached = { ...A };
-    this.key = new Int32Array(L * MODES); this.par = new Int32Array(L * MODES); this.lane = new Uint8Array(L * MODES); const at = this.at = new Int32Array(L);
+    this.key = new Int32Array(L * MODES); this.par = new Int32Array(L * MODES); this.lane = new Uint8Array(L * MODES); this.fee = new Uint16Array(L); this.tolled = false; const at = this.at = new Int32Array(L);
     for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++) at[k++] = (A.y0 + y) * this.n + A.x0 + x;
   }
   /** The nearest door of any tile, or -1. */
@@ -117,7 +118,7 @@ export class Traffic {
         } else { mask[i] |= 1 << kind; board[i] |= 1 << kind; }
       }
     }
-    ways(this, sim); yield;
+    this.lines = null; if (this.tolled) { this.fee.fill(0); this.tolled = false; } ways(this, sim); yield;
     // nearest door tile for every lot, up to three tiles away
     let from = 0, to = 0;
     for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, z = y * n + A.x1; i < z; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
@@ -216,7 +217,7 @@ export class Traffic {
   // This is the hottest loop of the game: nodes enter the queue in place, and only for the rare changes of mode through push().
   search(origin, hasCar, want) {
     if (++this.g > 2e6) { this.g = 1; this.key = new Int32Array(this.key.length); }
-    const { L: N, aw: n, at, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane } = this, { net } = sim.world, traffic = this.seen || sim.world.traffic;
+    const { L: N, aw: n, at, mask, board, sim, left, jobs, head, nxt, val, res, key, par, ext, lane, fee, tolls } = this, { net } = sim.world, traffic = this.seen || sim.world.traffic;
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const road = sim.linkTile.road, rail = sim.linkTile.rail, tk = this.transitK, g0 = this.g * 1024;
@@ -238,11 +239,11 @@ export class Traffic {
         if (jobs[i] > 0) { res.found = 1; if (left[i] > 0) { seen += left[i]; best = node; bestC = c; res.ext = -1; if (seen >= want) break walk; } }
         step = 30;
         if (way & SWAP) {
-          const bd = board[i]; this.top = top;
-          if (bd & (1 << BUS)) this.push(BUS * N + t, c + busAt, node);
-          if (bd & (1 << TRAM)) this.push(TRAM * N + t, c + tramAt, node);
+          const bd = board[i], z = fee[t] * 3; this.top = top;                      // z: 0 but at the stops of a line
+          if (bd & (1 << BUS)) this.push(BUS * N + t, c + Math.max(0, busAt + tolls[z]), node);
+          if (bd & (1 << TRAM)) this.push(TRAM * N + t, c + Math.max(0, tramAt + tolls[z + 1]), node);
           if (bd & (1 << BIKE)) this.push(BIKE * N + t, c + 10, node);
-          if (bd & (1 << METRO)) this.push(METRO * N + t, c + metroAt, node);
+          if (bd & (1 << METRO)) this.push(METRO * N + t, c + Math.max(0, metroAt + tolls[z + 2]), node);
           if (bd & (1 << FERRY)) this.push(FERRY * N + t, c + ferryAt, node);
           if (bd & (1 << RAIL)) this.push(RAIL * N + t, c + railAt, node);
           top = this.top;

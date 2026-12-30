@@ -1,5 +1,6 @@
 // The five members of the council. Pure functions of the current state: they never invent a number.
 // portrait index follows src/ui/portraits.js: 0 accounts, 1 public works, 2 health and school, 3 land and environment, 4 safety.
+import { REASONS } from './life/lines-look.js';
 import { SECTOR_INFO } from './sim/industry.js';
 import { SECTOR_NAMES, DEPT_NAMES, DEPTS } from './sim/state.js';
 import { LINE_NAMES, mandateLeft, waysOut } from './sim/economy.js';
@@ -109,6 +110,12 @@ export function councilReport(game) {
   // vita B: vote, challenge
 
   // vita C: lines
+  if (s.lines?.list.length) {
+    const L = s.lines.list, one = why => L.filter(l => l.f?.why === why), [cut, full, few] = [one('broken'), one('full'), L.filter(l => REASONS[l.f?.why] && l.f.why !== 'broken' && l.f.why !== 'full')], many = l => l.map(q => `«${q.name}»`).slice(0, 3).join(', ');
+    if (cut.length) say(opere, 8, 'bad', `${cut.length === 1 ? 'Una linea è ferma' : `${cut.length} linee sono ferme`} perché manca un pezzo del percorso: ${many(cut)}.`, { panel: 'lines' });
+    if (full.length) say(opere, 6, 'bad', `Mezzi pieni su ${many(full)}: qualcuno resta alla fermata. Servono altri mezzi nelle ore di punta.`, { panel: 'lines' });
+    if (few.length) say(opere, 3, 'neutral', `${many(few.slice(0, 1))} viaggia quasi vuota. ${REASONS[few[0].f.why][0]}. ${REASONS[few[0].f.why][1]}`, { panel: 'lines' });
+  }
 
   // vita E: wear
 

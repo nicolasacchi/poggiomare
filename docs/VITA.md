@@ -329,31 +329,31 @@ Section at the founding («Vita politica», on, one sentence), window «Vita pol
 `route`: tiles in order from the first stop to the last, one way (with `loop`, back to the first). `still`: stopped by the player or because it cannot run. `fleet`: vehicles by band: `peak` (7-9, 17-19), `day`, `night` (22-5). `fare`: times the usual one (0..4, 1 if absent). `f` monthly: riders, load, wait, income, cost, `why`; on a stop `on off wait left`. `run`: counts of the month in progress (`'<line>'` riders, `'<line>:<stop>a'` got on, `...b` got off; stop numbers in base 36 where needed).
 
 ## 5.2 Modes and ways
-- `bus` on streets (not highway); a stop is a street tile. No depot needed for the first line; `t_bus` within 4 tiles of a stop gives it +50% room **[c]**. `tram` on tram tracks. `metro` on tunnels; a stop is a metro station (`t_metro`) or a junction. Rail, ferry and bicycles stay as they are.
+- `bus` on streets (not highway); a stop is a street tile. No depot needed for the first line; `t_bus` within 4 tiles of a stop gives it +50% room. `tram` on tram tracks. `metro` on tunnels; a stop is a metro station (`t_metro`) or a junction. Rail, ferry and bicycles stay as they are.
 - `routeOf(game, mode, stops, loop)`: cheapest way through the stops in order on what is built and usable, fewest turns on a tie, deterministic; null if two stops cannot be joined, and `preview_line` says which two. Bridges and tunnels as in the traffic (axes).
 - **Without a line of that mode nothing changes** (`drawn` false). From the first one the mode serves only its lines: `ways` clears the bit of the mode from `T.mask` and `T.board` everywhere but on the routes (mask) and at the stops (board). After the last one is deleted it is as before. The window says it before the first line and offers «Fammi le linee».
-- When a street or a station of a route goes, `month` (and the first `ways` after it) looks for the way again; if there is none the line is `still`, `why: 'broken'`, with an advice and a news. An undo of the demolition brings it back.
+- When a street or a station of a route goes, `month` (and the first `ways` after it) looks for the way again; if there is none the line does not run: only `f.why: 'broken'` is written, with an advice and a news, and `lines` answers `running: false`. A way round is computed and used but not written, so an undo of the demolition always brings back the line as it was drawn.
 
 ## 5.3 Passengers
 - Trips are those of the model: nothing is invented. `rode` walks back `T.par` from `end`, finds the stretches in the mode and gives them to the line whose route covers most of the stretch in that direction (a tie: the one with the shortest wait, then the lowest number); stops are the first and the last of the stretch. `people` is how many the trip stands for.
-- Vehicles: `turn = 2 * length / speed + 0.4 min a stop` (loop: once), speeds in tiles a minute bus 2.2, tram 2.6, metro 4.5 **[c]**. `wait = turn / (2 * vehicles)` in minutes. Room of a vehicle: 60, 130, 420 **[c]**.
-- `load` = riders at the peak / room at the peak. Above 1, `left` counts who stays behind: they go back to the rest of the model from the next month, through a cost of boarding `10 * wait + 60 * max(0, load - 0.9)` units **[c]**, that C puts in the board of that stop with an array of his own read by the search (a single addition where the search already boards; see the note in 5.8).
-- `fare` moves riders: elasticity -0.35 **[c 0.2..0.5]**, as cost of boarding.
+- Vehicles: `turn = 2 * length / speed + 0.4 min a stop` (loop: once), speeds in tiles a minute bus 2.2, tram 2.6, metro 4.5. `wait = turn / (2 * vehicles)` in minutes. Room of a vehicle: 60, 130, 420.
+- `load` = riders at the peak / room at the peak. Above 1, `left` counts who stays behind: they go back to the rest of the model from the next month, through a cost of boarding `10 * (wait - 6) + 60 * max(0, load - 0.9) + 13 * (fare - 1) + 9 * max(0, fare - 1)^2` units, kept between -50 and 850 (six minutes are what the model has always counted for getting on), that C puts in the board of that stop with an array of his own read by the search (a single addition where the search already boards; see the note in 5.8).
+- `fare` moves riders: as cost of boarding: measured elasticity in 5.10.
 - What the poll and the budget read (`state.transport.riders`, `shares`) goes on being counted by the traffic.
 
 ## 5.4 Money
 - Income: riders x 0.055 x `fare` x laws is **already** in `inc.fares`: C corrects `income.fares` in `book` by the difference that comes from fares other than 1, and shows on each line its share. The sum of the lines plus the rest equals the row.
-- Cost, row `lines`: each vehicle a year bus 55, tram 80, metro 190 at the peak, 45% of it by day and 25% by night **[c]**, times the funding of transport. The network itself already pays in `transport`.
-- Creating a line costs a vehicle each: half a year of its cost; undo gives it back. Deleting gives nothing.
+- Cost, row `lines`: each vehicle a year bus 14, tram 26, metro 70 at the peak, 45% of it by day and 25% by night, times the funding of transport. The network itself already pays in `transport`.
+- Creating a line costs a vehicle each: half a year of its cost; undo gives it back. `edit_line` with more vehicles pays half a year of those added. Deleting gives nothing.
 
 ## 5.5 Commands
-- `create_line`: 2..40 stops, all different; up to 40 lines; default name «Linea N», colour the most different from those in use, `fleet` for a wait under 8 minutes, at most 60 each. `edit_line` with `stops` works out the route again and keeps the ids of the stops that stay in place. `preview_line`: route, length, turn, wait, cost a year, riders expected (from the trips of last month, said as an estimate).
+- `create_line`: 2..40 stops, all different; up to 40 lines; default name «Linea N», colour the most different from those in use, `fleet` for a wait under 8 minutes, at most 60 each. `edit_line` with `stops` works out the route again and keeps the ids of the stops that stay in place. `preview_line`: route, length, turn, wait, cost a year, riders expected (from who lives and works near the stops today, said as an estimate) and, when they are few, `why`; with `id` the line being changed does not compete with itself.
 - `suggest_lines`: from the flows of last month (squares of 8 tiles), greedy, deterministic; each line serves people who are not served yet; stops 4..8 tiles apart. For the metro it uses the stations that are there. `count` in all. As a command it creates them in **one** step of undo.
 - `lines`: every line and stop with its figures and `why`: `few_homes`, `no_jobs`, `faster_by_car`, `long_wait`, `too_dear`, `doubled` (another line does the same), `broken`, `full`. Each has a sentence and what to do.
 - `ground` in `lines.js` already gives the gate every tile, old and new.
 
 ## 5.6 Drawing
-`src/render/life/lines.js`: vehicles of the lines on their route with the colour of the line (`rides()` of the part gives them to the street, section 8), as many as the band of the hour asks (at most 160 seen **[c]**, the nearest), stopping at stops; stops drawn; nothing without lines. `Traffic` of the drawing does not send free buses, trams or trains of a drawn mode: C adds that condition in `src/render/traffic.js` (his). Underground, metro lines are seen in the view of the underground.
+`src/render/life/lines.js`: vehicles of the lines on their route with the colour of the line (`rides()` of the part gives them to the street, section 8), as many as the band of the hour asks (at most 160 seen, the nearest), stopping at stops; stops drawn; nothing without lines. `Traffic` of the drawing does not send free buses, trams or trains of a drawn mode: C adds that condition in `src/render/traffic.js` (his). Underground, metro lines are seen in the view of the underground.
 
 ## 5.7 Interface
 Window «Linee» (list with load and wait; one line; drawing on the map stop by stop with `app.hold`, stops that can be moved, by finger and by keyboard); «Mappa delle linee», a drawing with angles of 45 degrees made by the game, that never covers a name with another, readable in black and white (line number or letter at the ends), as an image to save; data map `lines` (riders per stop); stop in «Ispezione». A visitor sees everything but money.
@@ -370,6 +370,15 @@ Window «Linee» (list with load and wait; one line; drawing on the map stop by 
 6. Growth on every side, undo of create and edit, save in the middle of the month: same figures at the end of the month.
 7. Who has a district may draw a line only if route and stops are all inside.
 8. A month with 40 lines within the share of R5; a frame with 160 vehicles within 0.5 ms.
+
+## 5.10 Measured
+Demo cities, year 2015, riders a day as a mean of six months, the network of `suggest_lines`. The bus figures of the first two points are of cities whose tram tracks were taken away: beside a free tram the same buses carry a few hundred.
+- Vehicles x0.5, x1, x2, x4: bus, large city 2165, 4763, 7596, 9698 (waits 11.5, 6.8, 3.4, 1.7 minutes); bus, small city 580, 1008, 1987, 2567; tram, medium city 2561, 3897, 5349, 5886.
+- Fare 0, 0.5, 1, 1.5, 2, 3, 4: bus, large 5453, 4906, 4763, 3951, 3311, 1483, 749; tram, medium 4500, 4382, 3897, 3652, 2781, 1722, 853; tram, large 8015, 7184, 6979, 6485, 5394, 3602, 2605. Elasticity from 1 to 1.5 between -0.16 and -0.46, from 1 to 2 about -0.37 to -0.52. The income is highest at 2 to 3 times the usual fare: dearer always loses.
+- Vehicles cost 25% to 37% of what was first written (55, 80, 190). Even so no line of the suggested networks covers its cost with its tickets: trams get back 15% to 82% of it, buses 0 to 20%, metro 7% to 13%. Lines are a service that the city pays for: some hundreds of florins a year against a surplus of about 17000 in the same demo city.
+- Estimate against six months, 29 lines of 7 cities: 8143 expected, 10459 measured in all. Line by line it is rough: a bus line can carry from none to twice what was said, and trams of a large city four times as many. The trips are a sample, each worth about 60 people, so a small line has empty months: `usual_boardings` is the mean, and the window says «un mese fiacco».
+- A month with 40 lines: +5.5% (population 137538, 181 to 191 ms) and +6% (42293, 112 to 119 ms), against a base run at the same moment. Without lines the prints of R1 are the same and no cost could be measured.
+- A frame with 160 vehicles: 0.4 to 0.5 ms at the median in four runs, on a machine with a load of 32 on 12 cores; the mean was about 1.1 ms there, and has not been measured on a quiet machine.
 
 # 6. Sfida del mese (B)
 
