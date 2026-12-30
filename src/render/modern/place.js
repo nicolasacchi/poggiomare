@@ -4,6 +4,7 @@ import { neighborMask } from '../../core/networks.js';
 import { h2, period } from './state.js';
 import { parkedKind } from './vehicles.js';
 import { PARTS, BAYS } from './parts.js';
+import { paveTrade } from '../life/vocation-dress.js'; // J
 
 const COATS = [0xc4452f, 0x3f7fa8, 0xe3b64a, 0xf4efe4, 0x7d9a5c, 0x8d79b8, 0x3aa39b, 0xe9a0a0, 0x33414c, 0xd9b48a], CLOTHS = [0xd9775a, 0x3aa39b, 0xefb93c, 0x4a6f95, 0xb9553f, 0x7a9a5c];
 const pick = (a, r) => a[r * a.length | 0], PI = Math.PI, _c = { kind: '', tint: 0, ev: false };
@@ -28,6 +29,7 @@ export function dressStreet(E, x, y) {
     const lampAt = lamp & 1 ? -9 : (lamp === 0) === (ax === 1) ? (s < 0 ? .89 : -9) : s > 0 ? .11 : -9; // the pavement already carries a lamp there
     const stopHere = E.bus && flat && k && k !== 'I' && era > 0 && H(1) < .13 * (.4 + dense) + .03; let bay = !(v & (NET.BIKE | NET.TRAM));
     if (stopHere) { at(era < 2 ? 'stop' : 'shelter', .5, .392); bay = false; }
+    else if (b.trade && flat && q > .3 && paveTrade(E, b, at, H)) { /* J: the trade has taken the pavement */ }
     else if (flat && k && q > .3) {
       const r = H(2); if (k === 'C') { if (r < .30 && era > 0) at('cafe', .5, .378, 1, pick(CLOTHS, H(3))); else if (r < .40 && era > 0) at('kiosk', .5, .385, .95, pick([0x4f8f86, 0xc4694a, 0xe3b64a, 0x5f7fa0], H(4))); else if (r < .52 && era > 4) at('rack', .5, .372, .95, pick([0x3aa39b, 0xe58a3a, 0xf4efe4], H(5))); else if (r < .62) at('posters', .5, .385); else if (r < .82) at(H(6) < .5 ? 'sitter' : 'bench', .5, .392); else if (era > 4 && r < .90) at('kicks', .5, .37, 1, 0x53d0b4); }
       else if (k === 'R') { if (r < .20) at(H(6) < .3 ? 'sitter' : 'bench', .5, .392); else if (r < .27) at('spout', .5, .388); else if (r < .36 && era > 3) at('bins', .5, .392); else if (r < .42 && era > 4) at('rack', .5, .372, .9, pick(CLOTHS, H(5))); }

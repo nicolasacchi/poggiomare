@@ -8,6 +8,7 @@ import { clamp, clamp01, curve, dec, florins, fmt, hashSeed } from '../sim/util.
 import { TRAITS } from './definitions.js';
 import { WOMEN, MEN, FAMILIES, JOBS, POSTS, SHOPS, OFFICES, WORKS } from './names.js';
 import { homeIncome, burdenWords } from './society.js';
+import { TRADES } from '../life/vocation-table.js'; // J
 
 const CAP_ROAD = 950, CAP_HWY = 4200;                                            // the same street capacities as traffic.js
 const HOURS = (() => { const a = Array.from({ length: 24 }, (_, h) => .12 + 1.5 * Math.exp(-((h - 8) ** 2) / 2.2) + 1.35 * Math.exp(-((h - 18) ** 2) / 4) + .55 * Math.exp(-((h - 13) ** 2) / 9)), t = a.reduce((x, y) => x + y, 0); return a.map(v => v / t); })();
@@ -146,7 +147,7 @@ export class Detail {
     const { state: s } = this.g, st = this.M.st, y = s.year, out = []; let left = Math.round(b.people || 0), count = 0; const mean = d.sector === 'I' ? (d.grow === 'IH' ? 60 : 12) : d.grow === 'CH' ? 16 : 4;
     for (let k = 0; left > 0 && k < 3000; k++) {
       const stay = 5 + Math.floor(this.h(b.id, k, 90) * 30), shift = Math.floor(this.h(b.id, k, 91) * stay), e = Math.floor((y + shift) / stay), q = k * 991 + e * 7907, n = Math.min(left, Math.max(1, Math.round(mean * (.35 + 1.5 * this.h(b.id, q, 92) ** 2)))); left -= n; count++; if (out.length >= limit) continue;
-      const fam = list(FAMILIES, this.h(b.id, q, 93)), trade = d.sector === 'I' ? list(WORKS[b.sector] || WORKS.officine, this.h(b.id, q, 94)) : of(d.grow === 'CH' && this.h(b.id, q, 95) < .7 ? OFFICES : SHOPS, y, this.h(b.id, q, 94)), desk = d.grow === 'CH' && OFFICES.some(o => o[0] === trade);
+      const fam = list(FAMILIES, this.h(b.id, q, 93)), trade = TRADES[b.trade] && this.h(b.id, q, 97) < .8 ? list(TRADES[b.trade].words, this.h(b.id, q, 98)) /* J */ : d.sector === 'I' ? list(WORKS[b.sector] || WORKS.officine, this.h(b.id, q, 94)) : of(d.grow === 'CH' && this.h(b.id, q, 95) < .7 ? OFFICES : SHOPS, y, this.h(b.id, q, 94)), desk = d.grow === 'CH' && OFFICES.some(o => o[0] === trade);
       const health = d.sector === 'I' ? (s.industries[b.sector]?.demand ?? 1) : clamp(1 + s.demand.C * .4 - (desk ? 0 : st.online * .8), .3, 1.6);
       out.push({ name: `${trade} ${fam}`, trade, employees: n, since: Math.max(base.year, e * stay - shift), fromHome: desk ? Math.round(n * st.remote) : 0, online: desk ? 0 : Math.round(st.online * (.5 + this.h(b.id, q, 96)) * 100) / 100, turnover: Math.round(n * (d.sector === 'I' ? 9 : 6.4) * health), mood: health > 1.1 ? 'in crescita' : health < .75 ? 'in difficoltà' : 'stabile' });
     }

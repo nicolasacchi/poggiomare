@@ -123,11 +123,12 @@ export function cleanSnapshot(raw) {
   const pair = (k, a, b) => { const o = obj(s[k]) || {}; return { [a]: fig(o[a], 0, 1e7), [b]: fig(o[b], 0, 1e7) }; };
   const links = {}; for (const d of SIDES) { const L = obj(obj(s.links)?.[d]) || {}; links[d] = { road: L.road === true, rail: L.rail === true, wire: L.wire === true, pipe: L.pipe === true }; }
   const crews = {}; for (const k of CREWS) crews[k] = fig(obj(s.crews)?.[k], 0, 500);
+  const q = obj(s.craft), craft = q && typeof q.v === 'string' && /^[a-z]{4,9}$/.test(q.v) && int(q.level, 1, 4) !== null ? { v: q.v, level: q.level, ...(typeof q.title === 'string' && cleanText(q.title) ? { title: cleanText(q.title) } : {}) } : null; // vita J: vocation
   return {
     name: cleanText(s.name), mayor: cleanText(s.mayor), year: s.year, month: s.month, age: fig(s.age, 0, 1e5), population: fig(s.population, 0, 1e8), approval: tenth(s.approval, 0, 100),
     jobs: fig(s.jobs, 0, 1e8), workforce: fig(s.workforce, 0, 1e8), unemployment: tenth(s.unemployment, 0, 100), power: pair('power', 'supply', 'demand'), water: pair('water', 'supply', 'demand'), waste: pair('waste', 'capacity', 'produced'),
     links, tourism: fig(s.tourism, 0, 1e8), smoke: fig(s.smoke, 0, 255), evShare: tenth(s.evShare, 0, 100), renewable: tenth(s.renewable, 0, 100), crews, emergency: typeof s.emergency === 'string' && /^[a-z]{2,16}$/.test(s.emergency) ? s.emergency : null,
-    failing: Array.isArray(s.failing) ? [...new Set(s.failing.slice(0, 32).filter(shortId))] : [], over: s.over === true,
+    failing: Array.isArray(s.failing) ? [...new Set(s.failing.slice(0, 32).filter(shortId))] : [], over: s.over === true, ...(craft ? { craft } : {}),
   };
 }
 const cleanStay = raw => { const q = obj(raw); return { months: fig(q?.months, 0, 1e5), earned: fig(q?.earned, -ROUND, ROUND) }; };
