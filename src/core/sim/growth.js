@@ -106,6 +106,7 @@ export class Growth {
   mark(b, v) { const { world, n } = this.sim; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const i = y * n + x; world.growth[i] = clamp(world.growth[i] + v, 0, 255); } }
 
   lot(b, d, i) {
+    if (b.illegal) { b.stress = 0; if ((b.people || 0) < 7) b.people = (b.people || 0) + 1; return; } // vita H: a house without a licence neither rises nor is sold; it stays as it is until somebody decides
     const { sim } = this, { world, state, rng, game } = sim, sector = d.sector, dem = state.demand[sector], n = sim.n;
     const linked = sim.traffic.accessOf(b) >= 0, s = this.score(sector, i, b);
     if (b.stress === undefined) b.stress = 0;
@@ -187,7 +188,7 @@ export class Growth {
     }
   }
   habitat(b, d) {
-    // vita G+H: municipal homes (`social`) and what is `shut` do not follow the market
+    if (b.shut || d.social && this.sim.state.margins !== undefined) return; // vita G+H: municipal homes (`social`) and what is `shut` do not follow the market
     const dem = this.sim.state.demand.R, goal = capacityOf(b, d) * (b.powered ? clamp(0.75 + dem * 0.4, 0.2, 1) : 0.1);
     b.people = Math.round((b.people || 0) + (goal - (b.people || 0)) * 0.05);
   }

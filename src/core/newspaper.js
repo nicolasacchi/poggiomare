@@ -13,6 +13,9 @@ export const TEMPLATES = {
   // vita F: times
 
   // vita G: margins
+  marginsHomes: [['{n} famiglie nelle case del Comune', 'Una sedia alla finestra, i nomi nuovi sul citofono: la chiave numero {n} l\'ha ritirata una nonna con il cappello buono.'], ['La chiave numero {n}', 'Le case comunali hanno {n} famiglie. In cortile hanno già litigato per il fico, e fatto pace.']],
+  marginsMarket: [['Apre il mercato coperto', 'Banchi sotto il vetro anche quando piove. Il primo pesce spada è stato applaudito.']],
+  marginsDear: [['Dove gli affitti corrono', 'C\'è un quartiere in cui il fornaio non può più abitare sopra il forno. Il valore sale, e con lui gli scatoloni sul marciapiede.'], ['Bella via, cara via', 'In un quartiere di {city} le case valgono di più ogni anno: chi ha la stessa paga di prima fa i conti due volte.']],
 
   // vita H: legality
 

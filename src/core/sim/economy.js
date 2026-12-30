@@ -35,13 +35,13 @@ export function* projectTask(sim) {
       if (b.abandoned) continue;
       const v = world.value[b.y * n + b.x] / 100, ppl = b.people || 0;
       value += (b.level || 1) * d.w * d.h * 40 * (0.5 + v) * (d.grow[1] === 'H' ? 2.2 : 1);
-      // vita G+H: `social` pays a rent instead, `illegal` pays nothing
-      if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
+      // vita G+H: `social` pays a rent instead and a third of the taxes, `illegal` pays nothing, what is not open yet costs nothing
+      if (b.illegal) continue; if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
       else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * (local ? rate(tc, taxPoints(game, b, 'C')) : tc);
       else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (local ? Math.max(0, (state.taxes.industries[b.sector] ?? state.taxes.I) + taxPoints(game, b, b.sector ?? 'I')) : state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
     } else {
-      const dep = deptOf(d); if (dep) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
-      if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr;
+      const dep = deptOf(d); if (dep && !b.shut) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
+      if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr * (d.social && state.margins !== undefined ? .35 : 1);
       value += d.cost * 0.6;
     }
     if ((++k & 511) === 0) yield;
@@ -59,7 +59,7 @@ export function* projectTask(sim) {
   const pop = state.population, th = pop / 1000;
   let running = 0; for (const key of [...DEPTS, 'energy', 'water', 'waste']) running += exp[key];
   exp.living = running * DIFFICULTY[state.difficulty].living * clamp01(Math.log10(Math.max(1, pop / 4000)) / 1.4);
-  exp.admin = 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
+  exp.admin += 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) { inc.ordinances += (o.income || 0) * th; exp.ordinances += (o.cost || 0) * th; }
   let fare = 1; for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.perVisitor || o.fareShare) && (o.year || 0) <= state.year) { inc.ordinances += state.tourism * (o.perVisitor || 0); fare *= o.fareShare ?? 1; }
   inc.fares = (state.transport.riders || 0) * 0.055 * fare;

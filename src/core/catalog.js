@@ -1,7 +1,7 @@
 // Every placeable building + every tool. Pure data shared by sim, renderer and UI.
 // Prices, upkeep (florins a year), outputs, radii, capacities, footprints, lifespans and years come from the economic model (model.js, explained in DESIGN.md);
 // here live names, words and the character of each place. power: MW produced (>0) or used (<0). water likewise. w = front, h = depth, in tiles.
-import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive } from './model.js';
+import { INPUTS, LOTS, TOOL_PRICE, TOOL_YEAR, BRIDGE, derive, lodged } from './model.js';
 import { LIFE_OVERLAYS } from './life/overlays.js';
 import { modernBuildings, MODERN_ORDINANCES, MODERN_OVERLAYS } from './modern/definitions.js';
 import { GREAT, greatOf, greatTotal } from './great.js';
@@ -92,9 +92,20 @@ export const BUILDINGS = Object.fromEntries([
   // vita F: times
 
   // vita G: margins
-
+  ...[['h_court','Corte comunale',-1,-1,3,'Tre piani intorno a un cortile, un fico e i fili del bucato. L\'affitto lo decide il Comune.'],
+    ['h_block','Palazzina comunale',-2,-3,0,'Due corpi lunghi con le logge colorate. Bene se è mescolata alle altre case.'],
+    ['h_tower','Caseggiato comunale',-6,-9,0,'Nove piani e un portico lungo quanto la via: tante case in poco posto, tutte insieme.']].map(([id,name,power,water,landValue,desc]) => B(id,name,'service',{power,water,landValue,housing:lodged(id),social:true,dept:'admin',system:'margins',desc})),
+  B('s_nursery','Nido','service',{power:-1,water:-1,landValue:5,dept:'school',system:'margins',desc:'Finestre tonde ad altezza di bambino. Chi ha figli piccoli può tornare al lavoro.'}),
+  B('s_elders','Residenza per anziani','service',{power:-2,water:-3,landValue:4,dept:'health',system:'margins',desc:'Balconi a mezzogiorno e un giardino con il corrimano.'}),
+  B('s_daycentre','Centro diurno','service',{power:-1,water:-1,landValue:5,dept:'health',system:'margins',desc:'Una veranda, il campo da bocce e qualcuno con cui pranzare.'}),
+  B('s_hostel','Locanda dei passi','service',{power:-1,water:-2,dept:'health',system:'margins',desc:'Ottanta letti, una tavola lunga e la porta sempre illuminata per chi ha perso la casa.'}),
+  B('s_desk','Sportello della casa','service',{power:-1,dept:'admin',system:'margins',desc:'Cerca una casa a chi l\'ha persa e segue le pratiche fino alle chiavi.'}),
+  B('s_cemetery','Camposanto','service',{water:-1,landValue:-3,dept:'health',system:'margins',desc:'Muri bianchi, cipressi e lumini la sera. I posti tornano liberi dopo trent\'anni.'}),
+  B('c_hall','Palazzo del comune','service',{power:-3,water:-2,landValue:16,unique:true,dept:'admin',system:['margins','legality'],desc:'Portico, orologio e balcone. Con gli uffici sotto un tetto solo si spende meno e si controlla meglio.'}),
+  B('c_market','Mercato coperto','leisure',{power:-2,water:-2,landValue:12,system:'margins',desc:'Una volta di ferro e vetro sopra i banchi: chi ha poco compra meglio, e le botteghe si fanno compagnia.'}),
+  B('c_meeting','Casa del raccoglimento','leisure',{power:-1,landValue:8,system:'margins',desc:'Una sala tonda con la luce dall\'alto, senza segni di nessuno: ci si trova in silenzio, ognuno a modo suo.'}),
   // vita H: legality
-
+  B('c_law','Palazzo di giustizia','service',{power:-2,water:-1,landValue:9,dept:'admin',system:['legality','margins'],desc:'Gradini larghi e finestre alte. I controlli pesano di più e molte liti finiscono prima dello sfratto.'}),
   // vita I: country
 
   // vita J: vocation

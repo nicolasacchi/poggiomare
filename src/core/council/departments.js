@@ -8,7 +8,7 @@ const words = t => t.trim().split(/\s+/);
 /** tools: buildings carry b_, as in the catalogue. laws: ordinances. funds: keys of set_funding. deals: goods of contracts. lines: rows of the budget it answers for. first: data maps to open with. says: told to who asks for something of theirs. */
 export const DEPARTMENTS = {
   piano: { name: 'Urbanistica', icon: 'house', col: '#9c4327', motto: 'Dove si abita, dove si lavora, che cosa resta libero.', says: 'Zone e terreno li decide Urbanistica.',
-    tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical`),
+    tools: words(`z_rl z_rh z_cl z_ch z_il z_ih z_port z_air dezone raise lower level b_m_startup b_m_vertical b_h_court b_h_block b_h_tower b_c_market`),
     laws: words(`sportello affitto_calmo chiavi_residenti case_comune casa_ufficio`), funds: [], offers: words(`employer nightshift`), deals: [], lines: ['districts', 'heritage', 'country'], first: ['zones', 'growth', 'value', 'rent'] },
   strade: { name: 'Trasporti', icon: 'road', col: '#5a4a6e', motto: 'Tutti arrivano al lavoro, e i pacchi a casa.', says: 'Le strade le traccia Trasporti.',
     tools: words(`road highway ramp rail tram bike tunnel metro b_t_bus b_t_rail b_t_metro b_t_junction b_t_ferry b_m_charge b_m_ebus b_m_mobility b_m_shore b_m_logistics b_m_locker b_m_droneport`),
@@ -20,14 +20,14 @@ export const DEPARTMENTS = {
     tools: words(`pipe b_w_pump b_w_tower b_w_treat b_w_desal b_w_fog b_g_landfill b_g_recycle b_g_incin b_g_reuse`),
     laws: words(`vuoto_rendere acqua_piovana`), funds: [], offers: [], deals: ['water', 'waste'], lines: ['water', 'waste'], first: ['water', 'waste'] },
   servizi: { name: 'Servizi e soccorso', icon: 'columns', col: '#8a3560', motto: 'Un banco, un medico e qualcuno che arriva quando suona la campana.', says: 'Scuole, cure e soccorsi li decide Servizi e soccorso.',
-    tools: words(`b_s_hospital b_s_clinic b_s_school b_s_college b_s_library b_s_museum b_s_police b_s_prison b_s_fire dispatch_police dispatch_fire dispatch_medic rubble`),
+    tools: words(`b_s_hospital b_s_clinic b_s_school b_s_college b_s_library b_s_museum b_s_police b_s_prison b_s_fire b_s_nursery b_s_elders b_s_daycentre b_s_hostel b_s_desk b_s_cemetery b_c_meeting dispatch_police dispatch_fire dispatch_medic rubble`),
     laws: words(`mense infermiere libri_barca banchi_sera bottega_scuola nonni_vicini portinaie cisterne secchi_campane tiranti`), funds: ['health', 'school', 'college', 'culture', 'police', 'fire'], offers: words(`elders memory warehouse eyes`), deals: [],
     lines: ['health', 'school', 'college', 'culture', 'police', 'fire', 'times', 'margins'], first: ['health', 'education', 'crime', 'fire'] },
   verde: { name: 'Verde, mare e svago', icon: 'leaf', col: '#4b6e1c', motto: 'Aria da respirare e un posto dove andare la domenica.', says: 'Alberi, spiagge e svago li cura Verde, mare e svago.',
     tools: words(`tree water b_p_garden b_p_plaza b_p_big b_p_zoo b_p_arena b_p_marina b_p_beach`),
     laws: words(`camini notte_stellata viali_ombra fermo_pesca cartoline festa_lampare`), funds: ['parks'], offers: words(`park film regatta shore forest`), deals: [], lines: ['parks', 'civic'], first: ['pollution', 'heat', 'value'] },
   sindaco: { name: 'Sindaco e conti', icon: 'laurel', col: '#a2561a', motto: 'Ascolta tutti, poi firma.', says: 'I conti e le grandi scelte spettano al sindaco.',
-    tools: words(`b_hw_scalinata b_hw_vasche b_hw_loggia b_hw_teatro b_hw_orto b_hw_voci b_hw_soccorso b_hw_belvedere b_hw_cassa b_hw_vivaio b_hw_ruota b_hw_officina b_gw_gradoni b_gw_laguna b_gw_saline b_gw_deriva`),
+    tools: words(`b_hw_scalinata b_hw_vasche b_hw_loggia b_hw_teatro b_hw_orto b_hw_voci b_hw_soccorso b_hw_belvedere b_hw_cassa b_hw_vivaio b_hw_ruota b_hw_officina b_gw_gradoni b_gw_laguna b_gw_saline b_gw_deriva b_c_hall b_c_law`),
     laws: words(`canone_banchi case_vuote diritto_approdo affissioni`), funds: [], offers: words(`gulf rescue rebate`), deals: [], lines: ['works', 'admin', 'living', 'loans', 'penalties', 'deals', 'ordinances', 'legality', 'vocation'], first: ['value'] },
 };
 export const DEPT_IDS = Object.keys(DEPARTMENTS);
