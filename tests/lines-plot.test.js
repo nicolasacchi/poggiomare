@@ -14,7 +14,7 @@ describe('chi ha solo un quartiere', () => {
   beforeAll(() => { const g = Game.create({ size: 'small', seed: 'prova', year: 1950, settle: false }), w = g.world; g.state.sandbox = true; for (const j of GRID) { const r = g.exec(j); if (!r.ok) throw new Error(r.error); } g.state.sandbox = false; g.state.funds = 60000; g.state.districts = { next: 2, list: [{ id: 1, name: 'Ponente', color: 1 }] }; w.district = new Uint8Array(w.size ** 2); for (let y = 48; y < 59; y++) for (let x = 12; x < 27; x++) w.district[y * w.size + x] = 1; base = g.save(); });
   beforeEach(() => { now = 0; city = new City({ id: 'c1', game: Game.load(structuredClone(base)), meta: meta(), out: () => {}, clock: () => now }); }); afterEach(() => city.dispose());
   const inside = [{ x: 13, y: 56 }, { x: 25, y: 56 }];
-  it('la prima linea di un mezzo no: toglie quel mezzo a tutta la città', async () => { expect(await order({ stops: inside })).toBe('not_yours'); });
+  it('disegna anche la prima linea di un mezzo: non toglie niente al resto della città', async () => { expect(await order({ stops: inside })).toBe('ok'); });
   describe('quando il mezzo ha già le sue linee', () => {
     beforeEach(async () => { const r = await new CityApi(city.game, { actor: 'prova' }).call('create_line', { mode: 'bus', stops: [{ x: 12, y: 50 }, { x: 26, y: 50 }] }); if (!r.ok) throw new Error(r.error.message); });
     it('ne disegna una tutta dentro', async () => { expect(await order({ stops: inside })).toBe('ok'); });

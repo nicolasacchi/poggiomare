@@ -231,7 +231,7 @@ export class Traffic {
     this.top = 0; head.fill(-1);
     if (this.stepCost !== this.carCost) { this.stepCost = this.carCost; this.trip = this.steps(1); this.haul = this.steps(0.45); }
     const road = sim.linkTile.road, rail = sim.linkTile.rail, tk = this.transitK, g0 = this.g * 1024;
-    const { road: roadStep, hwy: hwyStep, bus: busStep, line: lineStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0, tramLine = PACE.tram;
+    const { road: roadStep, hwy: hwyStep, bus: busStep, line: lineStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0, tramLine = PACE.tram, metroLine = PACE.metro;
     const gate = this.gate; for (let s = 0; s < 4; s++) { if (road[s] >= 0) gate[road[s]] = 1; if (rail[s] >= 0) gate[rail[s]] = 1; }
     res.found = 0; res.end = -1; res.cost = 0; res.ext = -1;
     const N2 = 2 * N, busN = BUS * N; let settled = 0, seen = 0, best = -1, bestC = 0;
@@ -275,7 +275,7 @@ export class Traffic {
           if (way & LINK) { if (m !== RAIL) { if (mask[i] & (1 << RAIL)) this.push(RAIL * N + t, c + 30, node); } else { if (mask[i] & (1 << METRO)) this.push(METRO * N + t, c + 30, node); if (this.link[i] & 2) this.push(LMETRO * N + t, c + 30, node); } }
           top = this.top;
         }
-        if (m === ROAD) step = roadStep[traffic[i]]; else if (m === HWY) step = hwyStep[traffic[i]]; else if (m === BUS) step = busStep[traffic[i]]; else if (m === TRAM) step = 7; else if (m === BIKE) step = 14; else if (m === FERRY) step = 8; else if (m === LBUS) step = lineStep[traffic[i]]; else if (m === LTRAM) step = tramLine;
+        if (m === ROAD) step = roadStep[traffic[i]]; else if (m === HWY) step = hwyStep[traffic[i]]; else if (m === BUS) step = busStep[traffic[i]]; else if (m === TRAM) step = 7; else if (m === BIKE) step = 14; else if (m === FERRY) step = 8; else if (m === LBUS) step = lineStep[traffic[i]]; else if (m === LTRAM) step = tramLine; else if (m === LMETRO) step = metroLine;
       }
       // --- move
       const nc = c + step; if (nc > MAXC) continue;
