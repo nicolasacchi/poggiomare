@@ -119,6 +119,16 @@ export const INPUTS = {
   // vita I: country
 
   // vita J: vocation
+  v_istituto: { size: [4, 3], cover: .28, floors: 2, finish: 'civico', kit: 260, staff: 46, since: [1878, 22] },
+  v_fondo:    { size: [2, 1], cover: .5, floors: 2, finish: 'civico', kit: 20, staff: 12, supplies: 90, since: [1946, 12] },
+  v_pista:    { size: [5, 4], cover: .06, finish: 'capanno', kit: 780, staff: 24, supplies: 30, since: [1907, 10] },
+  v_calcolo:  { size: [2, 2], cover: .45, floors: 2, finish: 'civico', kit: 980, staff: 24, supplies: 20, since: [1951, 12] },
+  v_scalo:    { size: [4, 2], cover: .35, finish: 'capanno', kit: 820, staff: 30, supplies: 12 },
+  v_cucina:   { size: [3, 2], cover: .4, floors: 2, finish: 'civico', kit: 240, staff: 26, supplies: 24, since: [1895, 9] },
+  v_polo:     { size: [4, 3], cover: .3, floors: 3, finish: 'civico', kit: 1250, staff: 58, supplies: 60, since: [1932, 18] },
+  v_teatri:   { size: [5, 4], cover: .4, floors: 1.3, finish: 'capanno', kit: 960, staff: 40, supplies: 26, since: [1909, 7] },
+  v_palazzo:  { size: [4, 3], cover: .42, floors: 2, finish: 'opera', kit: 160, staff: 30, supplies: 18, since: [1938, 16] },
+  v_prove:    { size: [4, 3], cover: .15, floors: 1, finish: 'civico', kit: 1080, staff: 26, supplies: 26, since: [1899, 11] },
 
 };
 

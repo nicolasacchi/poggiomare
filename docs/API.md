@@ -560,6 +560,14 @@ Strade, tubi, fogne, binari, edifici e ponti: come stanno, quanto manca da ripar
 |---|---|---|
 | `cell` | Quadrato, come nella risposta senza cell | testo |
 
+#### `vocation` La vocazione della città
+
+Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che cosa manca per crescere, quanto costa e quanto rende. Con vocation, una sola in dettaglio, con i motivi e i passi che la aiuterebbero di più.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `vocation` | Quale | `motori` `digitale` `mare` `sapori` `salute` `arte` `turismo` `energia` |
+
 #### `matters` La domanda sulla scrivania
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
@@ -958,7 +966,7 @@ Esempio: `do suggest_districts '{"count":6}'`
 
 #### `set_district_rule` Una regola per un quartiere
 
-Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella della città. tax_r, tax_c e tax_i sono punti in più o in meno; height è l'altezza massima (1-5); calm limita il traffico di passaggio; rentals è la quota massima di case ai turisti; historic protegge gli edifici.
+Cambia una regola in un quartiere. value null la toglie: vale di nuovo quella della città. tax_r, tax_c e tax_i sono punti in più o in meno; height è l'altezza massima (1-5); calm limita il traffico di passaggio; rentals è la quota massima di case ai turisti; historic protegge gli edifici; trade è il mestiere del quartiere e relief lo sconto sulle tasse di chi lo fa, se la città ha la vocazione.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -1092,6 +1100,18 @@ Se il traffico scorre o rallenta, e chi può lasciare la macchina lungo i marcia
 | `kerbs` | Sosta | `libera` `pagamento` `residenti` |
 
 Esempio: `do set_streets '{"streets":"calma"}'`
+
+#### `set_vocation` Scegli una direzione
+
+La vocazione su cui puntare, o nessuna, con quanto impegno (1 leggera, 2 decisa, 3 a testa bassa) e quanti corsi per chi lavora. Una direzione nuova si può prendere una volta ogni due anni; toglierla, sempre.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `vocation` (serve) | Quale, oppure nessuna | nome |
+| `effort` | Impegno | intero da 1 a 3 |
+| `training` | Corsi, in percento | intero da 0 a 150 |
+
+Esempio: `do set_vocation '{"vocation":"mare","effort":2}'`
 
 #### `answer_matter` Rispondi alla domanda sulla scrivania
 

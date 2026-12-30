@@ -2,6 +2,7 @@
 // Prefix "~" = filled wash (accent tint) drawn under the ink line.
 import { s } from './dom.js';
 import { GLYPHS, BUILDING_ICON } from './modern/glyphs.js';
+import { VOCATION_GLYPHS, SEED_ICON } from './life/vocation-icons.js';
 const P = {
   ...GLYPHS, // the contemporary city
   // interface
@@ -92,6 +93,7 @@ const P = {
   // vita I: country
 
   // vita J: vocation
+  ...VOCATION_GLYPHS,
 
 };
 const WEATHER = { sunny: 'sun', clear: 'sun', sereno: 'sun', cloudy: 'cloud', nuvoloso: 'cloud', rain: 'rain', pioggia: 'rain', storm: 'thunder', temporale: 'thunder', snow: 'snow', neve: 'snow', fog: 'fog', nebbia: 'fog', wind: 'storm', vento: 'storm', heat: 'sun', drought: 'sun' };
@@ -103,7 +105,7 @@ const TOOL_ICON = {
   dispatch_police: 'shield', dispatch_fire: 'flame', dispatch_medic: 'cross',
 };
 const CAT_ICON = { power: 'bolt', water: 'drop', waste: 'bin', service: 'columns', transport: 'bus', leisure: 'leaf', honour: 'laurel', great: 'terraces' };
-const BLD_ICON = { ...BUILDING_ICON, e_yard: 'wear_yard', e_basin: 'wear_basin', e_silo: 'wear_silo', f_hall: 'times_hall', f_shelter: 'times_house', pp_wind: 'wind', pp_wave: 'wave', pp_tidal: 'wave', pp_geo: 'steam', pp_deep: 'steam', w_fog: 'fog', g_reuse: 'crate', gw_gradoni: 'terraces', gw_laguna: 'reeds', gw_saline: 'salt', gw_deriva: 'raft', hw_scalinata: 'terraces', hw_vasche: 'wave', hw_loggia: 'fish', hw_teatro: 'cup', hw_orto: 'leaf', hw_voci: 'shell', hw_soccorso: 'cross', hw_belvedere: 'eye', hw_cassa: 'bank', hw_vivaio: 'reeds', hw_ruota: 'wheel', hw_officina: 'works', pp_solar: 'sun', pp_nuclear: 'atom', pp_fusion: 'atom', w_tower: 'tower', w_pump: 'pipe', s_police: 'shield', s_prison: 'lock', s_fire: 'flame', s_hospital: 'cross', s_clinic: 'cross', s_school: 'book', s_college: 'cap', s_library: 'book', t_rail: 'rail', t_metro: 'metro', t_junction: 'ramp', t_ferry: 'ferry', p_marina: 'anchor', p_beach: 'sun', p_plaza: 'drop' };
+const BLD_ICON = { ...BUILDING_ICON, e_yard: 'wear_yard', e_basin: 'wear_basin', e_silo: 'wear_silo', f_hall: 'times_hall', f_shelter: 'times_house',...SEED_ICON, pp_wind: 'wind', pp_wave: 'wave', pp_tidal: 'wave', pp_geo: 'steam', pp_deep: 'steam', w_fog: 'fog', g_reuse: 'crate', gw_gradoni: 'terraces', gw_laguna: 'reeds', gw_saline: 'salt', gw_deriva: 'raft', hw_scalinata: 'terraces', hw_vasche: 'wave', hw_loggia: 'fish', hw_teatro: 'cup', hw_orto: 'leaf', hw_voci: 'shell', hw_soccorso: 'cross', hw_belvedere: 'eye', hw_cassa: 'bank', hw_vivaio: 'reeds', hw_ruota: 'wheel', hw_officina: 'works', pp_solar: 'sun', pp_nuclear: 'atom', pp_fusion: 'atom', w_tower: 'tower', w_pump: 'pipe', s_police: 'shield', s_prison: 'lock', s_fire: 'flame', s_hospital: 'cross', s_clinic: 'cross', s_school: 'book', s_college: 'cap', s_library: 'book', t_rail: 'rail', t_metro: 'metro', t_junction: 'ramp', t_ferry: 'ferry', p_marina: 'anchor', p_beach: 'sun', p_plaza: 'drop' };
 export const toolIcon = t => t.life && t.icon || TOOL_ICON[t.id] || BLD_ICON[t.building] || CAT_ICON[t.group] || 'pin';
 export const iconNames = Object.keys(P);
 export function icon(name, size = 24, title) {

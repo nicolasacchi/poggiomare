@@ -44,6 +44,15 @@ export const TEMPLATES = {
   // vita I: country
 
   // vita J: vocation
+  vocTitle: [['«{title}»', 'Nel golfo {city} ormai la chiamano così. Nessuno ricorda chi ha cominciato, e in tre dicono di essere stati loro.'], ['Un nome per {city}', 'Fuori di qui la chiamano «{title}». In municipio si rifanno i cartelli all\'ingresso della città.']],
+  vocLost: [['Il nome resta solo sui muri', '«{title}»: in città si dice ancora, fuori non lo usa più nessuno.'], ['Una volta la chiamavano «{title}»', 'Da qualche anno nel golfo dicono soltanto {city}. I cartelli nuovi sono più corti.']],
+  vocTurned: [['Stesse mani, mestiere nuovo', 'Prima {first}, adesso {second}. Chi ha imparato da capo insegna a chi arriva.'], ['Finiti gli anni di mezzo', 'I corsi serali hanno chiuso le iscrizioni: {first} li insegna la nonna, in officina si parla d\'altro, {second}.']],
+  vocCrisis: [['Pochi ordini, molte sedie vuote', '{line} In città {n} persone vivono di questo mestiere.'], ['Il mestiere della città non tira', '{line} Se ne parla in {n} famiglie, e a bassa voce al mercato.']],
+  vocGrown: [['{name}: dal garage all\'insegna grande', 'Erano due stanze e una serranda che non chiudeva. Adesso cercano personale.'], ['Ce l\'hanno fatta: {name}', 'Più di dieci anni con i conti in un quaderno, e da oggi una sede vera.']],
+  vocWon: [['{name} ha scelto {city}', '{n} persone del mestiere lavoreranno per loro, con paghe più alte. Il bar di fronte ha ordinato altre sedie.'], ['La grande azienda viene qui', '{name} apre in città: {n} posti pagati meglio, e una fila di curiosi al cancello.']],
+  vocMissed: [['{name} ha scelto {to}', 'Il motivo, detto a mezza voce: {why}.'], ['Sarà per un\'altra volta', '{name} apre a {to}: {why}.']],
+  vocNotice: [['{name} prepara le casse', 'Fra sei mesi se ne va: hanno trovato di meglio altrove. Restano {n} persone che sanno fare quel lavoro.'], ['Un cartello al cancello', '{name} lascia {city} fra sei mesi. In {n} cercano già un altro banco.']],
+  vocGone: [['{name}: cancello chiuso', '{n} persone tornano alle ditte di prima, con paghe più basse. Qualcuno pensa di mettersi in proprio.'], ['L\'ultimo turno di {name}', 'La grande azienda se n\'è andata. Il mestiere resta: lo sanno fare in {n}.']],
 
   // the desk of the second group
   lean: [['Il comune va in economia', 'La cassa è in rosso da due mesi: manutenzioni, controlli e aiuti scendono al minimo. Torna tutto come prima dopo sei mesi in attivo.'], ['Si spegne una lampadina su due', 'Conti in rosso: ogni voce che si può stringere è stata stretta, e in municipio si scrive sul retro dei fogli.']],

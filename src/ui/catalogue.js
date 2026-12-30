@@ -12,9 +12,9 @@ export const GROUPS = [
   { id: 'inspect', name: 'Osserva', icon: 'lens', col: '#4a5f6f', groups: ['inspect'] },
 ];
 export const FAR = 10; // tools further away than this many years wait folded at the end of their drawer
-export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore' };
+export const SUBHEAD = { modern: 'Di oggi e di domani', waste: 'Rifiuti', great: 'Grandi opere', honour: 'Opere d’onore', vocation: 'Mestieri della città' };
 /** The heading a tool goes under inside its drawer. */
-export const headOf = t => (t.building && BUILDINGS[t.building]?.modern ? 'modern' : t.group);
+export const headOf = t => (t.building && BUILDINGS[t.building]?.system === 'vocation' ? 'vocation' : t.building && BUILDINGS[t.building]?.modern ? 'modern' : t.group);
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
 /** The tools of a drawer; with a city, without those of a part of the game that is off in it. */

@@ -18,5 +18,6 @@ export const LIFE_OVERLAYS = {
   // I: country
 
   // J: vocation
+  vocation: 'Mestieri',
 
 };

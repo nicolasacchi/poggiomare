@@ -21,6 +21,7 @@ import { switchedOff } from '../core/commands.js';
 import { wearBrief } from './life/wear.js';
 import { timesBrief } from './life/times.js';
 import { deskBrief } from './life/desk.js';
+import { vocationBrief } from './life/vocation.js';
 
 const r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, r2 = v => Math.round((v || 0) * 100) / 100, pctOf = v => Math.round((v || 0) * 100);
 export const dateOf = s => ({ day: s.day, month: s.month + 1, year: s.year, total_days: s.totalDays });
@@ -54,6 +55,7 @@ function statusOf({ game, s, w, guard, room }) {
     weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s),
     // vita E, F, G, H, I, J: one line each, ...(s.wear ? { wear: ... } : {}): never what is dark
     ...(s.wear ? { upkeep: wearBrief(game) } : {}), ...(s.times ? { times: timesBrief(game) } : {}),
+    ...vocationBrief(s),
     pending: { offers: offersOf(s).length, honours: s.honours?.proposals.length || 0 }, ...(s.scenario ? { scenario: { name: s.scenario.name, status: s.scenario.status, months_left: monthsLeft(game), goals: s.scenario.goals.map(g => ({ label: g.label, current: g.current, target: g.target, done: g.done })) } } : {}),
     ...(s.modern ? { modern: todayBrief(s) } : {}),
     centre: centreOf(game), problems: p.problems.map(q => ({ id: q.id, severity: q.severity, title: q.title, cause: q.cause.slice(0, 200) })), more_problems: Math.max(0, p.count - 5), permissions: guard.report(s), live: room.live, utilities_updating: !!game.utilitiesPending, cursor: J.mark(f),

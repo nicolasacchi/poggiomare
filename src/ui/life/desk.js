@@ -11,7 +11,7 @@ const days = n => (n === 1 ? '1 giorno' : `${fmt(n)} giorni`), PRESS = ['', '', 
 /** A day of the calendar `after` days from now, as people say it. */
 export const dayName = (s, after) => { const d = s.year * 360 + s.month * 30 + s.day - 1 + after, y = Math.floor(d / 360); return `${d % 30 + 1} ${MONTH_NAMES[Math.floor(d / 30) % 12].toLowerCase()}${y === s.year ? '' : ` ${y}`}`; };
 /** Pure: what a choice costs, in the words of its button. */
-export const priceOf = c => [c.cost > 0 ? money(c.cost) : null, c.yearly_cost ? `${c.yearly_cost < 0 ? 'rende ' : ''}${money(Math.abs(c.yearly_cost))} l’anno` : null].filter(Boolean).join(' e ') || 'Gratis';
+export const priceOf = c => [c.cost > 0 ? money(c.cost) : null, c.yearly_cost ? `${c.yearly_cost < 0 ? 'rende ' : ''}${money(Math.abs(c.yearly_cost))} l’anno` : null].filter(Boolean).join(' e ') || (c.cost_if_it_goes_well ? `${money(c.cost_if_it_goes_well)} se va bene` : 'Gratis');
 /** Pure: does this answer ask to be sure? More than a tenth of what is in the bank. */
 export const heavy = (c, s) => !s.sandbox && c.cost > 0 && c.cost > Math.max(0, s.funds) / 10;
 /** Pure: what the founding sends. null: as if nobody had spoken of it. */

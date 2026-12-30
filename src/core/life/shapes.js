@@ -3,7 +3,7 @@
 // A field nobody adds here does not survive a save. Each builder edits only the part of his features.
 import { int, real, flag, text, word, one, rec, list, dict, spot, path, figure, closed, dark } from './shape.js';
 
-const DAYS = int(0, 4e6), MONEY = real(-1e12, 1e12), PERCENT = real(0, 100), COUNT = real(0, 1e9), ID = int(1, 1e6);
+const DAYS = int(0, 4e6), MONEY = real(-1e12, 1e12), PERCENT = real(0, 100), COUNT = real(0, 1e9), ID = int(1, 1e6), VOC = one('motori', 'digitale', 'mare', 'sapori', 'salute', 'arte', 'turismo', 'energia');
 
 // ------------------------------------------------------------------------------------------------ A: districts, heritage
 export const MOST_DISTRICTS = 32, LAST_DISTRICT = 255;
@@ -14,7 +14,7 @@ export const BUILDING_LIFE = { decay: real(0, 100), guard: one(1), restored: int
 const LIFTED = rec({ day: DAYS, n: int(1, 1e6) }); // when protection was last taken away and from how many buildings: people remember it for six months
 export const districts = rec({ next: figure(int(1, LAST_DISTRICT)), list: list(rec(
   { id: int(1, LAST_DISTRICT), name: text(40), color: int(0, 31) },
-  { rules: rec({}, { tax_r: int(-5, 5), tax_c: int(-5, 5), tax_i: int(-5, 5), height: int(1, 5), calm: flag(), rentals: int(0, 100), style: word(/^[a-z_]{1,24}$/), quiet: flag(), green: int(1, 3), historic: flag() }),
+  { rules: rec({}, { tax_r: int(-5, 5), tax_c: int(-5, 5), tax_i: int(-5, 5), height: int(1, 5), calm: flag(), rentals: int(0, 100), style: word(/^[a-z_]{1,24}$/), quiet: flag(), green: int(1, 3), historic: flag(), trade: VOC, relief: int(1, 50) }),
     f: figure(rec({ tiles: COUNT, people: COUNT, jobs: COUNT }, { value: PERCENT, mood: PERCENT, traffic: PERCENT, streets: COUNT, styled: PERCENT, income: closed(MONEY), expense: closed(MONEY), why: list(word(/^[a-z_]{1,24}$/), 5) })) },
 ), MOST_DISTRICTS, { key: 'id' }) }, { lifted: LIFTED });
 export const heritage = rec({ fund: int(0, 150) }, { lifted: LIFTED, f: figure(rec({}, { old: COUNT, guarded: COUNT, restored: COUNT, neglected: COUNT, lost: COUNT, charm: real(0, 1e6), cost: closed(MONEY) })) });
@@ -91,12 +91,14 @@ export const country = rec({ land: word(/^(aperta|tutelata)$/), water: int(0, 2)
   last: figure(closed(dict(DAYS, 12))), glow: figure(real(0, .1)), past: figure(list(rec({ year: int(1900, 9999), kind: TERM }, { value: int(-1e9, 1e9), day: DAYS, at: spot() }), 60)),
 });
 // ------------------------------------------------------------------------------------------------ vita J: vocation
-const VOC = one('motori', 'digitale', 'mare', 'sapori', 'salute', 'arte', 'turismo', 'energia'), PART = real(0, 2);
+const PART = real(0, 2);
 export const vocation = rec({ effort: int(1, 3), train: int(0, 150) }, {
-  goal: VOC, since: figure(DAYS), rng: dark(DICE),
-  v: figure(dict(rec({ craft: PART, fame: PART }, { turn: PART, cyc: real(-10, 10), stance: word(/^(rinnova|difendi|lascia)$/), shield: DAYS, title: DAYS, held: int(0, 24), low: int(0, 61), share: PART, near: PART, chain: PART, place: PART, market: PART, power: PART, level: int(0, 4), crisis: flag() }), 8, /^[a-z]{4,8}$/)),
-  lead: figure(rec({ k: VOC, name: text(40), jobs: int(0, 3000), until: DAYS, day: DAYS, mood: PERCENT }, { id: int(1, 2e9), aid: closed(MONEY), leaving: DAYS })), young: figure(list(rec({ id: int(1, 2e9), k: VOC, name: text(40), day: DAYS }, { big: flag() }), 8, { key: 'id' })),
-  past: figure(list(rec({ day: DAYS, kind: TERM, k: VOC }, { n: int(-1e9, 1e9), at: spot() }), 40)), sum: figure(rec({}, { dep: SHARE, best: VOC, cost: closed(MONEY), gain: closed(MONEY) })),
+  goal: VOC, from: DAYS, since: figure(DAYS), rng: dark(DICE),                                                                    // from: the day of the last choice of a direction; it stays when the direction goes
+  v: figure(dict(rec({ craft: PART, fame: PART }, { turn: PART, cyc: real(-10, 10), stance: word(/^(rinnova|difendi|lascia)$/), shield: DAYS, title: DAYS, called: int(0, 2), held: int(0, 24), low: int(0, 61), share: PART, near: PART, chain: PART, place: PART, seed: PART, market: PART, power: PART, lived: PART, grief: PART, zoned: COUNT, level: int(0, 4), crisis: flag() }), 8, /^[a-z]{4,8}$/)), // lived: the share people still remember; grief: how much its bad market hurts
+  bid: figure(rec({ k: VOC, jobs: int(0, 3000), odds: PERCENT, until: DAYS, name: text(40), to: text(40) }, { full: flag(), pay: closed(MONEY), aid: closed(MONEY) })), // a company that is choosing between this town and two others
+  lead: figure(rec({ k: VOC, name: text(40), jobs: int(0, 3000), until: DAYS, day: DAYS, mood: PERCENT }, { first: int(0, 3000), id: int(1, 2e9), aid: closed(MONEY), leaving: DAYS })), young: figure(list(rec({ id: int(1, 2e9), k: VOC, name: text(40), day: DAYS }, { big: flag(), rent: real(0, 100) }), 8, { key: 'id' })),
+  past: figure(list(rec({ day: DAYS, kind: TERM, k: VOC }, { n: int(-1e9, 1e9), at: spot() }), 40)),
+  sum: figure(rec({}, { dep: SHARE, best: VOC, cost: closed(MONEY), gain: closed(MONEY), work: COUNT, trades: dict(COUNT, 40, /^\d{1,2}$/), season: PART, open: SHARE, hill: SHARE, born: WHOLE, shut: WHOLE, dear: WHOLE, grown: WHOLE, told: DAYS })), // work: workers of shops, offices and workshops; born, shut, dear, grown: young firms
 });
 
 // ------------------------------------------------------------------------------------------------ the desk (desk.js): there as long as one of the six is

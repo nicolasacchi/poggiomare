@@ -6,6 +6,7 @@ import { clamp, clamp01 } from '../sim/util.js';
 import { figures } from './areas.js';
 import { K, STYLES, styled, familyOf, STYLE_IDS, taxOf, costOf } from './districts-rules.js';
 import { nameKey } from './districts-draw.js';
+import { TRADES } from './vocation-table.js';
 import { guarded, upkeepOf, liftedWeight, month as oldTown } from './heritage.js';
 
 /** true once the feature is finished: until then nothing of it is offered to people or programs. */
@@ -19,7 +20,7 @@ export const commands = {
   set_district_rule: { dept: (game, i) => RULE_DEPT[i.rule] ?? null, areas: (game, i) => [i.district] },
 };
 /** Who decides a rule where nobody has been entrusted with the district. */
-export const RULE_DEPT = { tax_r: 'sindaco', tax_c: 'sindaco', tax_i: 'sindaco', height: 'piano', style: 'piano', historic: 'piano', rentals: 'piano', calm: 'strade', quiet: 'servizi', green: 'verde' };
+export const RULE_DEPT = { tax_r: 'sindaco', tax_c: 'sindaco', tax_i: 'sindaco', height: 'piano', style: 'piano', historic: 'piano', rentals: 'piano', calm: 'strade', quiet: 'servizi', green: 'verde', trade: 'piano', relief: 'sindaco' };
 
 /** The record of a district, or of the one a tile belongs to. */
 export const byId = (state, id) => state.districts?.list.find(d => d.id === id) ?? null;
@@ -35,14 +36,15 @@ const anyRule = (state, has) => { let l = null; for (const d of state.districts.
 export function check(slot, { world, state }) {
   const names = new Set(); for (const d of slot.list) {
     if (names.has(nameKey(d.name))) { const base = d.name.slice(0, 34); let q = 2; while (names.has(nameKey(`${base} ${q}`))) q++; d.name = `${base} ${q}`; } names.add(nameKey(d.name));
+    if (d.rules && !state.vocation) delete d.rules.trade; if (d.rules && !d.rules.trade) delete d.rules.relief; // the two rules of the vocations go with them
     if (d.rules) { for (const k in d.rules) if (!d.rules[k] && k !== 'rentals' || k === 'style' && !Object.hasOwn(STYLES, d.rules[k])) delete d.rules[k]; if (!Object.keys(d.rules).length) delete d.rules; }
   }
   return slot;
 }
-/** Points added to the rate of the city for a building. key: 'R', 'C' or the industry. Quiet nights close the shops earlier: 3% less from them. */
+/** Points added to the rate of the city for a building. key: 'R', 'C' or the industry. Quiet nights close the shops earlier: 3% less from them. In a trade district the firms of that trade pay less. */
 export function taxPoints(game, b, key) {
-  const r = byId(game.state, of(game, b))?.rules; if (!r) return 0; if (key === 'R') return r.tax_r || 0; if (key !== 'C') return r.tax_i || 0;
-  const p = r.tax_c || 0; return r.quiet ? p - Math.max(0, game.state.taxes.C + p) * K.quietShops : p;
+  const r = byId(game.state, of(game, b))?.rules; if (!r) return 0; if (key === 'R') return r.tax_r || 0; const T = game.state.taxes; let p = key === 'C' ? r.tax_c || 0 : r.tax_i || 0;
+  if (key === 'C' && r.quiet) p -= Math.max(0, T.C + p) * K.quietShops; return r.relief && b.trade && TRADES[b.trade]?.k === r.trade ? p - Math.max(0, (key === 'C' ? T.C : T.industries[key] ?? T.I) + p) * r.relief / 100 : p;
 }
 /** Highest level a building may reach here, 1..5. What is already higher stays. */
 export function maxLevel(game, b, i) { const h = ruleAt(game, i)?.height; return h ? Math.max(b.level || 1, h) : 5; }

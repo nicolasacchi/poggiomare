@@ -1,5 +1,7 @@
 import { offered } from '../../core/life/desk.js';
 import { SYSTEM_NAMES, SYSTEM_TEXT } from '../../core/life/desk-kinds.js';
+import { VOC, VOCATIONS } from '../../core/life/vocation-table.js'; // J
+const low = t => t[0].toLowerCase() + t.slice(1);
 const P = (panel, label) => ({ panel, label }), some = offered();
 // Pages of the handbook about "vita": records like TOPICS of src/ui/guide.js, written when the feature can be used; and the page that explains each window (TOPIC_OF).
 export const LIFE_TOPICS = [
@@ -74,6 +76,14 @@ export const LIFE_TOPICS = [
   // I: country
 
   // J: vocation
+  ...(some.includes('vocation') ? [{ id: 'vocation', part: 'Governare', title: 'La vocazione della città', icon: 'vocation', words: `vocazione mestiere mestieri direzione titolo azienda corsi officina crisi rinnova giovani imprese ${VOC.map(k => VOCATIONS[k].name).join(' ').toLowerCase()}`, links: [P('vocation', 'Vocazione'), { overlay: 'vocation', label: 'Mappa dei mestieri' }], text: [
+    'Ogni città finisce per saper fare qualcosa meglio di altre. I mestieri sono otto: nascono da soli tra botteghe, uffici e officine, e si vedono dalle insegne. Quando uno arriva a pesare davvero, nel golfo cominciano a chiamare la città con un nome nuovo.',
+    'Quattro cose fanno forte un mestiere. L’arte: chi lo fa da anni lo sa fare, e servono decenni. Il luogo: scuole, porto, terra, visitatori, a ognuno il suo. La filiera: chi gli lavora accanto. Il nome: quanto se ne parla fuori. Ne bastano due buone, e una sola non basta.',
+    'Se non fai niente la città resta un po’ di tutto, ed è una scelta buona: quando un mercato cade se ne accorgono in pochi. Se scegli una direzione, i corsi e gli aiuti costano ogni anno e il cambiamento arriva in dieci o vent’anni, non prima.',
+    'I mercati cambiano. Un mestiere che oggi tira tra trent’anni può non bastare più: allora la città lo rinnova, lo difende o lo lascia andare. Rinnovare costa anni magri e poi rende di nuovo. Chi vive di un mestiere solo, in una crisi soffre di più: posti vuoti, umore basso, cassa magra.',
+    `Che cosa danno e che cosa chiedono. ${VOC.map(k => `${VOCATIONS[k].name}: ${low(VOCATIONS[k].good)} ${VOCATIONS[k].bad}`).join(' ')}`,
+    'Dieci edifici insegnano i mestieri: due servono a tutti, gli altri a uno solo. Stanno tra i servizi, sotto «Mestieri della città». La finestra «Vocazione» (maiuscolo e O) dice che cosa sta diventando la città, perché, che cosa manca e quanto costa.',
+  ] }] : []),
 
 ];
 export const LIFE_TOPIC_OF = {
@@ -101,5 +111,6 @@ export const LIFE_TOPIC_OF = {
   // I
 
   // J
+  ...(some.includes('vocation') ? { vocation: 'vocation' } : {}),
 
 };

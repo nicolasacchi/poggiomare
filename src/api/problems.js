@@ -16,6 +16,7 @@ import { sitesFor, areasFor, distances, centreOf, homesOf, beside, quarter } fro
 import { eachSet } from '../core/scan.js';
 import { tagOf } from './names.js';
 import { politicsProblems } from '../core/life/politics-advice.js';
+import { vocationProblems } from '../core/life/vocation-advice.js';
 import { rehearse } from './running.js';
 import { ISSUES } from '../core/sim/approval.js';
 import { H, restoreCost, nameOf } from '../core/life/heritage.js';
@@ -236,6 +237,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   // --- vita I: country
 
   // --- vita J: vocation
+  vocationProblems(game, add);
 
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };

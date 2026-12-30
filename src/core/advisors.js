@@ -13,6 +13,7 @@ import { fmt, florins, elide, at, dec } from './sim/util.js';
 import { politicsTips } from './life/politics-advice.js';
 import { report as wearOf, spanName } from './life/wear.js';
 import { report as timesOf } from './life/times.js';
+import { vocationTips } from './life/vocation-advice.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -149,6 +150,7 @@ export function councilReport(game) {
   // vita I: country
 
   // vita J: vocation
+  vocationTips(game, say, { conti, terra });
 
   out.forEach((a, i) => { a.tips.sort((x, y) => y.priority - x.priority); a.tips = a.tips.slice(0, 5); const t = a.tips[0]; a.mood = !t || t.priority < 4 || t.tone === 'good' ? 1 : t.tone === 'bad' && t.priority >= 6 ? -1 : 0; a.headline = t && t.priority >= 3 ? t.text : calm[i]; });
   return out;

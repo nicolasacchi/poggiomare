@@ -220,6 +220,16 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Autosilo | 2×2 | 790 | 19 |  | 4 |  |  |  |  | 1958 |
 | Sala della protezione civile | 2×1 | 230 | 25 |  | 9 |  |  |  |  | 1960 |
 | Casa di quartiere | 2×2 | 175 | 10 |  | 3 |  | 12 | 640 |  | 1900 |
+| Istituto tecnico | 4×3 | 860 | 125 |  | 46 |  |  |  |  | 1900 |
+| Fondo per le imprese | 2×1 | 185 | 120 |  | 12 |  |  |  |  | 1958 |
+| Pista di prova | 5×4 | 1.000 | 100 |  | 24 |  |  |  |  | 1917 |
+| Centro di calcolo | 2×2 | 1.300 | 95 |  | 24 |  |  |  |  | 1963 |
+| Scalo dei maestri d’ascia | 4×2 | 980 | 100 |  | 30 |  |  |  |  | 1900 |
+| Scuola di cucina | 3×2 | 650 | 95 |  | 26 |  |  |  |  | 1904 |
+| Polo della ricerca | 4×3 | 2.150 | 230 |  | 58 |  |  |  |  | 1950 |
+| Teatri di posa | 5×4 | 1.450 | 145 |  | 40 |  |  |  |  | 1916 |
+| Palazzo dei convegni | 4×3 | 1.550 | 110 |  | 30 |  |  |  |  | 1954 |
+| Campo prove del vento e del sole | 4×3 | 1.300 | 105 |  | 26 |  |  |  |  | 1910 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

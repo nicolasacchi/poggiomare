@@ -3,6 +3,7 @@ import { h, s, btn, slider, segmented, fmt, money as ƒ, cleanText, isPhone } fr
 import { icon } from '../icons.js';
 import { tabset, statBox } from '../panels/money.js';
 import { MONTH_NAMES } from '../../core/constants.js';
+import { VOCATIONS, LEVEL_NAMES as CRAFT_LEVELS } from '../../core/life/vocation-table.js'; // vita J: vocation
 import { WORKS, CREWS, GOODS, LIMITS, cityOf, lotAt, neighboursOf, sideOf, workPhase, workCost, spareOf, standings, errorText, NEWCOMER } from '../../net/protocol.js';
 import { paintGulf, seedOf, portrait, portraitCard, drawWays } from './chart.js';
 import { SIDE_IN, GOOD, CREW, amountOf, lasting, mineOf, linksBetween, chartWays, lotLabel, dealView, consequences, obstacle, quote, giving, stops, todo, needsHelp, ago, lineWords } from './model.js';
@@ -65,6 +66,7 @@ export function defineGulf(app, gulf) {
     const spare = q && GOODS.map(k => [k, spareOf(v, c.id, k)]).filter(([, a]) => a > 0).map(([k, a]) => k === 'waste' ? `può accogliere ${amountOf(k, a)} di rifiuti` : `ha in più ${amountOf(k, a)} ${GOOD[k].of}`);
     return h('section', { class: 'gf-card', 'aria-label': `Scheda di ${c.name}` }, h('header', null, portraitCard({ id: c.id, ...(q || {}) }, { lit: online }), h('div', null, h('h3', null, c.name), h('small', null, c.mine ? 'La governi tu' : `Governa ${c.mayor}`), h('div', null, online ? pill('In linea adesso', 'good') : pill(`Vista ${ago(c.seen)}`), (own || looking) && pill('È questa'), c.brought && pill('Portata da fuori'), q?.over && pill('Mandato finito', 'bad')))),
       q ? statBox([['Abitanti', fmt(q.population)], ['Calendario', `${(MONTH_NAMES[q.month] || '').slice(0, 3)} ${q.year}`], ['Gradimento', `${fmt(q.approval)}%`], ['Senza lavoro', `${fmt(q.unemployment)}%`]]) : h('p', { class: 'note' }, 'I suoi dati arrivano appena si apre.'),
+      q?.craft && Object.hasOwn(VOCATIONS, q.craft.v) && h('p', { class: 'q-note' }, q.craft.title ? h('b', null, `«${q.craft.title}». `) : null, `Mestiere: ${VOCATIONS[q.craft.v].name.toLowerCase()} (${CRAFT_LEVELS[q.craft.level].toLowerCase()}).`),
       needsHelp(c) && h('p', { class: 'note bad' }, h('b', null, 'Emergenza in corso. '), c.mine ? 'I soccorsi si mandano dalla mappa.' : 'Una squadra in più può fare la differenza.'), spare?.length > 0 && h('p', { class: 'q-note' }, `In questo momento ${spare.join(', ')}.`),
       near && h('div', { class: 'gf-links' }, h('h4', null, `Il confine ${SIDE_IN[near]}`), h('ul', null, linksBetween(v, me.id, c.id).map(l => h('li', { class: 'is-' + l.state }, h('i', { 'aria-hidden': 'true' }), h('div', null, h('b', null, l.name), h('small', null, l.text))))), gulf.doors.look && btn('Guarda il confine', () => gulf.border(near), '', { 'data-k': 'border' })),
       me && !near && !own && !c.mine && h('p', { class: 'q-note' }, 'Non confina con te: niente contratti, ma doni, soccorsi e visite sì.'),
