@@ -21,7 +21,8 @@ describe('half of a term', () => {
 describe('how far a poll can be trusted', () => {
   let v; const race = (a, b, more = {}) => pollWords({ ...v, candidates: [{ name: 'Ada', governs: true, poll: a }, { name: 'Baldo', poll: b }, { name: 'Igino', poll: null }], ...more });
   beforeEach(() => { v = { margin: 3, promises: [] }; });
-  it('ten points are an advantage, five are not', () => { expect(race(50, 40)).toMatch(/^Chi governa è avanti di 10 punti\. .*di 6 punti\.$/); expect(race(38, 48)).toMatch(/^Baldo è avanti di 10 punti/); expect(race(45, 40)).toMatch(/testa a testa: 5 punti/); expect(race(45, 45)).toMatch(/testa a testa\./); });
+  it('ten points are an advantage, five are not', () => { expect(race(50, 40)).toMatch(/^Chi governa è avanti di 10 punti su Baldo\. .*di 6 punti\.$/); expect(race(38, 48)).toMatch(/^Baldo è avanti di 10 punti/); expect(race(45, 40)).toMatch(/testa a testa: 5 punti/); expect(race(45, 45)).toMatch(/testa a testa\./); });
+  it('who governs and is third reads how far away the first is, not only the second', () => { v.candidates = [{ name: 'Sindaco', governs: true, poll: 8 }, { name: 'Gualtiero', poll: 64 }, { name: 'Baldo', poll: 18 }]; expect(pollWords(v)).toBe('Gualtiero è avanti di 46 punti su Baldo, e di 56 su chi governa. I sondaggi possono sbagliare: la distanza da chi governa può cambiare di 6 punti.'); });
   it('promises are judged on the day of the vote: the poll does not know them', () => { expect(race(50, 40, { promises: [{ state: 'open', done: false }] })).toMatch(/non contano ancora le promesse.*la tua non sarebbe mantenuta\.$/); expect(race(50, 40, { promises: [{ state: 'open', done: true }, { state: 'open', done: true }, { state: 'dropped' }] })).toMatch(/2 su 2 sarebbero mantenute\.$/); });
   it('nobody else in the race, nothing to say', () => { expect(pollWords({ ...v, candidates: [{ name: 'Ada', poll: 100 }] })).toBe(''); });
 });

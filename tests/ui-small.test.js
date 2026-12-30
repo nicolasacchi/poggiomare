@@ -1,6 +1,6 @@
 // Small promises of the page: what is said over a film, after an emergency, and a menu that does not move under the finger.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { overFilm, slowed } from '../src/ui/notices.js';
+import { overFilm, slowed, slows } from '../src/ui/notices.js';
 import { Title } from '../src/ui/title.js';
 import { Server } from '../src/ui/server.js';
 import { PROTOCOL_VERSION } from '../src/net/protocol.js';
@@ -20,7 +20,8 @@ describe('slips while the film runs', () => {
   it('a newer word on the same matter takes the place of the older', () => { const l = [slip('a', { slot: 'offer' }), slip('b')]; expect(overFilm(l, slip('c', { slot: 'offer' })).later.map(t => t.text)).toEqual(['b', 'c']); });
   it('on the map, or in the street, nothing waits', () => { app.stage = { id: 'walk' }; app.toast(slip('uno')); app.stage = null; app.toast(slip('due')); expect(shown).toEqual(['uno', 'due']); });
 });
-describe('the calendar after an emergency', () => {
+describe('the calendar in an emergency', () => {
+  it('slows down only if it ran fast, and only for the first alarm', () => { expect([slows(3, 1), slows(2, 1)]).toEqual([true, true]); expect([slows(1, 1), slows(0, 1), slows(undefined, 1), slows(3, 2)]).toEqual([false, false, false, false]); });
   it('says that it has slowed down, and offers the speed of before', () => { expect(slowed(3, 1, 0)).toMatchObject({ action: 'Torna a «Veloce»' }); expect(slowed(2, 1, 0).action).toMatch(/Normale/); });
   it('nothing while another emergency is on, nor when slow was chosen, nor when it runs again', () => { expect([slowed(3, 1, 1), slowed(1, 1, 0), slowed(undefined, 1, 0), slowed(3, 3, 0), slowed(3, 0, 0)]).toEqual([null, null, null, null, null]); });
 });

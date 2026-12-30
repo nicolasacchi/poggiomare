@@ -24,9 +24,9 @@ export function reminder(v, governs) {
 }
 /** Pure: how the race stands, and how far the polls can be trusted: the error is on who governs, so between the first two it counts twice; and what was promised is judged on the day of the vote, not before. */
 export function pollWords(v) {
-  const l = v.candidates.filter(c => c.poll !== null).sort((a, b) => b.poll - a.poll), [a, b] = l; if (!b) return ''; const gap = Math.round(a.poll - b.poll), wide = 2 * v.margin, open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
-  const race = gap <= wide ? `Fra ${called(a.name)} e ${called(b.name)} è un testa a testa${gap ? `: ${gap} ${gap === 1 ? 'punto' : 'punti'}` : ''}.` : `${a.governs ? 'Chi governa' : a.name} è avanti di ${gap} punti.`;
-  return `${race} I sondaggi possono sbagliare: fra i primi due la distanza può cambiare di ${wide} punti.${open.length ? ` E non contano ancora le promesse, che si giudicano il giorno del voto: oggi ${open.length === 1 ? (good ? 'la tua sarebbe mantenuta' : 'la tua non sarebbe mantenuta') : `${good === 0 ? 'nessuna' : good} su ${open.length} sarebbe${good > 1 ? 'ro' : ''} mantenut${good > 1 ? 'e' : 'a'}`}.` : ''}`;
+  const l = v.candidates.filter(c => c.poll !== null).sort((a, b) => b.poll - a.poll), [a, b] = l; if (!b) return ''; const last = l.slice(2).find(c => c.governs), gap = Math.round(a.poll - b.poll), wide = 2 * v.margin, open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
+  const race = gap <= wide ? `Fra ${called(a.name)} e ${called(b.name)} è un testa a testa${gap ? `: ${gap} ${gap === 1 ? 'punto' : 'punti'}` : ''}.` : `${a.governs ? 'Chi governa' : a.name} è avanti di ${gap} punti su ${b.governs ? 'chi governa' : called(b.name)}${last ? `, e di ${Math.round(a.poll - last.poll)} su chi governa` : ''}.`;
+  return `${race} I sondaggi possono sbagliare: ${last ? 'la distanza da chi governa' : 'fra i primi due la distanza'} può cambiare di ${wide} punti.${open.length ? ` E non contano ancora le promesse, che si giudicano il giorno del voto: oggi ${open.length === 1 ? (good ? 'la tua sarebbe mantenuta' : 'la tua non sarebbe mantenuta') : `${good === 0 ? 'nessuna' : good} su ${open.length} sarebbe${good > 1 ? 'ro' : ''} mantenut${good > 1 ? 'e' : 'a'}`}.` : ''}`;
 }
 /** Half of a term, in days before the vote, and for how long the moment is worth a word. */
 export const HALF = 720, HALF_FOR = 90;

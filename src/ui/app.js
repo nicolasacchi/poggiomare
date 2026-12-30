@@ -11,7 +11,7 @@ import { Server } from './server.js';
 import { toApi } from './command.js';
 import { OnMap } from './onmap.js';
 import { Status } from './status.js';
-import { pickNotices, slowed, overFilm } from './notices.js';
+import { pickNotices, slows, slowed, overFilm } from './notices.js';
 import { waiting as onDesk } from '../core/life/desk.js';
 import { AudioEngine, soundForTool } from '../audio/audio.js';
 import { Windows } from './windows.js';
@@ -145,7 +145,7 @@ export class App {
   listen(g) {
     const on = (e, f) => this.off.push(g.on(e, f)), T = (kind, t) => this.notice(kind, t);
     on('toast', p => { T('toast', p); if (p.tone === 'bad') this.audio.play('error'); }); on('news', n => T('news', { text: n.headline, tone: n.tone, x: n.x, y: n.y }));
-    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play({ sirocco: 'gust', bloom: 'water', adrift: 'horn' }[d.type] || 'boom'); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!${this.lastSpeed > 1 && this.speed ? ' Il calendario rallenta.' : ''}`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', ...(this.heaps() > 2 ? { action: 'Sgombera le macerie', onAction: () => this.clearRubble(), ms: 12000 } : { x: d.x, y: d.y }) }); if (phase === 'end' && this.governs) { const q = slowed(this.lastSpeed, g.state.speed, g.state.disasters.length); if (q) this.toast({ slot: 'clock', tone: 'info', ms: 14000, text: q.text, action: q.action, onAction: () => this.setSpeed(this.lastSpeed) }); } if (phase !== 'move') this.hud.pins(); });
+    on('disaster', ({ phase, d }) => { if (phase === 'start') { this.audio.play('alarm'); this.audio.play({ sirocco: 'gust', bloom: 'water', adrift: 'horn' }[d.type] || 'boom'); T('disaster', { slot: 'dis-' + d.type, text: `${this.disasterName(d)}!${slows(this.calmPace, g.state.disasters.length) ? ' Il calendario rallenta.' : ''}`, tone: 'bad', x: d.x, y: d.y, ms: 12000, action: 'Soccorsi', onAction: () => this.rescue() }); } if (phase === 'end') T('calm', { slot: 'dis-' + d.type, text: `Emergenza finita: ${this.disasterName(d).toLowerCase()}.`, tone: 'good', ...(this.heaps() > 2 ? { action: 'Sgombera le macerie', onAction: () => this.clearRubble(), ms: 12000 } : { x: d.x, y: d.y }) }); if (phase === 'end' && this.governs) { const q = slowed(this.lastSpeed, g.state.speed, g.state.disasters.length); if (q) this.toast({ slot: 'clock', tone: 'info', ms: 14000, text: q.text, action: q.action, onAction: () => this.setSpeed(this.lastSpeed) }); } if (phase !== 'move') this.hud.pins(); });
     on('offer', o => { this.windows.refresh('offer'); if (this.windows.open.has('offers')) return; this.audio.play('bell'); T('offer', { slot: 'offer', text: o.title, action: 'Leggi', onAction: () => this.windows.show('offers'), ms: 12000 }); }); on('unlock', u => { this.audio.play('good'); const t = this.unlockName(u); if (t) T('unlock', { text: `Novità: ${t}`, name: t, tone: 'good' }); this.palette.open && this.palette.render(); });
     on('achievement', a => { this.audio.play('fanfare'); T('achievement', { text: `Traguardo raggiunto: ${a.name}`, name: a.name, tone: 'good', action: 'Vedi', onAction: () => this.windows.show('achievements') }); });
     on('honour', p => { const q = QUALITY[p.quality]; this.audio.play('lode'); this.windows.refresh('works'); T('honour', { slot: 'honour', text: `${q.name}: ${p.level > 1 ? `è la ${LEVEL_NAMES[p.level].toLowerCase()}` : 'il paese ha meritato una lode'}. Scegli un’opera fra tre.`, name: q.name, tone: 'good', action: 'Scegli', onAction: () => this.windows.show('honours'), ms: 14000 }); });
@@ -299,7 +299,7 @@ export class App {
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const dt = Math.min(100, Math.max(0, now - this.last)); this.last = now; if (!this.playing) return;
     const st = this.stage; if (st) { st.frame?.(dt); if (this.stage && !st.draws) this.view.update(dt); if ((this.t.slow += dt) > 1000) { this.t.slow = 0; this.audio.follow(this.game.state, this.hour()); } return; }
-    this.input.frame(dt); this.view.setWork(this.building); this.view.setCables(this.palette.open === 'power' || this.tool?.group === 'power'); this.view.update(dt); this.onmap.frame(); this.palette.frame(); const t = this.t;
+    if (!this.game.state.disasters.length) this.calmPace = this.speed; this.input.frame(dt); this.view.setWork(this.building); this.view.setCables(this.palette.open === 'power' || this.tool?.group === 'power'); this.view.update(dt); this.onmap.frame(); this.palette.frame(); const t = this.t;
     if ((t.hud += dt) > 200) { t.hud = 0; this.hud.update(); } if ((t.map += dt) > 600) { t.map = 0; this.hud.paint(); } if ((t.slow += dt) > 1000) { t.slow = 0; this.audio.follow(this.game.state, this.hour()); this.windows.refresh('live'); this.tutorial.tick(); this.eye(); }
   }
   /** Once a second, in company: where I am looking, for the others. */

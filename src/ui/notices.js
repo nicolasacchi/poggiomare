@@ -12,6 +12,8 @@ function gather(list, desk) {
   return out;
 }
 export const SPEED_NAMES = ['Ferma', 'Lenta', 'Normale', 'Veloce'];
+/** Does this alarm slow the days down? before: how they ran while all was calm, alarms: emergencies on now, this one too. During another it is slow already. */
+export const slows = (before, alarms) => before > 1 && alarms < 2;
 /** An emergency makes a fast calendar slow, and nobody said so. chosen: the speed asked for last, now: the one that runs, alarms: emergencies still on. Gives { text, action } when the last is over, or null. */
 export const slowed = (chosen, now, alarms) => (!alarms && now === 1 && chosen > 1 ? { text: 'Per l’emergenza il calendario era sceso a «Lenta».', action: `Torna a «${SPEED_NAMES[chosen]}»` } : null);
 /** While the film runs the city goes on, but only an alarm may be read over it; the rest waits. Pure: { now, later }, later being at most two slips, the last ones. */
