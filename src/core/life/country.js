@@ -33,14 +33,16 @@ export const readiness = (sim, kind) => (sim.state.country ? town.readyFor(sim, 
 /** Points of approval, visitors and so on, as parts: { name: number } in the units of sim.fx. */
 export function gives(state) {
   const c = state.country, m = c.mean || {}, taste = Math.sqrt(m.table || 0), kk = town.lifeOf(state), many = state.population >= town.T.feasts;
-  return {
+  return under({
     approval: { table: land.L.taste * taste, pride: prideOf(c), feasts: town.moodOf(state) }, health: { table: land.L.health * taste }, demandC: { table: land.L.shops * taste }, demandR: { law: c.land === 'tutelata' ? -.012 : 0 }, water: { hose: Math.min(.25, (m.water || 0) / 1000) },
     tourism: { sight: land.L.sight * (m.sight || 0), rooms: land.L.rooms * (m.stays || 0) / ((m.stays || 0) + 15), feasts: many && kk > 0 ? town.drawOf(state) : 0, team: town.playing(state) ? [0, 0, .01, .025][c.league.div] : 0, event: c.glow || 0 },
-  };
+  });
 }
+const TOP = { approval: .035, tourism: .40 };
+/** No more than this, whatever is done: what is given in excess is taken from every good part alike, so that the parts that are told are the ones that count. */
+function under(g) { for (const k in TOP) { let v = 0, up = 0; for (const q in g[k]) { v += g[k][q]; up += Math.max(0, g[k][q]); } if (v > TOP[k]) for (const q in g[k]) if (g[k][q] > 0) g[k][q] *= 1 - (v - TOP[k]) / up; } return g; }
 /** A country that is doing better than the usual is something to be proud of, one that is left to itself weighs: this is what careful hands bring back at the poll. */
 export const prideOf = c => (c.mean?.tiles > 40 ? clamp(land.L.pride * ((c.vigour ?? .6) - land.L.usual), -.010, .014) * clamp01(c.mean.tiles / 200) : 0);
-const TOP = { approval: .035, tourism: .40 };
 
 // ---- hooks
 /** After a save has been opened: lists of the wrong length say nothing. */
@@ -48,7 +50,7 @@ export function check(slot) {
   if (slot.crops && slot.crops.length !== 7) delete slot.crops; if (slot.league && slot.league.table.length !== 8) delete slot.league; const E = slot.event; if (E && (!Object.hasOwn(town.EVENTS, E.kind) || !(E.visitors >= 0) || !(E.cost >= 0) || E.phase === 'prep' && !(E.start >= 0 && E.done >= 0) || !(E.phase === 'prep' ? E.answer >= 0 : (E.phase === 'bid' ? E.answer : E.until) >= 0))) delete slot.event;
   return slot;
 }
-export function effects(sim, fx) { const g = gives(sim.state); for (const k in g) { let v = 0; for (const q in g[k]) v += g[k][q]; fx[k] += TOP[k] ? Math.min(TOP[k], v) : v; } }
+export function effects(sim, fx) { const g = gives(sim.state); for (const k in g) { let v = 0; for (const q in g[k]) v += g[k][q]; fx[k] += v; } }
 export function market(sim, sector, d) { const c = sim.state.country; return sector !== 'conserve' || !(c.mean?.tiles > 40) ? d : d * (1 + Math.min(.12, land.L.trade * Math.sqrt(c.mean.table || 0) + (town.places(sim.world).press ? land.L.press : 0))); }
 /** The last thing before the traffic of the month is written: people who come for a feast or an event. */
 export function crowd(T, sim) { town.crowdOn(T, sim); }
@@ -99,7 +101,7 @@ function remember(c, state, kind, value, at) { const l = c.past ??= []; l.push({
 function tell(sim, c, { cut, team, big, p }) {
   const { state } = sim, day = state.totalDays, say = (type, data, tone) => { c.last.news = day; news(sim, type, { city: state.name, ...data }, tone); }, at = p.at ? { x: p.at.x, y: p.at.y } : undefined; let told = false; const once = (...a) => { if (!told) say(...a); told = true; };
   if (big) {
-    const event = town.eventName(big.kind), why = big.missing?.length ? `Alla città ${list(big.missing)}.` : 'È andata bene ad altri, per poco.';
+    const event = town.eventName(big.kind), why = big.missing?.length ? `${list(big.missing).replace(/^./, q => q.toUpperCase())}.` : 'È andata bene ad altri, per poco.';
     if (big.news === 'lost') once('eventLost', { event, why }, 'neutral'); else if (big.news === 'won') once('eventWon', { event, ...at }, 'good');
     else { remember(c, state, 'event_' + big.kind, big.came, big.spot); once(big.news === 'held' ? 'eventHeld' : 'eventPoor', { event, came: fmt(big.came), gain: florins(big.gain), ...at }, big.news === 'held' ? 'good' : 'bad'); }
   }

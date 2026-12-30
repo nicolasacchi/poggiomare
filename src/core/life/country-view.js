@@ -35,8 +35,10 @@ export function landView(game) {
   };
 }
 
-/** What a fund at this level costs, and what it gives to approval: the slider shows it before it is let go. */
-export function feastsAt(state, percent) { const s = supposed(state, { feasts: percent }), t = { ...s, desk: undefined }; return { cost: r(town.feastsCost(t, percent)), approval: r(town.moodOf(t) * 100, 10), visitors: r(town.drawOf(t) * 100, 10) }; }
+/** What a fund at this level costs, and what it gives: at once, and in two years, when people have got used to it. The slider shows it before it is let go. */
+export function feastsAt(state, percent) {
+  const t = { ...supposed(state, { feasts: percent }), desk: undefined }, now = gives(t), later = gives(supposed(t, { novelty: 1 - town.T.novelty * Math.min(1, Math.max(0, percent / 100 - 1)) })); return { cost: r(town.feastsCost(t, percent)), approval: r(now.approval.feasts * 100, 10), later: r(later.approval.feasts * 100, 10), visitors: r(now.tourism.feasts * 100, 10) };
+}
 export function teamAt(game, percent) { const s = supposed(game.state, { team: percent }), t = { ...s, desk: undefined }, p = town.places(game.world); return { cost: r(town.teamCost(t, percent)), strength: r(town.strengthOf({ state: t, services: game.sim.services }, p)), tickets: r(town.ticketsOf(t, p)) }; }
 
 export function townView(game) {
@@ -68,7 +70,7 @@ const nice = v => String(v).replace('.', ',');
 export function countryTips(game, say, { conti, terra }) {
   const { state: s } = game, bad = troubles(game)[0], see = { panel: 'country' }; if (bad) { say(terra, Math.min(8, bad.severity), 'bad', `${bad.title}. ${bad.cause}`, bad.sea || bad.id === 'farmland_lost' ? { overlay: 'crops' } : see); return; }
   const c = s.country, m = c.mean; if (!m?.tiles || s.population < 400) return; const all = returns(s).approval?.total || 0, E = c.event;
-  if (E?.phase === 'prep') say(terra, 4, 'neutral', `«${town.eventName(E.kind)}» si avvicina: fatto il ${Math.round(E.done * 100)}%.${town.readyFor(game.sim, E.kind).missing.length ? ` Alla città ${town.readyFor(game.sim, E.kind).missing[0]}.` : ''}`, see);
+  if (E?.phase === 'prep') say(terra, 4, 'neutral', `«${town.eventName(E.kind)}» si avvicina: fatto il ${Math.round(E.done * 100)}%.${town.readyFor(game.sim, E.kind).missing.length ? ` Ma ${town.readyFor(game.sim, E.kind).missing[0]}.` : ''}`, see);
   if (all >= 2) say(terra, 2, 'good', `Campagna e feste portano ${nice(all)} punti di gradimento: la cura si vede.`, see); const cost = town.feastsCost(s) + town.teamCost(s), net = (game.sim.lastIncome || 0) - (game.sim.lastExpense || 0);
   if (net < 0 && cost > (game.sim.lastIncome || 0) * .03) say(conti, 4, 'neutral', `Feste e squadra costano ${florins(Math.round(cost))} l’anno, e siamo in perdita.`, see);
 }

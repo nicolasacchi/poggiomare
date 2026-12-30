@@ -21,7 +21,7 @@ export const KIND = Object.freeze({
   FIRE: 40, RUBBLE: 41, FLOOD: 42, LAVA: 43, TOXIC: 44,
 });
 export const isBuilding = k => k >= 21 && k <= 39, isWay = k => k >= 5 && k <= 8;
-/** Bits 6-9: height of a building in these steps (world units); for a way the sides it goes on to (1 N, 2 E, 4 S, 8 W); for trees how thick. */
+/** Bits 6-9: height of a building in these steps (world units); for a way the sides it goes on to (1 N, 2 E, 4 S, 8 W); for trees how thick; for open land what grows there (1..8, as in country-land.js; 0: nobody's). */
 export const TALL = Object.freeze([.06, .15, .3, .45, .6, .8, 1, 1.25, 1.55, 1.9, 2.35, 2.9, 3.6, 4.5, 5.6, 7]);
 export const tallOf = h => { let k = 0; while (k < 15 && h > (TALL[k] + TALL[k + 1]) / 2) k++; return k; };
 /** One bit each: restored, or a bridge; left to itself, or a tunnel; the same building goes on to the west, to the north. Bits 14-15: the age it was built in. */

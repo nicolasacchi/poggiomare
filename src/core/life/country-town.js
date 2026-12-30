@@ -45,7 +45,8 @@ export function feasts(sim, c, state, market) {
 
 // ------------------------------------------------------------------------------------------------ the team
 export const LEAGUES = Object.freeze([null, 'Girone dei Moli', 'Serie del Golfo', 'Lega delle Coste']);
-const ROUNDS = [2, 1, 2, 2, 1, 0, 0, 0, 2, 2, 1, 1], BASE = [0, 38, 54, 68], WAGE = [0, 1, 1.5, 2.2], GATE = [0, .5, 1, 1.6], FANS = [0, .03, .05, .08], GAMES = 14, HOME = 7;
+export const BASE = [0, 38, 54, 68];
+const ROUNDS = [2, 1, 2, 2, 1, 0, 0, 0, 2, 2, 1, 1], WAGE = [0, 1, 1.5, 2.2], GATE = [0, .5, 1, 1.6], FANS = [0, .03, .05, .08], GAMES = 14, HOME = 7;
 const AFAR = [[], ['Calabruna', 'Fosso Lungo', 'Pontile Vecchio'], ['Roccavela', 'Sassomarino', 'Montebrezza', 'Acquarella', 'Vallesorda'], ['Portolume', 'Altacosta', 'Isola Mirtana', 'Castelbrina', 'Marescura', 'Torre Zagara', 'Duescogli']]; // towns that are on no map
 /** The name of the team, by the seed: it is of the whole town, and says no sport. */
 export const teamName = state => [`Lampara di ${state.name}`, `Vogatori di ${state.name}`, `Polisportiva ${state.name}`][(hash2(Math.trunc(state.seed) | 0, 3, 71) * 3) | 0];

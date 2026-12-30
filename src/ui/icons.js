@@ -85,6 +85,13 @@ const P = {
   // vita H: legality
 
   // vita I: country
+  crops: ['~M12 3.500c2.200 1.500 2.200 4 0 5.500-2.200-1.500-2.200-4 0-5.500zM7.500 8c2.600.2 4.300 1.900 4.500 4.500-2.600-.2-4.300-1.900-4.500-4.500zM16.500 8c-2.600.2-4.300 1.900-4.500 4.500 2.600-.2 4.300-1.900 4.500-4.500z', 'M12 21v-12', 'M12 3.500c2.200 1.500 2.200 4 0 5.500-2.200-1.500-2.200-4 0-5.500z', 'M7.500 8c2.600.2 4.300 1.900 4.500 4.500-2.600-.2-4.300-1.900-4.500-4.500z', 'M16.500 8c-2.600.2-4.300 1.900-4.500 4.500 2.600-.2 4.300-1.900 4.500-4.500z', 'M7.500 13c2.600.2 4.300 1.900 4.500 4.500-2.600-.2-4.300-1.900-4.500-4.500z', 'M16.500 13c-2.600.2-4.300 1.900-4.500 4.500 2.600-.2 4.300-1.900 4.500-4.500z'],
+  country: ['~M2.500 20.500v-6c5-3 14-3 19 0v6z', 'M2.500 14.500c5-3 14-3 19 0', 'M2.500 20.500h19', 'M12 12.300v8.200M8.200 12.700 5 20.500M15.800 12.700 19 20.500', 'M9 12.200V7.500l3-2.500 3 2.500v4.700', 'M18.500 4.200a1.700 1.700 0 1 0 .1 0z'],
+  country_press: ['~M5.500 6.500h13c1.500 3.500 1.500 7.500 0 11h-13c-1.500-3.500-1.500-7.500 0-11z', 'M5.500 6.500h13c1.500 3.500 1.500 7.500 0 11h-13c-1.500-3.500-1.500-7.500 0-11z', 'M8.500 6.500c-1 3.500-1 7.500 0 11M15.500 6.500c1 3.500 1 7.500 0 11', 'M12 10.500a1.500 1.500 0 1 0 .1 0z', 'M5 20.500h3M16 20.500h3'],
+  country_landing: ['~M3 14.500h15l-2.500 4h-10z', 'M3 14.500h15l-2.500 4h-10z', 'M9 14.500V5', 'M9 6h5.500', 'M14.500 6v2', 'M14.500 8a1.800 1.800 0 1 0 .1 0z', 'M20.500 9v11.500', 'M2 21.500c1.500-1 3-1 4.500 0s3 1 4.500 0 3-1 4.500 0'],
+  country_pitch: ['~M3 6h18v13H3z', 'M3 6h18v13H3z', 'M12 6v13', 'M12 10a2.500 2.500 0 1 0 .1 0z', 'M3 9.500h3v6H3M21 9.500h-3v6h3'],
+  country_fair: ['~M4 13h6v3H4zM14 13h6v3h-6z', 'M3 4.500c3 4 6 5 9 5s6-1 9-5', 'M6.500 8a1 1 0 1 0 .1 0zM12 9.500a1 1 0 1 0 .1 0zM17.500 8a1 1 0 1 0 .1 0z', 'M4 13h6v3H4zM14 13h6v3h-6z', 'M4.500 16v4.500M9.500 16v4.500M14.500 16v4.500M19.500 16v4.500', 'M2.500 20.500h19'],
+  country_pavilion: ['~M3 12c2-5 6-7.500 9.500-8 .5 3 3.500 6 8.500 7.500v1H3z', 'M3 12.500c2-5.500 6-8 9.500-8.500.5 3 3.500 6 8.500 8.500z', 'M4.500 12.500v8M19.500 12.500v8M9.500 12.500v8M14.500 12.500v8', 'M2.500 20.500h19'],
 
   // vita J: vocation
 
@@ -99,6 +106,7 @@ const TOOL_ICON = {
 };
 const CAT_ICON = { power: 'bolt', water: 'drop', waste: 'bin', service: 'columns', transport: 'bus', leisure: 'leaf', honour: 'laurel', great: 'terraces' };
 const BLD_ICON = { ...BUILDING_ICON, pp_wind: 'wind', pp_wave: 'wave', pp_tidal: 'wave', pp_geo: 'steam', pp_deep: 'steam', w_fog: 'fog', g_reuse: 'crate', gw_gradoni: 'terraces', gw_laguna: 'reeds', gw_saline: 'salt', gw_deriva: 'raft', hw_scalinata: 'terraces', hw_vasche: 'wave', hw_loggia: 'fish', hw_teatro: 'cup', hw_orto: 'leaf', hw_voci: 'shell', hw_soccorso: 'cross', hw_belvedere: 'eye', hw_cassa: 'bank', hw_vivaio: 'reeds', hw_ruota: 'wheel', hw_officina: 'works', pp_solar: 'sun', pp_nuclear: 'atom', pp_fusion: 'atom', w_tower: 'tower', w_pump: 'pipe', s_police: 'shield', s_prison: 'lock', s_fire: 'flame', s_hospital: 'cross', s_clinic: 'cross', s_school: 'book', s_college: 'cap', s_library: 'book', t_rail: 'rail', t_metro: 'metro', t_junction: 'ramp', t_ferry: 'ferry', p_marina: 'anchor', p_beach: 'sun', p_plaza: 'drop' };
+for (const k of ['press', 'landing', 'pitch', 'fair', 'pavilion']) BLD_ICON[`k_${k}`] = `country_${k}`; // vita I
 export const toolIcon = t => t.life && t.icon || TOOL_ICON[t.id] || BLD_ICON[t.building] || CAT_ICON[t.group] || 'pin';
 export const iconNames = Object.keys(P);
 export function icon(name, size = 24, title) {
