@@ -26,3 +26,4 @@ body.lining .chip,body.lining .tag{display:none!important}
 @media (prefers-reduced-motion:reduce){.ln-pin.held span{transform:none}}
 
 .ln-top{flex-wrap:wrap}.ln-top>.grow{flex:1 1 8.5em;min-width:min(8.5em,100%)}.ln-pick{flex-wrap:wrap}.ln-pick>p{flex:1 1 9em;min-width:min(9em,100%)}
+.ln-tips{margin-top:9px}.ln-tips .rows{margin:4px 0}.ln-tips li{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.ln-tips li .grow{flex:1 1 12em;min-width:0}.ln-tips li small{display:block}

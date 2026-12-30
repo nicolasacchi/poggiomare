@@ -1,5 +1,7 @@
 // What is going wrong, in order of importance, why, and which commands would help. Suggestions are tried with a preview before they are given.
-import { REASONS } from '../core/life/lines-look.js';
+import { judge } from '../core/life/lines-judge.js';
+import { fleetFor, wayOf } from '../core/life/lines-ways.js';
+import { enough, timesOf } from '../core/life/lines.js';
 import { NET, UNDER, HAZ, ZONE, ZONE_SECTOR, NEUTRAL_TAX } from '../core/constants.js';
 import { BUILDINGS, TOOLS, ORDINANCES, buildingDef } from '../core/catalog.js';
 import { conducts } from '../core/networks.js';
@@ -204,8 +206,8 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
 
   // --- vita C: lines
   for (const l of s.lines?.list || []) {
-    const why = l.f?.why, R = REASONS[why], q = l.stops[0]; if (!R || !q || why === 'faster_by_car') continue; const at = { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, peak = l.fleet?.peak || 0;
-    add(`line_${l.id}`, { broken: 66, full: 52 }[why] ?? 22, `${l.name}: ${R[0].toLowerCase()}`, R[1], () => (why === 'full' || why === 'long_wait' ? [{ command: 'edit_line', input: { id: l.id, fleet: { peak: Math.min(60, Math.max(peak + 1, Math.ceil(peak * (why === 'full' ? l.f.load + 0.1 : 1.6)))) } }, why: 'più mezzi nelle ore di punta' }] : why === 'too_dear' ? [{ command: 'edit_line', input: { id: l.id, fare: 1 }, why: 'il biglietto solito' }] : [{ command: 'lines', input: { id: l.id }, why: 'vedere fermate e percorso' }]), at);
+    const route = wayOf(game.world, l), J = judge(s, game.world, l, route), { why } = J, q = l.stops[0], peak = l.fleet?.peak || 0, fleet = (n, t) => ({ command: 'edit_line', input: { id: l.id, fleet: { peak: n } }, why: t }); if (!q || !['broken', 'full', 'empty', 'thin'].includes(J.code) || ((J.code === 'empty' || J.code === 'thin') && !(l.f?.n > 1))) continue;
+    add(`line_${l.id}`, { broken: 66, full: 52, empty: 24 }[J.code] ?? 14, `${l.name}: ${J.text[0].toLowerCase()}${J.text.slice(1)}`, [J.reason && `${J.reason}.`, J.cure, J.money].filter(Boolean).join(' '), () => [...(J.code === 'full' && peak < 60 ? [fleet(Math.min(60, Math.max(peak + 1, Math.ceil(peak * l.f.load / 0.8))), 'più mezzi nelle ore di punta')] : why === 'long_wait' ? [fleet(Math.min(60, Math.max(peak + 1, fleetFor(timesOf(l, route).turn).peak)), 'più mezzi nelle ore di punta')] : why === 'too_many' ? [fleet(enough(l, timesOf(l, route).turn, l.f.load || 0), 'togliere i mezzi di troppo')] : why === 'too_dear' ? [{ command: 'edit_line', input: { id: l.id, fare: 1 }, why: 'il biglietto solito' }] : []), J.code === 'broken' ? { command: 'lines', input: { id: l.id }, why: 'vedere fermate e percorso' } : { command: 'lines', input: { id: l.id, advice: true }, why: 'provare che cosa la migliorerebbe' }], { x0: q.x, y0: q.y, x1: q.x, y1: q.y });
   }
   out.sort((a, b) => b.severity - a.severity); const problems = []; for (const { fixes, ...p } of out.slice(0, limit)) { problems.push(withFixes ? { ...p, fixes: (fixes?.() || []).filter(Boolean).slice(0, 4).map(f => (f.cost > s.funds && !s.sandbox ? { ...f, affordable: false } : f)) } : p); if (withFixes) yield; }
   return { count: out.length, problems, ...(out.length > limit ? { more: out.length - limit } : {}) };

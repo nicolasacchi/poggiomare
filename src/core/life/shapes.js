@@ -39,7 +39,7 @@ export const LINE_MODES = ['bus', 'tram', 'metro'], MOST_LINES = 40, MOST_STOPS 
 export const lines = rec({ seq: figure(int(1, 1e6)), list: list(rec(
   { id: ID, mode: one(...LINE_MODES), name: text(40), color: int(0, 31), stops: list(spot({ id: ID }, { name: text(40), f: figure(rec({ on: COUNT, off: COUNT }, { wait: real(0, 1e4), left: COUNT })) }), MOST_STOPS, { key: 'id' }) },
   { route: path(MOST_ROUTE), loop: flag(), still: flag(), fleet: rec({ peak: int(0, 60), day: int(0, 60), night: int(0, 60) }), fare: real(0, 4),                // route: tiles in order, there and not back; fare: times the usual one
-    f: figure(rec({ riders: COUNT }, { load: real(0, 10), wait: real(0, 1e4), income: closed(MONEY), cost: closed(MONEY), why: word(/^[a-z_]{1,24}$/) })) },
+    f: figure(rec({ riders: COUNT }, { load: real(0, 10), wait: real(0, 1e4), income: closed(MONEY), cost: closed(MONEY), mean: COUNT, cars: COUNT, n: int(0, 6), why: word(/^[a-z_]{1,24}$/) })) },     // riders, income, cost: of the month; mean, cars, load and the figures of the stops: means of the last n months; cars: riders who left one at home
 ), MOST_LINES, { key: 'id' }) }, { run: figure(closed(dict(COUNT, MOST_LINES * MOST_STOPS * 2 + 200, /^[0-9]{1,7}(:[0-9a-z]{1,8})?$/))) }); // run: what the month in progress has counted so far; it must be in the save, or a reload would lose it
 
 /** Slot -> shape, in the order in which the features work each month. The film has no slot: its record is a file of the server. */
