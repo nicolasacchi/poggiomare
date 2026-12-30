@@ -545,6 +545,14 @@ Dice se le fermate si possono unire, per dove passa, quanto dura il giro e quant
 
 Esempio: `do preview_line '{"mode":"bus","stops":[{"x":10,"y":12},{"x":24,"y":12}]}'`
 
+#### `country` Campagna e feste
+
+I campi, il raccolto, l'acqua, il pesce e quanta tavola riempiono; le feste, la squadra, il grande evento in preparazione; che cosa ne torna alla città. part sceglie una metà.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `part` | Quale metà | `land` `town` |
+
 #### `matters` La domanda sulla scrivania
 
 La domanda che la città fa adesso al municipio: testo, scelte con il prezzo, che cosa succede se nessuno risponde e quanti giorni restano. Dice anche quante altre aspettano, le ultime risposte e quali parti della città sono accese. Una domanda per volta.
@@ -1040,6 +1048,21 @@ Disegna le linee che servono, dai tragitti di chi lavora. dry_run le descrive so
 | `dry_run` | Solo descriverle | sì o no, se manca false |
 
 Esempio: `do suggest_lines '{"mode":"bus","count":3}'`
+
+#### `set_country` Decidi per la campagna e per le feste
+
+Se i campi sono tutelati, quanta acqua hanno, se le cascine affittano stanze, il fondo delle feste e quello della squadra. Ogni campo è di un settore: chi ne cambia più d'uno deve averli tutti. preview dice solo spesa ed effetto.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `land` | Campi: aperta, tutelata (costruirci sopra costa il triplo) | `aperta` `tutelata` |
+| `water` | Acqua per i campi: 0 niente, 1 normale, 2 tutta | intero da 0 a 2 |
+| `stays` | Stanze nei poderi | sì o no |
+| `feasts` | Fondo delle feste, in percento | intero da 0 a 150 |
+| `team` | Fondo della squadra, in percento | intero da 0 a 150 |
+| `preview` | Solo dire spesa ed effetto | sì o no, se manca false |
+
+Esempio: `do set_country '{"land":"tutelata"}'`
 
 #### `answer_matter` Rispondi alla domanda sulla scrivania
 

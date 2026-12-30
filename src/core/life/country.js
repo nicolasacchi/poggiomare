@@ -81,7 +81,7 @@ const dice = state => new SimRng(state.country.rng ?? hashSeed(`${state.seed}:ca
 function count(sim, c, seen, d) {
   const { state } = sim, p = town.places(sim.world), was = c.crops ? c.crops.reduce((a, q) => a + q.n, 0) : null, cover = land.coverOf(state, blow(sim)); c.crops ??= land.newCrops(); c.vigour ??= .6; c.lost ??= []; c.last ??= {}; let cut = [];
   if (d) cut = land.grow(c, state, seen.by, seen.dirt, cover, d); else c.crops.forEach((q, j) => { q.n = seen.by[j + 1]; });
-  if (c.blight && state.totalDays >= c.blight.until) delete c.blight; if (was !== null && d) { c.lost.push(Math.max(0, was - seen.met - seen.wild)); while (c.lost.length > 60) c.lost.shift(); } c.peak = r3(Math.max((c.peak || 0) * .9985, seen.tiles));
+  if (c.blight && state.totalDays >= c.blight.until) delete c.blight; if (was !== null && d) { c.lost.push(Math.max(0, Math.round(was - seen.met - seen.wild))); while (c.lost.length > 60) c.lost.shift(); } c.peak = r3(Math.max((c.peak || 0) * .9985, seen.tiles));
   if (d) land.fish(c, state, seen.sea, 6 * p.marina + 12 * p.landing); else if (seen.sea >= 45) c.sea = { stock: .8, boats: 4 }; if (c.sea) { c.sea.stock = r3(c.sea.stock); c.sea.boats = r3(c.sea.boats); }
   const ask = land.thirst(c.crops, state.month, state.weather.wetness, cover), base = (state.water.demand || 0) / (1 + (sim.fx.water || 0)), T = land.tableOf(state), sight = land.sightOf(c.crops, seen.dirt);
   c.mean = { tiles: seen.tiles, idle: seen.by[land.FALLOW], table: r3(T.all), product: Math.round(land.productOf(state, p.press) * 10) / 10, water: base > 0 ? Math.round(Math.min(.25, ask / base) * 1000) : 0 /* thousandths of what the city asks */, dry: r3(land.parched(c.crops, state.month, state.weather.wetness, cover)), stays: c.stays ? Math.round(land.roomsOf(seen.tiles, state.year, sight) * 10) / 10 : 0, sight: r3(sight), old: seen.old };
@@ -153,7 +153,7 @@ export const kinds = {
         title: `Ci candidiamo per «${town.eventName(kind)}»?`, text: `Si tiene fra due anni. La città è pronta al ${Math.round(k * 100)}%${missing.length ? `: ${list(missing)}` : ''}. Chi ospita bene ne esce quasi in pari, e se ne parla per anni; chi ospita male ci rimette.`, def: 'no', choices: [
           { id: 'sobria', label: 'Candidatura sobria', price: m.data.price, yearly: Math.round(a.cost / 2), then: `Probabilità ${a.p}%. Se tocca a noi: ${florins(a.cost)} in due anni, fino a ${fmt(a.v)} visitatori.` }, { id: 'grande', label: 'In grande', price: m.data.large, yearly: Math.round(b.cost / 2), then: `Probabilità ${b.p}%. Se tocca a noi: ${florins(b.cost)} in due anni, fino a ${fmt(b.v)} visitatori.` }, { id: 'no', label: 'No, grazie', then: 'Se ne riparla fra qualche anno.' }],
       };
-    }, answer: (sim, m, choice) => { if (choice === 'no') return { rest: 6 }; const kind = kindAt(m), big = choice === 'grande'; sim.state.country.event = town.bid(sim.state, kind, big, town.readyFor(sim, kind).ready, town.visitorsOf(m.data.pop, kind, big)); },
+    }, answer: (sim, m, choice) => { if (choice === 'no') return { rest: 4 }; const kind = kindAt(m), big = choice === 'grande'; sim.state.country.event = town.bid(sim.state, kind, big, town.readyFor(sim, kind).ready, town.visitorsOf(m.data.pop, kind, big)); },
   },
   legacy: {
     needs: ['kind', 'cost'], valid: sim => sim.state.country.event?.phase === 'after',

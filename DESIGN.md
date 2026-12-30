@@ -215,6 +215,11 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Sala di regia | 2×2 | 690 | 75 |  | 26 |  |  |  |  | 2019 |
 | Fucina delle imprese | 2×2 | 520 | 60 |  | 22 |  |  |  |  | 2001 |
 | Orto a piani | 2×2 | 940 | 85 |  | 26 |  |  |  |  | 2022 |
+| Frantoio e cantina | 2×2 | 220 | 35 |  | 12 |  |  |  |  | 1900 |
+| Approdo delle lampare | 2×1 | 130 | 14 |  | 5 |  |  |  |  | 1900 |
+| Campo della domenica | 3×2 | 115 | 9 |  | 3 |  |  | 1.980 |  | 1900 |
+| Prato delle feste | 3×3 | 185 | 10 |  | 3 |  |  | 2.340 |  | 1900 |
+| Padiglione del golfo | 3×2 | 560 | 40 |  | 14 |  |  | 2.520 |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

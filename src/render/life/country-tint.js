@@ -10,7 +10,8 @@ const swatch = ([, c, k, p]) => {
   const stripe = a => `repeating-linear-gradient(${a}deg, ${k} 0 2px, transparent 2px 5px)`, dots = `radial-gradient(circle at 50% 50%, ${k} 0 1.6px, transparent 2px) 0 0 / 6px 6px`;
   const ink = [stripe(45), stripe(-45), stripe(0), stripe(90), dots, `${stripe(0)}, ${stripe(90)}`, `${stripe(45)}, ${stripe(-45)}`, `repeating-linear-gradient(90deg, ${k} 0 3px, transparent 3px 6px) 0 50% / 100% 2px no-repeat`][p]; return ink ? `${ink}, ${c}` : c;
 };
-export const KEY = TINTS.slice(1).map(q => [q[0], swatch(q)]);
+/** Name, colour, no sign, and the swatch with its pattern as a background: hud.js. */
+export const KEY = TINTS.slice(1).map(q => [q[0], q[1], undefined, swatch(q)]);
 export function paint(w, i, out) {
   const v = w.farm ? w.farm[i] & 15 : 0; if (!v || !RGB[v]) { const b = w.bld[i]; out[0] = b ? 176 : 222; out[1] = b ? 164 : 214; out[2] = b ? 148 : 196; out[3] = b ? 170 : 80; return; }
   const n = w.size, m = q => (q % 4 + 4) % 4, p = TINTS[v][3], c = RGB[v][p >= 0 && inked(p, (m(i % n - w.ox) + .5) / 4, (m(((i / n) | 0) - w.oy) + .5) / 4) ? 1 : 0]; out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; out[3] = 235;
