@@ -6,7 +6,7 @@ import { defOf } from '../sim/shared.js';
 import { LINE_MODES } from './shapes.js';
 import { follow } from './lines-seen.js';
 import { NET } from '../constants.js';
-import { HALT, ROOM, costOf, fleetFor, stationAt, tilesOf, turnOf, waitOf, way, wayOf } from './lines-ways.js';
+import { HALT, PACE, ROOM, costOf, fleetFor, stationAt, tilesOf, turnOf, waitOf, way, wayOf } from './lines-ways.js';
 
 export const ready = true;
 export const commands = {
@@ -29,13 +29,14 @@ export const drawn = (state, mode) => !!state.lines?.list.some(l => l.mode === m
 
 // ---- what a line is worth (5.3, 5.4)
 export const ALL_TILES = 24000;                       // of all the ways together
-export const LAYER = { bus: 3, tram: 4, metro: 6 };          // the layers of traffic.js
+export { PACE };
+/** The layers of traffic.js: those of the lines, and those of the usual service of the same kinds. */
+export const LAYER = { bus: 9, tram: 10, metro: 11 }, USUAL_LAYER = { bus: 3, tram: 4, metro: 6 };
+const DRAWN = 1 << LAYER.bus | 1 << LAYER.tram | 1 << LAYER.metro;
 const WANTED = 0.8;                                   // how full the vehicles are, when they are given out by the game
 const PEAK = 0.6, ONE_WAY = 0.65, RUSH = 120;         // of those who ride in a day, how many in the two hours of the morning; how many of them the same way; minutes
 const DEPOT = 4, HELP = 1.5;                          // a depot within so many tiles of a stop, and how much more room it gives
 const USUAL = 7;                                      // [c] the wait, in minutes, that a mode without lines is taken to have
-/** [c] Units a tile on board, once a mode runs on its lines: the speed of their timetable, stops included. Without lines it stops wherever somebody asks, and goes slower: 11 and 7. The metro has always had its own (3). */
-export const PACE = { bus: 7, tram: 4 };
 const SPACED = 6, RIDE = 12;                          // tiles between two stops, already in the pace; tiles of an ordinary ride
 export const COSTS = { wait: 10, crowd: 60, fare: 13, dear: 9 }; // [c], in units of the searches: ten are a minute. Measured in docs/VITA.md, 5
 /** Does it run for who goes to work? */
@@ -74,21 +75,28 @@ export function ways(T, sim) {
 }
 /** For a layer, the last place of the ways in each tile of the working land, written as T.told + 1 + its number: what an older graph wrote is lower, so nothing has to be wiped every day. */
 function chain(T, m) { const c = T.chains[m]; return c && c.length >= T.L ? c : (T.chains[m] = new Int32Array(T.L)); }
-/** These lines and no others on the ways of T, with the price of getting on. town: { world, area, eff, state: { lines: { list } } }, the simulation or a stand-in for it (lines-try.js). told(line, lost): each line that has been looked at, and whether its way is lost. */
+/** Takes off the ways of T the lines that are on them: what is left is the usual service, everywhere. */
+export function lift(T) {
+  const { mask, board, link, laid } = T; T.lines = null; T.laid = null; if (!laid) return;
+  for (const i of laid.tiles) { mask[i] &= ~DRAWN; board[i] &= ~DRAWN; link[i] &= 1; } for (const k of laid.closed) board[(k / 16) | 0] |= 1 << (k & 15);
+}
+/**
+ * These lines and no others on the ways of T, with the price of getting on. town: { world, area, eff, state: { lines: { list } } }, the simulation or a stand-in for it (lines-try.js). told(line, lost): each line that has been looked at, and whether its way is lost.
+ * The lines are layers of their own, over the usual service, which goes on running everywhere; but where a stop is within a walk the usual service of the same kind stops only at the stops. T.laid remembers what has been changed, to take it off again.
+ */
 export function lay(T, town, list, told) {
-  const { world: w, area: A } = town, { mask, board, n } = T; let bits = 0; for (const l of list) bits |= 1 << LAYER[l.mode]; T.busPace = bits & 1 << LAYER.bus ? PACE.bus : 11; T.tramPace = bits & 1 << LAYER.tram ? PACE.tram : 7;
-  for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (mask[i] & bits) { mask[i] &= ~bits; board[i] &= ~bits; }
-  const paid = town.eff.transport > 0, shut = i => { const h = w.hazard[i]; return h && h !== 6; }, L = T.lines = [], { aw, x0, y0 } = T, ah = T.L / aw; let room = ALL_TILES; T.chains ??= []; T.told = (T.told || 0) + ALL_TILES + 100; if (T.told > 2e9) { T.chains = []; T.told = 0; }
-  if (bits & 1 << LAYER.metro) for (const b of w.buildings.values()) if (b.type === 't_junction' && !list.some(l => l.mode === 'metro' && runs(l) && l.stops.some(q => q.x >= b.x && q.x < b.x + b.w && q.y >= b.y && q.y < b.y + b.h))) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) T.link[y * n + x] = 0; // nobody changes where no train stops
+  lift(T); const { world: w, area: A } = town, { mask, board, link, n } = T, tiles = [], closed = [], halts = new Set(), RULE = globalThis.RULE || process.env.RULE || 'fermate';
+  const paid = town.eff.transport > 0, shut = i => { const h = w.hazard[i]; return h && h !== 6; }, L = T.lines = [], { aw, x0, y0 } = T, ah = T.L / aw; let room = ALL_TILES; T.laid = { tiles, closed }; T.chains ??= []; T.told = (T.told || 0) + ALL_TILES + 100; if (T.told > 2e9) { T.chains = []; T.told = 0; }
   for (const l of list) {
     if (l.stops.length < 2 || !l.route && l.still) continue; const route = room > 0 ? wayOf(w, l) : null, lost = !route || (room -= route.length) < 0; told?.(l, lost); if (lost || !runs(l) || !paid) continue;
     const m = LAYER[l.mode], bit = 1 << m, M = L[m] ??= { lines: [], stops: [], ways: [], first: chain(T, m), next: [-1], line: [-1], tile: [-1] /* the ways one after the other, with a -1 before and after each: the tile before and the one after are the neighbours in the list */ }, k = M.lines.length; M.lines.push({ id: l.id, key: String(l.id), took: `${l.id}:t`, cars: `${l.id}:c`, loop: !!l.loop, wait: timesOf(l, route).wait, slow: slowOf(l.stops.length, route.length - 1) }); M.ways.push(route);
-    for (let p = 0; p < route.length; p++) { const i = route[p]; if (!shut(i)) mask[i] |= bit; const x = i % n - x0, y = ((i / n) | 0) - y0, inside = x >= 0 && y >= 0 && x < aw && y < ah, q = y * aw + x; M.next.push(inside ? Math.max(-1, M.first[q] - T.told - 1) : -1); M.line.push(k); M.tile.push(i); if (inside) M.first[q] = T.told + M.tile.length; } M.next.push(-1); M.line.push(-1); M.tile.push(-1);
+    for (let p = 0; p < route.length; p++) { const i = route[p]; tiles.push(i); if (!shut(i)) mask[i] |= bit; const x = i % n - x0, y = ((i / n) | 0) - y0, inside = x >= 0 && y >= 0 && x < aw && y < ah, q = y * aw + x; M.next.push(inside ? Math.max(-1, M.first[q] - T.told - 1) : -1); M.line.push(k); M.tile.push(i); if (inside) M.first[q] = T.told + M.tile.length; } M.next.push(-1); M.line.push(-1); M.tile.push(-1);
     M.stops.push(l.stops.map(q => {
-      const i = q.y * n + q.x, b = l.mode === 'metro' ? stationAt(w, i) : null, at = `${l.id}:${q.id.toString(36)}`; if (!b) { if (mask[i] & 1 && !shut(i)) board[i] |= bit; return { i, b: 0, on: at + 'a', off: at + 'b' }; }
-      if (b.powered && !b.abandoned) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const j = y * n + x; mask[j] |= bit | 1; board[j] |= bit; } return { i, b: b.id, on: at + 'a', off: at + 'b' };
+      const i = q.y * n + q.x, b = l.mode === 'metro' ? stationAt(w, i) : null, at = `${l.id}:${q.id.toString(36)}`; if (!b) { tiles.push(i); halts.add(i * 16 + USUAL_LAYER[l.mode]); if (mask[i] & 1 && !shut(i)) board[i] |= bit; return { i, b: 0, on: at + 'a', off: at + 'b' }; }
+      if (b.powered && !b.abandoned) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const j = y * n + x; tiles.push(j); mask[j] |= bit | 1; board[j] |= bit; if (link[j]) link[j] = 3; } return { i, b: b.id, on: at + 'a', off: at + 'b' };
     }));
   }
+  if (RULE !== 'sopra') for (const h of halts) { const m = h & 15, i = (h / 16) | 0, x = i % n, y = (i / n) | 0; for (let k = 0; k < DX.length; k++) { if (RULE === 'fermate2' && Math.abs(DX[k]) + Math.abs(DY[k]) > 2 || RULE === 'fermate3' && Math.abs(DX[k]) + Math.abs(DY[k]) > 3) continue; const xx = x + DX[k], yy = y + DY[k]; if (xx < A.x0 || yy < A.y0 || xx >= A.x1 || yy >= A.y1) continue; const j = yy * n + xx, key = j * 16 + m; if (board[j] & 1 << m && !(RULE.startsWith('fermate') && halts.has(key))) { board[j] &= ~(1 << m); if (RULE === 'zona') board[j] |= 1 << m + 9; closed.push(key); } } }
   tolls(T, town);
 }
 /** The price of getting on at every stop, from what the lines were like last month. Row 0 of T.tolls is that of the free network: nothing more. */
@@ -98,7 +106,7 @@ function tolls(T, sim) {
   LINE_MODES.forEach((mode, c) => { const M = L[LAYER[mode]]; if (M) M.lines.forEach((q, k) => { const l = by.get(q.id), v = tollOf(q.wait, l.f?.load ?? 0, l.fare ?? 1, q.slow); for (const s of M.stops[k]) { const b = s.b && w.buildings.get(s.b); if (!b) put(s.i, c, v); else for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) put(y * n + x, c, v); } }); });
   T.tolled = rows.length > 3; T.tolls = Int16Array.from(rows, v => (v === 9999 ? 0 : v));
 }
-const cover = new Float64Array(80), CHOSEN = { k: 0 };
+const cover = new Float64Array(80);
 /** The line of these that covers most of the stretch counted in `cover`; the same for two: the shorter wait, then the lower number. */
 function winner(M) { let best = -1, top = 0; for (let k = 0; k < M.lines.length; k++) { const q = M.lines[k], v = cover[2 * k] + cover[2 * k + 1] * (q.loop ? 0.5 : 1); if (v > 0 && (v > top || (v === top && (q.wait < M.lines[best].wait || (q.wait === M.lines[best].wait && q.id < M.lines[best].id))))) { top = v; best = k; } } return best; }
 /** The stop of line k at this tile, or that of another line: one can get on one and be carried most of the way by the other. */

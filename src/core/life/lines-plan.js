@@ -5,7 +5,7 @@ import { defOf } from '../sim/shared.js';
 import { NET } from '../constants.js';
 import { MOST_LINES } from './shapes.js';
 import { costOf, fleetFor, snap, turnOf, waitOf, way, wayOf } from './lines-ways.js';
-import { ALL_TILES, LAYER, PACE, daily, enough, fleetOf, incomeOf, levelOf, runs, slowOf, tollOf } from './lines.js';
+import { ALL_TILES, PACE, USUAL_LAYER, daily, enough, fleetOf, incomeOf, levelOf, runs, slowOf, tollOf } from './lines.js';
 import { draft, fill } from './lines-edit.js';
 import { Trial, between, copies } from './lines-try.js';
 
@@ -30,7 +30,7 @@ function squares(sim) {
 /** The journeys against one line: what it costs from door to door with it, if somebody would take it. Returns the people who would, and with `keep` writes their new price on the journeys. */
 function gains(J, n, c, on, get, keep) {
   let got = 0; const near = new Map(); for (let k = 0; k < c.stops.length; k++) { const s = c.stops[k]; for (let dy = -REACH; dy <= REACH; dy++) for (let dx = Math.abs(dy) - REACH; dx <= REACH - Math.abs(dy); dx++) { const x = s.x + dx, y = s.y + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const i = y * n + x, v = (Math.abs(dx) + Math.abs(dy)) * WALK, o = near.get(i); if (o === undefined || v < o[1]) near.set(i, [k, v]); } }
-  for (const j of J) { const a = near.get(j.from), b = a && near.get(j.to); if (!b || a[0] === b[0]) continue; const cost = a[1] + get + Math.abs(c.stops[a[0]].at - c.stops[b[0]].at) * on + RAIL + b[1]; if (cost >= j.cost) continue; got += j.people; if (keep) j.cost = cost; } return got;
+  for (const j of J) { const a = near.get(j.from), b = a && near.get(j.to); if (!b || a[0] === b[0]) continue; const cost = a[1] + get + Math.abs(c.stops[a[0]].at - c.stops[b[0]].at) * on + RAIL + b[1]; if (cost >= j.cost) continue; const K = globalThis.KNOB; got += K === 'save' ? j.people * Math.min(1, (j.cost - cost) / 60) : K === 'car' ? j.people * Math.min(1, (j.cost - cost) / 60) * (j.m === 1 ? 1.5 : 1) : j.people; if (keep) j.cost = cost; } return got;
 }
 /**
  * The lines this city needs, at most `count`. { lines: [{ stops, route, fleet, riders, low, high, cars, load, turn, wait }], why, today, then, dropped }.
@@ -40,8 +40,8 @@ function gains(J, n, c, on, get, keep) {
 export function plan(game, mode, count) {
   const { sim, world: w, state } = game, n = w.size, D = squares(sim), old = state.lines?.list || [], mine = old.filter(l => l.mode === mode), out = [], made = new Map(), room = Math.min(count, MOST_LINES - old.length); let tiles = ALL_TILES - old.reduce((s, l) => s + (l.route?.length || 0), 0);
   // the journeys of today
-  const T = new Trial(game), J = [], base = copies(state), me = LAYER[mode]; T.put(base); const now = T.go(null, FOLLOWED, (from, to, people, cost, m) => J.push({ from, to, people, cost, m, was: cost })), tk = T.S.transitK, jam = 1 + 1.2 * (state.averages.traffic / 255) ** 2, on = mode === 'metro' ? 3 : mode === 'bus' ? PACE.bus * jam : PACE.tram;
-  const free = !mine.length; if (free) for (const j of J) if (j.m === me) j.cost *= 1.15; // who rides the free network of this mode loses it: that journey is there to be taken
+  const T = new Trial(game), J = [], base = copies(state), me = USUAL_LAYER[mode]; T.put(base); const now = T.go(null, FOLLOWED, (from, to, people, cost, m) => J.push({ from, to, people, cost, m, was: cost })), tk = T.S.transitK, jam = 1 + 1.2 * (state.averages.traffic / 255) ** 2, on = mode === 'metro' ? 3 : mode === 'bus' ? PACE.bus * jam : PACE.tram;
+  const free = !mine.length; if (globalThis.KNOB === '-') for (const j of J) if (j.m === me && free) j.cost *= 1.15;
   const at = (x, y) => { const k = ((y / C) | 0) * D.m + ((x / C) | 0); return (D.homes.get(k) || 0) + (D.jobs.get(k) || 0) * 0.6; }, worth = i => { const x = i % n, y = (i / n) | 0; return at(x, y) + 0.5 * (at(Math.max(0, x - C), y) + at(Math.min(n - 1, x + C), y) + at(x, Math.max(0, y - C)) + at(x, Math.min(n - 1, y + C))); };
   const stations = mode === 'metro' ? [...w.buildings.values()].filter(b => (b.type === 't_metro' || b.type === 't_junction') && b.powered && !b.abandoned).map(b => snap(w, mode, b.x, b.y, 2)).filter(Boolean).sort((a, b) => a.y - b.y || a.x - b.x) : null, halt = stations && new Set(stations.map(q => q.i));
   /** The places most journeys of who has no line yet begin or end at. */
