@@ -48,7 +48,7 @@ export class Traffic {
     this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; if (!bare) this.resize();
   }
   /** Another traffic of the same town, to try what is not there (life/lines-try.js). It shares every array: who uses it gives it copies of those it will write. Same fields in the same order, so that search() stays compiled for one kind of object. */
-  twin() { const T = new Traffic(this.sim, true); for (const k in this) T[k] = this[k]; return T; }
+  twin() { const T = new Traffic(this.sim, true); for (const k in this) T[k] = this[k]; T.chains = null; return T; }
   /**
    * What the searches need for every tile of every layer covers only the worked area, tile by tile and row by row: it is by far the largest memory of the town.
    * key, par: search number with cost, and where one came from; lane: where one can go from here, worked out with the graph (directions and changes of mode); at: the tile of the map.

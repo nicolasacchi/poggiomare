@@ -5,7 +5,7 @@ import { called } from '../names.js';
 import { dec, fmt } from '../../core/sim/util.js';
 import { LINE_MODES, MOST_LINES, MOST_STOPS } from '../../core/life/shapes.js';
 import { depotOf, levelOf, daily, incomeOf, reason, runs, timesOf } from '../../core/life/lines.js';
-import { MODE_WORD, costOf, waitOf, wayOf } from '../../core/life/lines-ways.js';
+import { MODE_WORD, costOf, holds, waitOf, wayOf } from '../../core/life/lines-ways.js';
 import { LINE_COLORS, REASONS, freshColor, freshName, signsOf } from '../../core/life/lines-look.js';
 import { advise, plan } from '../../core/life/lines-plan.js';
 import { tryLine } from '../../core/life/lines-try.js';
@@ -50,11 +50,16 @@ const WHY = {
   no_way: { bus: 'Non trovo strade abbastanza lunghe fra le case e il lavoro per farci passare un autobus.', tram: 'Non trovo dove far passare un tram: servono binari lunghi almeno una dozzina di caselle, vicini a case e lavoro.', metro: 'Per la metropolitana servono almeno due stazioni in funzione, unite da una galleria e lontane una dozzina di caselle: qui non ce ne sono altre.' },
   no_flow: { bus: 'Ho provato, ma ogni linea di autobus viaggerebbe quasi vuota: in auto, a piedi o con i mezzi che ci sono già la gente arriva prima.', tram: 'Ho provato, ma su questi binari un’altra linea di tram viaggerebbe quasi vuota: chi abita qui arriva prima in altro modo.', metro: 'Ho provato, ma un’altra linea di metropolitana viaggerebbe quasi vuota: intorno alle stazioni c’è poca gente, o arriva prima in altro modo.' },
 };
-const plans = (ctx, i) => { const p = plan(ctx.game, i.mode, i.count ?? 4); for (const q of p.lines) q.yearly = costOf(i.mode, q.fleet); return p; };
+/** The last proposal made in a city: who says yes gets the lines that were shown, and the work is done once. Asked again it is worked out again, unless nothing has happened since; it goes with the month, or when a line or a street of it has changed. */
+const shown = new WeakMap();
+function plans(ctx, i) {
+  const { s, w, game } = ctx, most = i.count ?? 4, same = JSON.stringify([i.mode, most, s.year, s.month, w.size, w.ox, w.oy, (s.lines?.list || []).map(l => [l.id, l.still, l.fare, l.fleet, l.stops.map(q => [q.x, q.y])])]), now = JSON.stringify([s.day, s.population, w.buildings.size, game.undoStack?.at(-1)?.seq, game.undoStack?.length, game.sim.traffic?.tripNo]), old = shown.get(game);
+  if (old?.same === same && (i.dry_run ? old.now === now : old.P.lines.every(q => holds(w, { mode: i.mode, stops: q.stops, route: q.route })))) return old.P; const P = plan(game, i.mode, most); for (const q of P.lines) q.yearly = costOf(i.mode, q.fleet); shown.set(game, { same, now, P }); return P;
+}
 const people = n => `${fmt(round(n))} persone al giorno`;
 /** What changes for the whole city, when it is worth saying. */
 function outcome(p, mode, first, want) {
-  const { today: a, then: b } = p, who = { bus: 'gli autobus', tram: 'i tram', metro: 'la metropolitana' }[mode], many = mode !== 'metro', cars = Math.round(a.cars - b.cars), time = r1(a.minutes - b.minutes), more = `${cars > 20 ? `Circa ${fmt(round(cars))} viaggi in auto in meno al giorno` : cars < -20 ? `Circa ${fmt(round(-cars))} viaggi in auto in più al giorno` : 'Il traffico resta com’è'}${Math.abs(time) >= 0.2 ? `, e il viaggio di chi lavora dura in media ${dec(Math.abs(time))} minuti in ${time > 0 ? 'meno' : 'più'}` : ''}.`;
+  const { today: a, then: b } = p, who = { bus: 'gli autobus', tram: 'i tram', metro: 'la metropolitana' }[mode], many = mode !== 'metro', cars = Math.round(a.cars - b.cars), time = r1(a.minutes - b.minutes), more = `${cars > 20 ? `Circa ${fmt(round(cars))} viaggi in auto in meno al giorno` : cars < -20 ? `Circa ${fmt(round(-cars))} viaggi in auto in più al giorno` : 'Il traffico resta com’è'}${Math.abs(time) >= 0.2 ? `, e il viaggio di chi lavora dura in media ${Math.abs(time) === 1 ? 'un minuto' : `${dec(Math.abs(time))} minuti`} in ${time > 0 ? 'meno' : 'più'}` : ''}.`;
   if (p.why === 'worse') return `Per ora non conviene: oggi ${who}, ${many ? 'liberi' : 'libera'} su tutta la rete, ${many ? 'portano' : 'porta'} ${people(a.riders)}, e con ${p.lines.length === 1 ? 'questa linea' : 'queste linee'} ${many ? 'ne porterebbero' : 'ne porterebbe'} ${fmt(round(b.riders))}. ${more} ${p.lines.length >= want && want < 12 ? 'Prova con più linee, o lascia' : 'Per ora lascia'} tutto com’è.`;
   return `${first && a.riders >= 20 ? `Oggi ${who}, ${many ? 'liberi' : 'libera'} su tutta la rete, ${many ? 'portano' : 'porta'} ${people(a.riders)}: con ${p.lines.length === 1 ? 'questa linea' : 'queste linee'} ${many ? 'sarebbero' : 'sarebbe'} circa ${fmt(round(b.riders))}. ` : ''}${more}`;
 }
@@ -92,7 +97,7 @@ export const LINES = [
   act('suggest_lines', 'Fammi le linee', 'Disegna le linee che servono, dai tragitti di chi lavora. dry_run le descrive soltanto; quelle che ci sono già non si toccano.', () => obj({ mode: pick('Mezzo', LINE_MODES), count: int('Quante al massimo', 1, 12, 4), dry_run: flag('Solo descriverle', false) }, ['mode']), (ctx, i) => {
     if ((ctx.s.lines?.list.length || 0) >= MOST_LINES) ctx.fail('limit', `Ci sono già ${MOST_LINES} linee: sono il massimo.`, 'Togline una che porta poca gente con delete_line.'); const P = plans(ctx, i), L = P.lines, first = free(ctx, i.mode), want = i.count ?? 4; if (!L.length) ctx.fail('refused', WHY[P.why === 'no_way' ? 'no_way' : 'no_flow'][i.mode], 'Fai crescere i quartieri lungo una via, o costruisci strade e binari fra case e lavoro, poi riprova.');
     const cost = Math.round(L.reduce((s, q) => s + q.yearly, 0) / 2), yearly = Math.round(L.reduce((s, q) => s + q.yearly, 0) * paid(ctx)), names = [], ids = [], shadow = [...(ctx.s.lines?.list || [])];
-    const made = L.map(q => { const l = { id: 0, mode: i.mode, name: freshName(shadow), color: freshColor(shadow), stops: q.stops.map((p, k) => ({ ...p, id: k + 1 })), route: q.route, fleet: q.fleet }; shadow.push(l); names.push(l.name); return l; });
+    const made = L.map(q => { const l = { id: 0, mode: i.mode, name: freshName(shadow), color: freshColor(shadow), stops: q.stops.map((p, k) => ({ ...p, id: k + 1 })), route: q.route.slice(), fleet: { ...q.fleet } }; shadow.push(l); names.push(l.name); return l; });
     if (!i.dry_run) ctx.live('lines', s => { for (const l of made) { join(s, l, ctx.s.day); ids.push(l.id); } }, { blank, cost, yearly, text: `${count(L.length, 'linea', 'linee')} ${OF[i.mode]} dai tragitti di chi lavora`, x: L[0].stops[0].x, y: L[0].stops[0].y });
     const income = q => Math.round(incomeOf(ctx.s, q.riders, 1));
     return { count: L.length, created: !i.dry_run, cost, yearly_cost: yearly, yearly_income: L.reduce((s, q) => s + income(q), 0), ...(first ? { warning: first } : {}), advised: P.why !== 'worse', outcome: outcome(P, i.mode, !!first, want), ...(L.length < want ? { fewer: `Ne propongo ${L.length} e non ${want}: non ne trovo altre che avrebbero abbastanza gente.` } : {}),

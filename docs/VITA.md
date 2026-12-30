@@ -351,12 +351,44 @@ Window «Linee» (list with load and wait; one line; drawing on the map stop by 
 8. A month with 40 lines within the share of R5; a frame with 160 vehicles within 0.5 ms.
 
 ## 5.10 Measured
-Demo cities, year 2015, riders a day as a mean of six months, the network of `suggest_lines`. The bus figures of the first two points are of cities whose tram tracks were taken away: beside a free tram the same buses carry a few hundred.
-- Vehicles x0.5, x1, x2, x4: bus, large city 2165, 4763, 7596, 9698 (waits 11.5, 6.8, 3.4, 1.7 minutes); bus, small city 580, 1008, 1987, 2567; tram, medium city 2561, 3897, 5349, 5886.
-- Fare 0, 0.5, 1, 1.5, 2, 3, 4: bus, large 5453, 4906, 4763, 3951, 3311, 1483, 749; tram, medium 4500, 4382, 3897, 3652, 2781, 1722, 853; tram, large 8015, 7184, 6979, 6485, 5394, 3602, 2605. Elasticity from 1 to 1.5 between -0.16 and -0.46, from 1 to 2 about -0.37 to -0.52. The income is highest at 2 to 3 times the usual fare: dearer always loses.
-- Vehicles cost 25% to 37% of what was first written (55, 80, 190). Even so no line of the suggested networks covers its cost with its tickets: trams get back 15% to 82% of it, buses 0 to 20%, metro 7% to 13%. Lines are a service that the city pays for: some hundreds of florins a year against a surplus of about 17000 in the same demo city.
-- Estimate against six months, 29 lines of 7 cities: 8143 expected, 10459 measured in all. Line by line it is rough: a bus line can carry from none to twice what was said, and trams of a large city four times as many. The trips are a sample, each worth about 60 people, so a small line has empty months: `usual_boardings` is the mean, and the window says «un mese fiacco».
-- A month with 40 lines: +5.5% (population 137538, 181 to 191 ms) and +6% (42293, 112 to 119 ms), against a base run at the same moment. Without lines the prints of R1 are the same and no cost could be measured.
+**Was a line worth drawing?** `scripts/lines_worth.mjs`: the same city without lines and with those of `suggest_lines` (at most 4), 18 months after two of settling, mean of two runs, difference from no lines. Before: the first version of the lines. After: pace of the timetable (5.3), suggestions tried with the real searches (5.5), stops on the map of transport.
+
+| City (year, people), buses | cars, points | public transport, points | commute, minutes | mood | accounts a year | tickets of the cost |
+|---|---|---|---|---|---|---|
+| demo small (2015, 17.000), free trams | 0.0 → **-11.2** | +0.1 → +11.5 | +0.1 → -1.9 | 0 → +0.3 | -366 → -72 | 2-12% → 54-69% |
+| demo medium (2015, 60.000), free trams | +3.8 → **-4.7** | -4.5 → +5.1 | +0.8 → -0.7 | -0.7 → -0.3 | -907 → +137 | 1-13% → 44-126% |
+| small 1908 (1950, 41.000) | +11.3 → **-17.8** | -9.6 → +23.6 | +1.8 → -6.7 | -1.6 → +2.6 | -534 → +307 | 30-70% → 56-102% |
+| small 1908 (2010, 38.000) | +7.3 → **-16.4** | -7.7 → +19.5 | +2.0 → -5.1 | -0.8 → +1.6 | -906 → +583 | 15-44% → 46-102% |
+| small lampare (1980, 19.000) | +4.8 → **-11.7** | -5.4 → +13.2 | +0.4 → -3.2 | -0.5 → +2.2 | -326 → -35 | 7-30% → 44-61% |
+| medium lampare (1980, 119.000) | +23.4 → +4.2 | -30.5 → -8.2 | +5.0 → +0.5 | -3.8 → -0.9 | -1798 → -1582 | 32-91% → 52-118% |
+| large litoranea (2010, 134.000) | +18.9 → +13.6 | -25.2 → -19.6 | +4.5 → +3.4 | -4.0 → -3.0 | -1908 → -1711 | 16-46% → 52-77% |
+
+- Before, a drawn line was worse than no line in every city and in every figure: it took the free buses off every other street and gave nothing back. Now up to a town of about 60.000 four lines do better than the free network. In a city of more than 100.000 four lines are too few for what the free buses carry, and the game says so before drawing them (`advised: false`); with up to twelve, in the trial only and not over the months, medium lampare in 2010 goes from 33.000 to 40.000 riders and from 27.6 to 23.5 minutes, large litoranea stays below its free network.
+- The accounts include the taxes of who comes to live there, the fares and the vehicles. They swing by a few hundred florins between runs.
+- Free trams carry more than three or four tram lines in the demo cities (medium: cars +9.0 → +3.4 points, accounts -809 → -708): the game proposes them and advises against.
+- Prices of the vehicles are as they were (bus 14, tram 26, metro 70). Tickets alone rarely pay a line; that is said in the window.
+- `PACE` was chosen by trying bus 7 and 6 with a usual wait of 6, 7, 8 and 9 minutes. Bus 6 and 8 minutes gave more riders than vehicles could hold in every city; bus 11, the pace of the free network, is what made lines useless.
+
+**What is expected against what comes.** 29 lines proposed in the seven cities above, mean of 18 months: 27 inside the range as it is now. In all 64.800 expected, 61.000 came. The width was first chosen on those cities, so it was tried again on six others (small 1908 in 1970, medium lampare in 1950, large litoranea in 1980, demo large 42, demo medium 7 in 1990, demo small 5 in 1960; 30 lines, buses and trams), on the first six months only: 22 were inside, and most of them came short (72.100 expected, 58.600 came, the median line at 77%). The range was widened for that, and holds 26 of those 30: so there is no city left that it has not seen. **A new line starts below what is expected and grows into it**: in its first half year three quarters of the figure is normal. The range is wide on purpose (about 0.5 to 1.6 times the figure): each trip of the model stands for 36 to 110 people, and a good line makes people move along it. The first estimate was wrong by 2 to 8 times.
+
+**Vehicles and fares**, riders a day of all the proposed lines, mean of six months.
+- Vehicles x0.5, x1, x2, x4: bus, small 1908 in 2010, 5930, 7785, 8876, 9462 (waits 9.3, 4.9, 2.4, 1.2 minutes); tram, demo medium, 3180, 5671, 6889, 6889 (11.1, 6.1, 3.0, 1.5): under three minutes nobody else comes.
+- Fare 0, 0.5, 1, 1.5, 2, 3, 4: bus, small 1908, 8667, 8275, 7785, 7115, 6529, 4829, 2875; bus, medium lampare in 2010, 19685, 19824, 19449, 19152, 18437, 14685, 10385; tram, demo medium, 6006, 5575, 5671, 4944, 4793, 3111, 1664. Elasticity from 1 to 2 between -0.08 and -0.25. The income is highest at about three times the usual fare: dearer always loses.
+
+**Small lines swing** from one month to the next by up to three times (few trips each worth tens of people, and streets that fill and empty): shown is the mean of up to six months.
+
+**Cost.** A month with 40 bus lines (12 good ones and shortened copies of them, the same for both versions) against the same city without lines: twelve months done six times over, for each month the least processor time of the six, which takes away what other programs do on the machine.
+
+| City (people) | without → with, before | without → with, now |
+|---|---|---|
+| small 1908, 1950 (42.000) | 78.4 → 83.9 ms, +6.9% | 76.9 → 81.3 ms, +5.8% |
+| small 1908, 2010 (40.000) | 92.8 → 95.4 ms, +2.8% | 87.7 → 93.4 ms, +6.6% |
+| medium lampare, 2010 (138.000) | 143.7 → 137.7 ms, -4.2% | 142.5 → 130.4 ms, -8.5% |
+| large litoranea, 2010 (133.000) | 240.1 → 234.7 ms, -2.2% | 242.6 → 232.3 ms, -4.2% |
+
+Two rounds of the same measure differ by up to five points on this machine, which was busy: the two versions cost the same.
+- The searches cost less where buses keep to their lines; what `lines.js` adds (about a tenth of the month, `rode` first) is partly paid by that. The places of the ways are read from flat lists by tile of the working land (`T.chains`, stamped with `T.told`, so that nothing is wiped at each graph). The reason of a line is looked for only when it is doing badly, and stops counting homes at the number that is enough.
+- Asking what a line would carry: 20 to 130 ms; the remedies for one line: 30 to 400 ms; `suggest_lines`: 0.3 to 1.6 s of processor on a busy machine (0.1 to 0.8 before), on the thread of the city that asks. The answer is kept until something changes: who says yes gets the lines that were shown, without a second work. A page that asked for too much waits the time the server names and asks again (`patient`, `insist` in `lines-draw.js`).
 - A frame with 160 vehicles: 0.4 to 0.5 ms at the median in four runs, on a machine with a load of 32 on 12 cores; the mean was about 1.1 ms there, and has not been measured on a quiet machine.
 
 # 6. Sfida del mese (B)

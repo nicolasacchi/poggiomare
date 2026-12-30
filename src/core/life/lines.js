@@ -72,16 +72,18 @@ export function ways(T, sim) {
   lay(T, sim, list, (l, lost) => { if (!lost) { if (l.f?.why === 'broken') delete l.f.why; } else if (l.f?.why !== 'broken') { l.f = { riders: 0, ...l.f, why: 'broken' }; news.push(l); } });
   for (const l of news) sim.game.news({ headline: `${l.name}: ${{ bus: 'la strada', tram: 'il binario', metro: 'la galleria' }[l.mode]} non c’è più`, body: 'Manca un pezzo del percorso e non se ne trova un altro: i mezzi restano in rimessa finché non lo rimetti a posto o non sposti le fermate.', tone: 'bad', x: l.stops[0].x, y: l.stops[0].y });
 }
+/** For a layer, the last place of the ways in each tile of the working land, written as T.told + 1 + its number: what an older graph wrote is lower, so nothing has to be wiped every day. */
+function chain(T, m) { const c = T.chains[m]; return c && c.length >= T.L ? c : (T.chains[m] = new Int32Array(T.L)); }
 /** These lines and no others on the ways of T, with the price of getting on. town: { world, area, eff, state: { lines: { list } } }, the simulation or a stand-in for it (lines-try.js). told(line, lost): each line that has been looked at, and whether its way is lost. */
 export function lay(T, town, list, told) {
   const { world: w, area: A } = town, { mask, board, n } = T; let bits = 0; for (const l of list) bits |= 1 << LAYER[l.mode]; T.busPace = bits & 1 << LAYER.bus ? PACE.bus : 11; T.tramPace = bits & 1 << LAYER.tram ? PACE.tram : 7;
   for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, to = y * n + A.x1; i < to; i++) if (mask[i] & bits) { mask[i] &= ~bits; board[i] &= ~bits; }
-  const paid = town.eff.transport > 0, shut = i => { const h = w.hazard[i]; return h && h !== 6; }, L = T.lines = []; let room = ALL_TILES;
+  const paid = town.eff.transport > 0, shut = i => { const h = w.hazard[i]; return h && h !== 6; }, L = T.lines = [], { aw, x0, y0 } = T, ah = T.L / aw; let room = ALL_TILES; T.chains ??= []; T.told = (T.told || 0) + ALL_TILES + 100; if (T.told > 2e9) { T.chains = []; T.told = 0; }
   if (bits & 1 << LAYER.metro) for (const b of w.buildings.values()) if (b.type === 't_junction' && !list.some(l => l.mode === 'metro' && runs(l) && l.stops.some(q => q.x >= b.x && q.x < b.x + b.w && q.y >= b.y && q.y < b.y + b.h))) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) T.link[y * n + x] = 0; // nobody changes where no train stops
   for (const l of list) {
     if (l.stops.length < 2 || !l.route && l.still) continue; const route = room > 0 ? wayOf(w, l) : null, lost = !route || (room -= route.length) < 0; told?.(l, lost); if (lost || !runs(l) || !paid) continue;
-    const m = LAYER[l.mode], bit = 1 << m, M = L[m] ??= { lines: [], stops: [], ways: [], first: new Map(), next: [], line: [], pos: [] }, k = M.lines.length; M.lines.push({ id: l.id, key: String(l.id), took: `${l.id}:t`, cars: `${l.id}:c`, loop: !!l.loop, wait: timesOf(l, route).wait, slow: slowOf(l.stops.length, route.length - 1) }); M.ways.push(route);
-    for (let p = 0; p < route.length; p++) { const i = route[p]; if (!shut(i)) mask[i] |= bit; M.next.push(M.first.get(i) ?? -1); M.line.push(k); M.pos.push(p); M.first.set(i, M.pos.length - 1); }
+    const m = LAYER[l.mode], bit = 1 << m, M = L[m] ??= { lines: [], stops: [], ways: [], first: chain(T, m), next: [-1], line: [-1], tile: [-1] /* the ways one after the other, with a -1 before and after each: the tile before and the one after are the neighbours in the list */ }, k = M.lines.length; M.lines.push({ id: l.id, key: String(l.id), took: `${l.id}:t`, cars: `${l.id}:c`, loop: !!l.loop, wait: timesOf(l, route).wait, slow: slowOf(l.stops.length, route.length - 1) }); M.ways.push(route);
+    for (let p = 0; p < route.length; p++) { const i = route[p]; if (!shut(i)) mask[i] |= bit; const x = i % n - x0, y = ((i / n) | 0) - y0, inside = x >= 0 && y >= 0 && x < aw && y < ah, q = y * aw + x; M.next.push(inside ? Math.max(-1, M.first[q] - T.told - 1) : -1); M.line.push(k); M.tile.push(i); if (inside) M.first[q] = T.told + M.tile.length; } M.next.push(-1); M.line.push(-1); M.tile.push(-1);
     M.stops.push(l.stops.map(q => {
       const i = q.y * n + q.x, b = l.mode === 'metro' ? stationAt(w, i) : null, at = `${l.id}:${q.id.toString(36)}`; if (!b) { if (mask[i] & 1 && !shut(i)) board[i] |= bit; return { i, b: 0, on: at + 'a', off: at + 'b' }; }
       if (b.powered && !b.abandoned) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const j = y * n + x; mask[j] |= bit | 1; board[j] |= bit; } return { i, b: b.id, on: at + 'a', off: at + 'b' };
@@ -103,16 +105,16 @@ function winner(M) { let best = -1, top = 0; for (let k = 0; k < M.lines.length;
 function stopOf(M, k, i, w) { const b = w.bld[i], S = M.stops[k]; for (let q = 0; q < S.length; q++) if (S[q].i === i || (S[q].b && S[q].b === b)) return S[q]; for (let j = 0; j < M.stops.length; j++) if (j !== k) { const Z = M.stops[j]; for (let q = 0; q < Z.length; q++) if (Z[q].i === i || (Z[q].b && Z[q].b === b)) return Z[q]; } return null; }
 /** A worker has arrived: T.par leads back from `end` to the door of the house. people: how many this trip stands for. T.use still holds the tiles of each mode, counted by trace(). */
 export function rode(T, sim, end, people) {
-  const G = T.lines; if (!G) return; const { L, at, par, use } = T, w = sim.world, run = sim.state.lines.run ??= {}; let main = 0, most = 0; for (let m = 1; m < use.length; m++) if (use[m] > most && use[m] > 1) { most = use[m]; main = m; }
+  const G = T.lines; if (!G) return; const { L, at, par, use } = T, told = T.told + 1, w = sim.world, run = sim.state.lines.run ??= {}; let main = 0, most = 0; for (let m = 1; m < use.length; m++) if (use[m] > most && use[m] > 1) { most = use[m]; main = m; }
   let long = 0, key = null;
   for (let node = end; node >= 0;) {
     const m = (node / L) | 0, M = m < G.length ? G[m] : undefined; if (!M) { node = par[node]; continue; }
-    let prev = node, k = par[node], len = 0; cover.fill(0);
+    const { first, next, line, tile } = M; let prev = node, k = par[node], len = 0; cover.fill(0);
     for (; k >= 0 && ((k / L) | 0) === m; prev = k, k = par[k], len++) {
-      const a = at[k - m * L], b = at[prev - m * L]; for (let e = M.first.get(b) ?? -1; e >= 0; e = M.next[e]) { const j = M.line[e], r = M.ways[j], p = M.pos[e]; if (p > 0 && r[p - 1] === a) cover[2 * j]++; else if (r[p + 1] === a) cover[2 * j + 1]++; }
+      const a = at[k - m * L]; for (let e = first[prev - m * L] - told; e >= 0; e = next[e]) if (tile[e - 1] === a) cover[2 * line[e]]++; else if (tile[e + 1] === a) cover[2 * line[e] + 1]++;
     }
     if (len) {
-      const last = at[node - m * L], from = at[prev - m * L]; let j = winner(M); if (j < 0) { const e = M.first.get(from) ?? -1; j = e >= 0 ? M.line[e] : 0; } // on foot from one way to the next beside it: whose stop it is
+      const last = at[node - m * L], from = at[prev - m * L]; let j = winner(M); if (j < 0) { const e = first[prev - m * L] - told; j = e >= 0 ? M.line[e] : 0; } // on foot from one way to the next beside it: whose stop it is
       const on = stopOf(M, j, from, w), off = stopOf(M, j, last, w); if (on) run[on.on] = (run[on.on] || 0) + people; if (off) run[off.off] = (run[off.off] || 0) + people; const q = M.lines[j]; run[q.took] = (run[q.took] || 0) + people; if (m === main && len > long) { long = len; key = q; }
     }
     node = k;
@@ -166,27 +168,30 @@ export function levelOf(l, f, room) {
   const riders = f.mean ?? 0; if (f.load > 1) return 'full'; const each = (costOf(l.mode, l.fleet) - riders * FARE * (l.fare ?? 1)) / Math.max(1, riders);
   if (riders < Math.max(12, 6 * l.stops.length) || (f.load < ROOMY && each > WASTE)) return 'empty'; return f.load < ROOMY && each > DEAR[l.mode] ? 'thin' : 'good';
 }
-/** Who lives and who works within a walk of the stops. */
-export function around(sim, stops, reach = 4) {
-  const w = sim.world, n = w.size, seen = new Set(); let homes = 0, jobs = 0;
-  for (const q of stops) for (let y = Math.max(w.y0, q.y - reach); y <= Math.min(w.y1 - 1, q.y + reach); y++) for (let x = Math.max(w.x0, q.x - reach); x <= Math.min(w.x1 - 1, q.x + reach); x++) { const i = y * n + x, id = w.bld[i]; if (sim.traffic.jobs[i] && !seen.has(-i)) { seen.add(-i); jobs += sim.traffic.jobs[i]; } if (id && !seen.has(id)) { seen.add(id); const b = w.buildings.get(id), d = b && defOf(b.type); if (d && !b.abandoned && (d.sector === 'R' || d.housing)) homes += b.people || 0; } }
+/** Who lives and who works within a walk of the stops. atLeast: [homes, jobs] that are enough to know; it stops counting there. */
+let passed = new Uint32Array(0), stamp = 0; // tiles already counted, by turn
+export function around(sim, stops, reach = 4, atLeast = null) {
+  const w = sim.world, n = w.size, seen = new Set(), work = sim.traffic.jobs; let homes = 0, jobs = 0, last = 0; if (passed.length < n * n) passed = new Uint32Array(n * n); if (++stamp > 0xfffffff0) { passed.fill(0); stamp = 1; }
+  for (const q of stops) { if (atLeast && homes >= atLeast[0] && jobs >= atLeast[1]) break; for (let y = Math.max(w.y0, q.y - reach); y <= Math.min(w.y1 - 1, q.y + reach); y++) for (let x = Math.max(w.x0, q.x - reach); x <= Math.min(w.x1 - 1, q.x + reach); x++) { const i = y * n + x; if (passed[i] === stamp) continue; passed[i] = stamp; const id = w.bld[i]; if (work[i]) jobs += work[i]; if (id && id !== last && !seen.has(id)) { seen.add(last = id); const b = w.buildings.get(id), d = b && defOf(b.type); if (d && !b.abandoned && (d.sector === 'R' || d.housing)) homes += b.people || 0; } } }
   return { homes, jobs };
 }
 const close = (a, b, r = 3) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= r;
 /** Why few people ride it: the first reason that holds, from what cannot be cured with money to what can. turn: minutes of a turn. */
 export function reason(sim, l, list, turn) {
-  const S = l.stops, { homes, jobs } = around(sim, S), want = 40 + 25 * S.length, tiles = l.route?.length || 0, peak = l.fleet?.peak || 0, wait = waitOf(turn, peak); if (homes < want) return 'few_homes'; if (jobs < want * 0.6) return 'no_jobs'; if (tiles < 12) return 'short'; if (l.mode !== 'metro' && tiles / S.length > 10) return 'far_stops';
+  const S = l.stops, want = 40 + 25 * S.length, { homes, jobs } = around(sim, S, 4, [want, want * 0.6]), tiles = l.route?.length || 0, peak = l.fleet?.peak || 0, wait = waitOf(turn, peak); if (homes < want) return 'few_homes'; if (jobs < want * 0.6) return 'no_jobs'; if (tiles < 12) return 'short'; if (l.mode !== 'metro' && tiles / S.length > 10) return 'far_stops';
   if (wait > 10) return 'long_wait'; if ((l.fare ?? 1) > 1.4) return 'too_dear'; for (const o of list) if (o !== l && runs(o) && o.f?.why !== 'broken' && daily(o) >= daily(l) && S.filter(q => o.stops.some(p => close(p, q))).length >= S.length * 0.6) return 'doubled';
   if (l.mode !== 'tram' && !drawn(sim.state, 'tram') && S.filter(q => trackBy(sim.world, q)).length >= S.length * 0.6) return 'beside'; if (peak > enough(l, turn, l.f?.load || 0)) return 'too_many'; return wait > 8 ? 'long_wait' : 'faster_by_car';
 }
 /** Tracks of the tram within two tiles. */
 function trackBy(w, q) { for (let y = Math.max(w.y0, q.y - 2); y <= Math.min(w.y1 - 1, q.y + 2); y++) for (let x = Math.max(w.x0, q.x - 2); x <= Math.min(w.x1 - 1, q.x + 2); x++) if (w.net[y * w.size + x] & NET.TRAM) return true; return false; }
 const SERVED = 200, HOW_FAR = 4;                      // what a stop is worth on the map of public transport, where tracks are worth 190 and a depot 210; tiles around it
+/** What reaches the tiles around a stop: how far they are and which part of the whole they get. Three flat lists: with forty lines this is read tens of thousands of times a month. */
+const DX = [], DY = [], PART = []; for (let y = -HOW_FAR; y <= HOW_FAR; y++) for (let x = -HOW_FAR; x <= HOW_FAR; x++) { const part = 1 - Math.max(0, Math.hypot(x, y) - 1) / HOW_FAR; if (part > 0) { DX.push(x); DY.push(y); PART.push(part); } }
 /** The map of public transport knows the stops: who has one at the corner lives better there, the less he waits. */
 export function field(sim, name) {
-  if (name !== 'coverage' || !(sim.eff.transport > 0)) return; const w = sim.world, n = w.size, { transit } = w; for (const l of sim.state.lines.list) {
+  if (name !== 'coverage' || !(sim.eff.transport > 0)) return; const { transit, size: n, x0, y0, x1, y1 } = sim.world, best = new Map(); /* lines share their stops */ for (const l of sim.state.lines.list) {
     if (!runs(l) || l.f?.why === 'broken') continue; const v = SERVED * Math.min(1, sim.eff.transport) * clamp01((16 - (l.f?.wait || waitOf(timesOf(l, l.route).turn, l.fleet.peak))) / 9); if (v < 10) continue;
-    for (const q of l.stops) for (let y = Math.max(w.y0, q.y - HOW_FAR); y <= Math.min(w.y1 - 1, q.y + HOW_FAR); y++) for (let x = Math.max(w.x0, q.x - HOW_FAR); x <= Math.min(w.x1 - 1, q.x + HOW_FAR); x++) { const c = Math.round(v * (1 - Math.max(0, Math.hypot(x - q.x, y - q.y) - 1) / HOW_FAR)), i = y * n + x; if (c > transit[i]) transit[i] = c; }
+    for (const q of l.stops) { const at = q.y * n + q.x; if (v <= (best.get(at) || 0)) continue; best.set(at, v); for (let k = 0; k < PART.length; k++) { const x = q.x + DX[k], y = q.y + DY[k]; if (x < x0 || y < y0 || x >= x1 || y >= y1) continue; const i = y * n + x, c = Math.round(v * PART[k]); if (c > transit[i]) transit[i] = c; } }
   }
 }
 /** People left at the stops grumble, in proportion to how many of the city they are. */

@@ -11,6 +11,10 @@ import { span } from '../../core/life/lines-judge.js';
 export const MODE = { bus: { icon: 'bus', name: 'Autobus', of: 'di autobus', on: 'la strada', none: 'Qui vicino non c’è una strada dove fermarsi.', gap: 'manca una strada continua', only: 'gli autobus passeranno solo sulle linee' }, tram: { icon: 'tram', name: 'Tram', of: 'di tram', on: 'i binari del tram', none: 'Qui vicino non ci sono binari del tram.', gap: 'mancano binari continui', only: 'i tram passeranno solo sulle linee' }, metro: { icon: 'tunnel', name: 'Metro', of: 'di metropolitana', on: 'la stazione della metropolitana', none: 'Qui vicino non c’è una stazione della metropolitana.', gap: 'manca una galleria continua', only: 'i treni della metropolitana passeranno solo sulle linee' } };
 /** Minutes, as they are said. */
 export const minutes = v => (!(v < 1e4) ? 'mai' : v < 1 ? 'meno di 1 min' : `${fmt(v)} min`);
+/** Asks for something that takes the server some work, and asks again after the wait it names when it says that it has done enough for now. */
+export async function patient(g, name, input, tries = 4) { for (;;) { const r = await g.do(name, input), { code, wait } = r.error || {}; if (code !== 'busy' || !(wait > 0) || --tries < 1) return r; await new Promise(f => setTimeout(f, Math.min(15000, wait + 50))); } }
+/** The same for a command: it waits quietly and tells only what is refused for good. A refusal changes nothing, so asking once more, aloud, is safe. */
+export async function insist(app, name, input, opts) { for (let k = 0; ; k++) { const aloud = k > 2, r = await app.act(name, input, { ...opts, quiet: !aloud }), { code, wait } = r.error || {}; if (r.ok || aloud || !code) return r; if (code === 'busy' && wait > 0) await new Promise(f => setTimeout(f, Math.min(15000, wait + 50))); else k = 2; } }
 const REACH = { bus: 4, tram: 5, metro: 6 };
 /** The next place where a stop can stand going from (x, y) in this direction: straight on, then a little to the sides. */
 export function onward(w, mode, x, y, dx, dy, taken) { for (let k = 1; k <= 14; k++) for (const s of k < 2 ? [0] : [0, 1, -1, 2, -2]) { const X = x + dx * k + dy * s, Y = y + dy * k + dx * s; if (!w.inb(X, Y)) continue; const q = stopAt(w, mode, X, Y); if (!q.error && !taken.has(q.i) && q.i !== y * w.size + x) return { x: q.i % w.size, y: (q.i / w.size) | 0 }; } return null; }
@@ -53,7 +57,7 @@ export class Drawing {
     } this.broken = broken; this.part?.draft({ routes, broken, color: LINE_COLORS[this.color][1] }); this.hope = null; clearTimeout(this.wait); if (this.d && !this.d.error) this.wait = setTimeout(() => this.ask(), 260); this.set(); this.paint();
   }
   /** How many would ride it: only the simulation knows. */
-  async ask() { if (this.over) return; const no = ++this.asked, r = await this.game.do('preview_line', { mode: this.mode, stops: this.stops.map(({ x, y }) => ({ x, y })), loop: this.loop, ...(this.id === null ? {} : { id: this.id }) }); if (this.over || no !== this.asked) return; this.hope = r.ok ? r.data : null; this.paint(); }
+  async ask() { if (this.over) return; const no = ++this.asked, r = await patient(this.game, 'preview_line', { mode: this.mode, stops: this.stops.map(({ x, y }) => ({ x, y })), loop: this.loop, ...(this.id === null ? {} : { id: this.id }) }); if (this.over || no !== this.asked) return; this.hope = r.ok ? r.data : null; this.paint(); }
   told() { const d = this.d; return this.stops.length < 2 ? `Fermata ${this.stops.length}.` : d.error ? this.wrong() : `${this.stops.length} fermate, un giro di ${minutes(d.turn)}.`; }
   wrong() { const d = this.d; return d.from !== undefined ? `Fra la ${d.from + 1} e la ${d.to + 1} ${MODE[this.mode].gap}: sposta una fermata o costruisci il pezzo.` : `${d.stop !== undefined ? `Fermata ${d.stop + 1}: ${d.error[0].toLowerCase()}${d.error.slice(1)}` : d.error}.`; }
   // ---- the bar
@@ -69,7 +73,7 @@ export class Drawing {
     if (had) this.bar.querySelector(`[data-k="${had}"]:not(:disabled)`)?.focus({ preventScroll: true });
   }
   async send() {
-    if (this.sending || !this.app.ready()) return; const d = this.d; if (!d || d.error) return; this.sending = true; this.paint(); const stops = this.stops.map(({ x, y, name }) => ({ x, y, ...(name ? { name } : {}) })), r = await this.app.act(this.id === null ? 'create_line' : 'edit_line', this.id === null ? { mode: this.mode, stops, ...(this.loop ? { loop: true } : {}) } : { id: this.id, stops, loop: this.loop }, { cue: 'good' });
+    if (this.sending || !this.app.ready()) return; const d = this.d; if (!d || d.error) return; this.sending = true; this.paint(); const stops = this.stops.map(({ x, y, name }) => ({ x, y, ...(name ? { name } : {}) })), r = await insist(this.app, this.id === null ? 'create_line' : 'edit_line', this.id === null ? { mode: this.mode, stops, ...(this.loop ? { loop: true } : {}) } : { id: this.id, stops, loop: this.loop }, { cue: 'good' });
     this.sending = false; if (this.over) return; if (!r.ok) return this.paint(); this.saved = true; this.end(false); this.app.setTool(null); if (!r.pending) this.done?.(r.data.id ?? this.id, this.id === null, this.first);
   }
   // ---- the numbers on the map
