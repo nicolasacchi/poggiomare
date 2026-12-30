@@ -14,6 +14,9 @@ import { politicsTips } from './life/politics-advice.js';
 import { report as wearOf, spanName } from './life/wear.js';
 import { report as timesOf } from './life/times.js';
 import { vocationTips } from './life/vocation-advice.js';
+import { perThousand, mourned } from './life/margins.js';
+import { doubt, opening } from './life/legality.js';
+import { defOf } from './sim/shared.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -144,8 +147,18 @@ export function councilReport(game) {
   }
 
   // vita G: margins
+  if (s.margins?.sum && pop > 1000) {
+    const m = s.margins, q = m.sum, out = perThousand(s); if (out > 1) say(terra, Math.min(8, 4 + Math.round(out)), 'bad', `${fmt(m.street)} persone sono senza casa e ${fmt(q.out)} dormono fuori: la locanda dà un letto, le case comunali una porta.`, { tool: m.beds ? 'b_h_court' : 'b_s_hostel' });
+    if (q.strain > .1) say(terra, 5, 'bad', `Per ${Math.round(q.strain * 100)} persone su cento l'affitto è più della metà di quello che hanno.`, { overlay: 'incomes' }); else if (q.falling) say(terra, 4, 'neutral', 'Un quartiere si svuota: più case chiuse che finestre accese.', { overlay: 'incomes' });
+    if (mourned(s)) say(cura, 6, 'bad', 'Il camposanto non ha più posto: chi muore riposa nei paesi vicini.', { tool: 'b_s_cemetery' }); else if (pop > 3000 && q.nursery < .35) say(cura, 4, 'neutral', `C'è posto al nido per ${Math.round(q.nursery * 100)} bambini su cento: chi ha figli piccoli resta a casa dal lavoro.`, { tool: 'b_s_nursery' }); else if (q.nursery >= .8 && q.elders >= .6) say(cura, 2, 'good', 'Nidi e case per anziani bastano quasi per tutti: si vede da come la gente saluta.');
+  }
 
   // vita H: legality
+  if (s.legality?.sum && pop > 1000) {
+    const L = s.legality, q = L.sum, late = L.open?.find(o => o.late), b = late && game.world.buildings.get(late.id); if (b) say(opere, 4, 'bad', `Un cantiere è in ritardo: ${defOf(b.type).name}. Si apre ${opening(s, late.until)}.`, { panel: 'care' });
+    if (q.houses >= 5) say(sicur, Math.min(8, 4 + Math.round(q.slopes / 4)), 'bad', `${fmt(q.houses)} case senza licenza${q.slopes ? `, ${fmt(q.slopes)} su un pendio che può franare` : ''}. Nascono dove le case mancano.`, { overlay: 'legality' });
+    if (q.grip > .15) say(conti, Math.min(8, 4 + Math.round(q.grip * 6)), 'bad', `Troppe botteghe pagano chi le ricatta: ${florins(q.leak)} di tasse perse in un anno.`, { panel: 'care' }); if (L.trust && doubt(s) > .2) say(conti, 5, 'neutral', 'Dopo quel favore la gente ci guarda le mani: la fiducia torna piano, in tre anni.', { panel: 'approval' });
+  }
 
   // vita I: country
 

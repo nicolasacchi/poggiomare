@@ -9,6 +9,7 @@ import { tints, paint } from './districts-tint.js';
 import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
 import { STEPS, DRAINS, paintWear, paintDrains } from '../../core/life/wear-seen.js';
 import { paint as paintTrades, KEY as TRADE_KEY } from './vocation-tint.js';
+import { PURSE, paintIncomes, paintRules, rulesKey } from './margins-tint.js';
 
 export const LIFE_LEGENDS = {
   // A
@@ -41,8 +42,10 @@ export const LIFE_PAINT = {
   // F
 
   // G
+  incomes: paintIncomes,
 
   // H
+  legality: paintRules,
 
   // I
 
@@ -63,8 +66,10 @@ export const LIFE_META = {
   // F
 
   // G
+  incomes: { cat: PURSE },
 
   // H
+  legality: rulesKey,
 
   // I
 
@@ -85,8 +90,10 @@ export const LIFE_ICONS = {
   // F
 
   // G
+  incomes: 'purse',
 
   // H
+  legality: 'rules',
 
   // I
 

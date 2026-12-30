@@ -19,6 +19,7 @@ import { setupScenario, monthlyScenario, SCENARIOS } from './scenarios.js';
 import { Sim, createInitialState } from './sim/index.js';
 import { change, revertLife, moveStep, built, gone, SYSTEMS } from './life/index.js';
 import * as desk from './life/desk.js';
+import { opening } from './life/legality.js'; // vita H
 import { founded } from './life/politics.js';
 import { challengeOf, setupChallenge, begun, valueOf } from './life/challenge.js';
 
@@ -373,11 +374,13 @@ export class Game {
       if (g) {
         row('Livello', `${b.level} di 5`);
         row(g.sector === 'R' ? 'Residenti' : 'Posti di lavoro', `${nf(b.people || 0)} su ${nf(g.people[Math.max(0, Math.min(4, b.level - 1))] * n)}`);
+        if (b.illegal) row('Licenza', 'Nessuna', 'bad');
         if (b.sector) row('Settore', b.sector[0].toUpperCase() + b.sector.slice(1));
       } else if (def.jobs) row('Addetti', nf(def.jobs));
       if (def.housing) row('Residenti', `${nf(b.people || 0)} su ${nf(b.homes || def.housing)}`);
       if (def.cat === 'great') this.sim.works?.describe(b, row, notes);
       if (def.power > 0) row('Potenza', `${nf(b.output ?? def.power)} di ${nf(def.power)} MW`, (b.output ?? def.power) >= def.power * 0.6 ? 'good' : 'bad');
+      if (b.shut) row('Apertura', `Non ancora aperto: ${opening(this.state, b.shut)}`, 'neutral');
       else if (def.power < 0) row('Corrente', b.powered ? 'Collegata' : 'Assente', b.powered ? 'good' : 'bad');
       if (def.water < 0) row('Acqua', b.watered ? 'Collegata' : 'Assente', b.watered ? 'good' : 'bad');
       if (def.water > 0) row('Acqua prodotta', nf(b.output ?? def.water));
@@ -388,7 +391,8 @@ export class Game {
       if (def.life) row('Vita utile', `${def.life} anni`);
       const range = w.maxH(x, y) !== w.minH(x, y);
       if (range) notes.push('Costruito su un pendio, con fondamenta a gradoni.');
-      if (!b.powered && def.power < 0 && !g) notes.push('Senza corrente: collegalo a una centrale con linee o edifici contigui.');
+      if (b.illegal) notes.push(`Casa senza licenza: non paga tasse${b.slope ? ', e sta su un pendio che può franare' : ''}.`);
+      if (!b.powered && def.power < 0 && !g && !b.shut) notes.push('Senza corrente: collegalo a una centrale con linee o edifici contigui.');
     } else if (w.water[i] === WATER.SEA) title = v & NET.BRIDGE ? 'Ponte sul mare' : 'Mare';
     else if (w.water[i] === WATER.FRESH) title = v & NET.BRIDGE ? 'Ponte' : w.isFlat(x, y) ? 'Acqua dolce' : 'Cascata';
     else if (v & NET.TUNNEL) title = v & NET.RAIL ? 'Galleria ferroviaria' : v & NET.HIGHWAY ? 'Galleria della superstrada' : 'Galleria stradale';

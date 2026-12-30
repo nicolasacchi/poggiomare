@@ -1,5 +1,5 @@
 // Pure: what the hand does on the map, in the words the server knows. A gesture is a command of the core ({ tool, x0, y0, ... }); the server takes the commands of the API layer.
-const LONGEST = 400, TOGETHER = 20, FIELDS = ['tool', 'x0', 'y0', 'x1', 'y1', 'radius', 'turn', 'layer', 'text'];
+const LONGEST = 400, TOGETHER = 20, FIELDS = ['tool', 'x0', 'y0', 'x1', 'y1', 'radius', 'turn', 'layer', 'text', 'tender'];
 /** world: only for the rubble, which has no place of its own. Returns [{ name, input }], more than one only for a very long stroke. */
 export function toApi(cmd, world) {
   if (cmd.tool.startsWith('dispatch_')) return [{ name: 'dispatch', input: { unit: cmd.tool.slice(9), x: cmd.x0, y: cmd.y0 } }];

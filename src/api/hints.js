@@ -31,8 +31,10 @@ const HINTS = [
   [/i tempi non cambiano|non c'è un'epidemia|La misura si cambia una volta al mese|già stati chiusi sei mesi/, 'times dice se c\'è un\'emergenza, da quanto, e come andrebbe con ogni misura.'],
 
   // vita G: margins
+  [/«Casa e cura» non è acceso/, 'Le parti della città si accendono con set_life, una al mese, e solo chi ha fondato la città può farlo.'], [/otto quartieri con un patto/, 'I patti in corso, con la loro fine, sono in margins alla voce agreements.'],
 
   // vita H: legality
+  [/«Regole e controlli» non è acces/, 'tender vale solo dove la parte legality è accesa (matters, alla voce systems): togli tender e il lavoro costa il prezzo di listino.'],
 
   // vita I: country
 

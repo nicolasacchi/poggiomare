@@ -70,8 +70,21 @@ export const LIFE_TOPICS = [
     'A volte un gruppo di persone cerca una città nuova. Trovano casa dove c’è posto, poco alla volta: portano lavoro e tasse. E a volte una grande fabbrica parla di chiudere: ci sono sei mesi per decidere.'] }] : []),
 
   // G: margins
+  { id: 'margins', part: 'Persone', title: 'Casa e cura', icon: 'court', words: 'affitto sfratto senza casa locanda letti comunali palazzina nido bambini anziani camposanto cimitero redditi patto quartiere caro vuoto', links: [{ panel: 'care', label: 'La cura della città' }, { overlay: 'incomes', label: 'Mappa dei redditi' }, { tool: 'b_h_court', label: 'Corte comunale' }], text: [
+    'Quando l’affitto corre più della paga, o il lavoro finisce, qualcuno perde la casa. Non è colpa sua: il numero sale se le case mancano o costano troppo, e scende con le case comunali, un lavoro e un po’ di aiuto. In «Casa e cura» si sceglie quanto: minimo, normale o largo.',
+    'Le case comunali si costruiscono come gli altri edifici. Metà dei posti va a chi è senza casa, l’altra metà alle famiglie in attesa; pagano un affitto basso, che si legge nel bilancio. Una qui e una là funzionano meglio di un quartiere intero tutto uguale: lì la scuola fa più fatica.',
+    'La Locanda dei passi ha ottanta letti; lo Sportello della casa aiuta a ritrovarne una. Il Nido fa tornare al lavoro chi ha figli piccoli; la Residenza e il Centro diurno si prendono cura di chi è vecchio. Un nido basta per 3.600 abitanti. Dove si sta bene la gente arriva più volentieri, ed è più contenta di chi governa.',
+    'Un quartiere può diventare troppo caro o svuotarsi. Sulla scrivania arriva una domanda: un patto sugli affitti, riaprire le case chiuse, o lasciar fare. Sulla mappa «Redditi» una freccia in su dice dove si sale, una in giù dove si scende.',
+    'Dal terzo migliaio di abitanti serve un camposanto. I posti tornano liberi dopo trent’anni, o prima se lo decidi. Se manca, chi muore riposa nei paesi vicini, e in città ci restano male.'] },
 
   // H: legality
+  { id: 'legality', part: 'Governare', title: 'Regole e controlli', icon: 'rules', words: 'appalto gara ribasso cantiere ritardo lavoro fatto male licenza abusivo pendio frana ricatto botteghe fiducia favore denuncia tribunale', links: [{ panel: 'care', label: 'La cura della città' }, { overlay: 'legality', label: 'Mappa delle regole' }, { tool: 'b_c_law', label: 'Palazzo di giustizia' }], text: [
+    'Dai tremila abitanti i lavori da 700 fiorini in su si danno con un appalto. Al ribasso costa meno, ma più spesso è in ritardo o fatto male; la gara equa costa il giusto; quella rapida costa di più e apre subito. Vale la scelta di «Regole e controlli», oppure si cambia con lo strumento in mano: tasti 1, 2 e 3.',
+    'Un lavoro grande apre dopo qualche mese: intanto si vedono i ponteggi, e l’edificio non serve ancora a nessuno. Centrali, acquedotti e discariche invece lavorano dal primo giorno.',
+    'Dove le case mancano o costano troppo, qualcuna viene su senza licenza: mattoni nudi e ferri sul tetto. Non paga tasse, e su un pendio può franare. Si può regolarizzare, demolire o lasciar stare.',
+    'Dove le botteghe sono sole e la zona è trascurata, c’è chi chiede soldi ai negozianti per lasciarli in pace. Chi paga dichiara meno. Aiutano i controlli, la polizia vicina, un mercato coperto e strade dove si sta bene.',
+    'Qualche volta una ditta offre soldi alla città per avere il prossimo cantiere. La lettera la legge solo il sindaco. Quello che si accetta può venire fuori anche dopo anni, più facilmente poco prima del voto: multa doppia e tre anni di sfiducia.',
+    'I controlli si pagano ogni anno, ma chi guarda bene trova meno lavori fatti male, meno case senza licenza, e più persone che pagano le tasse.'] },
 
   // I: country
 

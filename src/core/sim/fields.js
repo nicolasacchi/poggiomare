@@ -141,7 +141,7 @@ export function* densityTask(sim) {
   let k = 0;
   for (const b of world.buildings.values()) {
     const d = defOf(b.type); if (!d || b.abandoned) continue;
-    const v = d.g ? (b.people || 0) / (d.w * d.h) * 1.55 + 10 : d.housing ? 200 : d.jobs ? 30 : 0;
+    const v = d.g ? (b.people || 0) / (d.w * d.h) * 1.55 + 10 : d.housing ? (d.social ? Math.min(200, d.housing / (d.w * d.h)) : 200) : d.jobs ? 30 : 0;
     const danger = d.g ? { R: 30, C: 34, I: 72 }[d.sector] + (b.sector === 'saponi' ? 40 : 0) + (b.level || 1) * 5 : isRisky(d) ? 85 : 18;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { f1[y * n + x] = v; f2[y * n + x] = danger * (b.watered ? 0.85 : 1.1) * (b.powered ? 1 : 1.1); }
     if ((++k & 127) === 0) yield;

@@ -9,6 +9,7 @@ import { clamp, clamp01, curve, florins, dec } from './util.js';
 import { realSide, wayOf, monthHere } from '../region.js';
 import { taxPoints, book } from '../life/index.js';
 import { LIFE_LINES } from '../life/tables.js';
+import { quietly } from '../life/legality.js';
 
 // Keys of budget.*.income / expense with their Italian labels, in display order.
 export const BUDGET_LINES = {
@@ -18,7 +19,7 @@ export const BUDGET_LINES = {
 /** The words for every row an account may have, also those of src/core/life. */
 export const LINE_NAMES = { income: { ...BUDGET_LINES.income, ...LIFE_LINES.income }, expense: { ...BUDGET_LINES.expense, ...LIFE_LINES.expense } };
 export const RATINGS = [['ottimo', 2.8], ['solido', 3.5], ['buono', 4.4], ['discreto', 5.4], ['incerto', 7], ['fragile', 9.2], ['pessimo', 12]];
-const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
+export const deptOf = d => d.dept || (d.service ? (d.service === 'prison' ? 'police' : d.service) : { transport: 'transport', leisure: 'parks', honour: 'parks', great: 'parks', power: 'energy', water: 'water', waste: 'waste' }[d.cat]);
 
 export const fundingEffect = pct => pct >= 100 ? 1 + (pct - 100) * 0.005 : Math.pow(clamp(pct, 0, 100) / 100, 1.15);
 
@@ -35,13 +36,13 @@ export function* projectTask(sim) {
       if (b.abandoned) continue;
       const v = world.value[b.y * n + b.x] / 100, ppl = b.people || 0;
       value += (b.level || 1) * d.w * d.h * 40 * (0.5 + v) * (d.grow[1] === 'H' ? 2.2 : 1);
-      // vita G+H: `social` pays a rent instead, `illegal` pays nothing
-      if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
+      // vita G+H: `social` pays a rent instead and a third of the taxes, `illegal` pays nothing, what is not open yet costs nothing
+      if (b.illegal) continue; if (d.sector === 'R') inc.taxR += ppl * (3.4 + 2.5 * v) * (local ? rate(tr, taxPoints(game, b, 'R')) : tr);
       else if (d.sector === 'C') inc.taxC += ppl * (4.9 + 3.3 * v) * (local ? rate(tc, taxPoints(game, b, 'C')) : tc);
       else inc.taxI += ppl * (6.1 + 1.2 * v) * clamp(0.55 + 0.45 * (state.industries[b.sector]?.demand ?? 1), 0.3, 1.5) * (local ? Math.max(0, (state.taxes.industries[b.sector] ?? state.taxes.I) + taxPoints(game, b, b.sector ?? 'I')) : state.taxes.industries[b.sector] ?? state.taxes.I) / 100 * TAX_BITE;
     } else {
-      const dep = deptOf(d); if (dep) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
-      if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr;
+      const dep = deptOf(d); if (dep && !b.shut) exp[dep] += d.upkeep * (DEPTS.includes(dep) ? state.funding[dep] / 100 : 1);
+      if (d.housing) inc.taxR += (b.people || 0) * 5.5 * tr * (d.social && state.margins !== undefined ? .35 : 1);
       value += d.cost * 0.6;
     }
     if ((++k & 511) === 0) yield;
@@ -59,7 +60,7 @@ export function* projectTask(sim) {
   const pop = state.population, th = pop / 1000;
   let running = 0; for (const key of [...DEPTS, 'energy', 'water', 'waste']) running += exp[key];
   exp.living = running * DIFFICULTY[state.difficulty].living * clamp01(Math.log10(Math.max(1, pop / 4000)) / 1.4);
-  exp.admin = 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
+  exp.admin += 40 + pop * 0.035 + Math.max(0, pop - 6000) * 0.1 + Math.max(0, pop - 40000) * 0.06;
   for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.year || 0) <= state.year) { inc.ordinances += (o.income || 0) * th; exp.ordinances += (o.cost || 0) * th; }
   let fare = 1; for (const o of ORDINANCES) if (state.ordinances[o.id] && (o.perVisitor || o.fareShare) && (o.year || 0) <= state.year) { inc.ordinances += state.tourism * (o.perVisitor || 0); fare *= o.fareShare ?? 1; }
   inc.fares = (state.transport.riders || 0) * 0.055 * fare;
@@ -71,6 +72,7 @@ export function* projectTask(sim) {
   book(sim, inc, exp);
   // Everything is quoted in the money of the day.
   for (const key of ['taxR', 'taxC', 'taxI', 'fares', 'tourism', 'trade']) inc[key] *= price;
+  inc.taxC += quietly(state); // vita H
   state.cityValue = Math.round(value);
   yield;
 }

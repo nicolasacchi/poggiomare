@@ -230,6 +230,19 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Teatri di posa | 5×4 | 1.450 | 145 |  | 40 |  |  |  |  | 1916 |
 | Palazzo dei convegni | 4×3 | 1.550 | 110 |  | 30 |  |  |  |  | 1954 |
 | Campo prove del vento e del sole | 4×3 | 1.300 | 105 |  | 26 |  |  |  |  | 1910 |
+| Corte comunale | 2×1 | 160 | 4 |  | 1 |  |  |  |  | 1900 |
+| Palazzina comunale | 2×2 | 460 | 11 |  | 2 |  |  |  |  | 1900 |
+| Caseggiato comunale | 3×3 | 1.600 | 35 |  | 6 |  |  |  |  | 1948 |
+| Nido | 2×1 | 95 | 35 |  | 14 | 3.600 | 10 |  |  | 1900 |
+| Residenza per anziani | 2×2 | 480 | 70 |  | 26 | 12.000 |  |  |  | 1900 |
+| Centro diurno | 1×1 | 60 | 21 |  | 8 | 4.000 |  |  |  | 1900 |
+| Locanda dei passi | 2×1 | 190 | 35 |  | 14 |  |  |  |  | 1900 |
+| Sportello della casa | 1×1 | 80 | 21 |  | 8 |  |  |  |  | 1900 |
+| Camposanto | 4×4 | 370 | 19 |  | 6 |  |  |  |  | 1900 |
+| Palazzo del comune | 3×2 | 1.200 | 165 |  | 60 |  |  |  |  | 1900 |
+| Mercato coperto | 3×2 | 400 | 30 |  | 10 |  |  | 960 |  | 1900 |
+| Casa del raccoglimento | 2×1 | 230 | 8 |  | 2 |  |  | 640 |  | 1900 |
+| Palazzo di giustizia | 3×2 | 730 | 120 |  | 44 |  |  |  |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

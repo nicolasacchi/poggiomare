@@ -22,6 +22,8 @@ import { wearBrief } from './life/wear.js';
 import { timesBrief } from './life/times.js';
 import { deskBrief } from './life/desk.js';
 import { vocationBrief } from './life/vocation.js';
+import { marginsBrief } from './life/margins.js';
+import { legalityBrief } from './life/legality.js';
 
 const r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, r2 = v => Math.round((v || 0) * 100) / 100, pctOf = v => Math.round((v || 0) * 100);
 export const dateOf = s => ({ day: s.day, month: s.month + 1, year: s.year, total_days: s.totalDays });
@@ -56,6 +58,7 @@ function statusOf({ game, s, w, guard, room }) {
     // vita E, F, G, H, I, J: one line each, ...(s.wear ? { wear: ... } : {}): never what is dark
     ...(s.wear ? { upkeep: wearBrief(game) } : {}), ...(s.times ? { times: timesBrief(game) } : {}),
     ...vocationBrief(s),
+    ...marginsBrief(s), ...legalityBrief({ game, s, w, guard, room }),
     pending: { offers: offersOf(s).length, honours: s.honours?.proposals.length || 0 }, ...(s.scenario ? { scenario: { name: s.scenario.name, status: s.scenario.status, months_left: monthsLeft(game), goals: s.scenario.goals.map(g => ({ label: g.label, current: g.current, target: g.target, done: g.done })) } } : {}),
     ...(s.modern ? { modern: todayBrief(s) } : {}),
     centre: centreOf(game), problems: p.problems.map(q => ({ id: q.id, severity: q.severity, title: q.title, cause: q.cause.slice(0, 200) })), more_problems: Math.max(0, p.count - 5), permissions: guard.report(s), live: room.live, utilities_updating: !!game.utilitiesPending, cursor: J.mark(f),
@@ -78,7 +81,7 @@ const TOPICS = {
   great_works: g => Object.entries(GREAT).map(([id, q]) => ({ id, name: q.name, year: q.year, merits: q.merits, footprint: q.size, site: q.site, premise: q.premise, question: q.question, choices: q.choices, phases: q.phases.map(p => ({ name: p.name, cost: p.cost, months: p.months, workers: p.workers, materials: p.materials })), ...(g ? { locked: g.toolLock('b_' + id) } : {}) })), metrics: () => Object.entries(METRICS).map(([id, m]) => ({ id, name: m.label, unit: m.unit || '' })),
 };
 const labels = (o, names) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => k !== 'year' && Math.round(v)).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, { label: names[k] || k, amount: r0(v) }]));
-const bldRow = b => { const d = defOf(b.type); return { id: b.id, type: b.type, name: d.name, x: b.x, y: b.y, w: b.w, h: b.h, ...(d.g ? { level: b.level, people: b.people || 0 } : {}), ...(b.abandoned ? { abandoned: true } : {}), ...(d.power < 0 && !b.powered ? { no_power: true } : {}), ...(d.water < 0 && !b.watered ? { no_water: true } : {}) }; };
+const bldRow = b => { const d = defOf(b.type); return { id: b.id, type: b.type, name: d.name, x: b.x, y: b.y, w: b.w, h: b.h, ...(d.g ? { level: b.level, people: b.people || 0 } : {}), ...(b.abandoned ? { abandoned: true } : {}), ...(b.shut ? { not_open_yet: true } : d.power < 0 && !b.powered ? { no_power: true } : {}), ...(b.illegal ? { without_licence: true } : {}), ...(d.water < 0 && !b.watered ? { no_water: true } : {}) }; };
 const GROUPS = () => [...new Set(Object.values(TOOLS).map(t => t.group))];
 
 const R = (name, title, desc, input, run, extra = {}) => ({ name, title, desc, kind: 'read', input, run, ...extra });

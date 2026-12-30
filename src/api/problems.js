@@ -25,6 +25,8 @@ import { offers as offersOf } from '../core/life/desk.js';
 import { deskProblem } from './life/desk.js';
 import { wearProblems } from './life/wear.js';
 import { timesProblems } from './life/times.js';
+import { marginsProblems } from './life/margins.js';
+import { legalityProblems } from './life/legality.js';
 
 const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const SERVICE = { health: ['s_clinic', 's_hospital'], education: ['s_school', 's_library'], police: ['s_police'], fire: ['s_fire'], waste: ['g_recycle', 'g_landfill'], transit: ['t_bus'], traffic: ['t_bus'], pollution: ['p_big'], crime: ['s_police'], fireRisk: ['s_fire'] };
@@ -119,7 +121,7 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
 
   yield;
   // --- power: too little, or not connected
-  const P = s.power, wants = i => { const id = w.bld[i]; if (id) { const d = buildingDef(w.buildings.get(id)?.type); return !!d && d.power < 0; } return w.zone[i] > 0 && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE); }, dark = i => !w.powered[i] && wants(i), any = w.zone.some(z => z) || w.buildings.size > 0;
+  const P = s.power, wants = i => { const id = w.bld[i]; if (id) { const b = w.buildings.get(id), d = buildingDef(b?.type); return !!d && d.power < 0 && !b.shut; } return w.zone[i] > 0 && w.zone[i] < ZONE.PORT && !(w.net[i] & ~NET.WIRE); }, dark = i => !w.powered[i] && wants(i), any = w.zone.some(z => z) || w.buildings.size > 0;
   if (any && !s.over) {
     handled.add('power'); const spare = P.capacity - P.demand, lack = P.demand * 1.25 - P.capacity;
     if (P.capacity <= 0) add('power', 94, 'Nessuna centrale', 'Senza corrente non cresce nulla.', () => plantChoice(game, Math.max(20, P.demand)).slice(0, 2).map(id => place([id], plantWords(id, Math.max(20, P.demand)))));
@@ -231,8 +233,10 @@ export function* problemSteps(game, { limit = 10, fixes: withFixes = true } = {}
   timesProblems(game, add);
 
   // --- vita G: margins
+  if (s.margins) marginsProblems(game, add, place);
 
   // --- vita H: legality
+  if (s.legality) legalityProblems(game, add);
 
   // --- vita I: country
 

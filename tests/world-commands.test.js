@@ -3,6 +3,7 @@ import { flatGame, naturalGame, addSea, addRiver, addRidge, snapshot, inconsiste
 import { NET, UNDER, WATER, HAZ, ZONE } from '../src/core/constants.js';
 import { TOOLS, BUILDINGS, BRIDGE_MULT } from '../src/core/catalog.js';
 import { UNDO_LIMIT, UNDO_DAYS } from '../src/core/game.js';
+import { founded } from '../src/core/life/desk.js';
 import { spanAt, bridgeDeck, isTunnelMouth, edgeConnections, neighborMask, roadDistance, labelNetwork, labelPower, roadNeighbors, findRoadAccess } from '../src/core/networks.js';
 import { founded } from '../src/core/life/desk.js';
 
@@ -325,8 +326,9 @@ describe('undo limits', () => {
   });
   it('is closed when the game is over', () => { road(20); g.state.over = true; expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); });
   it('can place every building somewhere on a prepared site', () => {
-    g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; addSea(g, 56);
+    g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; founded(g, [...new Set(Object.values(BUILDINGS).flatMap(d => d.system ?? []))]); addSea(g, 56);
     founded(g, [...new Set(Object.values(BUILDINGS).map(d => d.system).filter(Boolean))]); // some belong to a system of the city, and only a city that has it can place them
+ // what belongs to a system is there where the system is on
     for (const y of [4, 5]) w.under.fill(UNDER.METRO, at(0, y), at(40, y)); g.exec({ tool: 'rail', x0: 0, y0: 9, x1: 40, y1: 9 });
     addSea(g, 56); for (const d of Object.values(BUILDINGS)) {
       if (d.system) g.state[d.system] ??= {}; // the buildings of a system are there only with it
