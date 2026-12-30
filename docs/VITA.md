@@ -402,7 +402,7 @@ On the title page «Sfida del mese» (title, problem, days left in the month, be
 Player: play, stop, bar with years, speed (a year in 0.5, 1, 2, 4 seconds), date, people, headlines, music on or off, format 16:9, 1:1, 9:16, export with `MediaRecorder` where there is (otherwise it says so and offers an image), progress and stop. Nothing leaves the browser but the file for who asked for it.
 
 ## 7.4 Interface and acceptance
-Entry «Film della città», switch in «Calendario», an offer at the end of a term or a challenge is allowed, at most once.
+Entry «Film della città» (for a visitor, who has no «Registri», a button in «Ispezione»), switch in «Calendario», an offer at the end of a term or a challenge is allowed, at most once.
 1. 100 years, reopened 20 times, land grown on each side: the last frame of the film equals the picture of the city, tile by tile.
 2. Kill the server in a write: at most a month is lost. 3. Under 2 MB with 300 years. 4. A month within the share of R5, no turn longer than 8 ms.
 5. A visitor finds no money and no id; of names only those in the headlines, as the page already shows them to him (who won a vote is public). 6. Export and import, with and without. 7. Hostile bytes: no loop, no memory above 64 MB.

@@ -7,7 +7,7 @@ import { createUniforms, cityMaterial } from '../src/render/materials.js';
 import { Builder, W } from '../src/render/builder.js';
 import { Press } from '../src/render/life/walk-press.js';
 import { FINE } from '../src/render/life/walk-paint.js';
-import { dressWalls, dyes, hung, lightOf, overlooks, unitOf, walls } from '../src/render/life/walk-dress.js';
+import { Dress, dressWalls, dyes, hung, lightOf, overlooks, unitOf, walls } from '../src/render/life/walk-dress.js';
 import { crate, finds, houseDoor, shopDoor } from '../src/render/life/walk-fronts.js';
 import { AT, BLANK, LINES, OFFICES, SHOPS, WORKS, ratio, region, shopOf } from '../src/render/life/walk-names.js';
 import { HOLE, KIND, ROOM, SIGN, graft, kindOf, pane, tell } from '../src/render/life/walk-rooms.js';
@@ -61,6 +61,7 @@ describe('coming down in a real town', () => {
   it('opens on a street or a square, never on a wall', () => { let n = 0; for (let k = 0; k < B.length; k += Math.ceil(B.length / 36)) { const b = B[k], p = landing(view, solid, b.x, b.y); if (!p) continue; n++; expect(solid.free(p.x, p.z), b.type).toBe(true); expect(solid.sight(p.x, p.z, p.y, p.yaw), b.type).toBeGreaterThan(.5); expect(solid.wall(p.x, p.z, p.y, .16)?.d ?? .16, b.type).toBeGreaterThan(.02); } expect(n).toBeGreaterThan(25); });
   it('is before the house and not in its garden', () => { for (const b of B.filter(q => /^R[LH]_/.test(q.type) && landings(w, q.x, q.y)[0]?.d < 2.5).slice(0, 12)) expect(landing(view, solid, b.x, b.y)?.kind, b.type).toBe('street'); });
   it('knows a good view from a bad one', () => { const b = B.find(q => /^RL/.test(q.type)), p = landing(view, solid, b.x, b.y), good = outlook(solid, w, p, [p.yaw]).v; let worst = 1; for (let k = 0; k < 8; k++) worst = Math.min(worst, outlook(solid, w, p, [k * Math.PI / 4]).v); expect(good).toBeGreaterThan(.4); expect(worst).toBeLessThanOrEqual(good + .021); });
+  it('reads a house again when its whole model comes after the one for the distance', () => { const H = view.buildings, it = [...H.items.values()].find(q => q.m.g[0] < 0 && /^R[LH]_|^C[LH]_|^I/.test(q.b.type) && (f => f.doors.length + f.awnings.length + f.crates.length)(finds(numbers(q.b.type, q.b.level, H.variantOf(q.b), q.era)))), me = Object.assign(Object.create(Dress.prototype), { v: view, w, o: { top: 1.25 }, shapes: new Map() }), all = f => f.doors.length + f.awnings.length + f.crates.length; drain(me.dressHouse(it)); expect(all(me.shapes.get(it.key).found)).toBe(0); H.geo(it.key, it.b, it.era, 0); drain(me.dressHouse(it)); expect(all(me.shapes.get(it.key).found)).toBeGreaterThan(0); });
   it('a wall looks on a street or it does not', () => { const i = [...w.net.keys()].find(k => w.net[k] & 1 && w.bld[k + 1] && k % w.size > 2), x = i % w.size, y = i / w.size | 0; expect(overlooks(w, w.bld[i + 1], x + 1.1, y + .5, -1, 0)).toBe(true); expect(overlooks({ inb: () => true, size: w.size, net: new Uint16Array(w.size ** 2), bld: w.bld }, w.bld[i + 1], x + 1.1, y + .5, -1, 0)).toBe(false); });
 });
 
