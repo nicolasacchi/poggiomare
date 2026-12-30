@@ -244,3 +244,9 @@ Where the game differs from the text above:
 | small 1908, seed 21 | 60.4 / 54.4 / 61.1 | 25,394 / 25,821 / 28,977 | 53,400 / 47,800 / 38,200 |
 | small 1950, seed 3 | 60.2 / 56.1 / 62.4 | 30,652 / 30,186 / 29,049 | 74,000 / 67,700 / 48,100 |
 | medium 1930, seed 5 | 69.4 / 64.5 / 73.1 | 30,329 / 30,909 / 31,168 | 78,200 / 73,600 / 56,200 |
+| medium 1930, seed 12 | 63.7 / 57.0 / 65.8 | 22,651 / 22,999 / 24,566 | 38,600 / 32,200 / 19,500 |
+| small 1950, seed 5 | 71.8 / 65.9 / 74.0 | 22,094 / 22,246 / 24,318 | 48,000 / 45,600 / 33,700 |
+
+Games left to the automatic mayor from the first day say less, because after a few years the towns are different ones. Mean approval, ignored / cared for:
+- forty years (small 1908 seeds 7 and 21, small 1950 seed 3): 59.7 / 70.3, 64.6 / 70.8, 65.0 / 70.9; without the systems 66.3, 66.2, 73.1. In the third the town cared for ends smaller (18,200 people against 32,700, and 50,800 without the systems): this mayor spends on care what would have made it grow.
+- twenty years (small 1950 seeds 11, 5 and 8, medium 1930 seed 12): 62.3 / 71.6, 60.6 / 62.7, 68.5 / 73.0, 62.9 / 62.0. In the last one care does not show.
