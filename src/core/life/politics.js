@@ -79,7 +79,7 @@ function hands(state, p) {
   const B = state.budget, spent = B.ytd.expense.construction || 0, was = p.spent || 0, done = spent >= was ? spent - was : spent, income = Object.values(B.current.income).reduce((a, b) => a + b, 0) / 12; p.spent = Math.max(0, spent);
   if (done >= Math.max(20, income * 0.02)) p.still = 0; else p.still = Math.min(1e4, (p.still || 0) + 1); if (!p.still) delete p.still; if (!p.spent) delete p.spent;
 }
-function announce(sim, p) { const l = p.runners.filter(r => !r.now), names = l.map(r => r.name); news(sim, { headline: `Si vota ${at(dateOf(sim.state, p.next).year).replace('al ', 'nel ').replace("all'", "nell'").replace('allo', 'nello')}: si presenta${l.length === 1 ? '' : 'no'} ${names.slice(0, -1).join(', ')}${names.length > 1 ? ' e ' : ''}${names.at(-1)}`, body: `Manca un anno. Da oggi ci sono i sondaggi, quartiere per quartiere, con i motivi. Chi governa può ancora promettere fino a ${whenText(sim.state, p.next - LAST_PROMISE)}.` }); }
+function announce(sim, p) { const l = p.runners.filter(r => !r.now), names = l.map(r => r.name); news(sim, { headline: `Si vota ${at(dateOf(sim.state, p.next).year).replace('al ', 'nel ').replace("all'", "nell'").replace('allo', 'nello')}: si presenta${l.length === 1 ? '' : 'no'} ${names.slice(0, -1).join(', ')}${names.length > 1 ? ' e ' : ''}${names.at(-1)}`, body: `Manca un anno. Da oggi ci sono i sondaggi, quartiere per quartiere, con i motivi. Chi governa può ancora promettere fino ${toWhen(whenText(sim.state, p.next - LAST_PROMISE))}.` }); }
 
 // ---------------------------------------------------------------- committees
 function* groups(sim, p, today, map) {
