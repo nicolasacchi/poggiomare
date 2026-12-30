@@ -120,7 +120,7 @@ describe('workers', () => {
   /** The pace of a city at speed 3 (22.5 days a second) while fn works. A city tells its days once a second: read at any other moment they are up to a second old, which over nine seconds is more than what is
    *  measured here. So it goes from one report to another, the first after the start and the first after the end, by the clock of the worker
    *  (house with `timed`): on a busy computer a report may arrive much later than it was made. Days that were
-   *  already late at the start are not counted: caught up later they would make the city look faster than it is, and this must never say more than the truth. */
+   *  already late at the start are not counted: caught up later they would make the city look faster than it is, and this must not say more than the truth (by a day at most). */
   const timed = () => ({ url: new URL(`file://${join(dir, 'orologio.mjs')}`) }), paceWhile = async (id, fn) => { const said = [], { onmessage } = pool, report = () => { const k = said.length; return until(() => said[k]); }; pool.onmessage = (q, m) => { if (q === id && m.t === 'card') said.push([m.at, m.card.days, m.owed]); onmessage(q, m); }; const [t, d, late] = await report(); await fn(); const [u, e] = await report(); pool.onmessage = onmessage; return (e - d - late) / ((u - t) / 1000 * 22.5); };
 
   /** The best of three trials: when the computer gives the worker no time at all every city slows down, and that is not the neighbour's doing. A server that slows it is slow in all three. */
