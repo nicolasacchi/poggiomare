@@ -93,7 +93,7 @@ export class Hud {
     const n = this.pinBox.childElementCount, under = n > 0 && sheets.some(r => r.left < 270 * k && r.top < (84 + this.tall + n * 50) * k), px = v => Math.round(v) + 'px'; this.app.ui.style.setProperty('--mid', px(wide ? (place.l + place.r) / 2 / k : innerWidth / 2 / k));
     const left = px(wide ? (place.l + 10) / k : (innerWidth / k) - 98 - w); put(this.pinBox, under && wide ? { left, top: px(top), 'max-width': px(w), 'flex-flow': 'row wrap' } : {});
     const card = this.app.tutorial?.el?.getBoundingClientRect(), low = card && parseInt(left, 10) * k < card.right ? card.bottom / k + 8 : 0; // the card of the guide is not to be covered
-    put(this.toasts, { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(Math.max(low, top + (under ? this.pinBox.offsetHeight + 8 : 4))) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
+    put(this.toasts, [...W.open.values()].some(w => w.def.modal) ? {} : { left, right: 'auto', ...(wide ? { bottom: 'auto', top: px(Math.max(low, top + (under ? this.pinBox.offsetHeight + 8 : 4))) } : { top: 'auto', bottom: px(18) }), width: px(w), transform: 'none', 'justify-items': 'start' });
   }
   /** now: the land itself has changed. */
   paint(now = false) {
