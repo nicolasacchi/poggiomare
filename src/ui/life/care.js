@@ -30,7 +30,7 @@ export const shown = (s, seen = () => false, rows = ROWS) => rows.filter(r => s[
 /** Pure: the next row to announce, one at a time. */
 export const toAnnounce = (s, seen, rows = ROWS) => rows.find(r => r.news && s[r.id] !== undefined && s.population >= r.from && !seen(r.id)) ?? null;
 /** Pure: «Tutto insieme: 1.240 ƒ l’anno, il 7% delle entrate». */
-export function together(costs, income) { const all = sum(costs); return `Tutto insieme: ${money(all)} l’anno${income > 0 && all > 0 ? `, il ${all / income < .01 ? 'meno dell’1' : fmt(all / income * 100)}% delle entrate` : ''}.`; }
+export function together(costs, income) { const all = sum(costs); return all < 0 ? `Tutto insieme risparmi ${money(-all)} l’anno.` : `Tutto insieme: ${money(all)} l’anno${income > 0 && all > 0 ? `, il ${all / income < .01 ? 'meno dell’1' : fmt(all / income * 100)}% delle entrate` : ''}.`; }
 
 export function install(app) {
   const W = app.windows, S = () => app.game?.state, key = id => `cura:${app.city ?? ''}:${id}`, seen = id => once.has(key(id)); let told = -1;
@@ -41,7 +41,7 @@ export function install(app) {
       const s = S(), rows = shown(s, seen).map(r => [r, r.of.row(app)]).filter(([, q]) => q); if (!rows.length) return void b.append(h('p', { class: 'empty' }, any() ? 'Il paese è ancora piccolo: per ora non c’è niente da regolare.' : 'In questa città non è acceso niente di tutto questo. Si accende dal registro Calendario.'));
       const t = s.desk?.thrift; b.append(h('p', { class: 'care-sum' }, h('b', null, together(rows.map(([, q]) => q.cost), sum(s.budget.current.income)))), lean({ state: s }) && h('p', { class: 'note warn' }, `In economia da ${dayName(s, (t.since ?? s.totalDays) - s.totalDays).split(' ').slice(1).join(' ')}: la cassa è in rosso. Torna tutto come prima dopo sei mesi in attivo.`));
       if (w.at === undefined) w.at = rows.length === 1 ? rows[0][0].id : null; b.append(h('div', { class: 'care' }, rows.map(([r, q]) => { const on = w.at === r.id, id = `care-${r.id}`; return h('section', { class: on ? 'is-open' : '' },
-        h('h3', null, h('button', { type: 'button', 'data-k': id, 'aria-expanded': String(on), 'aria-controls': id, onclick: () => { w.at = on ? null : r.id; w.more = null; W.render(w); } }, icon(r.icon, 24), h('span', { class: 'grow' }, r.title), h('span', { class: 'care-cost' }, q.cost ? `${money(q.cost)} l’anno` : 'Gratis'))), h('p', { class: 'care-says' }, q.says),
+        h('h3', null, h('button', { type: 'button', 'data-k': id, 'aria-expanded': String(on), 'aria-controls': id, onclick: () => { w.at = on ? null : r.id; w.more = null; W.render(w); } }, icon(r.icon, 24), h('span', { class: 'grow' }, r.title), h('span', { class: 'care-cost' }, q.cost > 0 ? `${money(q.cost)} l’anno` : q.cost < 0 ? `Risparmi ${money(-q.cost)} l’anno` : 'Gratis'))), h('p', { class: 'care-says' }, q.says),
         h('div', { id, hidden: !on }, on && [q.body, q.details && (w.more === r.id ? q.details() : btn('Dettagli', () => { w.more = r.id; W.render(w); }, 'btn-link', { 'data-k': `more-${r.id}` }))])); })));
     },
   });
