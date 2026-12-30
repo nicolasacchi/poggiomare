@@ -263,7 +263,7 @@ export class Sim {
   /** Recomputes the yearly projection at once, for the budget window. */
   refreshBudget() { this.drain(eco.projectTask(this)); this.lastIncome = total(this.proj.income); this.lastExpense = total(this.proj.expense); eco.publishBudget(this); return { ok: true }; }
   /** Called by Game after any tax, funding or ordinance change. */
-  policyChanged() { this.monthlyFactors(true); this.refreshBudget(); }
+  policyChanged() { if (this.game.decreed) { this.game.owed = true; return; } this.monthlyFactors(true); this.refreshBudget(); }
   council() { return councilReport(this.game); }
 
   /** Plain facts for the inspect window. rows: {label,value,tone}. */
