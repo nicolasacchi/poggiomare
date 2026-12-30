@@ -1,7 +1,9 @@
 // What a stranger with a key reads when something does not go as hoped: a refusal with a way out, what is owed and by when, why a lot stays empty; and the words of the command line.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { Game } from '../src/core/game.js';
-import { CityApi } from '../src/api/index.js';
+import { CityApi, GUIDE, validate } from '../src/api/index.js';
+import { readFileSync } from 'node:fs';
+import { listed } from '../server/commands.mjs';
 import { DARK, hintFor } from '../src/api/hints.js';
 import { pledgesOf } from '../src/api/pledges.js';
 import { show, showError } from '../bin/lib/show.mjs';
@@ -18,6 +20,12 @@ describe('a refusal shows the way out', () => {
   ])('%s of a part that is off says who turns it on, and names no command a key does not have', async (name, input) => { const r = await api.call(name, input); expect(r.ok).toBe(false); expect(r.error.hint).toBe(DARK); expect(r.error.hint).not.toContain('set_life'); });
   it('a tender where there are none is only to be taken away', async () => { const r = await api.call('build', { tool: 'b_s_clinic', x0: 20, y0: 20, tender: 'equa' }); expect(r.error.hint).toMatch(/togli tender/i); });
   it('what has no hint of its own sends to the card of its command, a place to tile', () => { expect(hintFor('Qualcosa di mai visto', 'set_option')).toContain('help {"command":"set_option"}'); expect(hintFor('Qualcosa di mai visto', 'build')).toMatch(/tile.*preview/); });
+});
+
+describe('the guide speaks of the game that is there', () => {
+  const cards = new Map(listed().map(c => [c.name, c])), text = `${GUIDE}\n${readFileSync('docs/llm.md', 'utf8')}`, filled = [...text.matchAll(/`(\w+) (\{[^`]*\})`/g)].filter(m => m[1] !== 'comando' && !/…|:N|:R/.test(m[2]));
+  it('every example is a command of the server with fields it accepts', () => { expect(filled.length).toBeGreaterThan(8); for (const [, name, input] of filled) { const card = cards.get(name); expect(card, name).toBeTruthy(); expect(validate(card.input, JSON.parse(input)).errors, `${name} ${input}`).toEqual([]); } });
+  it('every command it names is there, and all six parts are told', () => { for (const n of ['matters', 'answer_matter', 'upkeep', 'set_upkeep', 'times', 'set_protection', 'margins', 'set_margins', 'legality', 'set_legality', 'country', 'set_country', 'vocation', 'set_vocation', 'suggest_districts', 'set_district_rule', 'suggest_lines', 'lines', 'politics', 'stand', 'challenge', 'honours']) { expect(cards.has(n), n).toBe(true); expect(GUIDE, n).toContain(`\`${n}`); } expect(GUIDE).not.toContain('set_life'); });
 });
 
 describe('what is owed is in the first thing one reads', () => {
