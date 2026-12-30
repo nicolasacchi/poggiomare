@@ -8,7 +8,7 @@ export const SOON = 24, HEAPS = 15, TIGHT = .95;
 const DUMP = 'g_landfill', OTHERS = ['g_recycle', 'g_incin'];
 /** null while there is nothing to say; else { id, state, title, text }. The words change three times in two years, not every month. */
 export function rubbish(g) {
-  const s = g.state, W = s.waste; if (!W || !(s.population >= 300)) return null; const full = W.storage > 0 && W.stored > W.storage * .97, street = W.uncollected > HEAPS, left = roomMonths(g.world, W), say = (state, title, text) => ({ id: 'waste', state, title, text });
+  const s = g.state, W = s.waste; if (!W || !(s.population >= 300) || s.population < 1000 && s.totalDays < 360) return null; /* a village in its first year has other things to learn */ const full = W.storage > 0 && W.stored > W.storage * .97, street = W.uncollected > HEAPS, left = roomMonths(g.world, W), say = (state, title, text) => ({ id: 'waste', state, title, text });
   if (full && street) return say('bad', 'Le discariche sono piene', 'I sacchi restano in strada, e dove restano la gente se ne va. Serve un altro posto dove portarli.');
   if (street) return W.capacity > 0 ? say('warn', 'Troppi rifiuti da raccogliere', 'La città ne fa più di quanti ne stiano nei posti che ha. Serve un’altra discarica, o qualcuno che li prenda.') : say('warn', 'Nessun posto per i rifiuti', 'Ora che il paese è cresciuto, i sacchi restano in strada. Serve una discarica, vicino a una strada e lontano dalle case.');
   if (left === null || left >= SOON) return W.capacity > 0 && W.produced > W.capacity * TIGHT ? say('warn', 'Posto per i rifiuti quasi finito', 'Se la città cresce ancora un po’, i primi sacchi restano in strada. Un’altra discarica, o qualcuno che li prenda, e non se ne parla più.') : null;

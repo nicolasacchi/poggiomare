@@ -14,7 +14,7 @@ const dumps = (fills, made, more = {}) => {
   world.buildings.clear(); fills.forEach((fill, k) => world.buildings.set(k + 1, { id: k + 1, type: 'g_landfill', x: 0, y: 0, w: 4, h: 4, fill })); const open = fills.filter(f => f < 1).length;
   Object.assign(W, { produced: made, dumped: Math.min(made, open * EACH), capacity: open * EACH, storage: fills.length * ROOM, stored: fills.reduce((a, f) => a + f * ROOM, 0), uncollected: Math.max(0, made - open * EACH), ...more });
 };
-beforeEach(() => { world = new World(32); state = createInitialState({ year: 1960 }); W = state.waste; state.population = 9000; g = { state, world, sim: null }; });
+beforeEach(() => { world = new World(32); state = createInitialState({ year: 1960 }); W = state.waste; state.population = 9000; state.totalDays = 4000; g = { state, world, sim: null }; });
 
 describe('months left', () => {
   it('one landfill: as many as it takes to fill it', () => { dumps([.5], 100); expect(roomMonths(world, W)).toBeCloseTo(ROOM / 2 / 100); expect(roomMonths(world, W)).toBeCloseTo(landfillMonths(W)); });
@@ -30,6 +30,7 @@ describe('what the pin says', () => {
   it('room that is too small, before and after', () => { dumps([.1], EACH * .97); expect(rubbish(g).title).toBe('Posto per i rifiuti quasi finito'); dumps([.1], EACH + HEAPS + 1); expect(rubbish(g).title).toBe('Troppi rifiuti da raccogliere'); });
   it('no landfill at all', () => { dumps([], HEAPS + 1); expect(rubbish(g).title).toBe('Nessun posto per i rifiuti'); });
   it('a few sacks, or a handful of people, are not worth a pin', () => { dumps([], HEAPS - 1); expect(rubbish(g)).toBeNull(); dumps([], 90); state.population = 120; expect(rubbish(g)).toBeNull(); });
+  it('a village in its first year is left in peace', () => { dumps([], 90); state.population = 456; state.totalDays = 30; expect(rubbish(g)).toBeNull(); state.totalDays = 360; expect(rubbish(g)).not.toBeNull(); });
 });
 describe('one voice about the rubbish', () => {
   const ids = () => whyCity(g).items.map(q => q.id);
