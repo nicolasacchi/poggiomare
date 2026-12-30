@@ -8,17 +8,32 @@ import { toWhen } from '../../core/sim/util.js';
 import { view } from '../../core/life/politics-view.js';
 import { choiceText } from '../../core/life/politics-choices.js';
 import { amount, promiseText } from '../../core/life/politics-measures.js';
-import { unfitCity } from '../../core/life/politics.js';
+import { unfitCity, FEWEST } from '../../core/life/politics.js';
 import { ballots } from '../../api/life/politics.js';
 import { face } from './politics-faces.js';
 import { chooser, full, inkOf, opening, seal, shareBar, span } from './politics-parts.js';
 import { evening } from './politics-night.js';
+import { once } from '../modern/today.js';
 
 const TABS = [['vote', 'Il voto'], ['promises', 'Promesse'], ['groups', 'Comitati'], ['asked', 'Referendum'], ['past', 'Com’è andata']], one = (n, a, b) => (n === 1 ? a : b);
 /** Pure: what the reminders say. v: the view; governs: is it up to me? Returns { text, icon, bad?, tab } or null. */
 export function reminder(v, governs) {
   if (!v.on) return null; const ask = v.groups.filter(g => g.state === 'open' && !g.promised), n = ask.length; if (governs && n) return { text: n === 1 ? 'Un comitato aspetta' : `${n} comitati aspettano`, title: 'Dire di sì o di no', icon: 'politics_group', tab: 'groups', bad: ask.some(g => g.days <= 30) };
   return v.next.days <= 180 && v.candidates.length > 1 ? { text: `Si vota fra ${span(v.next.days)}`, title: 'Candidati e sondaggi', icon: 'politics_vote', tab: 'vote' } : null;
+}
+/** Pure: how the race stands, and how far the polls can be trusted: the error is on who governs, so between the first two it counts twice; and what was promised is judged on the day of the vote, not before. */
+export function pollWords(v) {
+  const l = v.candidates.filter(c => c.poll !== null).sort((a, b) => b.poll - a.poll), [a, b] = l; if (!b) return ''; const gap = Math.round(a.poll - b.poll), wide = 2 * v.margin, open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
+  const race = gap <= wide ? `Fra ${a.name} e ${b.name} è un testa a testa${gap ? `: ${gap} ${gap === 1 ? 'punto' : 'punti'}` : ''}.` : `${a.governs ? 'Chi governa' : a.name} è avanti di ${gap} punti.`;
+  return `${race} I sondaggi possono sbagliare: fra i primi due la distanza può cambiare di ${wide} punti.${open.length ? ` E non contano ancora le promesse, che si giudicano il giorno del voto: oggi ${open.length === 1 ? (good ? 'la tua sarebbe mantenuta' : 'la tua non sarebbe mantenuta') : `${good === 0 ? 'nessuna' : good} su ${open.length} sarebbe${good > 1 ? 'ro' : ''} mantenut${good > 1 ? 'e' : 'a'}`}.` : ''}`;
+}
+/** Half of a term, in days before the vote, and for how long the moment is worth a word. */
+export const HALF = 720, HALF_FOR = 90;
+/** Pure: the one slip of the middle of a term, for who governs: what a promise is worth, or how the ones made are going. null at any other time. */
+export function midTerm(v, governs) {
+  if (!v.on || !governs || v.next.days > HALF || v.next.days <= HALF - HALF_FOR) return null; const open = v.promises.filter(q => q.state === 'open'), good = open.filter(q => q.done).length;
+  if (open.length) return { text: `Metà del mandato: fra due anni si vota. ${open.length === 1 ? `La promessa «${open[0].text}» ${good ? 'oggi sarebbe mantenuta' : 'è ancora da mantenere'}.` : `Delle ${open.length} promesse, oggi ${good === 0 ? 'nessuna sarebbe mantenuta' : good === 1 ? 'una sarebbe mantenuta' : `${good} sarebbero mantenute`}.`}`, action: 'Guarda' };
+  if (!v.can_promise) return null; const t = v.city_reasons.slice(0, 2).map(q => q.toLowerCase()); return { text: `Metà del mandato: fra due anni si vota. Una promessa mantenuta porta voti in tutte le zone${t.length ? `; in città si parla di ${t.join(' e ')}` : ''}.`, action: 'Prometti' };
 }
 /** Pure: what weighs on who governs, in points, as people would say it. */
 export function weights(r) {
@@ -43,9 +58,9 @@ export function install(app) {
     b.append(w.plan.map((c, k) => h('div', { class: 'pv-point' }, chooser({ state: s, c, k: `p${k}`, label: `Scelta ${k + 1}`, change: (q, redraw) => { w.plan[k] = q; if (redraw) W.render(w); } }), w.plan.length > 1 && btn('Togli', () => { w.plan.splice(k, 1); W.render(w); }, '', { 'data-k': `off-${k}`, 'aria-label': `Togli la scelta ${k + 1}` }))), h('div', { class: 'actions' }, w.plan.length < 3 && btn('Un’altra scelta', () => { const used = new Set(w.plan.map(c => `${c.kind}:${c.key}`)); w.plan.push(opening(s, ['tax:R', 'fund:health', 'fund:school', 'tax:C'].find(q => !used.has(q)) || 'tax:I')); W.render(w); }, '', { 'data-k': 'more' }), btn('Annulla', () => { w.edit = false; w.plan = null; W.render(w); }, '', { 'data-k': 'undo' }), btn(me ? 'Cambia' : 'Mi candido', async () => { const r = await act(w, 'stand', { plan: w.plan.map(c => full(s, c)) }, 'good'); if (r.ok) { w.edit = false; w.plan = null; W.render(w); } }, 'btn-main', { 'data-k': 'go' })));
   };
   const vote = (b, v, w) => {
-    const names = S().politics.runners?.map(r => r.name) || [], r = weights(v.record), lead = v.candidates.reduce((m, c) => ((c.poll ?? -1) > (m?.poll ?? -1) ? c : m), null);
+    const names = S().politics.runners?.map(r => r.name) || [], r = weights(v.record);
     b.append(h('div', { class: 'pv-head' }, face(v.governs.program ? { program: true } : { governs: true }, 0, 74), h('div', { class: 'grow' }, h('small', null, 'Governa'), h('b', { class: 'pv-name' }, v.governs.name), h('small', null, v.programme_of ? `dentro il programma di ${v.programme_of}, che ha vinto` : v.past[0]?.confirmed ? 'confermato dal voto' : 'in attesa del primo voto')), h('div', { class: 'pv-when' }, h('small', null, 'Prossimo voto'), h('b', null, v.next.text), h('small', null, `fra ${span(v.next.days)}`))), calendar(v));
-    if (v.candidates.length > 1) b.append(h('h3', { class: 'sec' }, 'Chi si presenta'), h('p', { class: 'q-note' }, lead && `${lead.governs ? 'Chi governa è avanti' : `${lead.name} è avanti`}. I sondaggi possono sbagliare di ${v.margin} punti.`), h('ul', { class: 'cards pv-run' }, v.candidates.map(c => runner(c, v, names, w)))); else b.append(h('p', { class: 'note' }, `La campagna comincia ${toWhen(v.polls_from || v.next.text)}: allora si saprà chi si presenta e che cosa dicono i sondaggi, zona per zona.`));
+    if (v.candidates.length > 1) b.append(h('h3', { class: 'sec' }, 'Chi si presenta'), h('p', { class: 'q-note' }, pollWords(v)), h('ul', { class: 'cards pv-run' }, v.candidates.map(c => runner(c, v, names, w)))); else b.append(h('p', { class: 'note' }, `La campagna comincia ${toWhen(v.polls_from || v.next.text)}: allora si saprà chi si presenta e che cosa dicono i sondaggi, zona per zona.`));
     if (v.areas.length) b.append(h('h3', { class: 'sec' }, 'Zona per zona'), h('ul', { class: 'rows pv-areas' }, v.areas.map(a => area(a, v, names)))); else if (v.city_reasons.length) b.append(h('h3', { class: 'sec' }, 'Di che cosa si parla'), h('p', null, `Oggi i motivi più sentiti in città sono ${v.city_reasons.slice(0, 4).map(t => t.toLowerCase()).join(', ')}. Chi li ascolta adesso trova meno rivali dopo.`));
     b.append(h('h3', { class: 'sec' }, 'Che cosa pesa su chi governa'), r.length ? h('ul', { class: 'pv-weigh' }, r.map(([n, t]) => h('li', { class: n > 0 ? 'up' : 'down' }, h('b', null, `${n > 0 ? '+' : '−'}${Math.abs(n)}`), t))) : h('p', null, 'Per ora solo l’umore di chi abita la città.'), h('p', { class: 'q-note' }, 'Sono punti d’umore, uguali in tutte le zone: uno sposta circa due voti su cento. Il resto lo fa come si vive in ogni zona.'));
     if (v.bound.length) b.append(h('h3', { class: 'sec' }, 'Che cosa è vincolato'), h('ul', { class: 'rows' }, v.bound.map(q => h('li', null, icon('lock', 21), h('div', { class: 'grow' }, h('b', null, q.text), h('small', null, `${q.by === 'elezioni' ? 'Lo hanno deciso le elezioni' : 'Lo ha deciso un referendum'}. Fino ${toWhen(q.until)}.`))))));
@@ -102,6 +117,8 @@ export function install(app) {
     if (r !== race) { race = r; if (r !== null && p.runners.some(x => x.now)) { const l = p.runners.filter(x => !x.now).map(x => x.name); app.toast({ slot: 'race', text: `Comincia la campagna: ${l.length === 1 ? `si presenta ${l[0]}` : `si presentano ${l.slice(0, -1).join(', ')} e ${l.at(-1)}`}.`, tone: 'info', action: 'Leggi', onAction: () => W.show('politics', { tab: 'vote' }), ms: 14000 }); } }
     if (q !== heard) { heard = q; const x = p.questions?.find(y => y.id === q); if (x) app.toast({ slot: 'asked', text: `Referendum ${x.state === 'passed' ? 'passato' : 'bocciato'}, sì al ${Math.round(x.yes)}%. ${choiceText({ op: 'is', ...x })}.`, tone: x.state === 'passed' ? 'good' : 'info', action: 'Leggi', onAction: () => W.show('politics', { tab: 'asked' }), ms: 12000 }); }
   };
+  /** Once in a term, two years before the vote. */
+  const half = () => { const p = S()?.politics; if (!p?.on || S().population < FEWEST || S().challenge || app.visiting || p.next - S().totalDays > HALF || p.next - S().totalDays <= HALF - HALF_FOR) return; const key = `mid-${app.city}-${p.next}`; if (once.has(key)) return; const q = midTerm(look(), app.governs); if (q) app.hud.later({ key: 'mid', text: q.text, tone: 'info', ms: 14000, action: q.action, onAction: () => W.show('politics', { tab: 'promises' }), onShow: () => once.add(key) }); };
   const calm = () => { const p = S()?.politics; seen = p?.night?.day ?? null; race = p?.runners?.length ? p.next : null; heard = (p?.questions || []).filter(x => x.state !== 'called').at(-1)?.id ?? null; };
   const owner = () => {
     const s = S(), p = s?.politics, why = s && unfitCity(s), send = async (input, el) => { const r = await app.act('set_politics', input, { cue: 'paper' }); if (!r.ok) el.checked = !el.checked; const w = W.open.get('clock'); if (w) W.render(w); };
@@ -114,6 +131,6 @@ export function install(app) {
     founding: o => { const L = o.life ||= {}; return h('div', { class: 'pv-found' }, toggle({ label: 'Vita politica', desc: 'Ogni quattro anni la città vota se tenerti. Perdere non ferma la partita: chi vince vincola due o tre scelte. Nella partita libera non si vota.', value: L.politics !== false, onChange: v => { L.politics = v; } })); },
     options: o => (o.sandbox ? { politics: false } : { politics: o.life?.politics !== false }),
     settings: () => (app.mayor && !S()?.challenge ? owner() : null),
-    city(g) { if (!g) { app.hud.addPin('politics', null); return calm(); } calm(); app.off?.push(g.on('month', () => setTimeout(watch, 0)), g.on('news', () => setTimeout(watch, 0))); app.hud.addPin('politics', () => { const p = g.state.politics; if (!p?.on || g.state.challenge || !(p.groups?.length || p.runners?.length)) return null; const r = reminder(view(g, { guest: !!app.visiting, me: mine() }), app.governs && !app.visiting); return r && { ...r, act: () => W.show('politics', { tab: r.tab }) }; }); },
+    city(g) { if (!g) { app.hud.addPin('politics', null); return calm(); } calm(); app.off?.push(g.on('month', () => setTimeout(() => { watch(); half(); }, 0)), g.on('news', () => setTimeout(watch, 0))); app.hud.addPin('politics', () => { const p = g.state.politics; if (!p?.on || g.state.challenge || !(p.groups?.length || p.runners?.length)) return null; const r = reminder(view(g, { guest: !!app.visiting, me: mine() }), app.governs && !app.visiting); return r && { ...r, act: () => W.show('politics', { tab: r.tab }) }; }); },
   };
 }

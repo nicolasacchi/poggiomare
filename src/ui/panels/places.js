@@ -1,5 +1,6 @@
 // Inspect, data maps, disasters and dispatch, scenarios, main index.
 import { h, fmt, btn, isPhone, measured, waiting, money as ƒ } from '../dom.js';
+import { nameFor } from '../mayor.js';
 import { icon, weatherIcon } from '../icons.js';
 import { MAP_ICON } from '../modern/glyphs.js';
 import { DISASTERS, OVERLAYS } from '../../core/catalog.js';
@@ -53,7 +54,7 @@ export function places(app) {
   });
   W.define('scenarios', {
     title: 'Scenari', icon: 'flag', modal: true, width: 680,
-    build(b) { b.append(h('div', { class: 'scen' }, api.scenarios().map(s => h('article', null, h('h3', null, s.name), h('p', null, s.brief), h('p', null, h('small', null, `Dal ${s.year}, ${s.years} anni di tempo, mare: ${DIFFICULTY[s.difficulty].label.toLowerCase()}`)), h('ul', null, s.goals.map(g => h('li', null, api.goalText(g)))), h('div', { class: 'actions' }, btn('Accetta l’incarico', () => { W.close('scenarios', false); app.found({ scenario: s.id, mayor: app.title.o.mayor || app.server.you?.name || 'Sindaco' }, { tutorial: false }); }, 'btn-main')))))); },
+    build(b) { b.append(h('div', { class: 'scen' }, api.scenarios().map(s => h('article', null, h('h3', null, s.name), h('p', null, s.brief), h('p', null, h('small', null, `Dal ${s.year}, ${s.years} anni di tempo, mare: ${DIFFICULTY[s.difficulty].label.toLowerCase()}`)), h('ul', null, s.goals.map(g => h('li', null, api.goalText(g)))), h('div', { class: 'actions' }, btn('Accetta l’incarico', () => { W.close('scenarios', false); app.found({ scenario: s.id, mayor: app.title.o.mayor || nameFor(app, s.id) }, { tutorial: false }); }, 'btn-main')))))); },
   });
   W.define('signs', { title: 'Cartelli', icon: 'sign', width: 400, build(b, _, w) { const l = G().world.signs; b.append(l.length ? h('ul', { class: 'rows' }, l.map(s => h('li', null, h('div', { class: 'grow' }, h('b', null, s.text)), btn('Vai', () => app.jump(s.x, s.y)), btn('Togli', async () => { await app.run({ tool: 'sign', x0: s.x, y0: s.y, x1: s.x, y1: s.y, text: '' }); if (W.open.get('signs') === w) W.render(w); })))) : h('p', { class: 'empty' }, 'Nessun cartello.'), btn('Pianta un cartello', () => { W.close('signs'); app.setTool('sign'); }, 'btn-main')); } });
   const known = id => app.settings.folds[`door-${id}`] === true, GROUP_KEY = { 'I conti': 'conti', 'La città': 'citta', 'La gente e i numeri': 'gente', 'La partita': 'partita' }; app.on('window', e => { if (e.open && app.game && doorLater(e.id, S(), G()?.world)) app.unfold(`door-${e.id}`); }); // what has been opened once stays at hand

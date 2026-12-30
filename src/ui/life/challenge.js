@@ -1,6 +1,7 @@
 // B - Sfida del mese: door on the title page, page of a month with its results, window of the score in the city, result to take away (docs/VITA.md, 6.6). Nothing here hurries anybody: the time of a challenge is that of the city.
 import './challenge.css';
 import { h, btn, fmt, waiting, isPhone } from '../dom.js';
+import { nameFor } from '../mayor.js';
 import { icon } from '../icons.js';
 import { meter } from '../charts.js';
 import { paintMap } from '../mapdraw.js';
@@ -33,7 +34,7 @@ export function install(app) {
   // ---- page of a month
   const start = async (month, w) => {
     if (busy) return; const open = srv.cities.filter(c => c.challenge?.month === month && !c.challenge.done); if (open.length && !(await W.confirm({ title: 'Ricominciare da capo?', text: `Hai già ${open.length === 1 ? 'una partita' : `${open.length} partite`} in corso per questo mese. Quella nuova conta come un altro tentativo, e si legge accanto al risultato.`, ok: 'Ricomincia', cancel: 'Indietro' }))) return;
-    busy = true; app.audio.play('fanfare'); W.close('challenge_month', false); try { await app.found({ challenge: month, name: challengeOf(month).options.name, mayor: srv.you?.name || 'Sindaco' }, { tutorial: false }); } finally { busy = false; }
+    busy = true; app.audio.play('fanfare'); W.close('challenge_month', false); try { await app.found({ challenge: month, name: challengeOf(month).options.name, mayor: nameFor(app, month) }, { tutorial: false }); } finally { busy = false; }
   };
   W?.define('challenge_month', {
     title: 'Sfida del mese', icon: 'challenge_month', modal: true, sticky: true, width: 760, help: 'challenge',
