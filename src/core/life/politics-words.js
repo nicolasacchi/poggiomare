@@ -19,7 +19,7 @@ export const TRAITS = {
 };
 /** Read from the first name, so that nothing more has to be kept in the save. */
 const woman = name => FIRST.f.includes(name.split(' ')[0]);
-export function newName(rng, taken) { for (let k = 0; k < 40; k++) { const name = `${rng.pick(rng.chance(0.5) ? FIRST.f : FIRST.m)} ${rng.pick(LAST)}`; if (!taken.some(t => t === name || t.split(' ')[1] === name.split(' ')[1])) return name; } return `${rng.pick(FIRST.f)} ${rng.pick(LAST)}`; }
+export function newName(rng, taken) { for (let k = 0; k < 40; k++) { const name = `${rng.pick(rng.chance(0.5) ? FIRST.f : FIRST.m)} ${rng.pick(LAST)}`; if (!taken.some(t => t.split(' ').some(part => name.split(' ').includes(part)))) return name; /* two of the same first name are one person, on the evening of the vote */ } return `${rng.pick(FIRST.f)} ${rng.pick(LAST)}`; }
 /** The character for a reason, among those nobody else has. */
 export function newTrait(rng, issue, taken) { const free = Object.keys(TRAITS).filter(t => !taken.includes(t)), made = free.filter(t => TRAITS[t].cares.includes(issue)); return rng.pick(made.length ? made : free.length ? free : Object.keys(TRAITS)); }
 export const calling = r => (r.trait && Object.hasOwn(TRAITS, r.trait) ? TRAITS[r.trait].who[woman(r.name) ? 0 : 1] : null);

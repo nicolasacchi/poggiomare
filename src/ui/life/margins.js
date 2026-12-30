@@ -9,7 +9,7 @@ import { levels, line, lines, first, goTo, Asked } from './gente-parts.js';
 
 const AID = [['minimo', 'Minimo', 'Un pasto e una coperta. Nessuno sfratto si ferma.'], ['normale', 'Normale', 'Ferma uno sfratto su tre.'], ['largo', 'Largo', 'Ferma due sfratti su tre, e chi ha perso la casa ne ritrova una prima.']];
 /** Pure: «quattro bambini su dieci», «tutti i bambini». */
-export const outOfTen = (v, one, all) => { const n = Math.round(v * 10); return n >= 10 ? all : n <= 0 ? `quasi nessuno: ${one} su dieci al massimo` : `${n === 1 ? `un ${one}` : `${fmt(n)} ${one.replace(/o$/, 'i').replace(/a$/, 'e')}`} su dieci`; };
+export const outOfTen = (v, one, all) => { const n = Math.round(v * 10); return n >= 10 ? all : n <= 0 ? (v > .005 ? `meno di un ${one} su dieci` : 'nessuno') : `${n === 1 ? `un ${one}` : `${fmt(n)} ${one.replace(/o$/, 'i').replace(/a$/, 'e')}`} su dieci`; };
 const people = n => (Math.round(n) === 1 ? 'Una persona' : `${fmt(n)} persone`);
 /** Pure: the line that is always in sight. */
 export function says(s) {
@@ -26,11 +26,13 @@ export function install(app) {
     inspect(x, y) {
       const s = S(), m = s.margins, w = app.game.world, b = w.buildingAt(x, y), d = b && buildingDef(b.type); if (!m || !d || b.abandoned || b.shut) return null;
       if (d.social) { const room = Math.max(0, capacityOf(b) - Math.round(b.people || 0)), q = m.sum?.homes; return h('section', { class: 'g-in' }, h('h3', null, icon('key', 21), 'Casa comunale'), h('p', null, `${people(b.people || 0)}, ${room === 1 ? 'un posto libero' : `${fmt(room)} posti liberi`}.${q?.asked ? ` In lista d’attesa in tutta la città: ${fmt(q.asked)}.` : ' Nessuno in lista d’attesa.'}`), !b.powered && h('p', { class: 'note bad' }, 'Senza corrente nessuno ci resta a lungo.')); }
-      if (!(b.people > 0) || !(d.housing || d.grow?.[0] === 'R' || d.sector === 'R') || app.visiting) return null; const key = keyOf(w, x, y); if (place?.input.square !== key) place = new Asked(app, 'margins', seen, { square: key }); const q = place.get(); if (!q?.people) return null;
-      return h('section', { class: 'g-in' }, h('h3', null, icon('purse', 21), 'Redditi in queste vie'), share(q), h('p', null, q.rent_percent_of_low_income > 100 ? 'Chi ha poco qui non riesce a pagare l’affitto.' : `Chi ha poco spende in affitto ${fmt(q.rent_percent_of_low_income)} fiorini ogni cento.`, q.rent_too_heavy > 0 && ` Per ${q.rent_too_heavy === 1 ? 'una persona' : `${fmt(q.rent_too_heavy)} persone su ${fmt(q.people)}`} è troppo.`, q.rents_agreed_until && ` C’è un patto sugli affitti fino al ${q.rents_agreed_until}.`), q.course && h('p', null, q.course === 'si svuota' ? 'Il quartiere si svuota.' : 'Il quartiere è sempre più caro.'));
+      if (!(b.people > 0) || !(d.housing || d.grow?.[0] === 'R' || d.sector === 'R') || app.visiting || s.population < 1000) return null; const key = keyOf(w, x, y); if (place?.input.square !== key) place = new Asked(app, 'margins', seen, { square: key }); const q = place.get(); if (!q?.people) return null;
+      return h('section', { class: 'g-in' }, h('h3', null, icon('purse', 21), 'Redditi in queste vie'), share(q), h('p', null, q.rent_percent_of_low_income > 100 ? 'Chi ha poco qui non riesce a pagare l’affitto.' : `Chi ha poco spende in affitto ${fmt(q.rent_percent_of_low_income)} fiorini ogni cento.`, q.rent_too_heavy > 0 && ` Per ${q.rent_too_heavy === 1 ? 'una persona' : `${fmt(q.rent_too_heavy)} persone su ${fmt(q.people)}`} è troppo.`, q.rents_agreed_until && ` C’è un patto sugli affitti fino al ${q.rents_agreed_until}.`), q.course && h('p', null, courseWords(q)));
     },
   };
 }
+/** Pure: where these streets are going. They may be worth less and less with every home full: nobody is leaving then. */
+export const courseWords = q => (q.course !== 'si svuota' ? 'Il quartiere è sempre più caro.' : q.empty_buildings ? 'Il quartiere si svuota.' : 'Queste vie valgono sempre meno.');
 /** Three parts of a bar, told in words as well. */
 const share = q => { const P = [q.low_percent, q.middle_percent, q.high_percent], text = `Con poco ${P[0]}%, vie di mezzo ${P[1]}%, con tanto ${P[2]}%`; return [h('div', { class: 'g-share', role: 'img', 'aria-label': text }, P.map((v, k) => v > 0 && h('i', { class: `p${k}`, style: { width: `${v}%` } }))), h('p', { class: 'q-note' }, `${text}.`)]; };
 
@@ -55,8 +57,8 @@ function helped(app, s, m, q) {
 }
 function details(app, s, m, q) {
   const d = told?.get(), w = app.game.world, spot = key => { const [a, b] = key.split('_').map(Number); return { x: a * 16 + w.ox + 8, y: b * 16 + w.oy + 8 }; }, sign = k => { const p = spot(k), i = Math.max(w.x0, Math.min(w.x1 - 1, p.x)), j = Math.max(w.y0, Math.min(w.y1 - 1, p.y)); return { x: i, y: j }; }, by = new Map((d?.squares || []).map(a => [a.square, a]));
-  const quarter = (k, pic, title) => { const p = sign(k), a = by.get(k); return line(app, { pic, title, text: a ? `${people(a.people)}${a.rent_too_heavy ? `, per ${fmt(a.rent_too_heavy)} l’affitto è troppo` : ''}${a.empty_buildings ? `, ${fmt(a.empty_buildings)} edifici vuoti su ${fmt(a.of)}` : ''}.` : 'Poche persone.', more: goTo(app, `go-${k}`, p.x, p.y, title) }); };
-  const L = d ? [...d.growing_dear.map(k => quarter(k, 'raise', 'Sempre più caro')), ...d.emptying.map(k => quarter(k, 'lower', 'Si svuota')), ...d.agreements.map(a => { const p = sign(a.square); return line(app, { pic: 'purse', title: 'Patto sugli affitti', text: `Fino al ${a.until}.`, more: goTo(app, `pact-${a.square}`, p.x, p.y, 'Patto sugli affitti') }); })] : [];
+  const quarter = (k, pic, title) => { const p = sign(k), a = by.get(k); return line(app, { pic, title, text: a ? `${people(a.people)}${a.rent_too_heavy ? `, per ${fmt(a.rent_too_heavy)} l’affitto è troppo` : ''}${a.empty_buildings ? `, ${a.empty_buildings === 1 ? 'un edificio vuoto' : `${fmt(a.empty_buildings)} edifici vuoti`} su ${fmt(a.of)}` : ''}.` : 'Poche persone.', more: goTo(app, `go-${k}`, p.x, p.y, title) }); };
+  const L = d ? [...d.growing_dear.map(k => quarter(k, 'raise', 'Sempre più caro')), ...d.emptying.map(k => quarter(k, 'lower', by.get(k) && !by.get(k).empty_buildings ? 'Vale sempre meno' : 'Si svuota')), ...d.agreements.map(a => { const p = sign(a.square); return line(app, { pic: 'purse', title: 'Patto sugli affitti', text: `Fino al ${a.until}.`, more: goTo(app, `pact-${a.square}`, p.x, p.y, 'Patto sugli affitti') }); })] : [];
   const good = ((q.nursery || 0) + (q.elders || 0)) / 2, rents = s.budget.current.income.rents || 0;
   return h('div', { class: 'g-more' }, h('h4', null, 'Quartieri che cambiano'), !d ? h('p', { class: 'empty', role: 'status' }, 'Un momento…') : L.length ? lines(L) : h('p', { class: 'q-note' }, 'Nessuno corre troppo e nessuno si svuota.'),
     h('h4', null, 'Che cosa dà'), h('p', { class: 'q-note' }, `Nidi e cura degli anziani valgono oggi ${(G.thanks * good * 100).toFixed(1).replace('.', ',')} punti di gradimento su ${(G.thanks * 100).toFixed(1).replace('.', ',')}, più gente al lavoro e più famiglie che arrivano. Le case comunali rendono ${money(rents)} l’anno di affitti.`),

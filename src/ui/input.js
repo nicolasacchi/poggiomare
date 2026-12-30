@@ -144,6 +144,8 @@ export class Input {
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); app.undo(); return; } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); app.quickSave(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'ShiftLeft', 'ShiftRight'].includes(e.code)) { this.keys.add(e.code); return; }
     if (e.key.startsWith('Arrow') && (t === this.el || t === document.body)) { e.preventDefault(); this.moveKeyCursor(e); return; }
+    // A button of the bars pressed with the mouse keeps the focus: the space bar must stop the clock all the same, not press «Veloce» again.
+    if (e.key === ' ' && !document.body.classList.contains('kbd') && t.closest?.('#city,#desk,#tabs,.drawer,.minimap,#side,.pins,#toasts') && t.closest('button')) { t.blur(); if (app.shortcut(e)) e.preventDefault(); return; }
     const onControl = t.closest?.('button,a,input'); if ((e.key === 'Enter' || e.key === ' ') && onControl) return;
     if (e.key === 'Enter') { e.preventDefault(); this.enter(); return; }
     if (app.shortcut(e)) e.preventDefault();

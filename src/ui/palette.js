@@ -3,7 +3,8 @@ import { h, clear, money, fmt, isPhone, roving } from './dom.js';
 import { icon, toolIcon, toolMark } from './icons.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { choices as tenders } from './life/tender.js';
-import { GROUPS, SUBHEAD, headOf, isFar, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
+import { GROUPS, SUBHEAD, LATE, headOf, isFar, toolsOf, groupOfTool, lockReason, toolFacts, toolDesc, costLabel } from './catalogue.js';
+import { headOpen, under } from './calm.js';
 import { DEPARTMENTS } from '../core/council/departments.js';
 import { foldGroups, splitTools, deptIfForeign } from './council/logic.js';
 export class Palette {
@@ -32,7 +33,9 @@ export class Palette {
   edges() { const t = this.tabs, a = t.hidden || !isPhone(), v = getComputedStyle(t).flexDirection === 'column', p = v ? t.scrollTop : t.scrollLeft, m = v ? t.scrollHeight - t.clientHeight : t.scrollWidth - t.clientWidth; this.back.hidden = a || p < 6; this.fwd.hidden = a || p > m - 6; }
   /** Monthly: rebuild the open drawer only when some tool became available or closed. */
   months() { if (this.open && this.locks(GROUPS.find(q => q.id === this.open)) !== this.lockKey) this.render(); }
-  locks(g) { return toolsOf(g, this.app.game?.state).map(t => lockReason(t, this.app.game) || '').join('|'); }
+  locks(g) { const l = toolsOf(g, this.app.game?.state); return [...l.map(t => lockReason(t, this.app.game) || ''), ...LATE.map(k => +this.unrolled(k, l))].join('|'); }
+  /** Are the tools under this heading in sight? What the player does with it is remembered. */
+  unrolled(head, tools) { return headOpen(head, under(head, tools), this.app.game?.state, { tool: this.app.tool, chosen: this.app.settings?.folds?.[`head-${head}`] }); }
   radius(r) { this.app.input.radius = Math.max(0, Math.min(3, r)); if (this.open) this.render(); this.chip(); this.app.input.dirtyHover = true; }
   toggle(id) { this.open === id ? this.close() : this.show(id); this.app.audio.play('tap'); }
   close() { this.open = null; this.drawer.hidden = true; this.mark(); this.chip(); }
@@ -45,14 +48,16 @@ export class Palette {
     this.thumbs.set(t.building, u); return u;
   }
   render() {
-    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; if (this.shown !== g.id) this.ahead = this.others = false; this.shown = g.id; const all = toolsOf(g, app.game?.state).filter(t => !(app.editing && t.id === 'bulldoze')), far = app.editing ? [] : all.filter(t => isFar(t, app.game.state));
+    const { app } = this, g = GROUPS.find(q => q.id === this.open); if (!g) return; this.lockKey = this.locks(g); const top = this.shown === g.id && this.drawer.querySelector('.tools')?.scrollTop || 0, act = document.activeElement?.dataset?.tool; let last = g.groups[0]; if (this.shown !== g.id) this.ahead = this.others = this.prizes = false; this.shown = g.id; const all = toolsOf(g, app.game?.state).filter(t => !(app.editing && t.id === 'bulldoze')), far = app.editing ? [] : all.filter(t => isFar(t, app.game.state)), won = app.editing ? [] : all.filter(t => t.group === 'honour' && lockReason(t, app.game)); // works the town has not earned: one line for all of them
     const { own, rest } = splitTools(all, this.mine), alone = !own.some(t => this.ahead || !far.includes(t)), list = h('div', { class: 'tools' }), put = (t, foreign) => {
-      if (!this.ahead && far.includes(t)) return; const head = headOf(t); if (!foreign && head !== last) { last = head; list.append(h('h3', null, SUBHEAD[head] || head)); }
+      if (!this.ahead && far.includes(t) || !this.prizes && won.includes(t)) return; const head = headOf(t), late = !foreign && LATE.includes(head), open = !late || this.unrolled(head, all);
+      if (!foreign && head !== last) { last = head; const n = SUBHEAD[head] || head; list.append(h('h3', late ? { class: 'late' } : null, late ? h('button', { type: 'button', dataset: { tool: `head-${head}` }, 'aria-expanded': String(open), onclick: () => { if (open && under(head, all).includes(app.tool)) app.setTool(null); app.unfold(`head-${head}`, !open); this.render(); } }, n, h('small', null, String(under(head, all).filter(q => this.ahead || !far.includes(q)).length))) : n)); } if (!open) return;
       const lock = lockReason(t, app.game), th = h('span', { class: 'th' }, toolMark(t, 27)); if (t.building) (this.queue ||= []).push([t, th]);
       list.append(h('button', { type: 'button', class: 'tool' + (app.tutorial?.points(t.id) ? ' pulse' : ''), dataset: { tool: t.id }, 'aria-pressed': String(app.tool === t), 'aria-disabled': lock ? 'true' : null, title: lock || toolDesc(t), onclick: () => { if (lock) { app.audio.play('error'); app.toast({ text: `${t.name}: ${lock}.`, tone: 'warn' }); } else app.setTool(app.tool === t && t.id !== 'query' ? null : t.id); } }, th, h('span', null, h('b', null, t.name), lock && h('small', null, lock)), h('span', { class: 'cost' }, lock ? icon('lock', 18) : app.editing ? 'Gratis' : costLabel(t).replace(' a casella', ''))));
     }; for (const t of own) put(t);
     const nearby = rest.map(r => ({ ...r, tools: r.tools.filter(t => this.ahead || !far.includes(t)) })).filter(r => r.tools.length), many = nearby.reduce((a, r) => a + r.tools.length, 0), open = this.others || alone || rest.some(r => r.tools.includes(app.tool)); // of others: folded, and what is done with them is a proposal
     if (many && !alone) list.append(h('button', { type: 'button', class: 'btn ahead', dataset: { tool: 'others' }, 'aria-expanded': String(open), onclick: () => { this.others = !open; if (open && app.tool && this.foreign(app.tool)) app.setTool(null); this.render(); } }, icon('people', 19), `Degli altri (${many})`)); if (open) for (const r of nearby) { list.append(h('p', { class: 'of-dept', style: { '--dc': DEPARTMENTS[r.dept].col } }, icon(DEPARTMENTS[r.dept].icon, 20), h('span', null, h('b', null, app.council.whose(r.dept)), h('small', null, 'Quello che disegni diventa una proposta.')))); for (const t of r.tools) put(t, r.dept); }
+    if (won.length) list.append(h('button', { type: 'button', class: 'btn ahead', dataset: { tool: 'prizes' }, 'aria-expanded': String(!!this.prizes), onclick: () => { this.prizes = !this.prizes; this.render(); } }, this.prizes ? 'Nascondi quelle da meritare' : won.length === 1 ? 'Un’altra si merita con le lodi' : `${won.length} si meritano con le lodi`));
     if (far.length) list.append(h('button', { type: 'button', class: 'btn ahead', dataset: { tool: 'ahead' }, 'aria-expanded': String(!!this.ahead), onclick: () => { this.ahead = !this.ahead; this.render(); } }, this.ahead ? 'Nascondi ciò che è lontano' : far.length === 1 ? 'Un altro arriverà più avanti' : `Altri ${far.length} arriveranno più avanti`));
     const t = app.tool && groupOfTool(app.tool) === g ? app.tool : null;
     clear(this.drawer).append(h('header', null, h('h2', null, g.name), h('button', { type: 'button', class: 'win-x', 'aria-label': 'Chiudi il cassetto', onclick: () => this.close() }, icon('close', 19))), g.id === 'opere' && !app.editing ? h('div', { class: 'actions left' }, h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('works') }, 'Grandi opere'), h('button', { type: 'button', class: 'btn', onclick: () => app.windows.show('honours') }, 'Lodi')) : '', list); if (t) this.drawer.append(this.spec(t)); list.scrollTop = top; this.mark(); if (act) this.drawer.querySelector(`[data-tool="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });

@@ -141,7 +141,7 @@ export class Detail {
     }
     const burden = rent / Math.max(.6, income), parts = Object.entries(ways).sort((p, q) => q[1] - p[1]);
     return { ...base, kind: 'case', residents: total, capacity: capacityOf(b, d), households: count, families: rows, ages: { ragazzi: ages[0], giovani: ages[1], adulti: ages[2], anziani: ages[3] }, roles, travel: ways, cars: { counted: cars, electric: evs }, rent: Math.round(rent * 100) / 100, burden: Math.round(burden * 100) / 100, energy, opinions: this.opinions(b),
-      summary: total ? `${fmt(total)} ${total === 1 ? 'persona' : 'persone'} in ${fmt(count)} ${count === 1 ? 'casa' : 'case'}. Un alloggio medio costa ${dec(rent.toFixed(2))} fiorini l'anno: peso ${burdenWords(burden)}. Classe energetica ${energy.class}, ${energy.heating}.${parts.length ? ` Al lavoro si va soprattutto ${parts[0][0] === 'home' ? 'restando a casa' : MODE_WORDS[parts[0][0]]}.` : ''}` : 'Case finite da poco: si aspettano i primi inquilini.' };
+      summary: total ? `${fmt(total)} ${total === 1 ? 'persona' : 'persone'} in ${fmt(count)} ${count === 1 ? 'casa' : 'case'}. L'affitto medio è di ${dec(rent.toFixed(2))} fiorini l'anno, ${burdenWords(burden)}. Classe energetica ${energy.class}, ${energy.heating}.${parts.length ? ` Al lavoro si va soprattutto ${parts[0][0] === 'home' ? 'restando a casa' : MODE_WORDS[parts[0][0]]}.` : ''}` : 'Case finite da poco: si aspettano i primi inquilini.' };
   }
   firms(b, d, base, energy, limit) {
     const { state: s } = this.g, st = this.M.st, y = s.year, out = []; let left = Math.round(b.people || 0), count = 0; const mean = d.sector === 'I' ? (d.grow === 'IH' ? 60 : 12) : d.grow === 'CH' ? 16 : 4;

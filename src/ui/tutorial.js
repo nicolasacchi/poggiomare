@@ -5,7 +5,7 @@ import { NET, UNDER, ZONE, HAZ } from '../core/constants.js';
 import { buildingDef } from '../core/catalog.js';
 const count = (a, f) => { let n = 0; for (let i = 0; i < a.length; i++) if (f(a[i])) n++; return n; };
 const KIND = { r: ['case', 'Case basse'], c: ['botteghe', 'Botteghe'], i: ['officine', 'Officine'] }, wantOf = c0 => c0.want || 'r', ROOM = 12;
-/** {id, title(c0), text(c, c0), tab|win|speed: what to light up, tools(c, c0): which tools of that drawer, when(c0): is it worth teaching here, done(c, c0), prog(c, c0), now(c, c0): what is still missing, spot(c): where}. c0 is the town when the guide began. */
+/** {id, title(c0), text(c, c0), tab|win|speed: what to light up, tools(c, c0): which tools of that drawer, free: with empty hands, when(c0): is it worth teaching here, done(c, c0), prog(c, c0), now(c, c0): what is still missing, spot(c): where}. c0 is the town when the guide began. */
 export const STEPS = [
   { id: 'camera', title: () => 'Guardati intorno', text: () => isCoarse() ? 'Trascina con un dito per spostarti, usa due dita per avvicinarti e ruotare.' : 'Trascina per spostarti, rotella per avvicinarti, Q ed E per ruotare.', when: () => true, done: c => c.camera >= 1, prog: c => c.camera },
   { id: 'rubble', title: () => 'Sgombera le macerie', text: () => 'Apri Demolisci e scegli «Sgombera tutte le macerie». Se preferisci fare a mano, trascina lo strumento Demolisci sull’area.', tab: 'bulldoze', when: c => c.rubble >= 6, tools: () => ['rubble'], done: c => c.rubble < 3, prog: (c, c0) => 1 - c.rubble / c0.rubble, now: c => `Restano ${c.rubble} caselle di macerie.`, spot: c => c.rubbleAt },
@@ -19,7 +19,7 @@ export const STEPS = [
   { id: 'people', title: () => 'Fai scorrere il tempo', text: () => 'Premi il triangolo in alto per avviare il calendario. Chi trova strada, corrente e lavoro si trasferisce qui.', speed: true, when: () => true, done: (c, c0) => c.pop >= c0.pop + 60, prog: (c, c0) => (c.pop - c0.pop) / 60, now: (c, c0) => !c.speed ? 'Il calendario è fermo.' : c.pop > c0.pop ? `${fmt(c.pop - c0.pop)} nuovi abitanti su 60.` : 'I primi cantieri aprono nel giro di qualche settimana.' },
   { id: 'water', title: () => 'Acqua corrente', text: () => 'Costruisci una pompa vicino all’acqua dolce, portale la corrente e stendi le tubature sotto le case. Senza acqua le case restano piccole.', tools: c => (!c.pumps ? ['b_w_pump'] : c.pumpsOff ? ['wire'] : ['pipe']), tab: 'water', when: c => c.pumps < 1 || c.pipes < 6, done: c => c.pumps >= 1 && c.pipes >= 6 && c.wet >= 10, prog: c => (Math.min(1, c.pumps) + Math.min(1, c.pipes / 6) + Math.min(1, c.wet / 10)) / 3,
     now: c => !c.pumps ? '' : c.pumpsOff === c.pumps ? 'La pompa è senza corrente: collegala con la linea elettrica.' : c.pipes < 6 ? 'La pompa va. Ora parti da lì con le tubature.' : c.wet < 10 ? 'Le tubature non arrivano ancora sotto le case, o non toccano la pompa.' : '', spot: c => c.pumpsOff ? c.pumpAt : null },
-  { id: 'ask', title: () => 'Chiedi alla città', text: c => (c.empty > 4 ? 'I segni bianchi con la casa sbarrata sono edifici abbandonati: chi trova lavoro e clienti li riapre. Toccane uno: la scheda dice che cosa gli manca.' : 'Tocca una casa o una zona vuota: la scheda dice come sta e, con «Perché non cresce?», che cosa le manca.'), when: () => true, done: c => c.asked, prog: c => +c.asked, now: c => (c.empty > 4 && !c.asked ? `${fmt(c.empty)} edifici sono vuoti.` : ''), spot: c => c.emptyAt },
+  { id: 'ask', free: true, title: () => 'Chiedi alla città', text: c => (c.empty > 4 ? 'I segni bianchi con la casa sbarrata sono edifici abbandonati: chi trova lavoro e clienti li riapre. Toccane uno: la scheda dice che cosa gli manca.' : 'Tocca una casa o una zona vuota: la scheda dice come sta e, con «Perché non cresce?», che cosa le manca.'), when: () => true, done: c => c.asked, prog: c => +c.asked, now: c => (c.empty > 4 && !c.asked ? `${fmt(c.empty)} edifici sono vuoti.` : ''), spot: c => c.emptyAt },
   { id: 'budget', title: () => 'Tieni d’occhio i conti', text: () => 'Tocca la cassa in alto: il bilancio mostra quanto incasserai e spenderai quest’anno.', win: 'budget', when: () => true, done: c => c.budget, prog: c => +c.budget },
 ];
 export function measure(game) {
@@ -47,22 +47,23 @@ export class Tutorial {
     const q = this.app.view?.rig?.goal; if (!q) return; const a = this.eye; this.eye = { x: q.x, z: q.z, d: q.d, yaw: q.yaw }; if (a) this.camera = Math.min(1, this.camera + wayOf(a, q));
   }
   get city() { return { ...measure(this.app.game), camera: this.camera, budget: this.budget, asked: this.asked }; }
-  start() {
-    this.stop(false); this.camera = 0; this.budget = this.asked = false; this.eye = null; this.travel(); this.c0 = this.city; this.steps = planFor(this.c0); this.step = 0;
+  /** again: it had been left half way, by closing the page: looking around is not asked twice. */
+  start(again = false) {
+    this.stop(false); this.camera = 0; this.budget = this.asked = false; this.eye = null; this.travel(); this.c0 = this.city; this.steps = planFor(this.c0).filter(s => !again || s.id !== 'camera'); this.step = 0; if (!this.app.settings.tutorialDone) this.app.set('guide', String(this.app.city ?? ''));
     this.el = h('aside', { class: 'tutor', 'aria-label': 'Guida ai primi passi' }); this.app.ui.append(this.el); this.ro = new ResizeObserver(() => document.body.style.setProperty('--tut', this.el ? this.el.offsetHeight + 8 + 'px' : '0px')); this.ro.observe(this.el); this.render();
   }
-  stop(done = true) { this.unmark(); const was = this.el; this.ro?.disconnect(); document.body.style.removeProperty('--tut'); this.el?.remove(); this.el = null; this.step = -1; if (done) { this.app.set('tutorialDone', true); if (was && this.app.playing && !this.app.game.state.speed && !this.app.game.state.totalDays) this.app.toast({ slot: 'clock', text: 'Il calendario è fermo.', action: 'Avvia', onAction: () => this.app.setSpeed(1), ms: 10000 }); } }
+  stop(done = true) { this.unmark(); const was = this.el; this.ro?.disconnect(); document.body.style.removeProperty('--tut'); this.el?.remove(); this.el = null; this.step = -1; if (done) { this.app.settings.guide = ''; this.app.set('tutorialDone', true); if (was && this.app.playing && !this.app.game.state.speed && !this.app.game.state.totalDays) this.app.toast({ slot: 'clock', text: 'Il calendario è fermo.', action: 'Avvia', onAction: () => this.app.setSpeed(1), ms: 10000 }); } }
   unmark() { document.querySelectorAll('.pulse').forEach(e => e.classList.remove('pulse')); }
   render() {
     const s = this.steps[this.step], c0 = this.c0; this.unmark(); this.bar = h('div', { class: 'meter t-ok' }, h('i', { style: { width: '0%' } })); this.say = h('span'); this.show = h('button', { type: 'button', class: 'btn btn-link', hidden: true, onclick: () => { const c = this.city, q = s.spot?.(c); if (q) this.app.jump(q.x, q.y); } }, 'Mostra'); this.now = h('div', { class: 'tut-now', hidden: true }, this.say, this.show);
     clear(this.el).append(h('header', null, h('h3', null, s.title(c0)), h('small', null, `${this.step + 1} di ${this.steps.length}`), h('button', { type: 'button', class: 'btn skip', onclick: () => this.next() }, 'Salta'), h('button', { type: 'button', class: 'ib', 'aria-label': 'Chiudi la guida', title: 'Chiudi la guida', onclick: () => this.stop() }, icon('close', 18))), h('p', { 'aria-live': 'polite' }, s.text(c0, c0)), this.now, this.bar);
-    if (s.tab) this.app.palette.lead(s.tab); if (s.win) this.app.hud.funds.classList.add('pulse'); if (s.speed) for (const b of [this.app.hud.speedBtns[2], this.app.hud.bPlay]) b.classList.add('pulse'); this.paint(this.city);
+    if (s.free && this.app.tool) this.app.setTool(null); if (s.tab) this.app.palette.lead(s.tab); if (s.win) this.app.hud.funds.classList.add('pulse'); if (s.speed) for (const b of [this.app.hud.speedBtns[2], this.app.hud.bPlay]) b.classList.add('pulse'); this.paint(this.city);
   }
   paint(c) {
     this.seen = c; const s = this.steps[this.step], t = s.now?.(c, this.c0) || '', spot = !!t && !!s.spot?.(c); if (this.say.textContent !== t) this.say.textContent = t; if (this.now.hidden === !!t) this.now.hidden = !t; if (this.show.hidden === spot) this.show.hidden = !spot; this.bar.firstChild.style.width = Math.max(0, Math.min(1, s.prog(c, this.c0))) * 100 + '%';
   }
   /** Is this the tool the lesson is about? The drawer lights it up. */
   points(id) { return this.step >= 0 && !!this.steps[this.step]?.tools?.(this.seen || this.c0, this.c0).includes(id); }
-  next() { this.step++; if (this.step >= this.steps.length) { this.app.audio.play('fanfare'); this.app.toast({ text: 'Guida completata: la città è nelle tue mani. Se qualcosa si ferma, il segnalino rosso dice che cosa.', tone: 'good', ms: 9000 }); this.stop(); } else this.render(); }
+  next() { this.step++; if (this.step >= this.steps.length) { this.app.audio.play('fanfare'); this.app.toast({ text: 'Guida completata. Fra poco serviranno un medico, una scuola e i pompieri: sono in Servizi. Se qualcosa si ferma, il segnalino rosso dice che cosa.', tone: 'good', ms: 12000 }); this.stop(); } else this.render(); }
   tick() { if (this.step < 0 || !this.app.game) return; const s = this.steps[this.step], c = this.city; if (s.done(c, this.c0)) { this.app.audio.play('good'); this.next(); } else this.paint(c); }
 }

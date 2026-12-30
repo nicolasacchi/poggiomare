@@ -1,4 +1,4 @@
 /* «La cura della città»: four rows, one open at a time on a narrow sheet. */
 .care-sum{margin:0 0 10px}.care>section{border-top:1px solid var(--rule);padding:4px 0 10px}.care h3{margin:0;font-size:17px}
-.care h3 button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 0;font:inherit;color:inherit;text-align:left;background:none;border:0;cursor:pointer}.care h3 .grow{flex:1;min-width:0}.care h3 button:after{content:"+";width:18px;text-align:center}.care .is-open h3 button:after{content:"−"}
-.care-cost{font:600 15px var(--body);white-space:nowrap}.care-says{margin:0 0 6px;color:var(--ink2)}.huge .care h3 button{flex-wrap:wrap}.huge .care h3 .grow{flex:1 1 60%}
+.care h3 button{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;min-height:44px;padding:4px 0;font:inherit;color:inherit;text-align:left;background:none;border:0;cursor:pointer}.care h3 .grow{flex:1 1 8.5em;min-width:0}.care h3 button:after{content:"+";width:18px;text-align:center}.care .is-open h3 button:after{content:"−"}
+.care-cost{font:600 15px var(--body);white-space:nowrap}.care-says{margin:0 0 6px;color:var(--ink2)}.huge .care h3 .grow{flex:1 1 60%}

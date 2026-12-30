@@ -28,7 +28,7 @@ export function install(app) {
   const rows = list => h('ol', { class: 'cg-board' }, list.map((r, k) => h('li', { class: r.mine ? 'mine' : '' }, h('b', { class: 'cg-pos' }, String(k + 1)), h('div', { class: 'grow' }, h('b', null, r.name, r.mine ? ' (tu)' : ''), h('small', null, cap(about(r)) + '.')), h('b', { class: 'cg-score' }, fmt(r.score))))), rules = () => h('ul', { class: 'cg-rules' }, RULES_TEXT.map(t => h('li', null, t)));
   /** The land of the month, before anybody has built on it here. */
   const chart = month => { const d = challengeOf(month), el = h('canvas', { width: 360, height: 360, role: 'img', 'aria-label': 'La terra della sfida, vista dall’alto' }), w = new World(SIZES[d.options.size]); generateTerrain(w, normalizeTerrainOpts(d.options.terrain), d.options.seed); paintMap(el, w, { px: 360 }); return el; };
-  const facts = d => h('dl', { class: 'cg-facts' }, [['Obiettivo', d.goal], ['Tempo', `${d.years} anni, dal ${d.year}`], ['Difficoltà', d.hard ? 'Maestrale: nessun aiuto dalla regione' : 'Brezza']].map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))));
+  const facts = d => h('dl', { class: 'cg-facts' }, [['Obiettivo', d.goal], ['Tempo', `${d.years} anni, dal ${d.year}`], ['Difficoltà', d.hard ? 'Maestrale: nessun aiuto dalla regione' : 'Brezza, la via di mezzo']].map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))));
 
   // ---- page of a month
   const start = async (month, w) => {
