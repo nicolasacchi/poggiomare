@@ -87,3 +87,14 @@ describe('un lavoro di un altro settore', () => {
   });
   it('la domanda ha il suo bottone, e la proposta parte per le stesse caselle', () => { expect(toasts[0]).toMatchObject({ text: error.message, action: 'Proponi' }); expect(asked).toEqual([['build', { tool: 'road', x0: 113, y0: 24, x1: 115, y1: 24 }, undefined, { propose: true }]]); expect(toasts[1].text).toMatch(/partita/); });
 });
+
+describe('le finestre del mese', () => {
+  let state, told, drawn, turn; const say = (day, ...what) => { state.day = day; for (const e of ['state', ...what]) told[e]?.forEach(f => f({ keys: [] })); };
+  beforeEach(async () => {
+    const { App } = await import('../src/ui/app.js'); state = { day: 29, totalDays: 59 }; told = {}; drawn = []; const game = { state, on: (e, f) => { (told[e] ||= []).push(f); return () => {}; } };
+    App.prototype.follow.call({ off: [], edited() {}, windows: { refresh: when => drawn.push(when) } }, game); turn = () => drawn.splice(0).join(' ');
+  });
+  it('si ridisegnano finché i conti del mese non sono arrivati, poi basta', () => { say(30); expect(turn()).toBe(''); say(1, 'month'); expect(turn()).toBe('month'); say(1); expect(turn()).toBe('month'); say(2); expect(turn()).toBe('month'); say(3); say(4); expect(turn()).toBe(''); });
+  it('anche se il primo messaggio dopo arriva giorni più tardi', () => { say(1, 'month'); turn(); say(7); expect(turn()).toBe('month'); say(8); expect(turn()).toBe(''); });
+  it('e a capodanno quelle dell’anno', () => { say(1, 'month', 'year'); expect(turn()).toBe('month year'); say(2); expect(turn()).toBe('month year'); say(3); expect(turn()).toBe(''); });
+});

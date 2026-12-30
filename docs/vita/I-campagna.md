@@ -354,7 +354,9 @@ Tests: `tests/country.test.js`, `tests/country-view.test.js`, `tests/life-cases/
 - `sign` (0..11) is one figure more in the slot: the month of the feast and the name of the team come from the seed, and a visitor is not told the seed.
 - Care pays back more than in the prototype: feasts over the usual please more (`T.please` .17, it was .02), and a country in good health is worth a little mood of its own (`L.pride`, up to +.014 and down to -.010 around a vigour of `L.usual`). The ceilings of section 7 are applied to the parts themselves, so the parts the window tells add up to what counts.
 - `fields_law` is asked when over a quarter of the fields is gone and 30 in five years (it was 30% and 60: in small towns it never came). `bid`: chance .05 a month (it was .03), and four years of rest after a no (it was six).
-- With a drought that nobody has answered yet the fields keep the water that was set. The window says why they have less.
+- With a drought that nobody has answered yet the fields keep the water that was set. The window says why they have less, and the card of F says what each answer does to the fields.
+- «Houses drink first» counts only when the water itself is short (supply under demand). Houses without a pipe are in `shortage` too, and left the fields dry in cities with water to spare.
+- In the drawer «Svago» the five buildings stand under a heading of their own, «Campagna e feste».
 - The free pavilion is a placement with no price within two years, by the ordinary tool.
 - The film of the city shows the fields by crop with their rows, all in one season.
 - In the walking view fields, trees, stalls and lights are the same as on the map; nothing was made for it alone.
@@ -380,10 +382,27 @@ Who ignores it: 0 to +1.7 points of approval, 7 to 10% more visitors, at most 2%
 
 Nobody went bankrupt. After that change, two of these towns to 1970: .11 and .13 questions a year for who ignores them, .27 in both for who answers. The first is under the .15 of section 16 on purpose: the desk asks less often what is never answered. The approval of the careful is over that of who ignores it in all four, by 1.5 to 5.3 points; the people at the end differ by tens of thousands between two runs of the same town and prove nothing.
 
+**With all six systems on** (`--all` of the two scripts: the other five at their defaults, nobody answers for them).
+
+| The same town for 8 years | without I / ignore / careful / nothing | visitors | net a year |
+|---|---|---|---|
+| Lampare 1935, seed 7: approval | 51.3 / 52.3 / 55.6 / 48.1 | 2,326 / 2,532 / 2,655 / 2,447 | -337 / -389 / -1,602 / -197 |
+| Empty land, 1960, seed 42: approval | 41.6 / 42.6 / 45.8 / 38.2 | 2,275 / 2,435 / 2,558 / 2,325 | 1,896 / 1,881 / 335 / 2,366 |
+
+The common ceiling of approval does not swallow what care gives: 3.2 and 3.3 points over who ignores it.
+
+| 1908 to 1980, the automatic mayor | without I / ignore / careful |
+|---|---|
+| mean approval, seed 7 and seed 42 | 60.3 / 62.2 / 65.1 and 59.3 / 62.2 / 69.1 |
+| questions a year of I | - / .10 / .26 and - / .10 / .28 |
+| questions a year of all six | .67 / .76 / .93 and .64 / .76 / .85 |
+
+**A drought of F** in a medium town (one spring, 7 months without rain), last harvest of vegetables / vines / olives / lemons: no drought .88 / .97 / 1.07 / .87; water on Normale and no answer .69 / .71 / .79 / .66; «invito» .57 / .57 / .63 / .51; «razionamento» .45 / .42 / .45 / .35; with Tutta and no answer .88 / .91 / 1.01 / .86. The fields asked the mains for 4.3% more (Normale) and 7.2% (Tutta); the window had said 4.7 and 7.8.
+
 **Cost of a month**, everything of I together (a profile of 12 months of the demo towns, other work running on the machine): small 6.4 ms of 291, 2.2%; medium 3.5 of 215, 1.6%; large 4.4 of 252, 1.7%. The monthly step alone: 3 to 5 ms on land of 128, 512 and 1024 with one town; 29 ms of 6,750 to 8,550 on 1024 with 41,000 buildings and 16,000 fields, in turns of 19 ms at most; 7.5 ms on empty land of 4096. Land of 8192 was not tried.
-**Cost of a picture**, 390x844 at twice the points on the graphics card of a desktop, low quality: one call and up to 1% more triangles; the time is the same within the noise. On a real phone it was not measured.
+**Cost of a picture**, a page of 390x844 at the low quality a phone gets, on an integrated Intel UHD 630 shared with other work. Trees, vines and stalls: one or two calls, a few thousand triangles, no time that can be told from the noise. The ground with its rows, when fields fill the whole screen: .4 to .9 ms more on 3.5 to 4.9 of the card (the emptied and the full ground in turns, same page). On land of 1024 with 25 villages and 27,600 fields, the processor slowed four times: 34 to 60 ms a picture with all six systems, 38 to 68 with the other five, 41 to 71 with none: the difference between two runs is larger than the difference between the cities. On a real phone it was not measured. The six systems together take 3.7 to 6.8% of a month (I: .9 to 2.2).
 
 **Weak points**
 - Care does not earn money, it costs a little; only events bring some back.
 - The visitors 7 to 10% more for all (section 17, point 4) are still there.
-- Feasts, team and fields please a town which E, F, G and H please too: they have not been tried all together here.
+- On average years the difference between giving water and not giving it is small: it is seen in a drought, which comes once or twice in seventy years.

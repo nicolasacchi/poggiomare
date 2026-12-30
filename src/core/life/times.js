@@ -10,6 +10,7 @@ import { hash2 } from '../rng.js';
 import * as desk from './desk.js';
 import * as wear from './wear.js';
 import { nearBy } from './wear.js';
+import { onDrought } from './country-land.js';
 import { T, PHASE, NEXT, PHASE_NAME, HARD, SENSE, ILLS, MEASURE, RATION, PLOUGH, BLOW_NAME, shockOf, pos, neg, snowDays, guardPrice, ground, sickMonth, sickOver, outlook, dry } from './times-table.js';
 
 export const ready = true;
@@ -186,8 +187,8 @@ export const kinds = {
   },
   drought: {
     valid: sim => { const b = live(sim); return b?.kind === 'drought' && b.act === undefined; },
-    card(game) { const s = game.state, miss = Math.round(100 * thirst(game.sim)), tanks = [...game.world.buildings.values()].some(b => b.type === 'w_tower'); return { title: 'Non piove da mesi', text: `Se continua, nei giorni peggiori mancherà circa il ${miss}% dell’acqua. ${s.wear?.sum?.leak > .12 ? `Intanto i tubi ne perdono il ${Math.round(100 * s.wear.sum.leak)}%.` : tanks ? 'La vera difesa sono altre pompe e un dissalatore.' : 'Una torre dell’acqua farebbe da riserva.'}`, def: 'invito', choices: [
-      { id: 'invito', label: 'Invita a risparmiare', price: 0, then: 'Si consuma un decimo in meno. Qualcuno brontola.' }, { id: 'razionamento', label: 'Raziona l’acqua', price: 0, then: 'Si consuma un quinto in meno, a ore fisse. Il malumore si sente, anche nelle botteghe.' }, { id: 'niente', label: 'Non fare niente', price: 0, then: 'Si beve finché ce n’è.' }] }; },
+    card(game) { const s = game.state, field = onDrought(s), miss = Math.round(100 * thirst(game.sim)), tanks = [...game.world.buildings.values()].some(b => b.type === 'w_tower'); return { title: 'Non piove da mesi', text: `Se continua, nei giorni peggiori mancherà circa il ${miss}% dell’acqua. ${s.wear?.sum?.leak > .12 ? `Intanto i tubi ne perdono il ${Math.round(100 * s.wear.sum.leak)}%.` : tanks ? 'La vera difesa sono altre pompe e un dissalatore.' : 'Una torre dell’acqua farebbe da riserva.'}`, def: 'invito', choices: [
+      { id: 'invito', label: 'Invita a risparmiare', price: 0, then: `Si consuma un decimo in meno. Qualcuno brontola.${field.invito}` }, { id: 'razionamento', label: 'Raziona l’acqua', price: 0, then: `Si consuma un quinto in meno, a ore fisse. Il malumore si sente, anche nelle botteghe.${field.razionamento}` }, { id: 'niente', label: 'Non fare niente', price: 0, then: `Si beve finché ce n’è.${field.niente}` }] }; },
     answer(sim, m, c) { const b = live(sim); if (b) b.act = c; },
   },
   snow: {

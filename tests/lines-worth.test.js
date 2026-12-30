@@ -24,6 +24,12 @@ describe('il giudizio su una linea', () => {
   it('una linea che si paga lo dice, e con i mezzi di troppo dice quanti ne bastano', () => { expect(say({ f: { mean: 2600, load: 0.9 } }).money).toMatch(/^Si paga da sola/); const J = say({ fleet: { peak: 30, day: 10, night: 3 }, f: { load: 0.08, why: 'too_many' } }); expect(['thin', 'empty']).toContain(J.code); expect(J.cure).toMatch(/Ne bastano 5 nelle ore di punta invece di 30/); });
   it('chi è in visita non legge soldi', () => { const J = say({ f: { mean: 110, load: 0.04 } }, false); expect(J.money).toBeUndefined(); expect(JSON.stringify(J)).not.toMatch(/ƒ|spesa/); });
   it('una città salvata prima delle medie si legge dal suo ultimo mese; una linea cambiata aspetta i conti nuovi', () => { expect(say({ f: { mean: undefined, n: undefined, riders: 110, load: 0.04 } })).toMatchObject({ code: 'empty' }); expect(say({ f: { n: 0 } }).code).toBe('changed'); });
+  describe('finché è giovane', () => {
+    const f = { riders: 60, mean: 110, load: 0.04, why: 'few_homes' };
+    it('dice che parte piano e cresce, e non la condanna', () => { expect(say({ f: null }).young).toMatch(/parte piano.*quattro quinti.*dopo sei mesi/); const J = say({ f: { ...f, n: 2 } }); expect(J).toMatchObject({ code: 'empty', young: expect.stringMatching(/^Ha 2 mesi/) }); expect(J.money).toMatch(/è presto per dire se ne vale la pena/); expect(J.money).not.toMatch(/toglila/); });
+    it('ma a chi resterebbe vuota anche con il triplo della gente non dice di aspettare', () => { const J = say({ f: { ...f, mean: 12, load: 0.004, n: 2 } }); expect(J).toMatchObject({ code: 'empty' }); expect(J.young).toBeUndefined(); expect(J.money).toMatch(/cambiala, o toglila/); });
+    it('dopo sei mesi non lo dice più, nemmeno se la si cambia', () => { expect(say({ f }).young).toBeUndefined(); const J = say({ f: { ...f, n: 2, grown: true } }); expect(J.young).toBeUndefined(); expect(J.money).toMatch(/non ne vale la pena/); });
+  });
   it('i posti contano le ore di punta, e bastano i mezzi per non lasciare nessuno', () => { expect(placesOf(390)).toBe(1000); expect(enough(l, 60, 0.2)).toBe(4); expect(enough(l, 60, 1.6)).toBe(10); expect(levelOf(l, { mean: 3, load: 0 }, 300)).toBe('empty'); expect(span(0, 50)).toBe('meno di 50'); expect(span(400, 900)).toBe('400–900'); });
 });
 
@@ -38,12 +44,12 @@ describe('linee che servono', () => {
     it('e chiedendo ancora non le rivede', () => { const old = made.lines.map(l => JSON.stringify(l.stops)); for (const l of again) expect(old).not.toContain(JSON.stringify(l.stops)); });
   });
   it('nessuna linea proposta resta vuota', () => { expect(some.count).toBeGreaterThan(1); for (const l of lines(twin)) { expect(l.f.n).toBe(6); expect(l.f.mean).toBeGreaterThan(200); expect(['good', 'full']).toContain(code(twin, l)); } });
-  it('disegnarle conviene: più gente sui mezzi e meno auto, anche accanto ai tram liberi', () => { const { free: a, twin: b } = mean; expect(b.car).toBeLessThan(a.car - 0.01); expect(b.bus).toBeGreaterThan(a.bus * 1.5); });
+  it('disegnarle conviene: più gente sui mezzi e meno auto, anche accanto ai tram di sempre', () => { const { free: a, twin: b } = mean; expect(b.car).toBeLessThan(a.car - 0.01); expect(b.bus).toBeGreaterThan(a.bus * 1.5); });
   it('la stima è un intervallo, e in tutto ci prende', () => { for (const l of some.lines) { expect(l.riders_low).toBeLessThan(l.riders_expected); expect(l.riders_high).toBeGreaterThan(l.riders_expected); } const real = lines(twin).reduce((s, l) => s + l.f.mean, 0), sum = k => some.lines.reduce((s, l) => s + l[k], 0); expect(real).toBeGreaterThan(sum('riders_low')); expect(real).toBeLessThan(sum('riders_high') * 1.15); });
-  it('dove i tram liberi portano di più lo dice, con i numeri, invece di venderne le linee', () => { expect(dry.bus.advised).toBe(true); expect(dry.tram.advised).toBe(false); expect(dry.tram.outcome).toMatch(/Per ora non conviene: oggi i tram, liberi su tutta la rete, portano [\d.]+ persone al giorno/); });
+  it('dove le linee porterebbero solo chi va già in tram lo dice, con i numeri, invece di venderle', () => { expect(dry.bus.advised).toBe(true); expect(dry.tram.advised).toBe(false); expect(dry.tram.outcome).toMatch(/Per ora non conviene: .* usa già i tram di sempre, che oggi portano [\d.]+ persone al giorno/); });
   it('la media è quella dei mesi, e cambiando la linea i conti ricominciano', async () => {
     const g = copy(twin), l = lines(g)[0], was = l.f.mean, api = client(g); months(g, 1); const now = lines(g)[0].f; expect(now.mean).toBeCloseTo(was + (now.riders - was) / 6, -1); const { load } = now; await api.ok('edit_line', { id: l.id, fleet: { peak: l.fleet.peak * 2 } });
-    const q = lines(g)[0]; expect(q.f.n).toBe(0); expect(q.f.load).toBeCloseTo(load / 2, 1); expect((await api.ok('lines', { id: l.id })).verdict).toBe('changed'); months(g, 1); expect(lines(g)[0].f.n).toBe(2);
+    const q = lines(g)[0]; expect(q.f.n).toBe(0); expect(q.f.grown).toBe(true); expect(q.f.load).toBeCloseTo(load / 2, 1); expect((await api.ok('lines', { id: l.id })).verdict).toBe('changed'); months(g, 1); expect(lines(g)[0].f.n).toBe(2);
   });
   it('a una linea con pochi mezzi propone quelli che servono, e a una con troppi di toglierne', async () => {
     const g = copy(twin), api = client(g), [a, b] = lines(g), m = b.fleet.peak; await api.ok('edit_line', { id: a.id, fleet: { peak: 2, day: 1, night: 0 } }); await api.ok('edit_line', { id: b.id, fleet: { peak: 60, day: 40, night: 5 } }); months(g, 4); const tip = async l => (await api.ok('lines', { id: l.id, advice: true })), A = await tip(lines(g)[0]), B = await tip(lines(g)[1]);

@@ -4,14 +4,16 @@ import { Game } from '../src/core/game.js';
 import { CityApi } from '../src/api/index.js';
 import { NET, UNDER } from '../src/core/constants.js';
 import { clean, SHAPES } from '../src/core/life/index.js';
-import { check, routeOf, tollOf, ALL_TILES } from '../src/core/life/lines.js';
+import { check, rode, routeOf, tollOf, ALL_TILES, LAYER } from '../src/core/life/lines.js';
 import { fleetFor, holds, snap, stopAt, wayOf } from '../src/core/life/lines-ways.js';
 import { LINE_COLORS, freshColor, signsOf } from '../src/core/life/lines-look.js';
 import { draft } from '../src/core/life/lines-edit.js';
 import { suggest } from '../src/core/life/lines-plan.js';
 import { councilReport } from '../src/core/advisors.js';
 import { seenAt } from '../src/core/life/lines-seen.js';
+import { Trial, copies } from '../src/core/life/lines-try.js';
 import { copy, demo, text } from './land-town.js';
+import { again, aged, bridge } from './wear-town.js';
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 180000 });
 const plain = v => JSON.parse(JSON.stringify(v)), months = (g, k) => g.runDays(30 * k), total = (g, f) => g.state.lines.list.reduce((s, l) => s + f(l), 0), shares = g => ({ ...g.state.transport.shares });
@@ -51,14 +53,26 @@ describe('una città con le sue linee', () => {
   const names = l => l.map(q => ({ x: q.x - base.world.ox, y: q.y - base.world.oy })), create = (o = {}) => api.ok('create_line', { mode: 'bus', stops: names(line.stops), ...o });
 
   it('senza linee è quella di prima, e lo torna quando si toglie l’ultima', async () => {
-    const same = copy(base), { id } = await create(); expect(Object.keys(same.save().state)).not.toContain('lines'); g.refreshUtilities(); const T = g.sim.traffic; let bus = 0; for (const m of T.board) if (m & 8) bus++; expect(bus).toBe(line.stops.length);
-    await api.ok('delete_line', { id }); g.refreshUtilities(); same.refreshUtilities(); expect([...T.board]).toEqual([...same.sim.traffic.board]); expect([...T.mask]).toEqual([...same.sim.traffic.mask]); expect(T.tolled).toBe(false); months(g, 1); months(same, 1); expect(shares(g)).toEqual(shares(same)); expect(g.state.population).toBe(same.state.population); expect(g.state.funds).toBe(same.state.funds);
+    const same = copy(base), { id } = await create(); expect(Object.keys(same.save().state)).not.toContain('lines'); g.refreshUtilities(); const T = g.sim.traffic; let stops = 0; for (const m of T.board) if (m & 1 << LAYER.bus) stops++; expect(stops).toBe(line.stops.length); expect(T.layers).toBe(LAYER.bus + 1);
+    await api.ok('delete_line', { id }); g.refreshUtilities(); same.refreshUtilities(); expect([...T.board]).toEqual([...same.sim.traffic.board]); expect([...T.mask]).toEqual([...same.sim.traffic.mask]); expect(T.tolled).toBe(false); expect(T.layers).toBe(9); expect(T.lane).toEqual(same.sim.traffic.lane); months(g, 1); months(same, 1); expect(shares(g)).toEqual(shares(same)); expect(g.state.population).toBe(same.state.population); expect(g.state.funds).toBe(same.state.funds);
   });
   it('dopo un annulla resta byte per byte quella di prima', async () => { const same = copy(base); await create(); expect(g.undo()).toBe(true); expect(g.state.lines).toBeUndefined(); g.refreshUtilities(); same.touchUtilities(); same.refreshUtilities(); for (const q of [g, same]) { q.sim.refreshBudget(); q.runDays(40); } expect(text(g)).toBe(text(same)); });
-  it('i passeggeri delle linee sono quelli del mezzo, e i soldi tornano', async () => {
+  describe('e il servizio di sempre', () => {
+    /** The same workers, from the same doors, in the town as it was and in the one with lines: what the journey costs each of them, and on which layers it runs. */
+    const trips = (q, k = 240) => { const T = q.sim.traffic, w = q.world, H = T.origins.map(id => w.buildings.get(id)).filter(Boolean).map(b => T.accessOf(b)).filter(i => i >= 0), out = []; for (let t = 0; t < k; t++) { const r = T.search(H[(t * 7919) % H.length], t % 3 > 0, 60 + (t * 131) % 640), on = new Set(); for (let at = r.end; at >= 0; at = T.par[at]) on.add((at / T.L) | 0); out.push({ cost: r.end < 0 ? 1e4 : r.cost, on }); } return out; };
+    let same, before, after; beforeEach(async () => { same = copy(base); await create(); await api.ok('suggest_lines', { mode: 'tram', count: 2 }).catch(() => {}); for (const q of [same, g]) q.refreshUtilities(); before = trips(same); after = trips(g); });
+    it('resta dappertutto: gli stessi posti dove salire, per gli stessi mezzi', () => { const a = g.sim.traffic, b = same.sim.traffic; let less = 0; for (let i = 0; i < b.mask.length; i++) if ((a.mask[i] & 511) !== b.mask[i] || (a.board[i] & 511) !== b.board[i]) less++; expect(less).toBe(0); });
+    it('nessuno ci mette più di prima, e qualcuno meno', () => { let sooner = 0; for (let k = 0; k < before.length; k++) { expect(after[k].cost).toBeLessThanOrEqual(before[k].cost); if (after[k].cost < before[k].cost) sooner++; } expect(sooner).toBeGreaterThan(3); });
+    it('chi non prende una linea fa la strada di prima allo stesso prezzo', () => { let k = 0; for (const [t, q] of after.entries()) if (![...q.on].some(m => m > 8)) { expect(q.cost).toBe(before[t].cost); k++; } expect(k).toBeGreaterThan(20); });
+  });
+  it('un viaggio cominciato sul servizio di sempre e finito su una linea è un biglietto solo', async () => {
+    const { id } = await create(); g.refreshUtilities(); const T = g.sim.traffic, l = g.state.lines.list[0], at = i => T.loc(i), way = l.route.slice(0, 9), ride = (usual, own) => { const run = g.state.lines.run = {}; let p = -1; T.use.fill(0); for (const i of way.slice(0, usual)) { const q = 3 * T.L + at(i); T.par[q] = p; p = q; T.use[3]++; } for (const i of way.slice(usual - 1, usual - 1 + own)) { const q = LAYER.bus * T.L + at(i); T.par[q] = p; p = q; T.use[LAYER.bus]++; } rode(T, g.sim, p, 40); return run; };
+    expect(ride(2, 6)[id]).toBe(40); const short = ride(6, 3); expect(short[id]).toBeUndefined(); expect(short[`${id}:t`]).toBe(40); // the ticket goes to who carries most; the place on board is taken all the same
+  });
+  it('i passeggeri delle linee sono una parte di quelli del mezzo, e i soldi si contano una volta', async () => {
     await api.ok('suggest_lines', { mode: 'bus', count: 4 }); await api.ok('edit_line', { id: 1, fare: 1.5 }); months(g, 2); const s = g.state, ok = s.transport.riders / Object.entries(s.transport.shares).reduce((a, [k, v]) => a + (['bus', 'tram', 'rail', 'metro', 'ferry'].includes(k) ? v : 0), 0), mode = s.transport.shares.bus * ok, sum = total(g, l => l.f.riders);
-    expect(sum).toBeGreaterThan(0); expect(Math.abs(sum - mode)).toBeLessThanOrEqual(mode * 0.01 + 3); g.sim.refreshBudget();
-    const proj = g.sim.proj, others = (s.transport.riders - mode) * 0.055, price = total(g, l => l.f.income) / total(g, l => l.f.riders * 0.055 * (l.fare ?? 1)); expect(Math.abs(proj.income.fares - total(g, l => l.f.income) - others * price)).toBeLessThanOrEqual(Math.max(4, proj.income.fares * 0.03)); expect(Math.abs(proj.expense.lines - total(g, l => l.f.cost))).toBeLessThanOrEqual(4);
+    expect(sum).toBeGreaterThan(mode * 0.3); expect(sum).toBeLessThanOrEqual(mode * 1.01 + 3); g.sim.refreshBudget();
+    const proj = g.sim.proj, others = (s.transport.riders - sum) * 0.055, price = total(g, l => l.f.income) / total(g, l => l.f.riders * 0.055 * (l.fare ?? 1)); expect(Math.abs(proj.income.fares - total(g, l => l.f.income) - others * price)).toBeLessThanOrEqual(Math.max(4, proj.income.fares * 0.03)); expect(Math.abs(proj.expense.lines - total(g, l => l.f.cost))).toBeLessThanOrEqual(4);
   });
   it('più mezzi: meno attesa, più passeggeri, più spesa', async () => {
     const { id } = await create(), two = copy(g), more = client(two); await more.ok('edit_line', { id, fleet: { peak: 40, day: 10, night: 2 } }); let a = 0, b = 0; for (let m = 0; m < 6; m++) { months(g, 1); months(two, 1); a += total(g, l => l.f.riders); b += total(two, l => l.f.riders); }
@@ -85,7 +99,7 @@ describe('una città con le sue linee', () => {
     const { world: w } = g; let far = null; for (let y = w.y0 + 1; y < w.y1 - 1 && !far; y++) for (let x = w.x0; x < w.x1 - 11 && !far; x++) { let k = 0; while (k < 11 && !w.water[y * w.size + x + k] && !w.net[y * w.size + x + k] && !w.bld[y * w.size + x + k] && g.sim.traffic.door(y * w.size + x + k) < 0) k++; if (k === 11 && g.exec({ tool: 'road', x0: x, y0: y, x1: x + 10, y1: y }).ok) far = { x, y }; } expect(far).not.toBeNull();
     const { id } = await api.ok('create_line', { mode: 'bus', stops: [{ x: far.x - w.ox, y: far.y - w.oy }, { x: far.x + 10 - w.ox, y: far.y - w.oy }] }); g.state.day > 2 ? months(g, 2) : months(g, 1); expect(g.state.lines.list[0].f.why).toBe('few_homes'); const d = await api.ok('lines', { id }); expect(d.why_text.length).toBeGreaterThan(10); expect(d.cure.length).toBeGreaterThan(10); expect(seenAt(w, far.y * w.size + far.x)).toBe(2); expect((await api.ok('map', { layers: ['lines'], x0: far.x - w.ox, y0: far.y - w.oy, x1: far.x - w.ox + 10, y1: far.y - w.oy })).layers.lines.text).toMatch(/00-+00/);
   });
-  it('la prima linea avvisa e la seconda no', async () => { expect((await create()).warning).toMatch(/solo le linee/); expect((await create({ name: 'Altra' })).warning).toBeUndefined(); });
+  it('la prima linea dice che il servizio di sempre resta, la seconda non lo ripete', async () => { expect((await create()).usual_service).toMatch(/^Dove non passano linee resta il servizio di sempre/); expect((await create({ name: 'Altra' })).usual_service).toBeUndefined(); });
   it('un salvataggio cattivo non la rompe', async () => {
     await create(); const o = JSON.parse(text(g)), S = o.state.lines, far = Array.from({ length: 6000 }, () => 5); S.list.push(...Array.from({ length: 60 }, (_, k) => ({ ...plain(S.list[0]), id: k + 2, route: far })), { id: 'x' }, null, { ...plain(S.list[0]), id: 99, stops: [] }); S.list[0].fleet = { peak: 1e9 }; S.run = { __proto__: { a: 1 }, '1': 'x', '1:0': 4, '1:1a': -4 }; S.seq = 1; o.state.lines.list[0].f = { riders: 1, why: 'constructor' };
     const q = Game.load(o); expect(q.state.lines.list.length).toBeLessThanOrEqual(40); expect(q.state.lines.list.reduce((s, l) => s + (l.route?.length || 0), 0)).toBeLessThanOrEqual(ALL_TILES); expect(q.state.lines.seq).toBeGreaterThan(Math.max(...q.state.lines.list.map(l => l.id))); q.runDays(62); councilReport(q); await client(q).ok('lines', {}); await client(q).ok('problems', {});
@@ -95,11 +109,20 @@ describe('una città con le sue linee', () => {
 
 describe('tram e metropolitana', () => {
   let base, g, api; beforeAll(() => { base = demo('large', 42); }); beforeEach(() => { g = copy(base); api = client(g); });
-  for (const mode of ['tram', 'metro']) it(`${mode}: una rete proposta, gente a bordo, e gli autobus restano liberi`, async () => {
-    const bit = mode === 'tram' ? 4 : 6, d = await api.ok('suggest_lines', { mode, count: 3 }); expect(d.count).toBeGreaterThan(0); g.refreshUtilities(); const T = g.sim.traffic, L = g.state.lines.list; let bus = 0; for (const b of T.board) if (b & 8) bus++; expect(bus).toBeGreaterThan(100);
+  for (const mode of ['tram', 'metro']) it(`${mode}: una rete proposta, gente a bordo, e gli autobus restano quelli di sempre`, async () => {
+    const bit = LAYER[mode], d = await api.ok('suggest_lines', { mode, count: 3 }); expect(d.count).toBeGreaterThan(0); g.refreshUtilities(); const T = g.sim.traffic, L = g.state.lines.list; let bus = 0; for (const b of T.board) if (b & 8) bus++; expect(bus).toBeGreaterThan(100);
     for (const l of L) { expect(l.mode).toBe(mode); expect(holds(g.world, l)).toBe(true); for (const q of l.stops) expect(T.board[q.y * g.world.size + q.x] & (1 << bit)).toBeTruthy(); }
     months(g, 3); expect(total(g, l => l.f.riders)).toBeGreaterThan(100); expect(Math.abs(total(g, l => l.stops.reduce((s, q) => s + q.f.on - q.f.off, 0)))).toBeLessThanOrEqual(total(g, l => l.stops.length)); // who gets on gets off: each figure is rounded by itself
   });
+});
+
+describe('un ponte stanco', () => {
+  let base, g, span, tiles; const bit = 1 << LAYER.bus, passes = T => tiles.filter(i => T.mask[i] & bit).length;
+  beforeAll(async () => { base = aged(['wear']); base.state.sandbox = true; span = bridge(base); const w = base.world, ends = []; for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { let { x, y } = span.at; while (w.net[y * w.size + x] & NET.BRIDGE) { x += dx; y += dy; } if (w.net[y * w.size + x] & NET.ROAD) ends.push({ x: x - w.ox, y: y - w.oy }); } await client(base).ok('create_line', { mode: 'bus', stops: ends }); });
+  beforeEach(() => { g = again(base); tiles = g.state.lines.list[0].route.filter(i => g.world.net[i] & NET.BRIDGE); });
+  const look = state => { g.state.wear.spans.find(s => s.id === span.id).state = state; g.sim.traffic.stale(); g.touchUtilities(); g.refreshUtilities(); return g.sim.traffic; };
+  it('sano lo attraversa', () => { expect(tiles.length).toBeGreaterThan(1); expect(passes(look(undefined))).toBe(tiles.length); });
+  for (const state of ['limit', 'shut']) it(`${state === 'limit' ? 'con il limite di peso' : 'chiuso'} ferma anche i mezzi della linea, e chi ne prova un’altra lo sa`, () => { expect(passes(look(state))).toBe(0); const T = new Trial(g); expect(passes(T.put(copies(g.state)).S)).toBe(0); });
 });
 
 describe('la terra che cresce e i limiti', () => {

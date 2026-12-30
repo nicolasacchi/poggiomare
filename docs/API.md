@@ -1036,7 +1036,7 @@ Esempio: `do set_heritage_fund '{"percent":100}'`
 
 #### `create_line` Nuova linea
 
-Crea una linea su strade, binari o gallerie che ci sono già. Dalla prima linea di un mezzo, quel mezzo serve solo le sue linee.
+Crea una linea su strade, binari o gallerie che ci sono già. Si aggiunge al servizio di sempre, che resta dappertutto, e va più svelta.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
@@ -1070,7 +1070,7 @@ Esempio: `do edit_line '{"id":1,"fleet":{"peak":6,"day":4,"night":1}}'`
 
 #### `delete_line` Togli una linea
 
-Toglie una linea. Tolta l'ultima di un mezzo, quel mezzo torna a servire tutta la rete.
+Toglie una linea. Il servizio di sempre resta.
 
 | Campo | Che cosa | Valori |
 |---|---|---|
