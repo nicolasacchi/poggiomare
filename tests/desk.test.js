@@ -26,6 +26,12 @@ const bare = () => Game.load(structuredClone(base)), text = g => JSON.stringify(
 const with_ = (list = SYSTEMS, { grown = true } = {}) => { const g = bare(); if (grown) g.state.totalDays += 3600; desk.founded(g, list); if (grown) for (const k in g.state.desk.since) g.state.desk.since[k] -= 1000; g.sim.policyChanged(); return g; };
 const D = g => g.state.desk, put = (g, kind, more) => desk.put(g.sim, { kind, ...more }), go = (g, n, each) => pass(g, n, desk.daily, each);
 
+describe('who makes the days pass from a program', () => {
+  let g, api; beforeEach(() => { g = with_(); api = new CityApi(g, { actor: 'prova' }); put(g, 'lean'); });
+  it('is stopped by a question that is in no hurry too, and finds it in status', async () => { const { data } = await api.call('advance', { days: 90, until: 'event' }); expect(data.days).toBeLessThan(90); expect(data.stopped_by).toContain('Titolo lean'); expect(data.desk).toMatchObject({ open: 'lean' }); expect((await api.call('status')).data.desk).toMatchObject({ open: 'lean', title: 'Titolo lean' }); });
+  it('hears nothing of it when it does not ask to stop', async () => { expect((await api.call('advance', { days: 30 })).data.days).toBe(30); });
+});
+
 describe('one question at a time', () => {
   let g; beforeEach(() => { g = with_(); });
   it('is kept, then laid at the end of the day, for sixty days', () => { expect(put(g, 'drains', { at: { x: 40, y: 40 }, data: { tiles: 12 } })).toBe(true); expect(D(g).open).toBeUndefined(); go(g, 1); expect(D(g).open).toMatchObject({ kind: 'drains', of: 'wear', urgency: 1, data: { tiles: 12 } }); expect(desk.daysLeft(g.state)).toBe(60); expect(desk.waiting(g.state)).toBe(1); });

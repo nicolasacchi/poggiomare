@@ -7,13 +7,28 @@ import { offered, TABLE } from './gate.mjs';
 import { listed } from './commands.mjs';
 import { cleanLine, isPlain } from '../src/net/city-protocol.js';
 import { Buckets } from './limits.mjs';
-import { ready } from '../src/core/life/index.js';
+import { ready, ruleOf } from '../src/core/life/index.js';
+import { BUILDINGS, TOOLS } from '../src/core/catalog.js';
 import { told } from '../src/core/life/challenge-view.js';
 import { RULES_TEXT } from '../src/core/life/challenge.js';
 
 const BODY = 64 << 10, STREAMS = 64, EACH = 4, HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 const statusFor = r => ({ not_yours: 403, changed: 409, too_big: 413 })[r.error?.code] || status(r);
 const fail = (code, message, hint, wait) => ({ ok: false, error: { code, message, ...(hint ? { hint } : {}), ...(wait ? { wait } : {}) } });
+
+/** What belongs to whoever governs, said to a key: the refusal names a person, so it would reach a program only as words of others, without a way out. */
+const OFFICE = 'Questo è di chi governa la città: una chiave non può farlo, neppure come proposta, se non ha vinto lei le elezioni.', OFFICE_HINT = 'Scrivi che cosa ne pensi con note: chi governa lo legge nel registro. politics dice chi governa, quando si vota e se i programmi possono candidarsi (stand).';
+const plainer = (name, r) => (!r.ok && r.error?.code === 'not_allowed' && ruleOf(name)?.dept === 'office' ? { ...r, error: { code: 'not_allowed', message: OFFICE, hint: OFFICE_HINT } } : r);
+
+/** The city does a list job by job, and says of each building whether it touches a wire or a pipe at that moment. When a later job of the same list brings it there, the warning is no longer true. */
+const LATER = [[/(Per ora )?non tocca la rete elettrica:[^.]*\. ?/i, t => t === 'wire' || /^z_/.test(t)], [/(Per ora )?non tocca nessuna tubatura:[^.]*\. ?/i, t => t === 'pipe']];
+export function settled(jobs, warnings) {
+  return warnings.map(q => {
+    const j = jobs[q.index], d = BUILDINGS[TOOLS[j?.tool]?.building]; if (!d || !q.warning) return q; const w = j.turn ? d.h : d.w, h = j.turn ? d.w : d.h; let text = q.warning;
+    const by = f => jobs.some((k, i) => i > q.index && f(k.tool) && Math.min(k.x0, k.x1 ?? k.x0) <= j.x0 + w && Math.max(k.x0, k.x1 ?? k.x0) >= j.x0 - 1 && Math.min(k.y0, k.y1 ?? k.y0) <= j.y0 + h && Math.max(k.y0, k.y1 ?? k.y0) >= j.y0 - 1);
+    for (const [say, f] of LATER) if (say.test(text) && by(f)) text = text.replace(say, ''); if (!/non tocca/i.test(text)) text = text.replace('problems propone il tratto.', ''); return { ...q, warning: text.trim() };
+  }).filter(q => q.warning !== '');
+}
 
 export async function startAgents({ cities, port, host = '127.0.0.1', log = () => {} }) {
   const wrong = new Buckets(10 / 60, 10), streams = new Map();
@@ -37,7 +52,7 @@ export async function startAgents({ cities, port, host = '127.0.0.1', log = () =
     if (!Object.hasOwn(REGISTRY, name) && !Object.hasOwn(TABLE, name)) { const near = closest(name, listed().map(c => c.name)); return reply(res, 404, { command: name, ...fail('unknown_command', `Il comando «${name}» non esiste.`, near.length ? `Forse intendevi ${near.join(', ')}?` : 'L\'elenco è in help, o in GET /api/commands.') }); } const text = await body(req); if (text && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return reply(res, 415, fail('invalid_input', 'Serve content-type: application/json'));
     let input; try { input = text ? JSON.parse(text) : {}; } catch { return reply(res, 400, fail('invalid_input', 'JSON non valido')); } if (!isPlain(input)) return reply(res, 400, fail('invalid_input', 'Dati non ammessi: ci sono troppi livelli uno dentro l’altro, o un nome riservato.')); const gone = new AbortController(); res.on('close', () => { if (!res.writableFinished) gone.abort(); });
     let why, propose; if (input && typeof input === 'object' && !Array.isArray(input)) { ({ why, propose, ...input } = input); if (why !== undefined && typeof why !== 'string' || propose !== undefined && typeof propose !== 'boolean') return reply(res, 400, fail('invalid_input', 'why è un testo, propose è true o false')); }
-    const r = await cities.command(who.city, who.actor, name, input, { signal: gone.signal, why: cleanLine(why) || undefined, propose: propose || undefined }); return reply(res, statusFor(r), r, r.error?.wait ? { 'retry-after': String(Math.ceil(r.error.wait / 1000)) } : undefined);
+    const r = plainer(name, await cities.command(who.city, who.actor, name, input, { signal: gone.signal, why: cleanLine(why) || undefined, propose: propose || undefined })); if (name === 'batch' && r.ok && r.data?.warnings && Array.isArray(input?.jobs)) r.data = { ...r.data, warnings: settled(input.jobs, r.data.warnings) }; return reply(res, statusFor(r), r, r.error?.wait ? { 'retry-after': String(Math.ceil(r.error.wait / 1000)) } : undefined);
   }
   /** The logbook, live. The key is looked at again at every beat: once revoked, the line closes. */
   async function events(req, res, who) {
