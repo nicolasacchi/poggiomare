@@ -149,7 +149,7 @@ describe('kill -9 in qualunque momento', () => {
             if (id === c && (dice < 2 || !inside)) { const r = await p.ask(`gulf/${g}/${inside ? 'leave' : 'join'}`, inside ? { city: id } : { city: id, x: 2, y: 0 }).catch(() => null); if (r?.status === 200) inside = !inside; else if (r === null) break; continue; }
             const move = { [id]: -amount, [other]: amount }; last.open.push(move); const r = await l.do('region_give', { city: other, amount }); if (r.error?.code === 'offline') { unsure++; break; } if (r.data?.waiting) continue; /* no answer in time: it may still be done */ last.open.splice(last.open.indexOf(move), 1); if (r.error?.code === 'busy') await Promise.race([gone, wait(r.error.wait || 50)]); /* who has used his time on the server waits for more */ if (r.ok) { done++; last.sure[id] -= amount; last.sure[other] += amount; }
           }
-        }, all = people.map((_, i) => act(i)); if (k % 2) await until(() => done >= 6 * (k + 1), 60000); /* every other time only after enough gifts, however slow the computer; then, as always, at any moment */ await wait(40 + rnd(700)); child.kill('SIGKILL'); kills++; await gone; over = true; await Promise.all(all);
+        }, all = people.map((_, i) => act(i)); let busy = true; Promise.all(all).then(() => { busy = false; }); if (k % 2) await until(() => done >= 6 * (k + 1) || !busy, 60000); /* every other time only after enough gifts, however slow the computer; then, as always, at any moment */ await wait(40 + rnd(700)); child.kill('SIGKILL'); kills++; await gone; over = true; await Promise.all(all);
       }
     } finally { child?.kill('SIGKILL'); }
   }, 400000); // fifteen starts of the server
