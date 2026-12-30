@@ -6,7 +6,7 @@ import { GROUPS, SUBHEAD, toolsOf } from '../src/ui/catalogue.js';
 import { sanitizeSettings } from '../src/ui/store.js';
 import { news, YOUNG, ROWS } from '../src/ui/life/care.js';
 import { heldWords } from '../src/ui/panels/opere.js';
-import { courseWords, outOfTen } from '../src/ui/life/margins.js';
+import { courseWords, outOfTen, rentWords } from '../src/ui/life/margins.js';
 import { STEPS, planFor } from '../src/ui/tutorial.js';
 import { newName } from '../src/core/life/politics-words.js';
 import { found } from '../src/core/life/politics-groups.js';
@@ -51,6 +51,7 @@ describe('words', () => {
   it('streets that lose value with every home full are not emptying', () => { expect(courseWords({ course: 'si svuota' })).not.toMatch(/svuota/); expect(courseWords({ course: 'si svuota', empty_buildings: 3 })).toMatch(/svuota/); expect(courseWords({ course: 'sempre più caro' })).toMatch(/caro/); });
   it('two rivals share neither the first name nor the last', () => { const rng = new RNG('nomi'), taken = []; for (let k = 0; k < 9; k++) taken.push(newName(rng, taken)); for (const k of [0, 1]) expect(new Set(taken.map(n => n.split(' ')[k])).size).toBe(taken.length); });
   it('two committees never ask for the same building at the same time', () => { const sim = { state: { totalDays: 900 }, rng: new RNG('x') }, open = { id: 1, name: 'Genitori a piedi', cause: 'commute', state: 'open', born: 0, ask: { build: 's_school' } }; expect(found(sim, { seq: 2, groups: [open] }, { cause: 'school', at: { x: 1, y: 1 }, touched: 50, ask: { build: 's_school' } })).toBeNull(); });
+  it('the rent of a street is told in people: its share of the pay is said once, by the house', () => { const say = (n, share) => rentWords({ people: 800, rent_too_heavy: n, rent_percent_of_low_income: share }); expect(say(97, 60)).toBe('Per 97 persone su 800 l’affitto è troppo: rischiano la casa.'); expect(say(1, 120)).toMatch(/non riesce a pagare l’affitto: una persona su 800/); expect(say(0, 33)).toMatch(/nessuno rischia/); for (const [n, share] of [[97, 60], [0, 33], [9, 120]]) expect(say(n, share)).not.toMatch(/cento|%/); });
   it('next to nobody, and nobody', () => { expect([outOfTen(0, 'bambino', 'x'), outOfTen(.03, 'anziano', 'x')]).toEqual(['nessuno', 'meno di un anziano su dieci']); });
   it('«ad agosto», «a marzo»', () => { expect(['agosto 1969', 'aprile', 'marzo 1968', 'ottobre'].map(toWhen)).toEqual(['ad agosto 1969', 'ad aprile', 'a marzo 1968', 'a ottobre']); });
   it('the guide asks to look at the city with empty hands', () => { expect(STEPS.find(q => q.id === 'ask').free).toBe(true); expect(planFor({ rubble: 0, roads: 0, r: 0, i: 0, c: 0, powered: 0, dark: 0, pumps: 0, pipes: 0 }).map(q => q.id)).toContain('ask'); });
