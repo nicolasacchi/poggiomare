@@ -4,6 +4,7 @@
 import { outletOf } from '../region.js';
 import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
+import { firstFill } from '../world.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
 import { clamp, clamp01, curve, wipe, copy, sameOver } from './util.js';
 import { felt, ways, rode } from '../life/index.js';
@@ -420,7 +421,7 @@ export class Traffic {
       if ((d.sector === 'R' || d.housing) && b.people) { homes[at] += b.people * sim.workShare; if (b.commute !== undefined) { trips[at] += b.commute; tripN[at]++; } }
       if (d.sector !== 'C' && d.sector !== 'I') continue; if (d.sector === 'I' && !b.abandoned && b.freight !== undefined) { ships[at] += b.freight; shipN[at]++; }
       const a = this.accessOf(b), f = a >= 0 ? this.district(a, m, S) : 0;
-      b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
+      if (b.fill === undefined) firstFill(b); b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
     }
     if (stat.trips) yield* this.learn(homes, trips, tripN, ships, shipN);
     if (stat.trips) {

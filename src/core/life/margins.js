@@ -5,6 +5,7 @@
 //   gyms are open this year; news, the last day the paper wrote about us; homes, the greatest number of families housed that the paper has told
 import { defOf, capacityOf } from '../sim/shared.js';
 import { clamp, clamp01, curve, florins, fmt } from '../sim/util.js';
+import { reopened } from '../world.js';
 import { buildingDef } from '../catalog.js';
 import * as desk from './desk.js';
 import { season } from './times.js';
@@ -161,7 +162,7 @@ export const kinds = {
     }; },
     answer: (sim, m, c) => {
       const { game, traffic } = sim, l = hollow(game, m.at); if (c === 'leave') { desk.thank(sim, -1); return; } desk.thank(sim, 2);
-      if (c === 'mend') { for (const b of l) { b.stress = 0; b.empty = 0; b.people = 0; b.fill = b.commute = b.freight = undefined; game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, (b.level || 1) - 1) }); b.people = Math.round(capacityOf(b) * .4); if (defOf(b.type).sector !== 'R') traffic.opened?.(b.y * sim.n + b.x, capacityOf(b)); } return; }
+      if (c === 'mend') { for (const b of l) { b.stress = 0; b.empty = 0; b.people = 0; reopened(b); game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, (b.level || 1) - 1) }); b.people = Math.round(capacityOf(b) * .4); if (defOf(b.type).sector !== 'R') traffic.opened?.(b.y * sim.n + b.x, capacityOf(b)); } return; }
       let left = Math.ceil(l.length / 2); for (const b of l) { if (!left) break; if (kept(game, b)) continue; const { x, y } = b; game.removeBuilding(b.id, { rubble: false }); if (game.addBuilding('p_garden', x, y, { free: true })) left--; }
     },
   },

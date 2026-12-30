@@ -1,5 +1,6 @@
 // Lots: sprouting, filling up, improving, merging, decaying, abandonment and recovery.
 import { NET, ZONE, ZONE_SECTOR, HAZ, DIFFICULTY } from '../constants.js';
+import { reopened } from '../world.js';
 import { defOf, capacityOf } from './shared.js';
 import { pickSector } from './industry.js';
 import { clamp, clamp01, curve } from './util.js';
@@ -130,7 +131,7 @@ export class Growth {
     if (b.abandoned) {
       b.empty = (b.empty || 0) + 1;
       if (pain < 0.2 && dem > 0.08 && rng.chance(0.12 + 0.3 * dem)) {
-        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; b.fill = b.commute = b.freight = undefined; game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, b.level - 1) });
+        b.stress = 0; b.empty = 0; b.abandoned = false; b.people = 0; reopened(b); game.changeBuilding(b, { abandoned: false, level: kept(game, b) ? b.level : Math.max(1, b.level - 1) });
         b.people = Math.round(capacityOf(b) * 0.4); if (sector !== 'R') sim.traffic.opened(i, capacityOf(b)); this.mark(b, 30); sim.count.recovered++;
       } else if (b.empty > 30 && rng.chance(0.1) && !kept(game, b)) { this.mark(b, -30); game.removeBuilding(b.id, { rubble: false }); sim.count.collapsed++; }   // about a year later the owner clears the lot
       return;
