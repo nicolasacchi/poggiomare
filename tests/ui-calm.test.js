@@ -41,7 +41,7 @@ describe('what has appeared in «La cura della città»', () => {
   let s, seen; beforeEach(() => { s = town({ population: 1200, totalDays: YOUNG }); seen = new Set(); });
   const say = () => news(s, id => seen.has(id));
   it('nothing in the first two years', () => { s.totalDays = YOUNG - 1; expect(say()).toBeNull(); });
-  it('then all together, in one slip', () => { const q = say(); expect(q.ids).toEqual(['times', 'margins', 'legality']); for (const r of ROWS.filter(r => q.ids.includes(r.id))) expect(q.text).toContain(`«${r.title}»`); q.ids.forEach(id => seen.add(id)); expect(say()).toBeNull(); });
+  it('then all together, in one slip', () => { const q = say(); expect(q.ids).toEqual(['times', 'margins', 'legality']); for (const r of ROWS.filter(r => q.ids.includes(r.id))) expect(q.text).toContain(r.title); expect(q.text.length).toBeLessThan(100); q.ids.forEach(id => seen.add(id)); expect(say()).toBeNull(); });
   it('one alone has its own words', () => { s.population = 700; expect(say()).toEqual({ ids: ['times'], text: ROWS.find(r => r.id === 'times').news }); });
   it('no city, no news', () => expect(news(undefined, () => false)).toBeNull());
 });

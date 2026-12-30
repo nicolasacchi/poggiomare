@@ -33,8 +33,8 @@ export const toAnnounce = (s, seen, rows = ROWS) => rows.find(r => r.news && s[r
 export const YOUNG = 720;
 /** Pure: what to say now, or null. Everything that has ripened in the meantime goes in one slip: { ids, text }. */
 export function news(s, seen, rows = ROWS) {
-  if (!s || s.totalDays < YOUNG) return null; const l = []; for (let r; (r = toAnnounce(s, id => seen(id) || l.some(q => q.id === id), rows)); ) l.push(r); if (!l.length) return null; const names = l.map(r => `«${r.title}»`);
-  return { ids: l.map(r => r.id), text: l.length === 1 ? l[0].news : `Il paese è cresciuto: fra le cose da curare ora ci sono anche ${names.slice(0, -1).join(', ')} e ${names.at(-1)}. Vanno avanti anche da sole.` };
+  if (!s || s.totalDays < YOUNG) return null; const l = []; for (let r; (r = toAnnounce(s, id => seen(id) || l.some(q => q.id === id), rows)); ) l.push(r); if (!l.length) return null;
+  return { ids: l.map(r => r.id), text: l.length === 1 ? l[0].news : `Voci nuove nella cura della città: ${l.map(r => r.title).join(', ')}.` };
 }
 /** Pure: «Tutto insieme: 1.240 ƒ l’anno, il 7% delle entrate». */
 export function together(costs, income) { const all = sum(costs); return all < 0 ? `Tutto insieme risparmi ${money(-all)} l’anno.` : `Tutto insieme: ${money(all)} l’anno${income > 0 && all > 0 ? `, il ${all / income < .01 ? 'meno dell’1' : fmt(all / income * 100)}% delle entrate` : ''}.`; }
