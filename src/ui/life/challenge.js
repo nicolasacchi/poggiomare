@@ -12,6 +12,11 @@ import { challengeOf, codeOf, left, monthName, readCode, shareText, PLAYED, RULE
 import { told, view } from '../../core/life/challenge-view.js';
 
 const OLDEST = '2026-12', cap = t => t[0].toUpperCase() + t.slice(1), points = n => `${fmt(n)} ${n === 1 ? 'punto' : 'punti'}`;
+/** Pure: the challenge in a pin. «0%, obiettivo 11%» read like a road just begun, when it was crime, at most, and not yet measured. measured: a month has been counted. */
+export function pinWords(v, measured, phone) {
+  if (v.done) return `Sfida finita: ${points(v.score)}`; const g = v.goal, aim = `${g.op === '<=' ? 'al massimo' : 'almeno'} ${g.target}`, short = !measured ? aim : g.reached && v.too_few ? `${g.shown}, ma servono ${fmt(g.need)} abitanti` : `oggi ${g.shown}, ${aim}`;
+  return phone ? short[0].toUpperCase() + short.slice(1) : `Sfida: ${short}. ${points(v.score)}, ${v.left}`;
+}
 /** The month on the calendar of the world, as the server counts it. */
 export const monthNow = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 /** Pure: whole days left in a month, 0 once it is over. */
@@ -79,7 +84,7 @@ export function install(app) {
     },
     city(g) {
       if (!g) { app.hud.addPin('challenge', null); boards = new Map(); ended = null; return; } const c = g.state.challenge; if (!c) return void app.hud.addPin('challenge', null); ended = c.done?.day ?? null; app.off?.push(g.on('month', () => setTimeout(watch, 0)), g.on('news', () => setTimeout(watch, 0)));
-      let key = null, v = null; app.hud.addPin('challenge', () => { const s = g.state; if (!s.challenge) return null; const k = `${s.year}/${s.month}/${s.challenge.score}/${!!s.challenge.done}`; if (k !== key) { key = k; v = view(g); } return { icon: 'challenge_month', text: v.done ? `Sfida finita: ${points(v.score)}` : isPhone() ? `${v.goal.shown}, obiettivo ${v.goal.target}` : `Sfida: ${v.goal.shown}, obiettivo ${v.goal.target}. ${points(v.score)}, ${v.left}`, title: `${v.goal.text}. ${points(v.score)}, ${v.left || 'finita'}`, act: () => W.show('challenge') }; });
+      let key = null, v = null; app.hud.addPin('challenge', () => { const s = g.state; if (!s.challenge) return null; const k = `${s.year}/${s.month}/${s.challenge.score}/${!!s.challenge.done}`; if (k !== key) { key = k; v = view(g); } return { icon: 'challenge_month', text: pinWords(v, s.challenge.marks?.n > 0, isPhone()), title: `${v.goal.text}. ${points(v.score)}, ${v.left || 'finita'}`, act: () => W.show('challenge') }; });
     },
   };
 }

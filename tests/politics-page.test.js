@@ -8,7 +8,7 @@ import { reach } from '../src/ui/life/politics-bound.js';
 import { areaLine, reasons, script } from '../src/ui/life/politics-night.js';
 import { reminder, weights } from '../src/ui/life/politics.js';
 import { initials, INKS, inkOf, span } from '../src/ui/life/politics-parts.js';
-import { daysLeft, monthNow, monthsBack, resultOf } from '../src/ui/life/challenge.js';
+import { daysLeft, monthNow, monthsBack, pinWords, resultOf } from '../src/ui/life/challenge.js';
 import { speech, TRAITS } from '../src/core/life/politics-words.js';
 import { ISSUES } from '../src/core/sim/approval.js';
 import { town } from './life-town.js';
@@ -52,4 +52,12 @@ describe('the page of the challenge', () => {
   it('the month is that of the server, in UTC', () => { expect(monthNow(new Date('2027-01-31T23:59:59Z'))).toBe('2027-01'); expect(daysLeft('2026-12', Date.parse('2026-12-29T10:00:00Z'))).toBe(3); expect(daysLeft('2026-12', Date.parse('2027-02-01'))).toBe(0); });
   it('past months, never before the first', () => { expect(monthsBack('2027-02')).toEqual(['2027-02', '2027-01', '2026-12']); expect(monthsBack('2030-06')).toHaveLength(24); expect(monthsBack('2026-10')).toEqual(['2026-10']); });
   it('a result only when it is over', () => { expect(resultOf(null)).toBeFalsy(); expect(resultOf({ month: '2027-01' })).toBeFalsy(); expect(resultOf({ month: '2027-01', version: 2, attempt: 2, late: true, done: { score: 9, won: false, day: 90 } })).toMatchObject({ score: 9, who: 'people', attempt: 2, late: true }); });
+});
+
+describe('the challenge in a pin', () => {
+  let v; beforeEach(() => { v = { goal: { op: '<=', shown: '9%', target: '11%', reached: true, need: 15500 }, too_few: 'x', score: 120, left: '4 anni' }; });
+  it('says which way is good, and that it is the figure of today', () => { v.goal.shown = '26%'; v.goal.reached = false; expect(pinWords(v, true)).toBe('Sfida: oggi 26%, al massimo 11%. 120 punti, 4 anni'); v.goal.op = '>='; expect(pinWords(v, true)).toContain('almeno 11%'); });
+  it('gives no figure before the first month is counted', () => { v.goal.shown = '0%'; expect(pinWords(v, false)).toBe('Sfida: al massimo 11%. 120 punti, 4 anni'); });
+  it('does not look won when the people are not enough', () => { expect(pinWords(v, true)).toContain('9%, ma servono 15.500 abitanti'); delete v.too_few; expect(pinWords(v, true)).toContain('oggi 9%, al massimo 11%'); });
+  it('is short on a phone, and says the end', () => { expect(pinWords(v, false, true)).toBe('Al massimo 11%'); v.done = {}; expect(pinWords(v, true)).toBe('Sfida finita: 120 punti'); });
 });
