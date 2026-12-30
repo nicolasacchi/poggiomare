@@ -12,7 +12,7 @@ import { defOf } from '../../core/sim/shared.js';
 
 export { TENDERS };
 /** Field `tender` of a job. */
-export const TENDER = () => pick('Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality', TENDERS);
+export const TENDER = () => pick('Appalto, solo per i lavori da 700 fiorini in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality', TENDERS);
 /** A tender in a city without this part is a mistake to say, not to forget. */
 export function tenderFor(ctx, c) { if (c.tender !== undefined && ctx.s.legality === undefined) ctx.fail('not_allowed', OFF, 'Togli tender: il lavoro costa il prezzo di listino.'); }
 /** The three ways to give this work, with their prices, or nothing. cost: what the preview has just said, for the way of the command. */
@@ -22,7 +22,7 @@ export function tendersOf(ctx, c, cost) {
 }
 /** With the receipt: when it opens. */
 export const opensOf = (ctx, b) => (b?.shut ? { opens: day(ctx.s, b.shut) } : {});
-const OFF = 'In questa città «Regole e controlli» non è acceso (set_life).', SQUARE = { type: 'string', description: 'Quadrato, come nella risposta senza square', pattern: '^-?\\d{1,4}_-?\\d{1,4}$' };
+const OFF = 'In questa città «Regole e controlli» non è acceso.', SQUARE = { type: 'string', description: 'Quadrato, come nella risposta senza square', pattern: '^-?\\d{1,4}_-?\\d{1,4}$' };
 const r0 = v => Math.round(v || 0), pct = v => Math.round((v || 0) * 100), day = (s, t) => { const d = dateOf(s, t); return `${d.day}/${d.month + 1}/${d.year}`; }, slot = ctx => ctx.s.legality ?? ctx.refuse(OFF), nameOf = b => defOf(b.type)?.name || 'Edificio';
 const may = (ctx, dept) => !ctx.guard.holds || ctx.guard.holds.has(dept);
 export const eyes = ctx => ({ mayor: may(ctx, 'sindaco'), grip: may(ctx, 'sindaco') || may(ctx, 'piano') || may(ctx, 'servizi'), flawed: (L, o) => !!L.books || may(ctx, 'sindaco') || may(ctx, o.dept) });
@@ -60,8 +60,8 @@ export function legalityBrief(ctx) {
 /** For problems, which are the same for everybody: a work done badly is said only where the accounts are open to all, blackmail only as a mean. */
 export function legalityProblems(game, add) {
   const s = game.state, L = s.legality, q = L?.sum, w = game.world; if (!L || !q) return; const more = L.controls === 'fitti' ? [] : [{ command: 'set_legality', input: { controls: L.controls === 'leggeri' ? 'normali' : 'fitti' }, why: 'più controlli: meno case senza licenza e meno ricatti' }];
-  if (L.books) for (const o of (L.known || []).slice(0, 2)) { const b = w.buildings.get(o.id); if (b) add(`flawed_work_${o.id}`, 26 + Math.min(14, o.price / 100), `${nameOf(b)}: un lavoro fatto male`, `Ripararlo costa ${r0(o.price)} florins. Finché aspetta costa di più ogni anno, e può cedere.`, () => [{ command: 'matters', input: {}, why: 'la domanda arriva sulla scrivania' }], { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }); }
+  if (L.books) for (const o of (L.known || []).slice(0, 2)) { const b = w.buildings.get(o.id); if (b) add(`flawed_work_${o.id}`, 26 + Math.min(14, o.price / 100), `${nameOf(b)}: un lavoro fatto male`, `Ripararlo costa ${r0(o.price)} fiorini. Finché aspetta costa di più ogni anno, e può cedere.`, () => [{ command: 'matters', input: {}, why: 'la domanda arriva sulla scrivania' }], { x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }); }
   if (q.houses >= 5) add('unlicensed', 16 + Math.min(24, q.houses * .4 + q.slopes * .6), `${q.houses} case senza licenza${q.slopes ? `, ${q.slopes} su un pendio` : ''}`, 'Non pagano tasse, e quando piove forte il pendio può franare. Nascono dove le case mancano o costano troppo.', () => more);
-  if (q.grip > .2) add('blackmail', 18 + Math.min(26, q.grip * 60), 'Botteghe sotto ricatto', `I negozi che pagano chi li ricatta dichiarano meno: ${r0(q.leak)} florins di tasse perse in un anno. Aiutano controlli, polizia vicina, un mercato coperto e strade dove si sta bene.`, () => [...more, ...(L.safe ? [] : [{ command: 'set_legality', input: { safe: true }, why: 'proteggere chi denuncia' }])]);
+  if (q.grip > .2) add('blackmail', 18 + Math.min(26, q.grip * 60), 'Botteghe sotto ricatto', `I negozi che pagano chi li ricatta dichiarano meno: ${r0(q.leak)} fiorini di tasse perse in un anno. Aiutano controlli, polizia vicina, un mercato coperto e strade dove si sta bene.`, () => [...more, ...(L.safe ? [] : [{ command: 'set_legality', input: { safe: true }, why: 'proteggere chi denuncia' }])]);
 }
 export { opening, repair };

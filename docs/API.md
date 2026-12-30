@@ -488,7 +488,7 @@ Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali case
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
-| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
+| `tender` | Appalto, solo per i lavori da 700 fiorini in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do preview '{"tool":"road","x0":10,"y0":12,"x1":24,"y1":12}'`
 
@@ -642,7 +642,7 @@ Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, car
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
-| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
+| `tender` | Appalto, solo per i lavori da 700 fiorini in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do build '{"tool":"z_rl","x0":10,"y0":13,"x1":20,"y1":15}'`
 

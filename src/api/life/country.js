@@ -5,7 +5,7 @@ import { landView, townView, returns, troubles, feastsAt, teamAt, supposed, MONT
 import { L, landLaw } from '../../core/life/country-land.js';
 import { feastsCost, teamCost, BASE } from '../../core/life/country-town.js';
 
-const OFF = 'In questa città la campagna e le feste non sono accese (set_life, system country).', WATER = ['niente', 'normale', 'tutta'], pct = v => Math.round((v || 0) * 100), r1 = v => Math.round(v * 10) / 10;
+const OFF = 'In questa città la campagna e le feste non sono accese.', WATER = ['niente', 'normale', 'tutta'], pct = v => Math.round((v || 0) * 100), r1 = v => Math.round(v * 10) / 10;
 /** Florins a year that these settings ask. */
 const bill = s => feastsCost({ ...s, desk: undefined }, s.country.feasts) + teamCost({ ...s, desk: undefined }, s.country.team) + (s.country.land === 'tutelata' ? (s.country.mean?.tiles || 0) * L.keep : 0);
 const STEPS = [0, 25, 50, 75, 100, 125, 150];

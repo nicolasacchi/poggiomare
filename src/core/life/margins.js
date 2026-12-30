@@ -136,7 +136,8 @@ export function built(sim, b, how) { if (b.type === 'c_market' && how.command) d
 
 // ------------------------------------------------------------------------------------------------ questions
 const many = (n, one, more) => (n === 1 ? one : `${fmt(n)} ${more}`), hollow = (game, at) => inSquare(game.world, keyOf(game.world, at.x, at.y)).filter(b => b.abandoned && defOf(b.type)?.g), squareOf = (game, m) => keyOf(game.world, m.at.x, m.at.y);
-const slot = sim => sim.state.margins, graves = w => { let n = 0; for (const b of w.buildings.values()) if (b.type === 's_cemetery') n++; return n; };
+export const graves = w => { let n = 0; for (const b of w.buildings.values()) if (b.type === 's_cemetery') n++; return n; };
+const slot = sim => sim.state.margins;
 export const kinds = {
   evictions: {
     needs: ['homes'], card: (game, m) => { const n = m.data.homes; return {

@@ -1,13 +1,13 @@
 // G - Le persone ai margini (docs/vita/G-margini.md, 8).
 import { obj, pick, flag } from '../schema.js';
 import { look, act } from './common.js';
-import { G, aidOf, aidCost, placesOf, burials, perThousand, courseOf, trendOf, tenants, mourned, gyms } from '../../core/life/margins.js';
+import { G, aidOf, aidCost, placesOf, burials, perThousand, courseOf, trendOf, tenants, mourned, gyms, graves } from '../../core/life/margins.js';
 import { now, inOrder, middleOf, split, load, incomeOf } from '../../core/life/squares.js';
 import { lean } from '../../core/life/desk.js';
 import { dateOf } from '../../core/life/politics.js';
 
 const SQUARE = { type: 'string', description: 'Quadrato, come nella risposta senza square', pattern: '^-?\\d{1,4}_-?\\d{1,4}$' };
-const OFF = 'In questa città «Casa e cura» non è acceso (set_life).', r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, pct = v => Math.round((v || 0) * 100), day = (s, t) => { const d = dateOf(s, t); return `${d.day}/${d.month + 1}/${d.year}`; };
+const OFF = 'In questa città «Casa e cura» non è acceso.', r0 = v => Math.round(v || 0), r1 = v => Math.round((v || 0) * 10) / 10, pct = v => Math.round((v || 0) * 100), day = (s, t) => { const d = dateOf(s, t); return `${d.day}/${d.month + 1}/${d.year}`; };
 const slot = ctx => ctx.s.margins ?? ctx.refuse(OFF);
 export const AIDS = Object.freeze({ minimo: 'Un pasto e una coperta: nessuno sfratto si ferma.', normale: 'Ferma uno sfratto su tre.', largo: 'Ferma due sfratti su tre, e chi è rimasto senza casa la ritrova prima.' });
 const COURSE = { dear: 'sempre più caro', emptying: 'si svuota' };
@@ -40,9 +40,9 @@ export const MARGINS = [
 export const marginsBrief = s => { const m = s.margins, q = m?.sum || {}; return m ? { margins: { aid: m.aid, without_home: r0(m.street), beds: m.beds || 0, strained_percent: pct(q.strain), municipal: { people: r0(q.own), free: q.homes?.free || 0, waiting: q.homes?.asked || 0 }, nursery_percent: pct(q.nursery), elders_percent: pct(q.elders), cemetery_years: q.left ?? 99 } } : {}; };
 /** For problems. place(ids, why): a site for one of these buildings. */
 export function marginsProblems(game, add, place) {
-  const s = game.state, m = s.margins, q = m?.sum; if (!q || s.population < 1000) return; const v = perThousand(s), up = m.aid !== 'largo' && { command: 'set_margins', input: { aid: m.aid === 'minimo' ? 'normale' : 'largo' }, why: `fermare più sfratti: ${r0(aidCost(m.aid === 'minimo' ? 'normale' : 'largo', s.population) - aidCost(m.aid, s.population))} florins in più l'anno` }, homes = s.population > 8000 ? 'h_block' : 'h_court';
+  const s = game.state, m = s.margins, q = m?.sum; if (!q || s.population < 1000) return; const v = perThousand(s), up = m.aid !== 'largo' && { command: 'set_margins', input: { aid: m.aid === 'minimo' ? 'normale' : 'largo' }, why: `fermare più sfratti: ${r0(aidCost(m.aid === 'minimo' ? 'normale' : 'largo', s.population) - aidCost(m.aid, s.population))} fiorini in più l'anno` }, homes = s.population > 8000 ? 'h_block' : 'h_court';
   if (v > 1) add('homeless', 24 + Math.min(34, v * 6), `${r0(m.street)} persone senza casa`, `${r0(q.out)} dormono fuori. L'affitto è cresciuto più della paga, o il lavoro è finito.`, () => [up, place(['s_hostel'], 'ottanta letti'), place([homes], 'case comunali: metà dei posti va a chi non ne ha una')]);
   if (q.strain > .1) add('rents', 16 + Math.min(20, q.strain * 60), `Per ${pct(q.strain)} persone su cento l'affitto è troppo`, 'Spendono più della metà di quello che hanno per la casa: servono più case, anche comunali, o paghe migliori.', () => [place([homes], 'case comunali, con l\'affitto che si può pagare')]);
-  if (mourned(s) || q.left < 4 && s.population > 3000) add('cemetery', mourned(s) ? 40 : 22, mourned(s) ? 'Il camposanto non ha posto' : `Al camposanto restano ${q.left} anni`, 'Chi non trova posto riposa nei paesi vicini, e in città ci restano male.', () => [place(['s_cemetery'], 'un camposanto nuovo')]);
+  if (mourned(s) || q.left < 4 && s.population > 3000) add('cemetery', mourned(s) ? 40 : 22, mourned(s) ? 'Il camposanto non ha posto' : !graves(game.world) ? 'In città manca un camposanto' : q.left < 1 ? 'Il camposanto è quasi pieno' : q.left < 2 ? 'Al camposanto resta un anno' : `Al camposanto restano ${Math.floor(q.left)} anni`, 'Chi non trova posto riposa nei paesi vicini, e in città ci restano male.', () => [place(['s_cemetery'], 'un camposanto nuovo')]);
   if (s.population > 3000 && q.nursery < .4) add('nursery', 18, `Posti al nido per ${pct(q.nursery)} bambini su cento`, 'Chi ha un bambino piccolo e non trova posto resta a casa dal lavoro.', () => [place(['s_nursery'], 'un nido per 3.600 abitanti')]);
 }
