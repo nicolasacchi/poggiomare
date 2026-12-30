@@ -192,7 +192,7 @@ export class App {
   /** Every heap in town at once: there is nothing to aim at, so it asks and does. */
   async clearRubble() {
     if (this.guest()) return false;
-    const n = this.heaps(), cmd = { tool: 'rubble', x0: 0, y0: 0 }; if (!n) { this.toast({ text: 'In città non ci sono macerie.', tone: 'info' }); return false; }
+    const n = this.heaps(), { x0, y0 } = this.game.world, cmd = { tool: 'rubble', x0, y0 }; /* a place of this land: 0, 0 is outside of one that can grow */ if (!n) { this.toast({ text: 'In città non ci sono macerie.', tone: 'info' }); return false; }
     const p = this.game.preview(cmd); if (p.ok && !(await this.windows.confirm({ title: 'Sgomberare tutte le macerie?', icon: 'pick', text: `${fmt(n)} caselle, ${money(p.cost)} in tutto. Le zone restano: chi abitava lì può ricostruire.`, ok: 'Sgombera', cancel: 'Non ora' }))) return false;
     this.palette.close(); return this.run(cmd);
   }
