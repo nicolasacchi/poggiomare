@@ -1,12 +1,19 @@
 // Rubbish: tonnes per month produced by lots, handled by recycling first, then incineration, then landfill.
 import { defOf, occupancy } from './shared.js';
 import { clamp01 } from './util.js';
+import { BUILDINGS } from '../catalog.js';
 const LANDFILL_MONTHS = 210; // 16 tiles x 1600 m² x 9 m of heap hold seventeen years of full intake
 
 export const wasteOf = (sim, b, d) => d.g && !b.abandoned ? d.g.waste * d.w * d.h * 0.34 * (0.5 + 0.2 * (b.level || 1)) * occupancy(b, d) * sim.wasteEra * Math.max(0.2, 1 + sim.fx.waste) : (d.jobs ? d.jobs * 0.01 : 0);
 
 /** Months before the landfills of the town are full at the pace of this month; null when nothing goes there. */
 export const landfillMonths = W => (W.dumped > 0 && W.storage > 0 ? Math.max(0, W.storage - W.stored) / W.dumped : null);
+
+/** Months before the rubbish finds no room: landfills do not fill together, and it is enough that one closes and the others cannot take what the town makes. Never more than landfillMonths. */
+export function roomMonths(world, W) {
+  const all = landfillMonths(W); if (all === null) return null; const open = []; for (const b of world.buildings.values()) if (b.type === 'g_landfill' && !b.abandoned && (b.fill || 0) < 1) open.push((1 - (b.fill || 0)) * BUILDINGS.g_landfill.waste * LANDFILL_MONTHS);
+  let left = W.capacity; const share = W.dumped / open.length; for (const room of open.sort((a, b) => a - b)) if ((left -= BUILDINGS.g_landfill.waste) < W.produced) return Math.min(all, room / share); return all;
+}
 
 export function* wasteTask(sim) {
   const { world, state } = sim, W = state.waste;

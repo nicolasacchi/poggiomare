@@ -9,6 +9,7 @@ import { report as timesOf, freeHomes } from '../core/life/times.js';
 import { fmt } from '../core/sim/util.js';
 import { vocationReasons, firmReason } from '../core/life/vocation-advice.js';
 import { keyOf } from '../core/life/squares.js';
+import { rubbish } from './rubbish.js';
 const NAME = { R: 'di case', C: 'di botteghe', I: 'di officine' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
 const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
 const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
@@ -70,11 +71,11 @@ export function whyHere(g, x, y) {
   return { title: b ? def.name : `Zona ${NAME[s]}`, verdict, tone: bad ? 'bad' : warn ? 'warn' : 'ok', items, stop };
 }
 /** The same for the town as a whole. */
-const REMEDY = { taxes: panel('taxes', 'Tasse'), jobs: tool('z_il', 'Officine'), power: { group: 'power', label: 'Energia' }, water: map('water', 'Mappa acqua'), crime: map('crime', 'Mappa criminalità'), pollution: map('pollution', 'Mappa inquinamento'), traffic: map('traffic', 'Mappa traffico'), health: map('health', 'Mappa salute'), school: map('education', 'Mappa istruzione'), strikes: panel('budget', 'Bilancio') };
+const REMEDY = { taxes: panel('taxes', 'Tasse'), jobs: tool('z_il', 'Officine'), power: { group: 'power', label: 'Energia' }, water: map('water', 'Mappa acqua'), crime: map('crime', 'Mappa criminalità'), pollution: map('pollution', 'Mappa inquinamento'), traffic: map('traffic', 'Mappa traffico'), health: map('health', 'Mappa salute'), school: map('education', 'Mappa istruzione'), strikes: panel('budget', 'Bilancio'), waste: { group: 'water', label: 'Acqua e rifiuti' } };
 /** A town that is losing its people's favour, and over what: null while the mood holds. A year of polls, so that one bad month says nothing. */
 export function unrest(g) {
   const st = g.state, now = st.approval, past = st.history?.approval || [], before = past.length > 3 ? Math.max(...past.slice(-12)) : now, top = st.poll?.issues?.[0]; if (!(st.population > 300) || !top || !(now < 40 || (now < 55 && before - now >= 8))) return null;
-  const what = top.label.toLowerCase(), falling = before - now >= 3 && (st.poll.trend || 0) <= 0; return { title: `${falling ? 'Consenso in calo' : 'Città scontenta'}: ${what}`, text: `${falling ? `Era al ${Math.round(before)}%, ora è al ${Math.round(now)}%.` : `Il consenso è al ${Math.round(now)}%.`} Il malumore frena gli arrivi.${st.poll.issues[1] ? ` Dopo viene: ${st.poll.issues[1].label.toLowerCase()}.` : ''}`, act: REMEDY[top.id] || panel('approval', 'Consenso') };
+  const what = top.label.toLowerCase(), id = top.id, falling = before - now >= 3 && (st.poll.trend || 0) <= 0; return { id, title: `${falling ? 'Consenso in calo' : 'Città scontenta'}: ${what}`, text: `${falling ? `Era al ${Math.round(before)}%, ora è al ${Math.round(now)}%.` : `Il consenso è al ${Math.round(now)}%.`} Il malumore frena gli arrivi.${st.poll.issues[1] ? ` Dopo viene: ${st.poll.issues[1].label.toLowerCase()}.` : ''}`, act: REMEDY[top.id] || panel('approval', 'Consenso') };
 }
 export function whyCity(g) {
   const w = g.world, st = g.state, items = [], add = (id, state, title, text, act, at) => items.push({ id, state, title, text, act, at }); let zoned = 0, free = 0, dark = 0, cut = 0, darkAt = null, cutAt = null, lots = 0, dry = 0, left = 0; const has = { R: 0, C: 0, I: 0 }; let off = 0, offAt = null, heaps = 0; eachSet(w, w.hazard, (i, v) => { if (v === HAZ.RUBBLE) heaps++; });
@@ -86,7 +87,8 @@ export function whyCity(g) {
   if (cut > 2) add('cut', cut > zoned * 0.04 ? 'bad' : 'warn', 'Zone lontane dalle strade', `${cut} caselle non hanno una strada entro tre passi.`, tool('road', 'Strada'), cutAt); if (dark > 2 && plants(w)) add('dark', dark > zoned * 0.04 ? 'bad' : 'warn', 'Zone senza corrente', `${dark} caselle libere non sono allacciate.`, map('power', 'Mappa elettricità'), darkAt);
   if (heaps > 3) add('rubble', 'warn', `${heaps} caselle di macerie`, 'Chi ha casa accanto si scoraggia. Si sgomberano tutte in un colpo solo.', tool('rubble', 'Sgombera')); if (lots > 10 && dry > lots * 0.3) add('dry', 'warn', 'Molti edifici senza acqua', 'Case e palazzi si fermano ai primi livelli.', map('water', 'Mappa acqua')); if (left > 3) add('left', 'warn', `${left} edifici abbandonati`, 'Tocca uno di loro e apri «Perché non cresce?» per sapere che cosa è andato storto.', map('growth', 'Mappa crescita'));
   for (const s of ['R', 'C', 'I']) if (st.demand[s] <= 0.05 && has[s]) { const [t, a] = demandReasons(g, s)[0]; add('demand' + s, 'warn', `Domanda ${NAME[s]} debole`, t, a); }
-  const mood = unrest(g); if (mood) add('mood', 'warn', mood.title, mood.text, mood.act);
+  const bags = rubbish(g); if (bags) add('waste', 'warn', bags.title, bags.text, tool('b_g_landfill', 'Discarica'));
+  const mood = unrest(g); if (mood && !(bags && mood.id === 'waste')) add('mood', 'warn', mood.title, mood.text, mood.act);
   // vita E: wear
   if (st.wear?.cells) { const R = wearOf(g), b = R.shut[0], c = R.condition.strade; if (b) add('bridge', 'warn', `${spanName(w, b)}: chiuso al traffico`, 'Chi passava di lì gira intorno, o non arriva. Si ripara dalla scheda del ponte.', panel('care', 'Manutenzione'), { x: b.at.x, y: b.at.y }); if (c !== undefined && c < 40) { const [q] = worst(g, 0, 1); add('streets', 'warn', 'Strade malandate', `Stanno a ${c} su 100: si viaggia piano e le case valgono meno.`, panel('care', 'Manutenzione'), q && { x: q.x, y: q.y }); } }
 

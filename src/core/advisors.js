@@ -5,7 +5,7 @@ import { wayOf } from './life/lines-ways.js';
 import { SECTOR_INFO } from './sim/industry.js';
 import { SECTOR_NAMES, DEPT_NAMES, DEPTS } from './sim/state.js';
 import { LINE_NAMES, mandateLeft, waysOut } from './sim/economy.js';
-import { landfillMonths } from './sim/waste.js';
+import { roomMonths } from './sim/waste.js';
 import { BUILDINGS } from './catalog.js';
 import { WHY_TEXT } from './sim/growth.js';
 import { ZONE_SECTOR, NEUTRAL_TAX, DIFFICULTY } from './constants.js';
@@ -60,7 +60,7 @@ export function councilReport(game) {
   if (T.congestion > 0.3) say(opere, 6, 'bad', `Strade cariche in media ${at(Math.round(100 * T.congestion))}%. ${s.year < 1930 ? 'Un tram o una seconda via aiuterebbero.' : 'Autobus, tram o metropolitana toglierebbero auto dagli incroci.'}`, { overlay: 'traffic' });
   else if (T.avgCommute > 38) say(opere, 5, 'neutral', `Si impiegano ${Math.round(T.avgCommute)} minuti per andare al lavoro: avvicina le zone o migliora i mezzi.`, { overlay: 'traffic' });
   if (G.uncollected > 5) say(opere, 7, 'bad', `${fmt(G.uncollected)} t di rifiuti restano in strada: ${G.storage > 0 && G.stored > G.storage * .97 ? 'le discariche sono piene, serve un altro posto dove portarli' : G.capacity > 0 ? `se ne raccolgono al massimo ${fmt(G.capacity)} t al mese` : 'non c\'è un posto dove portarli'}.`, { overlay: 'waste' });
-  else { const left = landfillMonths(G), years = Math.round(left / 12); if (left !== null && left < 60) say(opere, left < 24 ? 8 : 6, left < 24 ? 'bad' : 'neutral', `Le discariche saranno piene tra circa ${left < 24 ? `${Math.max(2, Math.round(left))} mesi` : `${years} anni`}: serve un altro posto${s.year >= BUILDINGS.g_recycle.year ? ', o un centro di riciclo,' : ''} prima di allora. Quando sono piene i sacchi restano in strada e la gente se ne va.`, { overlay: 'waste' }); }
+  else { const left = roomMonths(game.world, G), years = Math.round(left / 12); if (left !== null && left < 60) say(opere, left < 24 ? 8 : 6, left < 24 ? 'bad' : 'neutral', `Le discariche saranno piene tra circa ${left < 24 ? `${Math.max(2, Math.round(left))} mesi` : `${years} anni`}: serve un altro posto${s.year >= BUILDINGS.g_recycle.year ? ', o un centro di riciclo,' : ''} prima di allora. Quando sono piene i sacchi restano in strada e la gente se ne va.`, { overlay: 'waste' }); }
   for (const q of sim.works.list()) {
     if (q.key === 'scelta') say(opere, 8, 'neutral', `${q.name}: il cantiere aspetta una decisione.`, { panel: 'works' });
     else if (q.key === 'cassa' || q.key === 'strada') say(opere, 7, 'bad', `${q.name}: ${q.status.toLowerCase()}.`, { panel: 'works' });
