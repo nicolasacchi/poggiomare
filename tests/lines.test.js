@@ -11,7 +11,9 @@ import { draft } from '../src/core/life/lines-edit.js';
 import { suggest } from '../src/core/life/lines-plan.js';
 import { councilReport } from '../src/core/advisors.js';
 import { seenAt } from '../src/core/life/lines-seen.js';
+import { Trial, copies } from '../src/core/life/lines-try.js';
 import { copy, demo, text } from './land-town.js';
+import { again, aged, bridge } from './wear-town.js';
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 180000 });
 const plain = v => JSON.parse(JSON.stringify(v)), months = (g, k) => g.runDays(30 * k), total = (g, f) => g.state.lines.list.reduce((s, l) => s + f(l), 0), shares = g => ({ ...g.state.transport.shares });
@@ -112,6 +114,15 @@ describe('tram e metropolitana', () => {
     for (const l of L) { expect(l.mode).toBe(mode); expect(holds(g.world, l)).toBe(true); for (const q of l.stops) expect(T.board[q.y * g.world.size + q.x] & (1 << bit)).toBeTruthy(); }
     months(g, 3); expect(total(g, l => l.f.riders)).toBeGreaterThan(100); expect(Math.abs(total(g, l => l.stops.reduce((s, q) => s + q.f.on - q.f.off, 0)))).toBeLessThanOrEqual(total(g, l => l.stops.length)); // who gets on gets off: each figure is rounded by itself
   });
+});
+
+describe('un ponte stanco', () => {
+  let base, g, span, tiles; const bit = 1 << LAYER.bus, passes = T => tiles.filter(i => T.mask[i] & bit).length;
+  beforeAll(async () => { base = aged(['wear']); base.state.sandbox = true; span = bridge(base); const w = base.world, ends = []; for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { let { x, y } = span.at; while (w.net[y * w.size + x] & NET.BRIDGE) { x += dx; y += dy; } if (w.net[y * w.size + x] & NET.ROAD) ends.push({ x: x - w.ox, y: y - w.oy }); } await client(base).ok('create_line', { mode: 'bus', stops: ends }); });
+  beforeEach(() => { g = again(base); tiles = g.state.lines.list[0].route.filter(i => g.world.net[i] & NET.BRIDGE); });
+  const look = state => { g.state.wear.spans.find(s => s.id === span.id).state = state; g.sim.traffic.stale(); g.touchUtilities(); g.refreshUtilities(); return g.sim.traffic; };
+  it('sano lo attraversa', () => { expect(tiles.length).toBeGreaterThan(1); expect(passes(look(undefined))).toBe(tiles.length); });
+  for (const state of ['limit', 'shut']) it(`${state === 'limit' ? 'con il limite di peso' : 'chiuso'} ferma anche i mezzi della linea, e chi ne prova un’altra lo sa`, () => { expect(passes(look(state))).toBe(0); const T = new Trial(g); expect(passes(T.put(copies(g.state)).S)).toBe(0); });
 });
 
 describe('la terra che cresce e i limiti', () => {

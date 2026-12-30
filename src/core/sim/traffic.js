@@ -49,7 +49,7 @@ export class Traffic {
     this.ext = [0, 0, 0, 0]; this.extCap = [0, 0, 0, 0];
     const m = this.m = Math.ceil(sim.n / 8), K = m * m; this.mem = { work: new Float32Array(K).fill(1), ship: new Float32Array(K).fill(0.5), trip: new Float32Array(K).fill(0.65) }; this.outlets = 0;
     this.use = new Int32Array(ALL); this.layers = MODES; this.cj = this.cl = this.trip = this.haul = null; this.workers = this.jobTotal = this.month = this.weight = this.tripNo = this.offset = this.carShare = this.carCost = this.transitK = 0; this.seen = null; /* the traffic a driver expects, when it is not the one on the map: see feel() */ // every field from the start: the engine compiles search() once
-    this.fee = null; this.tolls = new Int16Array(3); this.tolled = false; this.lines = this.laid = null; /* the price of getting on at the stops of the lines drawn by the player, see life/lines.js: row fee[place] of tolls, one column each for bus, tram and metro; row 0 is nothing more */
+    this.fee = null; this.tolls = new Int16Array(3); this.tolled = false; this.lines = this.laid = this.light = null; /* light: tiles of bridges that carry no bus and no tram today (life/wear.js); the price of getting on at the stops of the lines drawn by the player, see life/lines.js: row fee[place] of tolls, one column each for bus, tram and metro; row 0 is nothing more */
     this.driver = false; /* the worker on his way now has a car */
     this.reached = null; this.resetStats(); this.res = { cost: 0, mode: 0, end: -1, found: 0 }; if (!bare) this.resize();
   }
@@ -129,7 +129,7 @@ export class Traffic {
         } else { mask[i] |= 1 << kind; board[i] |= 1 << kind; }
       }
     }
-    this.lines = this.laid = null; if (this.tolled) { this.fee.fill(0); this.tolled = false; } ways(this, sim); this.deepen(this.lines ? this.lines.length : MODES); yield;
+    this.lines = this.laid = this.light = null; if (this.tolled) { this.fee.fill(0); this.tolled = false; } ways(this, sim); this.deepen(this.lines ? this.lines.length : MODES); yield;
     // nearest door tile for every lot, up to three tiles away
     let from = 0, to = 0;
     for (let y = A.y0; y < A.y1; y++) for (let i = y * n + A.x0, z = y * n + A.x1; i < z; i++) if (mask[i] & (1 << WALK) && !(net[i] & (NET.BRIDGE | NET.TUNNEL))) { access[i] = i; q[to++] = i; }
