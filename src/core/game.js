@@ -107,11 +107,12 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- commands
-  preview(cmd) {
+  /** why: also the reasons of the tiles left out, { reason: how many }; the picture a page draws does without. */
+  preview(cmd, { why = false } = {}) {
     const p = planCommand(this, cmd), r = { ok: p.ok, cost: p.cost, tiles: p.tiles, error: p.ok ? null : p.error };
     if (p.warning) r.warning = p.warning;
     if (p.size) Object.assign(r, p.size);
-    if (p.reasons) r.reasons = p.reasons; // why some tiles are left out: { reason: how many }
+    if (why && p.reasons) r.reasons = p.reasons;
     return r;
   }
   exec(cmd) {

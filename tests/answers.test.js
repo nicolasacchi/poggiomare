@@ -4,6 +4,7 @@ import { Game } from '../src/core/game.js';
 import { CityApi, GUIDE, validate } from '../src/api/index.js';
 import { readFileSync } from 'node:fs';
 import { listed } from '../server/commands.mjs';
+import { settled } from '../server/agents.mjs';
 import { DARK, hintFor } from '../src/api/hints.js';
 import { pledgesOf } from '../src/api/pledges.js';
 import { show, showError } from '../bin/lib/show.mjs';
@@ -40,7 +41,7 @@ describe('what is owed is in the first thing one reads', () => {
 describe('a zone over steep ground', () => {
   let game, api, box; beforeAll(() => {
     game = Game.create({ size: 'small', seed: 'prova', year: 1950, settle: false }); api = new CityApi(game, { actor: 'prova' });
-    for (let y = 2; y < 50 && !box; y++) for (let x = 2; x < 50 && !box; x++) { const q = { tool: 'z_rl', x0: x, y0: y, x1: x + 7, y1: y + 7 }, p = game.preview(q); if (p.ok && Object.keys(p.reasons || {}).some(k => /Pendenza/.test(k))) box = q; }
+    for (let y = 2; y < 50 && !box; y++) for (let x = 2; x < 50 && !box; x++) { const q = { tool: 'z_rl', x0: x, y0: y, x1: x + 7, y1: y + 7 }, p = game.preview(q, { why: true }); if (p.ok && Object.keys(p.reasons || {}).some(k => /Pendenza/.test(k))) box = q; }
   });
   it('says how many tiles it skips and why, before and after', async () => {
     expect(box).toBeTruthy(); const before = (await api.call('preview', box)).data, dry = (await api.call('batch', { jobs: [box], dry_run: true })).data, after = (await api.call('build', box)).data; expect(dry.would_do).toBe(1); expect(before.left_out_hint).toBeTruthy(); expect(after.left_out).toEqual(before.left_out); expect(after.changed + Object.values(after.left_out).reduce((a, b) => a + b, 0)).toBe(64);
@@ -54,6 +55,14 @@ describe('what the command line prints', () => {
   it('a lower tax is not told as a price', () => { const ask = (name, yearly) => show(name, { ok: true, pending: true, data: { proposal: 3, needs: ['sindaco'], asks: 'Tasse al 9%.', cost: 0, yearly_cost: yearly } }); expect(ask('set_tax', 393)).toMatch(/entrano 393 fiorini in meno/); expect(ask('set_funding', 393)).toMatch(/poi 393 l'anno/); expect(ask('set_tax', 393)).not.toContain('..'); });
   it('a list of works says first what counts, and what was there already is no failure', () => { const t = show('batch', { ok: true, data: { done: 1, of: 3, total_cost: 40, funds: 900, errors: [{ index: 0, tool: 'road', error: 'Qui è già costruito' }, { index: 2, tool: 'road', error: 'Un edificio blocca il percorso', hint: 'Cerca altrove' }], warnings: [] } }); expect(t).toMatch(/Fatti 1 lavori su 3/); expect(t).toContain('Già a posto: 0'); expect(t).toContain('blocca il percorso. Cerca altrove.'); });
   it('a refusal ends its sentences', () => { expect(showError({ error: { code: 'refused', message: 'Non si può', hint: 'Prova altrove' } })).toBe('Non si può. Prova altrove.'); });
+});
+
+describe('a building that touches nothing, in a list of works', () => {
+  const WIRE = 'Per ora non tocca la rete elettrica: tira un filo (wire) fino a una zona, un edificio o un filo già servito.', PIPE = 'Non tocca nessuna tubatura: posa un tubo (pipe) dalla pompa alla rete.', END = 'problems propone il tratto.';
+  const pump = { tool: 'b_w_pump', x0: 10, y0: 10 }, wire = { tool: 'wire', x0: 11, y0: 10, x1: 15, y1: 10 }, pipe = { tool: 'pipe', x0: 9, y0: 4, x1: 9, y1: 12 }, far = { tool: 'wire', x0: 40, y0: 40, x1: 44, y1: 40 }, say = (...jobs) => settled(jobs, [{ index: jobs.indexOf(pump), warning: `${WIRE} ${PIPE} ${END}` }]).map(q => q.warning);
+  it('is said only of what no later work of the list brings', () => { expect(say(pump, far)).toEqual([`${WIRE} ${PIPE} ${END}`]); expect(say(pump, wire)).toEqual([`${PIPE} ${END}`]); expect(say(pump, wire, pipe)).toEqual([]); expect(say(wire, pipe, pump)).toEqual([`${WIRE} ${PIPE} ${END}`]); });
+  it('a wire one tile away does not reach it', () => { expect(say(pump, { ...wire, x0: 12 })).toEqual([`${WIRE} ${PIPE} ${END}`]); });
+  it('what else is said stays', () => { expect(settled([pump, wire], [{ index: 0, warning: `Campi: 4 caselle. ${WIRE} ${END}` }, { index: 1, warning: 'Saltate: 2 (pendenza).' }]).map(q => q.warning)).toEqual(['Campi: 4 caselle.', 'Saltate: 2 (pendenza).']); });
 });
 
 describe('at the door of the programs', () => {

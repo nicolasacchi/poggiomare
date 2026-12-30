@@ -139,7 +139,7 @@ class Ctx {
   }
   /** The one way to build, the same the interface uses. Throws the reason of a refusal. */
   exec(cmd) {
-    const g = this.game, p = g.preview(cmd); if (!p.ok) this.refuse(p.error + blockedAt(p, this.w), { cost: p.cost || undefined });
+    const g = this.game, p = g.preview(cmd, { why: true }); if (!p.ok) this.refuse(p.error + blockedAt(p, this.w), { cost: p.cost || undefined });
     const yearly = jobYearly(g, cmd, this.chain); this.afford(p.cost, yearly);
     const S = g.undoStack, oldest = S[0], r = this.journal.as(this.actor, () => g.exec(cmd)); if (!r.ok) this.refuse(r.error);
     this.fair(oldest);
