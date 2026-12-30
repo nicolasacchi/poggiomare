@@ -25,7 +25,9 @@ export const CALENDAR = Object.freeze([
   { id: 'vendemmia', name: 'Vendemmia in piazza', small: .30 }, { id: 'vendemmia', name: 'Vendemmia in piazza', small: .35 }, { id: 'olio', name: 'Olio nuovo', small: .10 }, { id: 'luci', name: 'Luci d’inverno', small: .35 },
 ]);
 export const FEAST = Object.freeze({ id: 'polena', name: 'Festa della Polena' });
-export const patron = state => 5 + (Math.abs(Math.trunc(state.seed)) || 0) % 4;
+/** What makes this town itself, 0..11: the month of its feast and the name of its team. Kept in the slot, because a visitor is not told the seed. */
+export const signFrom = seed => (Math.abs(Math.trunc(seed)) || 0) % 4 + 4 * ((hash2(Math.trunc(seed) | 0, 3, 71) * 3) | 0);
+export const patron = state => 5 + (state.country?.sign ?? signFrom(state.seed)) % 4;
 /** What is on in the square in a month: { id, name, big } or null. A town without a hundred and fifty people has nobody to make a feast; without a florin there is none. */
 export function dateOf(state, month = state.month) { const c = state.country; if (!c || state.population < T.feasts || !fundOf(state, 'feasts')) return null; if (month === patron(state)) return { ...FEAST, big: true }; const q = CALENDAR[month]; return q ? { id: q.id, name: q.name, big: false } : null; }
 /** What a fund really gives: a city that is saving spends no more than its cheapest setting. */
@@ -49,7 +51,7 @@ export const BASE = [0, 38, 54, 68];
 const ROUNDS = [2, 1, 2, 2, 1, 0, 0, 0, 2, 2, 1, 1], WAGE = [0, 1, 1.5, 2.2], GATE = [0, .5, 1, 1.6], FANS = [0, .03, .05, .08], GAMES = 14, HOME = 7;
 const AFAR = [[], ['Calabruna', 'Fosso Lungo', 'Pontile Vecchio'], ['Roccavela', 'Sassomarino', 'Montebrezza', 'Acquarella', 'Vallesorda'], ['Portolume', 'Altacosta', 'Isola Mirtana', 'Castelbrina', 'Marescura', 'Torre Zagara', 'Duescogli']]; // towns that are on no map
 /** The name of the team, by the seed: it is of the whole town, and says no sport. */
-export const teamName = state => [`Lampara di ${state.name}`, `Vogatori di ${state.name}`, `Polisportiva ${state.name}`][(hash2(Math.trunc(state.seed) | 0, 3, 71) * 3) | 0];
+export const teamName = state => [`Lampara di ${state.name}`, `Vogatori di ${state.name}`, `Polisportiva ${state.name}`][(state.country?.sign ?? signFrom(state.seed)) >> 2];
 /** Seven rivals for a league: neighbours of the gulf in the lower ones, then farther and farther towns. */
 export function rivals(state, div) { const near = (state.neighbors || []).map(n => n.name), l = div === 1 ? [...near, ...AFAR[1]] : div === 2 ? [...near.slice(0, 2), ...AFAR[2]] : AFAR[3]; return [...l, ...AFAR[3], ...AFAR[2]].filter((n, k, a) => a.indexOf(n) === k).slice(0, 7); }
 const ground = p => (p.arena ? 1 : p.pitch ? .55 : .15);

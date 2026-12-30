@@ -12,7 +12,7 @@ export const commands = {
   country: { dept: 'all' }, set_country: { dept: (game, i) => Object.keys(FIELD_DEPT).filter(k => i[k] !== undefined).map(k => FIELD_DEPT[k]) },
 };
 /** The slot of a city in which the system is switched on: at the founding, when the town is already lived in, or later. Only what a person decides is needed, the rest comes with the first day. */
-export function begin(game, { later = false } = {}) { return { land: 'aperta', water: 1, stays: true, feasts: 100, team: 60, since: game.state.totalDays }; }
+export function begin(game, { later = false } = {}) { return { land: 'aperta', water: 1, stays: true, feasts: 100, team: 60, since: game.state.totalDays, sign: town.signFrom(game.state.seed) }; }
 /** What switching off leaves behind and has to be put right, before the slot goes. */
 export function end(game) {}
 /** What goes when it is switched off, in Italian, one sentence each: for who is about to do it. */
