@@ -156,12 +156,11 @@ export class Traffic {
     for (let t = from, q = this.loc(from); t < to; t++, q++) {
       const k = mask[t], x = q % aw, on = board[t], here = axis[t];
       for (let m = 0; m < layers; m++) {
-        const node = m * L + q, bit = 1 << m; if (!k && !link[t]) { if (lane[node]) lane[node] = 0; continue; } // what is zero is not written: most of a wide land never costs these nine bytes
-       
+        const node = m * L + q, bit = 1 << m; if (!k && !link[t] || m >= MODES && !(k & bit)) { if (lane[node]) lane[node] = 0; continue; } // what is zero is not written: most of a wide land never costs these nine bytes
         const free = m === METRO || m === FERRY || m === LMETRO; let v = 0;                          // tunnels of the metro and ferries know no axis
         if (free || here !== 2) { if (x > 0 && mask[t - 1] & bit && (free || axis[t - 1] !== 2)) v |= WEST; if (x < aw - 1 && mask[t + 1] & bit && (free || axis[t + 1] !== 2)) v |= EAST; }
         if (free || here !== 1) { if (q >= aw && mask[t - n] & bit && (free || axis[t - n] !== 1)) v |= NORTH; if (q < last && mask[t + n] & bit && (free || axis[t + n] !== 1)) v |= SOUTH; }
-        if (m === WALK ? on & 0xfff : k & 1 && (m === ROAD || on & bit || (m === BUS || m === TRAM) && on & bit << 9)) v |= SWAP;
+        if (m === WALK ? on : k & 1 && (m === ROAD || on & bit)) v |= SWAP;
         if ((m === ROAD || m === HWY) && net[t] & NET.RAMP) v |= RAMPS; if ((m === METRO || m === RAIL) && link[t] || m === LMETRO && link[t] & 2) v |= LINK;
         lane[node] = v;
       }
@@ -235,7 +234,7 @@ export class Traffic {
     const { road: roadStep, hwy: hwyStep, bus: busStep, line: lineStep } = this.trip, busAt = 55 * tk | 0, tramAt = 38 * tk | 0, metroAt = 42 * tk | 0, ferryAt = 65 * tk | 0, railAt = 58 * tk | 0, tramLine = PACE.tram;
     const gate = this.gate; for (let s = 0; s < 4; s++) { if (road[s] >= 0) gate[road[s]] = 1; if (rail[s] >= 0) gate[rail[s]] = 1; }
     res.found = 0; res.end = -1; res.cost = 0; res.ext = -1;
-    const N2 = 2 * N; let settled = 0, seen = 0, best = -1, bestC = 0;
+    const N2 = 2 * N, busN = BUS * N; let settled = 0, seen = 0, best = -1, bestC = 0;
     origin = this.loc(origin); this.push(origin, 0, -1);
     if (hasCar) this.push(ROAD * N + origin, 35, origin);
     let top = this.top;                                // five thousand nodes at most, ten entries each: the pool cannot run out here
@@ -249,9 +248,10 @@ export class Traffic {
       if (m === WALK) {
         if (jobs[i] > 0) { res.found = 1; if (left[i] > 0) { seen += left[i]; best = node; bestC = c; res.ext = -1; if (seen >= want) break walk; } }
         step = 30;
-        if (way & SWAP) {
-          const bd = board[i]; this.top = top;
-          if (bd & (1 << BUS)) this.push(BUS * N + t, c + busAt, node);
+        swap: if (way & SWAP) {
+          const bd = board[i];
+          if (bd & (1 << BUS)) { const q = busN + t, nc = c + busAt, old = key[q]; if (nc <= MAXC && (old < g0 || old > g0 + nc)) { key[q] = g0 + nc; par[q] = node; val[top] = q; nxt[top] = head[nc]; head[nc] = top++; } if (bd === 1 << BUS) break swap; }
+          this.top = top;
           if (bd & (1 << TRAM)) this.push(TRAM * N + t, c + tramAt, node);
           if (bd & (1 << BIKE)) this.push(BIKE * N + t, c + 10, node);
           if (bd & (1 << METRO)) this.push(METRO * N + t, c + metroAt, node);

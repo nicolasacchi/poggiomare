@@ -23,7 +23,7 @@ export class Trial {
   }
   /** The ways as they would be if the city had these lines and no others. Only what they touch, now or before, is looked at again. */
   put(list) {
-    const { S, n, A } = this, touched = new Set(), see = o => { if (o) { for (const i of o.tiles) { touched.add(i); touched.add(i - 1); touched.add(i + 1); touched.add(i - n); touched.add(i + n); } for (const k of o.closed) touched.add((k / 16) | 0); } };
+    const { S, n, A } = this, touched = new Set(), see = o => { if (o) { for (const i of o) { touched.add(i); touched.add(i - 1); touched.add(i + 1); touched.add(i - n); touched.add(i + n); } } };
     this.list = this.town.state.lines.list = list; see(S.laid); S.fee.fill(0); S.tolled = false; if (list.length) lay(S, this.town, list); else lift(S); see(S.laid);
     for (const i of touched) { const x = i % n, y = (i / n) | 0; if (x >= A.x0 && x < A.x1 && y >= A.y0 && y < A.y1) S.lanes(i, i + 1); } return this;
   }

@@ -10,7 +10,7 @@ import { draft, fill } from './lines-edit.js';
 import { Trial, between, copies } from './lines-try.js';
 
 const C = 4, WALK = 30, REACH = 6;                    // side of a square of the count; cost of a tile on foot; tiles one walks to a stop
-const GET_ON = { bus: 55, tram: 38, metro: 42 }, RAIL = 3, FOLLOWED = 600, TRIED = 450; // workers followed through the whole city, and near the lines at each trial
+const GET_ON = { bus: 55, tram: 38, metro: 42 }, RAIL = 3, GIVEN_UP = 1.15, FOLLOWED = 600, TRIED = 450; // who rides the usual service of the mode leaves it for a line that saves a little, or even nothing, because the plan looks for the ways where many go already; workers followed through the whole city, and near the lines at each trial
 const SURE = 0.75;                                    // a line is proposed only if it would be a good one with this part of the people expected
 const GAP = { bus: [4, 6, 8], tram: [4, 6, 8] }, SQUARE = 8;
 /** Stops along a way, four to eight tiles apart, where most people live and work: the best sum over all the choices, kept tile by tile. */
@@ -30,18 +30,18 @@ function squares(sim) {
 /** The journeys against one line: what it costs from door to door with it, if somebody would take it. Returns the people who would, and with `keep` writes their new price on the journeys. */
 function gains(J, n, c, on, get, keep) {
   let got = 0; const near = new Map(); for (let k = 0; k < c.stops.length; k++) { const s = c.stops[k]; for (let dy = -REACH; dy <= REACH; dy++) for (let dx = Math.abs(dy) - REACH; dx <= REACH - Math.abs(dy); dx++) { const x = s.x + dx, y = s.y + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; const i = y * n + x, v = (Math.abs(dx) + Math.abs(dy)) * WALK, o = near.get(i); if (o === undefined || v < o[1]) near.set(i, [k, v]); } }
-  for (const j of J) { const a = near.get(j.from), b = a && near.get(j.to); if (!b || a[0] === b[0]) continue; const cost = a[1] + get + Math.abs(c.stops[a[0]].at - c.stops[b[0]].at) * on + RAIL + b[1]; if (cost >= j.cost) continue; const K = globalThis.KNOB; got += K === 'save' ? j.people * Math.min(1, (j.cost - cost) / 60) : K === 'car' ? j.people * Math.min(1, (j.cost - cost) / 60) * (j.m === 1 ? 1.5 : 1) : j.people; if (keep) j.cost = cost; } return got;
+  for (const j of J) { const a = near.get(j.from), b = a && near.get(j.to); if (!b || a[0] === b[0]) continue; const cost = a[1] + get + Math.abs(c.stops[a[0]].at - c.stops[b[0]].at) * on + RAIL + b[1]; if (cost >= j.cost) continue; got += j.people; if (keep) j.cost = cost; } return got;
 }
 /**
  * The lines this city needs, at most `count`. { lines: [{ stops, route, fleet, riders, low, high, cars, load, turn, wait }], why, today, then, dropped }.
  * today, then: { riders of the mode, cars, minutes } without these lines and with them, from the same workers. why: when there is none, or when the city would be worse off: 'no_way' (no street, track or station to use), 'no_flow' (nobody would take it),
- * 'worse' (the free network carries more). dropped: how many were tried and left out because empty.
+ * 'worse' (they would only carry who rides the usual service already). dropped: how many were tried and left out because empty.
  */
 export function plan(game, mode, count) {
   const { sim, world: w, state } = game, n = w.size, D = squares(sim), old = state.lines?.list || [], mine = old.filter(l => l.mode === mode), out = [], made = new Map(), room = Math.min(count, MOST_LINES - old.length); let tiles = ALL_TILES - old.reduce((s, l) => s + (l.route?.length || 0), 0);
   // the journeys of today
   const T = new Trial(game), J = [], base = copies(state), me = USUAL_LAYER[mode]; T.put(base); const now = T.go(null, FOLLOWED, (from, to, people, cost, m) => J.push({ from, to, people, cost, m, was: cost })), tk = T.S.transitK, jam = 1 + 1.2 * (state.averages.traffic / 255) ** 2, on = mode === 'metro' ? 3 : mode === 'bus' ? PACE.bus * jam : PACE.tram;
-  const free = !mine.length; if (globalThis.KNOB === '-') for (const j of J) if (j.m === me && free) j.cost *= 1.15;
+  if (!mine.length) for (const j of J) if (j.m === me) j.cost *= GIVEN_UP;
   const at = (x, y) => { const k = ((y / C) | 0) * D.m + ((x / C) | 0); return (D.homes.get(k) || 0) + (D.jobs.get(k) || 0) * 0.6; }, worth = i => { const x = i % n, y = (i / n) | 0; return at(x, y) + 0.5 * (at(Math.max(0, x - C), y) + at(Math.min(n - 1, x + C), y) + at(x, Math.max(0, y - C)) + at(x, Math.min(n - 1, y + C))); };
   const stations = mode === 'metro' ? [...w.buildings.values()].filter(b => (b.type === 't_metro' || b.type === 't_junction') && b.powered && !b.abandoned).map(b => snap(w, mode, b.x, b.y, 2)).filter(Boolean).sort((a, b) => a.y - b.y || a.x - b.x) : null, halt = stations && new Set(stations.map(q => q.i));
   /** The places most journeys of who has no line yet begin or end at. */
@@ -75,10 +75,10 @@ export function plan(game, mode, count) {
     if (turn < 15) for (const l of L) { const f = fleetOf(l, l.turn, R.get(l.id).load); if (f.peak > l.fleet.peak) { l.fleet = f; l.f = undefined; more = true; } } if (!bye.length && !more) break;
   }
   if (!L.length) return none('no_flow'); R = T.ask(L, 2 * TRIED, true).lines; const then = sum(T.go(null, FOLLOWED)), lines = L.map(l => { const r = R.get(l.id); return { stops: l.stops.map(({ x, y }) => ({ x, y })), route: l.route, fleet: l.fleet, riders: Math.round(r.riders), ...between(T, r.riders), cars: Math.round(r.cars), load: r.load, turn: l.turn, wait: waitOf(l.turn, l.fleet.peak) }; }).sort((a, b) => b.riders - a.riders);
-  return { lines, today, then, dropped: all - L.length, ...(free && !better(today, then) ? { why: 'worse' } : {}) };
+  return { lines, today, then, dropped: all - L.length, ...(!mine.length && !better(today, then, lines) ? { why: 'worse' } : {}) };
 }
-/** Is the city better off than with the free network? Fewer cars and nobody later, or everybody sooner and no more cars. */
-const better = (a, b) => (b.cars < a.cars * 0.98 && b.minutes < a.minutes + 0.3) || (b.minutes < a.minutes - 0.2 && b.cars < a.cars * 1.03);
+/** Are the first lines of a mode worth it? Everybody arrives sooner, or a good part of who rides them leaves the car: otherwise they only carry, for money, who has the usual service already. */
+const better = (a, b, lines) => a.minutes - b.minutes >= 0.2 || a.cars - b.cars >= 0.15 * lines.reduce((v, l) => v + l.riders, 0);
 /** Only the lines. */
 export const suggest = (game, mode, count) => plan(game, mode, count).lines;
 
