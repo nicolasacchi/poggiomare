@@ -18,6 +18,7 @@ export const LIFE_OVERLAYS = {
   legality: 'Regole',
 
   // I: country
+  crops: 'Campi e colture',
 
   // J: vocation
   vocation: 'Mestieri',

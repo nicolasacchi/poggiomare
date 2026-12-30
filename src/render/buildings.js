@@ -12,7 +12,7 @@ import { buildModel, modelKey, eraOf } from './models.js';
 import { BUILDINGS } from '../core/catalog.js';
 import { isDock, lowered, quayY, BASIN_OPEN } from './basins.js';
 
-const DONE = 1000, FACE_WATER = new Set([...MODERN_COAST, 'p_marina', 'v_scalo', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
+const DONE = 1000, FACE_WATER = new Set([...MODERN_COAST, 'k_landing', 'p_marina', 'v_scalo', 'p_beach', 't_ferry', 'z_pier', 'z_crane', 'pp_tidal', 'pp_wave', 'w_desal', 'hw_vasche', 'hw_vivaio']), FIXED = new Set(['z_runway', 'pp_hydro']);
 const restless = it => it.cut < DONE || (it.state & 20) > 0;
 const facesWater = t => FACE_WATER.has(t) || t.startsWith('gw_laguna') || t.startsWith('gw_saline');
 const ONE = [1, 1, 1], ALL = [0, 1], _s = new Vector3(), _m = new Matrix4(), _q = new Vector4(), _pl = new Float32Array(24);

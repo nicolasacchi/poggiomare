@@ -17,6 +17,7 @@ import { vocationTips } from './life/vocation-advice.js';
 import { perThousand, mourned } from './life/margins.js';
 import { doubt, opening } from './life/legality.js';
 import { defOf } from './sim/shared.js';
+import { countryTips } from './life/country-view.js';
 
 export const ADVISORS = [
   { id: 'conti', portrait: 0, name: 'Ottavia Quattrini', role: 'Conti e tributi' },
@@ -161,6 +162,7 @@ export function councilReport(game) {
   }
 
   // vita I: country
+  if (s.country) countryTips(game, say, { conti, terra });
 
   // vita J: vocation
   vocationTips(game, say, { conti, terra });

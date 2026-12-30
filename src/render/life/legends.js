@@ -10,6 +10,7 @@ import { paint as paintOld, KEY as OLD } from './heritage-tint.js';
 import { STEPS, DRAINS, paintWear, paintDrains } from '../../core/life/wear-seen.js';
 import { paint as paintTrades, KEY as TRADE_KEY } from './vocation-tint.js';
 import { PURSE, paintIncomes, paintRules, rulesKey } from './margins-tint.js';
+import { paint as paintCrops, KEY as CROPS } from './country-tint.js';
 
 export const LIFE_LEGENDS = {
   // A
@@ -48,6 +49,7 @@ export const LIFE_PAINT = {
   legality: paintRules,
 
   // I
+  crops: paintCrops,
 
   // J
   vocation: paintTrades,
@@ -72,6 +74,7 @@ export const LIFE_META = {
   legality: rulesKey,
 
   // I
+  crops: { cat: CROPS },
 
   // J
   vocation: { cat: TRADE_KEY },
@@ -96,6 +99,7 @@ export const LIFE_ICONS = {
   legality: 'rules',
 
   // I
+  crops: 'crops',
 
   // J
   vocation: 'vocation',

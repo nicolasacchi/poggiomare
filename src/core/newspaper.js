@@ -3,6 +3,7 @@ import { SECTOR_NAMES, DEPT_NAMES } from './sim/state.js';
 import { MONTH_NAMES } from './constants.js';
 import { DISASTERS } from './catalog.js';
 import { fmt, florins, elide, at } from './sim/util.js';
+import { COUNTRY_NEWS } from './life/country-news.js';
 
 export const PAPER_NAME = 'Il Grecale';
 const KIND = { power: 'l\'elettricità', water: 'l\'acqua', waste: 'i rifiuti' };
@@ -57,6 +58,7 @@ export const TEMPLATES = {
   legalityTold: [['La lettera è finita dal giudice', 'Una ditta offriva soldi per avere un cantiere. Il comune ha risposto no, e ha portato la lettera in tribunale.']],
 
   // vita I: country
+  ...COUNTRY_NEWS,
 
   // vita J: vocation
   vocTitle: [['«{title}»', 'Nel golfo {city} ormai la chiamano così. Nessuno ricorda chi ha cominciato, e in tre dicono di essere stati loro.'], ['Un nome per {city}', 'Fuori di qui la chiamano «{title}». In municipio si rifanno i cartelli all\'ingresso della città.']],

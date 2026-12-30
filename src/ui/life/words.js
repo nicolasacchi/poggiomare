@@ -87,6 +87,17 @@ export const LIFE_TOPICS = [
     'I controlli si pagano ogni anno, ma chi guarda bene trova meno lavori fatti male, meno case senza licenza, e più persone che pagano le tasse.'] },
 
   // I: country
+  ...(some.includes('country') ? [{ id: 'country', part: 'Governare', title: 'La campagna', icon: 'country', words: 'campi campagna raccolto grano orto vigna ulivi agrumi serre pascolo incolto contadini siccità sete acqua pesce barche lampare reti poderi agriturismo tutela terra cibo frantoio cantina', links: [P('country', 'Campagna e feste'), { overlay: 'crops', label: 'Mappa dei campi' }, { tool: 'b_k_press', label: 'Frantoio e cantina' }], text: [
+    'Dove nessuno costruisce, vicino alle strade, la terra si coltiva da sola: grano, orti, vigne, ulivi, agrumi, pascoli e, dagli anni Sessanta, serre. Che cosa cresce dipende dal terreno, dall’acqua e da quanto il posto è in salita. I colori cambiano con i mesi.',
+    'I campi danno da mangiare alla città. Più la tavola è piena di roba di qui, meglio sta la gente. Se la campagna è curata, il paesaggio porta visitatori e le cascine affittano stanze.',
+    'Le zone vincono sempre: se tracci case su un campo il campo sparisce, e chi lo coltivava va pagato. Una vigna o un uliveto vecchio costano di più del grano. Nei primi due anni non si paga niente. In «Campagna e feste» puoi tutelare i campi: costruirci costa il triplo. Si fa per il paesaggio, non per i soldi.',
+    'In un’estate secca i campi hanno sete. L’acqua che ricevono la decidi tu, e viene dalla stessa rete delle case: se alle case non basta, ai campi non ne arriva.',
+    'Con il mare vicino ci sono barche e reti. Se si pesca più di quanto nasce, le reti tornano leggere: aiutano un periodo di riposo, un mare pulito e meno barche.'] },
+  { id: 'feasts', part: 'Governare', title: 'Feste, squadra e grandi eventi', icon: 'country_fair', words: 'festa mercato bancarelle concerto polena patrono lampare squadra campionato classifica partita tifosi evento candidatura regata padiglione prato piazza luci calendario biglietti', links: [P('country', 'Campagna e feste'), { tool: 'b_k_fair', label: 'Prato delle feste' }, { tool: 'b_k_pitch', label: 'Campo della domenica' }], text: [
+    'Da centocinquanta abitanti il paese fa le sue feste: mercati, concerti, la notte delle lampare e, una volta l’anno, la Festa della Polena. Si tengono nel Prato delle feste; se non c’è, all’arena, in piazza o nelle vie dei negozi. Vai a vedere: ci sono le bancarelle, la gente e la sera le luci.',
+    'Il fondo delle feste decide quanto sono belle. Il cursore dice prima che cosa costano e che cosa danno. Senza fondo non c’è festa, e dopo un po’ manca a tutti. Sopra il cento per cento la gente piano piano ci si abitua: il di più vale sempre un po’ meno.',
+    'Da novecento abitanti nasce la squadra. Gioca da settembre a primavera in un girone di otto: la prima sale di categoria e tutta la città fa festa, l’ultima scende. Contano il fondo, un campo suo e le scuole, ma un po’ anche la fortuna.',
+    'Da tremila abitanti può arrivare sulla scrivania una candidatura per un grande evento, uno solo per volta. Costa per due anni e riempie la città per un mese. Più la città è pronta, più è facile vincere e più gente viene: la finestra dice che cosa manca. Dire di no non costa niente.'] }] : []),
 
   // J: vocation
   ...(some.includes('vocation') ? [{ id: 'vocation', part: 'Governare', title: 'La vocazione della città', icon: 'vocation', words: `vocazione mestiere mestieri direzione titolo azienda corsi officina crisi rinnova giovani imprese ${VOC.map(k => VOCATIONS[k].name).join(' ').toLowerCase()}`, links: [P('vocation', 'Vocazione'), { overlay: 'vocation', label: 'Mappa dei mestieri' }], text: [
@@ -122,6 +133,7 @@ export const LIFE_TOPIC_OF = {
   // H
 
   // I
+  ...(some.includes('country') ? { country: 'country' } : {}),
 
   // J
   ...(some.includes('vocation') ? { vocation: 'vocation' } : {}),

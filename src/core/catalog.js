@@ -112,6 +112,11 @@ export const BUILDINGS = Object.fromEntries([
   // vita H: legality
   B('c_law','Palazzo di giustizia','service',{power:-2,water:-1,landValue:9,dept:'admin',system:['legality','margins'],desc:'Gradini larghi e finestre alte. I controlli pesano di più e molte liti finiscono prima dello sfratto.'}),
   // vita I: country
+  B('k_press','Frantoio e cantina','leisure',{system:'country',power:-1,water:-1,landValue:2,desc:'Una ruota di pietra, le botti in fila e le olive di tutti. Vino e olio rendono un quinto in più.'}),
+  B('k_landing','Approdo delle lampare','leisure',{system:'country',terrain:'coast',landValue:6,tourism:4,desc:'Un pontile di legno per dodici barche, con le reti stese ad asciugare.'}),
+  B('k_pitch','Campo della domenica','leisure',{system:'country',landValue:10,desc:'Erba, righe di gesso e una tribuna di legno: la squadra gioca in casa.'}),
+  B('k_fair','Prato delle feste','leisure',{system:'country',landValue:14,desc:'Una pedana, i pali per le luci e molto spazio: qui si tengono mercati, concerti e grandi eventi.'}),
+  B('k_pavilion','Padiglione del golfo','leisure',{system:'country',power:-2,landValue:18,tourism:22,desc:'Una sala di vetro con il tetto a vela. Mostre tutto l\'anno; dopo un grande evento può essere gratis.'}),
 
   // vita J: vocation
   B('v_istituto','Istituto tecnico','service',{system:'vocation',dept:'college',power:-4,water:-3,desc:'Banchi la mattina, torni il pomeriggio. Serve a ogni mestiere della città.'}),

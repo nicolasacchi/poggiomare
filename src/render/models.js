@@ -12,9 +12,10 @@ import { GREAT_MODELS } from './models_great.js';
 import { SEED_MODELS } from './life/vocation-models.js';
 import { MOVE } from './models_move.js';
 import { COMUNE } from './models_comune.js';
+import { COUNTRY_MODELS } from './life/country-models.js';
 import { isDock } from './basins.js';
 export { eraOf };
-const SPECIAL = { ...MODERN_MODELS, ...LIFE_MODELS, ...INFRA, ...CIVIC, ...GULF, ...GREAT_MODELS, ...SEED_MODELS ...COMUNE };
+const SPECIAL = { ...MODERN_MODELS, ...LIFE_MODELS, ...INFRA, ...CIVIC, ...GULF, ...GREAT_MODELS, ...SEED_MODELS ...COMUNE ...COUNTRY_MODELS };
 export const growMatch = t => /^([RCI][LH])_(\d)$/.exec(t);
 export function modelKey(type, level = 1, variant = 0, era = 2) { return growMatch(type) ? `${type}|${level}|${variant & 7}|${era}` : type === 'z_runway' ? `${type}|${variant & 1}` : /^z_(cargo|pier)$/.test(type) ? `${type}|${variant & 3}` : isDock(type) ? `${type}|${variant & 3}` : type; }
 export function buildModel(type, level = 1, variant = 0, era = 2, lod = 0, still = false) {

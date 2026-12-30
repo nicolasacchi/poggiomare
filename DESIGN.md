@@ -243,6 +243,11 @@ Terracotta per le case, verde acqua per le botteghe, grigio violetto per le offi
 | Mercato coperto | 3×2 | 400 | 30 |  | 10 |  |  | 960 |  | 1900 |
 | Casa del raccoglimento | 2×1 | 230 | 8 |  | 2 |  |  | 640 |  | 1900 |
 | Palazzo di giustizia | 3×2 | 730 | 120 |  | 44 |  |  |  |  | 1900 |
+| Frantoio e cantina | 2×2 | 220 | 35 |  | 12 |  |  |  |  | 1900 |
+| Approdo delle lampare | 2×1 | 130 | 14 |  | 5 |  |  |  |  | 1900 |
+| Campo della domenica | 3×2 | 115 | 9 |  | 3 |  |  | 1.980 |  | 1900 |
+| Prato delle feste | 3×3 | 185 | 10 |  | 3 |  |  | 2.340 |  | 1900 |
+| Padiglione del golfo | 3×2 | 560 | 40 |  | 14 |  |  | 2.520 |  | 1900 |
 
 | Strumento | ƒ per casella | Dal |
 | --- | --- | --- |

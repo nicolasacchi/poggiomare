@@ -6,10 +6,13 @@ import { guarded, isOld, stateOf } from '../../core/life/heritage.js';
 import { TRADES, VOC, VOCATIONS } from '../../core/life/vocation-table.js';
 import { now, keyOf } from '../../core/life/squares.js';
 import { courseOf } from '../../core/life/margins.js';
+import { CROPS } from '../../core/life/country-land.js';
 
 /** One sign for each district, by its number: 1-9, letters, then letters with accents. No sign has a meaning of its own: it is told in the legend. */
 const SIGNS = [...'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', ...Array.from({ length: 0x24f - 0xc0 }, (_, k) => String.fromCharCode(0xc0 + k)).filter(c => /\p{L}/u.test(c) && c.normalize('NFD').length)];
 const signOf = id => SIGNS[(id - 1) % SIGNS.length];
+/** Fields, by the number of the crop. */
+const FIELD_SIGNS = [' ', 'g', 'o', 'v', 'u', 'a', 's', 'p', '-'];
 const OLD = { '.': 'nessun edificio antico', o: 'edificio recente', a: 'antico', s: 'segnato dagli anni', t: 'trascurato', r: 'restaurato', A: 'tutelato', S: 'tutelato, segnato dagli anni', T: 'tutelato, trascurato', R: 'tutelato e restaurato' };
 const TRADE_SIGN = { motori: 'M', digitale: 'D', mare: 'B', sapori: 'S', salute: 'R', arte: 'A', turismo: 'T', energia: 'E' };
 const PURSES = { '.': 'nessuno ci abita', '~': 'acqua', 1: 'quasi tutti con poco', 2: 'soprattutto vie di mezzo', 3: 'molti con tanto', '+': 'sempre più caro: molti spendono troppo per l\'affitto', '-': 'si svuota' };
@@ -36,6 +39,7 @@ export const LIFE_LAYERS = {
   legality: { title: 'Regole', sign: (w, i) => { const b = w.bld[i] && w.buildings.get(w.bld[i]); return b?.shut ? 'c' : b?.illegal ? (b.slope ? 'P' : 'L') : w.water[i] ? '~' : '.'; }, heavy: c => '.~cLP'.indexOf(c), legend: c => RULE[c] },
 
   // I: country
+  crops: { title: 'Campi e colture', sign: (w, i) => { const v = w.farm?.[i] & 15; return v ? FIELD_SIGNS[v] : w.water[i] ? '~' : w.bld[i] ? '#' : '.'; }, heavy: c => (c === '.' ? 0 : c === '~' ? 1 : c === '#' ? 2 : c === '-' ? 3 : 4), legend: c => ({ '.': 'nessun campo', '~': 'acqua', '#': 'edifici', '-': 'incolto' })[c] ?? CROPS[FIELD_SIGNS.indexOf(c)]?.name.toLowerCase() },
 
   // J: vocation
   vocation: { title: 'Mestieri', sign: (w, i) => { const b = w.bld[i] && w.buildings.get(w.bld[i]); return b?.trade ? TRADE_SIGN[TRADES[b.trade]?.k] ?? 'o' : b ? 'o' : w.water[i] ? '~' : '.'; }, heavy: c => (c === '.' ? 0 : c === '~' ? 1 : c === 'o' ? 2 : 3), legend: c => ({ '.': 'nessun edificio', '~': 'acqua', o: 'edificio senza un mestiere della città' })[c] ?? VOCATIONS[VOC.find(k => TRADE_SIGN[k] === c)]?.name },

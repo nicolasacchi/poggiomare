@@ -37,6 +37,7 @@ const HINTS = [
   [/«Regole e controlli» non è acces/, 'tender vale solo dove la parte legality è accesa (matters, alla voce systems): togli tender e il lavoro costa il prezzo di listino.'],
 
   // vita I: country
+  [/campagna e le feste|non è ancora in uso/, 'Le parti nuove della città si accendono con set_life; matters dice quali sono accese.'], [/un anno nei campi|sui campi|ai contadini/, 'country dice quali campi ci sono e quanto costa costruirci sopra; map con il livello crops dice dove.'],
 
   // vita J: vocation
   [/vocazione è spenta|fa parte di «Vocazione»/, 'Chi ha fondato la città la accende con set_life, system vocation.'], [/scelto una direzione da poco/, 'Impegno e corsi si cambiano quando si vuole con lo stesso mestiere; togliere la direzione, con nessuna, si può sempre.'], [/Prima scegli il mestiere del quartiere/, 'Con set_district_rule, rule trade, si sceglie il mestiere; poi relief è lo sconto sulle tasse di chi lo fa.'], [/Qui non c’è mare/, 'vocation dice quali mestieri sono adatti a questa terra: fit good, hard o no.'],

@@ -84,7 +84,7 @@ export const legality = rec({ controls: word(/^(leggeri|normali|fitti)$/), tende
 });
 // ------------------------------------------------------------------------------------------------ vita I: country
 export const country = rec({ land: word(/^(aperta|tutelata)$/), water: int(0, 2), stays: flag(), feasts: int(0, 150), team: int(0, 150) }, {
-  since: figure(DAYS), rng: dark(DICE), vigour: figure(SHARE), crops: figure(list(rec({ n: COUNT }, { y: real(0, 1.2), wet: real(0, 12), k: int(0, 12) }), 7)), blight: figure(rec({ crop: int(1, 7), k: SHARE, until: DAYS })), lost: figure(list(WHOLE, 60)), peak: figure(COUNT),
+  since: figure(DAYS), sign: figure(int(0, 11)), rng: dark(DICE), vigour: figure(SHARE), crops: figure(list(rec({ n: COUNT }, { y: real(0, 1.2), wet: real(0, 12), k: int(0, 12) }), 7)), blight: figure(rec({ crop: int(1, 7), k: SHARE, until: DAYS })), lost: figure(list(WHOLE, 60)), peak: figure(COUNT),
   sea: figure(rec({ stock: SHARE, boats: real(0, 500) }, { rest: DAYS, quota: flag() })), mean: figure(rec({}, { tiles: COUNT, idle: COUNT, table: SHARE, product: COUNT, water: COUNT, dry: SHARE, stays: COUNT, sight: SHARE, old: COUNT })), novelty: figure(SHARE), crowd: figure(WHOLE),
   league: figure(rec({ div: int(1, 3), played: int(0, 14), table: list(rec({ p: int(0, 42), s: real(0, 150) }), 8) }, { rank: int(1, 8), ups: WHOLE, downs: WHOLE, titles: WHOLE })),
   event: figure(rec({ kind: TERM, big: flag(), phase: word(/^(bid|prep|on|after)$/) }, { answer: DAYS, start: DAYS, until: DAYS, ready: SHARE, done: SHARE, good: SIGNED, visitors: WHOLE, cost: closed(MONEY), at: spot() })),
