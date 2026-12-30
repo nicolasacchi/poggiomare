@@ -18,7 +18,7 @@ export const headOf = t => (t.building && BUILDINGS[t.building]?.modern ? 'moder
 /** Pure: too far in the future to be worth a line now. */
 export const isFar = (t, st) => !st.sandbox && t.year > st.year + FAR;
 /** The tools of a drawer; with a city, without those of a part of the game that is off in it. */
-export const toolsOf = (g, state) => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k && !(state && switchedOff(state, BUILDINGS[t.building]))));
+export const toolsOf = (g, state) => g.groups.flatMap(k => Object.values(TOOLS).filter(t => t.group === k && !(state && switchedOff(state, BUILDINGS[t.building]))).sort((a, b) => (headOf(a) === 'modern') - (headOf(b) === 'modern'))); // the modern ones last, or a heading would come twice
 /** What is in hand may be a gesture of «vita» instead of a tool of the catalogue (App.hold): it has no drawer. */
 const GESTURE = { id: 'life', name: '', groups: [] };
 export const groupOfTool = t => (t.life ? GESTURE : GROUPS.find(g => g.groups.includes(t.group)));
