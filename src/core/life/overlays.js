@@ -7,6 +7,7 @@ export const LIFE_OVERLAYS = {
   lines: 'Linee e fermate',
 
   // E: wear
+  wear: 'Stato delle cose', drains: 'Fogne e allagamenti',
 
   // F: times
 

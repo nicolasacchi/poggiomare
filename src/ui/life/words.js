@@ -51,8 +51,20 @@ export const LIFE_TOPICS = [
   ] }] : []),
 
   // E: wear
+  ...(some.includes('wear') ? [{ id: 'wear', part: 'Conti', title: 'Le cose si consumano', icon: 'pick', words: 'manutenzione strade buche tubi fogne binari edifici ponti ponte crollo chiuso limite cantiere lavori riparare allagamento pioggia vasca autosilo sosta parcheggio incidenti trenta all’ora rimanda previeni', links: [P('care', 'La cura della città'), { overlay: 'wear', label: 'Stato delle cose' }, { overlay: 'drains', label: 'Fogne e allagamenti' }], text: [
+    'Strade, tubi, fogne, binari ed edifici pubblici invecchiano, una zona alla volta: più traffico e più mare, più in fretta. In «La cura della città» si sceglie una volta sola quanto curarli, poi ci pensa la squadra dei lavori.',
+    '«Rimanda» costa poco oggi e molto domani: riparare una cosa a pezzi costa più del doppio che ripararla quando è consumata. «Normale» tiene il passo. «Previeni» rifà le cose prima: le strade restano belle, e la gente se ne accorge.',
+    'Strade sopra 68 su 100 valgono punti di gradimento e alzano il valore delle case lungo la via. Sotto 60 si viaggia più piano, gli incidenti aumentano, i tubi perdono acqua e gli uffici lavorano peggio.',
+    'Un ponte stanco prima si percorre uno alla volta, senza autobus né tram; poi va chiuso. Non cade mai da solo: può cadere soltanto se scegli di tenerlo aperto contro il parere dei tecnici. Si ripara quando vuoi: tocca il ponte con «Ispeziona».',
+    'Quando piove forte le fogne vecchie non bastano e le strade più basse vanno sott’acqua per un paio di giorni. Aiutano prati e alberi, una Vasca di pioggia nella zona, e le fogne separate. Un Magazzino comunale fa costare meno i lavori e ne apre di più insieme; un Autosilo libera i marciapiedi intorno.'] }] : []),
 
   // F: times
+  ...(some.includes('times') ? [{ id: 'times', part: 'Conti', title: 'I tempi che cambiano', icon: 'siren', words: 'crisi recessione espansione affari prezzi epidemia febbre malati siccità neve nevicata boschi incendio protezione civile preparazione arrivi persone fabbrica chiusura casa di quartiere', links: [P('care', 'La cura della città'), P('budget', 'Bilancio')], text: [
+    'Gli affari vanno a stagioni: anni buoni, un rallentamento, un anno o due di magra, poi la ripresa. A che punto siamo è scritto in cima al bilancio. Non dipende da te, ma puoi arrivarci con qualcosa da parte. Negli anni buoni salgono anche i prezzi.',
+    'Ogni tanto arriva un colpo grosso: una febbre, una siccità, una nevicata, i boschi secchi. Uno alla volta, a distanza di anni e sempre con un avviso. Se non rispondi, la città fa la cosa più prudente fra quelle che non costano.',
+    'La protezione civile è un fondo solo: più è alto, più la città è pronta. Senza costruzioni arriva a 50; una Sala della protezione civile e qualche Casa di quartiere la portano a 100. Cresce piano e cala piano: non si compra il giorno prima.',
+    'Essere pronti si vede: strade libere dalla neve in metà del tempo, letti in più per i malati, danni minori in terremoti e incendi, avvisi più lunghi. Una città pronta ha anche più consenso, soprattutto dopo un’emergenza superata bene.',
+    'A volte un gruppo di persone cerca una città nuova. Trovano casa dove c’è posto, poco alla volta: portano lavoro e tasse. E a volte una grande fabbrica parla di chiudere: ci sono sei mesi per decidere.'] }] : []),
 
   // G: margins
 

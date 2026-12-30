@@ -169,7 +169,7 @@ export function relay(sim, m, how) {
 export const doubled = (slot, key) => (slot.convert || 0) > 0 && (spread(key, 7) + 9) * 100 / 19 < slot.convert;
 function swallow(sim, slot, c, heavy) {
   const { state } = sim, q = slot.cells?.[c.key]?.[2], fall = state.month === 9 || state.month === 10 ? .1 : 0, L = state.ordinances, built = Math.max(0, c.paved / Math.max(1, c.land) - .12 * c.green / Math.max(1, c.land) - (L.acqua_piovana ? .03 : 0) - (L.tetti_vivi ? .03 : 0));
-  return heavy * (.46 + .58 * built) * (.85 + .5 * c.low / Math.max(1, c.roads)) - ((.38 + .72 * (q === undefined || q < 0 ? FRESH : q / 10) / 100) * (doubled(slot, c.key) ? W.room : 1) * (1 - (policyOf(slot, 2, desk.lean(sim)) === POLICY.previeni ? .3 : 1) * fall) * (1 - .4 * clamp01(sim.wasteRatio)) + W.basin * Math.min(1, c.basin));
+  return heavy * (.46 + .58 * built) * (.85 + W.lowland * c.low / Math.max(1, c.roads)) - ((.38 + .72 * (q === undefined || q < 0 ? FRESH : q / 10) / 100) * (doubled(slot, c.key) ? W.room : 1) * (1 - (policyOf(slot, 2, desk.lean(sim)) === POLICY.previeni ? .3 : 1) * fall) * (1 - .4 * clamp01(sim.wasteRatio)) + W.basin * Math.min(1, c.basin));
 }
 /** After the weather of the day, and after F has had its say. true when something `effects` reads has changed. */
 export function rain(sim) {
@@ -194,7 +194,7 @@ export function floodedTwice(game) { const slot = game.state.wear, t = game.stat
 export const drainsPrice = game => { const s = game.state.wear; return Math.round((s?.sum?.mains || 0) * W.separate); };
 function asks(sim, slot, S, t) {
   const { state } = sim, f = !slot.separate && floodedTwice(sim.game); if (f && !(S.cells.get(cellOf(sim.game, f.at.x, f.at.y))?.basin >= 1)) desk.put(sim, { kind: 'drains', at: { ...f.at }, data: { cost: drainsPrice(sim.game) } });
-  if (slot.sum.backlog > .6 * sim.lastIncome && slot.sum.backlog > 400 && !desk.lean(sim)) desk.put(sim, { kind: 'bill', data: { cost: Math.round(slot.sum.backlog) } });
+  if (slot.sum.backlog > .6 * sim.lastIncome && slot.sum.backlog > 400 && !desk.lean(sim)) desk.put(sim, { kind: 'bill' });
 }
 /** Up to three free lots of two by two in the square of the flood, the lowest first. */
 export function basinSites(game, at) {
@@ -203,9 +203,9 @@ export function basinSites(game, at) {
   l.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const out = []; for (const [, i, q] of l) { if (out.length >= 3) break; if (q.some(j => used.has(j))) continue; for (const j of q) used.add(j); out.push(i); } return out;
 }
 const find = (game, m) => (m.at ? spanHere(game, m.at.x, m.at.y) : null), years = v => `${v} ${v === 1 ? 'anno' : 'anni'}`;
-const put_right = (sim, s) => { const slot = sim.state.wear, q = spanOn(sim.world, s); s.c = FRESH * 10; delete s.state; s.day = sim.state.totalDays; if (q && (slot.works ??= []).length < 40) slot.works.push({ cell: keyAt(sim.world, grainOf(slot), s.at.x, s.at.y), kind: 0, left: SPAN_MONTHS, tiles: q.tiles.slice(0, 12) }); };
-/** Mends a bridge at once: who does it pays outside. */
-export function mendSpan(sim, id) { const s = sim.state.wear?.spans?.find(q => q.id === id); if (s) put_right(sim, s); return !!s; }
+/** Mends a bridge at once, on the slot it is given: who does it pays outside. */
+export function mendSpan(game, slot, id) { const s = slot.spans?.find(q => q.id === id), q = s && spanOn(game.world, s); if (!q) return false; s.c = FRESH * 10; delete s.state; s.day = game.state.totalDays; if ((slot.works ??= []).length < 40) slot.works.push({ cell: keyAt(game.world, grainOf(slot), s.at.x, s.at.y), kind: 0, left: SPAN_MONTHS, tiles: q.tiles.slice(0, 12) }); return true; }
+const put_right = (sim, s) => mendSpan(sim.game, sim.state.wear, s.id);
 export const kinds = {
   bridge_tired: {
     needs: ['at', 'cost'], valid: (sim, m) => { const s = find(sim.game, m); return !!s && s.state === 'limit' && s.c >= W.shut * 10; },
@@ -242,7 +242,7 @@ export const kinds = {
     },
   },
   bill: {
-    needs: ['cost'], valid: sim => (sim.state.wear?.sum?.backlog || 0) > .4 * sim.lastIncome,
+    valid: sim => (sim.state.wear?.sum?.backlog || 0) > .4 * sim.lastIncome,
     card(game, m) {
       const s = game.state, slot = s.wear, due = Math.round(slot.sum?.backlog || 0), tenth = Math.max(1, Math.round(due / 10)), most = Math.floor(Math.min(due, s.loanLimit || 0) / 500) * 500, now = forecast(slot, slot.policy, 10).cost, ten = now.reduce((a, v) => a + v, 0) / 10;
       return { title: 'Il conto delle cose rimandate', text: `Strade, tubi ed edifici da rifare valgono ${florins(due)}. Lasciando tutto com’è, nei prossimi dieci anni se ne andranno circa ${florins(Math.max(0, ten))} l’anno in riparazioni d’urgenza.`, def: 'avanti', choices: [
@@ -319,4 +319,19 @@ export function book(sim, income, expense) { expense.wear += bill(sim.state.wear
 export function worries(sim, q) {
   const slot = sim.state.wear, low = (j, from) => { const c = mean(slot, j); return c === null ? 0 : clamp01((from - c) / from); }; if (!slot.sum) return; const v = Math.min(.35, .5 * low(0, 55) + .25 * low(4, 45) + .15 * low(1, 45) + .02 * (slot.sum.blocked || 0)); if (v > 0) q.wear = v; if (slot.sum.tight > 0) q.parking = Math.min(.08, .14 * slot.sum.tight);
 }
-export { mending, forecast, bill, mean, worth, KIND_WORD, GROUPS, POLICY };
+/** The figures of one square: { cell, kinds: { strade: { c, price } }, works, flooded }, or null. */
+export function squareOf(game, cell) {
+  const slot = game.state.wear, q = slot?.cells?.[cell]; if (!q) return null; const kinds = {}; KINDS.forEach((k, j) => { if (q[j] >= 0) kinds[k] = { c: Math.round(q[j] / 10), price: Math.max(0, Math.round(mending(slot.was?.[cell]?.[j] || 0, q[j] / 10))) }; }); const t = game.state.totalDays;
+  return { cell, kinds, works: (slot.works || []).filter(o => o.cell === cell).map(o => ({ kind: KINDS[o.kind], bridge: !!o.tiles?.length && !!(game.world.net[o.tiles[0]] & (NET.BRIDGE | NET.TUNNEL)), left: o.left })), flooded: (slot.floods || []).filter(f => t - f.day < 3 * YEAR && cellOf(game, f.at.x, f.at.y) === cell).length };
+}
+/** Middle tile of a square, inside the frame. */
+export function centreOf(game, cell) { const w = game.world, G = grainOf(game.state.wear), [X, Y] = cell.split('_').map(Number); return { x: clamp(X * G + (G >> 1) + w.ox, 0, w.size - 1), y: clamp(Y * G + (G >> 1) + w.oy, 0, w.size - 1) }; }
+const rooms = new WeakMap();
+/** How the drains of each square would take a strong storm: Map square -> 1 they hold even the strongest, 2 only just, 3 they do not, 4 flooded within the year. Worked out once a month. */
+export function drainRoom(game) {
+  const s = game.state, w = game.world, slot = s.wear, key = `${s.year}:${s.month}:${slot.floods?.length || 0}:${slot.convert || 0}`, was = rooms.get(slot.cells || slot); if (was?.key === key) return was.map; const map = new Map(), sim = { world: w, state: s, n: w.size, area: { x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 }, wasteRatio: game.sim?.wasteRatio || 0 }, now = curve(CLOUDBURST, s.year);
+  const it = survey(sim, grainOf(slot)); let r = it.next(); while (!r.done) r = it.next(); for (const c of r.value.cells.values()) if (c.v[2] > 0) map.set(c.key, swallow(sim, slot, c, .7 * now) > 0 ? 3 : swallow(sim, slot, c, .9 * now) > 0 ? 2 : 1); for (const f of slot.floods || []) if (s.totalDays - f.day < YEAR) { const k = cellOf(game, f.at.x, f.at.y); if (map.has(k)) map.set(k, 4); } rooms.set(slot.cells || slot, { key, map }); return map;
+}
+/** The worst squares by their streets, or by the kind asked for: [{ cell, c, x, y }]. */
+export function worst(game, kind = 0, most = 6) { const slot = game.state.wear, l = []; for (const k in slot?.cells || {}) { const c = slot.cells[k][kind]; if (c >= 0) l.push([c, k]); } l.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)); return l.slice(0, most).map(([c, cell]) => ({ cell, c: Math.round(c / 10), ...centreOf(game, cell) })); }
+export { mending, forecast, bill, mean, worth, KIND_WORD, KINDS, GROUPS, POLICY, W };

@@ -1,5 +1,6 @@
 // The data maps of "vita" as text, for the command map: records like SPECIAL of src/api/map.js, { title, sign(w, i), heavy(c), legend(c) }, by the id of src/core/life/overlays.js.
 import { SEEN, seenAt } from '../../core/life/lines-seen.js';
+import { STEPS, DRAINS, wearAt, drainsAt } from '../../core/life/wear-seen.js';
 import { byId } from '../../core/life/districts.js';
 import { guarded, isOld, stateOf } from '../../core/life/heritage.js';
 
@@ -16,6 +17,8 @@ export const LIFE_LAYERS = {
   lines: { title: 'Linee e fermate', sign: (w, i) => SEEN[seenAt(w, i)][0], heavy: c => '.-0123X'.indexOf(c), legend: c => SEEN.find(q => q[0] === c)?.[1].toLowerCase() },
 
   // E: wear
+  wear: { title: 'Stato delle cose', sign: (w, i, game) => STEPS[wearAt(game, w, i)][0], heavy: c => '.01234'.indexOf(c), legend: c => STEPS.find(q => q[0] === c)?.[1].toLowerCase() },
+  drains: { title: 'Fogne e allagamenti', sign: (w, i, game) => DRAINS[drainsAt(game, w, i)][0], heavy: c => '.olxX'.indexOf(c), legend: c => DRAINS.find(q => q[0] === c)?.[1].toLowerCase() },
 
   // F: times
 

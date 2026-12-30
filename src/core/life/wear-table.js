@@ -20,7 +20,7 @@ export const W = Object.freeze({
   busy: 235, night: 130, nightPrice: 1.2, oneWay: 200,                   // what a driver expects beside a work, by day and by night, and on a bridge where one passes at a time
   slow: .45, eff: .3, transit: .25, tight: .10, health: .02, sea: .06,   // what bad streets, buildings, rails, kerbs, accidents and drains do to the rest
   calm: 60, calmHurt: .6, flowHurt: 1.15, flow: .88, calmCross: .35, calmTile: .04, stall: .1, silo: 400,
-  again: 45, floodValue: 3, goodValue: 5, badValue: 7, noise: 2, good: .3, // days between two floods; points of value; goodwill a month where streets are kept well
+  again: 90, lowland: .35, floodValue: 3, goodValue: 5, badValue: 7, noise: 2, good: .3, // days between two floods; points of value; goodwill a month where streets are kept well
   separate: .7, convert: 5, clean: .1, basin: .3, room: 1.22,
 });
 /** Price of a point of condition, times value/100: a street left to itself costs twice as much to bring back. */

@@ -3,6 +3,7 @@
 // Chance: only its own generator, kept in the slot. The dice of the city are never touched, so with this system on the weather and the disasters of the seed stay those.
 // `next`, `nextGuests` and `rng` are dark: they never leave the server, and nothing here tells them.
 import { INDUSTRY_SECTORS } from '../constants.js';
+import { SECTOR_NAMES } from '../sim/state.js';
 import { defOf, capacityOf } from '../sim/shared.js';
 import { SimRng, hashSeed, clamp, clamp01, curve, florins, fmt } from '../sim/util.js';
 import { hash2 } from '../rng.js';
@@ -64,7 +65,7 @@ function turnPhase(sim, slot, dice, H) {
   const { state } = sim, t = state.totalDays, was = slot.phase, [a, b] = PHASE[slot.phase = NEXT[was]]; slot.until = t + MONTH * (a + dice.int(b - a + 1)); const big = state.population >= T.felt;
   if (slot.phase === 'down') { const top = Math.max(...INDUSTRY_SECTORS.map(k => state.industries[k]?.size || 0)) / Math.max(1, state.jobs.I); slot.deep = Math.round(100 * clamp((.45 + .55 * dice.next()) * H.deep * (.85 + .4 * clamp01(top)), .3, 1.25)) / 100; }
   if (!big) return; past(slot, slot.phase, t); const first = INDUSTRY_SECTORS.filter(k => state.industries[k]?.size > 0).sort((x, y) => SENSE[y] * state.industries[y].size - SENSE[x] * state.industries[x].size)[0];
-  desk.news(sim, { up: 'timesUp', boom: 'timesBoom', slow: 'timesSlow', down: 'timesDown' }[slot.phase], { sector: first }, slot.phase === 'down' || slot.phase === 'slow' ? 'bad' : 'good'); if (slot.phase === 'down') desk.put(sim, { kind: 'lean' });
+  desk.news(sim, { up: 'timesUp', boom: 'timesBoom', slow: 'timesSlow', down: 'timesDown' }[slot.phase], { who: first ? SECTOR_NAMES[first].toLowerCase() : 'le botteghe' }, slot.phase === 'down' || slot.phase === 'slow' ? 'bad' : 'good'); if (slot.phase === 'down') desk.put(sim, { kind: 'lean' });
 }
 // ---- a large employer
 function employer(sim, slot, dice, H) {

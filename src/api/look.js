@@ -51,6 +51,7 @@ function statusOf({ game, s, w, guard, room }) {
     traffic: { congestion_percent: pctOf(T.congestion), average_commute_min: r0(T.avgCommute), without_route_percent: pctOf(T.failed) }, averages_0_255: Object.fromEntries(['pollution', 'crime', 'value', 'health', 'education', 'police', 'fire'].map(k => [k, r0(s.averages[k])])),
     weather: s.weather?.label, disasters: (s.disasters || []).map(d => ({ type: d.type, name: d.name, x: r0(d.x), y: r0(d.y) })), ...deskBrief(s),
     // vita E, F, G, H, I, J: one line each, ...(s.wear ? { wear: ... } : {}): never what is dark
+    ...(s.wear ? { upkeep: wearBrief(game) } : {}), ...(s.times ? { times: timesBrief(game) } : {}),
     pending: { offers: offersOf(s).length, honours: s.honours?.proposals.length || 0 }, ...(s.scenario ? { scenario: { name: s.scenario.name, status: s.scenario.status, months_left: monthsLeft(game), goals: s.scenario.goals.map(g => ({ label: g.label, current: g.current, target: g.target, done: g.done })) } } : {}),
     ...(s.modern ? { modern: todayBrief(s) } : {}),
     centre: centreOf(game), problems: p.problems.map(q => ({ id: q.id, severity: q.severity, title: q.title, cause: q.cause.slice(0, 200) })), more_problems: Math.max(0, p.count - 5), permissions: guard.report(s), live: room.live, utilities_updating: !!game.utilitiesPending, cursor: J.mark(f),

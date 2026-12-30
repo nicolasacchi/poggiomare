@@ -3,6 +3,9 @@ import { NET, ZONE, ZONE_SECTOR, HAZ, NEUTRAL_TAX, DIFFICULTY } from '../core/co
 import { GROW, buildingDef } from '../core/catalog.js';
 import { eachSet } from '../core/scan.js';
 import { mandateLeft } from '../core/sim/economy.js';
+import { report as wearOf, spanName, worst } from '../core/life/wear.js';
+import { report as timesOf, freeHomes } from '../core/life/times.js';
+import { fmt } from '../core/sim/util.js';
 const NAME = { R: 'di case', C: 'di botteghe', I: 'di officine' }, FEW = { R: 'poche famiglie', C: 'pochi negozianti', I: 'poche imprese' };
 const DENSE = new Set([ZONE.R_HIGH, ZONE.C_HIGH, ZONE.I_HIGH]);
 const tool = (id, label) => ({ tool: id, label }), panel = (id, label) => ({ panel: id, label }), map = (id, label) => ({ overlay: id, label });
@@ -77,8 +80,10 @@ export function whyCity(g) {
   for (const s of ['R', 'C', 'I']) if (st.demand[s] <= 0.05 && has[s]) { const [t, a] = demandReasons(g, s)[0]; add('demand' + s, 'warn', `Domanda ${NAME[s]} debole`, t, a); }
   const mood = unrest(g); if (mood) add('mood', 'warn', mood.title, mood.text, mood.act);
   // vita E: wear
+  if (st.wear?.cells) { const R = wearOf(g), b = R.shut[0], c = R.condition.strade; if (b) add('bridge', 'warn', `${spanName(w, b)}: chiuso al traffico`, 'Chi passava di lì gira intorno, o non arriva. Si ripara dalla scheda del ponte.', panel('care', 'Manutenzione'), { x: b.at.x, y: b.at.y }); if (c !== undefined && c < 40) { const [q] = worst(g, 0, 1); add('streets', 'warn', 'Strade malandate', `Stanno a ${c} su 100: si viaggia piano e le case valgono meno.`, panel('care', 'Manutenzione'), q && { x: q.x, y: q.y }); } }
 
   // vita F: times
+  if (st.times) { const R = timesOf(g), b = R.blow; if (R.felt && R.phase === 'down' && R.level < -.25) add('slump', 'warn', 'Tempi magri', 'Gli affari vanno male in tutta la regione: poche ditte aprono, poca gente arriva. Di solito passa in un anno o due.', panel('budget', 'Bilancio')); if (b?.kind === 'epidemic' && !b.announced && b.ill > st.population * .01) add('ill', 'warn', b.name, `${fmt(b.ill)} persone sono malate: si lavora meno e i visitatori non vengono.`, panel('care', 'Protezione civile')); if (R.guests) { const free = freeHomes(g.world).n; if (free < R.guests.left * .5) add('nobeds', 'warn', 'Chi è arrivato non trova casa', `${fmt(R.guests.left)} persone aspettano, i posti liberi sono ${fmt(free)}. Servono case nuove.`, tool('z_rl', 'Case basse')); } }
 
   // vita G: margins
 
