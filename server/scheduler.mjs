@@ -22,7 +22,7 @@ export class Scheduler {
   }
 }
 
-/** Real time an actor may take from a worker: it fills up again as time goes by. Below zero he waits. */
+/** Milliseconds of work an actor may take from a worker: they fill up again as time goes by. Below zero he waits. */
 export class Allowance {
   constructor({ rate = 100, most = 1000, clock = () => performance.now() } = {}) { Object.assign(this, { rate, most, clock, left: most, at: clock() }); }
   fill() { const t = this.clock(); this.left = Math.min(this.most, this.left + (t - this.at) / 1000 * this.rate); this.at = t; return this.left; }
