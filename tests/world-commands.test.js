@@ -3,10 +3,8 @@ import { flatGame, naturalGame, addSea, addRiver, addRidge, snapshot, inconsiste
 import { NET, UNDER, WATER, HAZ, ZONE } from '../src/core/constants.js';
 import { TOOLS, BUILDINGS, BRIDGE_MULT } from '../src/core/catalog.js';
 import { UNDO_LIMIT, UNDO_DAYS } from '../src/core/game.js';
-import { founded } from '../src/core/life/desk.js';
 import { founded, SYSTEMS } from '../src/core/life/desk.js';
 import { spanAt, bridgeDeck, isTunnelMouth, edgeConnections, neighborMask, roadDistance, labelNetwork, labelPower, roadNeighbors, findRoadAccess } from '../src/core/networks.js';
-import { founded } from '../src/core/life/desk.js';
 
 let g, w, at;
 beforeEach(() => { g = flatGame(); w = g.world; at = (x, y) => y * w.size + x; });
@@ -327,13 +325,9 @@ describe('undo limits', () => {
   });
   it('is closed when the game is over', () => { road(20); g.state.over = true; expect(g.canUndo()).toBe(false); expect(g.undo()).toBe(false); });
   it('can place every building somewhere on a prepared site', () => {
-    g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; founded(g, [...new Set(Object.values(BUILDINGS).flatMap(d => d.system ?? []))])SYSTEMS); addSea(g, 56);
-    founded(g, [...new Set(Object.values(BUILDINGS).map(d => d.system).filter(Boolean))]); // some belong to a system of the city, and only a city that has it can place them
- // what belongs to a system is there where the system is on
- // with every system on: some buildings belong to one
+    g.state.population = 200000; g.state.year = 2200; g.state.sandbox = true; founded(g, SYSTEMS); addSea(g, 56); // with every system on: some buildings belong to one
     for (const y of [4, 5]) w.under.fill(UNDER.METRO, at(0, y), at(40, y)); g.exec({ tool: 'rail', x0: 0, y0: 9, x1: 40, y1: 9 });
     addSea(g, 56); for (const d of Object.values(BUILDINGS)) {
-      if (d.system) g.state[d.system] ??= {}; // the buildings of a system are there only with it
       if (d.grown || d.terrain === 'waterfall' || !TOOLS['b_' + d.id]) continue; w.height.fill(d.terrain === 'hill' ? 9 : 5); if (d.terrain !== 'hill') addSea(g, 56); else w.water.fill(0);
       const c = { tool: 'b_' + d.id, x0: d.terrain === 'coast' ? 56 - d.w : d.terrain === 'sea' ? 56 : 10, y0: d.terrain === 'coast' || d.terrain === 'sea' ? 30 : d.id === 't_junction' ? 10 : d.adj ? 10 : d.needsUnder ? 4 : 20 };
       if (d.id === 't_junction') w.under[at(10, 10)] = UNDER.METRO;

@@ -12,7 +12,6 @@ import { LIFE_LAYERS } from '../src/api/life/maps.js';
 import { FEATURES } from '../src/core/life/index.js';
 import * as walk from '../src/ui/life/walk.js';
 import * as care from '../src/ui/life/care.js'; // the window the four rows share: there when one of them is
-import * as care from '../src/ui/life/care.js';
 
 const bus = () => { const subs = {}; return { subs, visiting: null, windows: { define() {} }, on: (e, f) => { (subs[e] ??= []).push(f); }, emit: (e, p) => (subs[e] || []).forEach(f => f(p)) }; };
 describe('the doors', () => {

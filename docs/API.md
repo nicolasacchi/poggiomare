@@ -485,6 +485,7 @@ Prova un lavoro senza eseguirlo: dice se si può fare, quanto costa e quali case
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
+| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do preview '{"tool":"road","x0":10,"y0":12,"x1":24,"y1":12}'`
 
@@ -560,6 +561,30 @@ Strade, tubi, fogne, binari, edifici e ponti: come stanno, quanto manca da ripar
 |---|---|---|
 | `cell` | Quadrato, come nella risposta senza cell | testo |
 
+#### `margins` Casa e cura
+
+Chi ha perso la casa, i posti letto, le case comunali, nidi e anziani, il cimitero, quali quartieri salgono e quali scendono. Con square, un solo quadrato di 16 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `square` | Quadrato, come nella risposta senza square | testo |
+
+#### `legality` Regole e controlli
+
+Quanto si controlla, gli appalti, i lavori non ancora aperti, le case senza licenza, la fiducia; a chi ne ha il diritto anche i lavori fatti male e le botteghe sotto ricatto. Con square, un solo quadrato di 16 caselle.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `square` | Quadrato, come nella risposta senza square | testo |
+
+#### `country` Campagna e feste
+
+I campi, il raccolto, l'acqua, il pesce e quanta tavola riempiono; le feste, la squadra, il grande evento in preparazione; che cosa ne torna alla città. part sceglie una metà.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `part` | Quale metà | `land` `town` |
+
 #### `vocation` La vocazione della città
 
 Per che cosa la città è conosciuta, quanto è brava e quanto ne dipende, che cosa manca per crescere, quanto costa e quanto rende. Con vocation, una sola in dettaglio, con i motivi e i passi che la aiuterebbero di più.
@@ -612,6 +637,7 @@ Esegue un lavoro: edifici, zone, strade, reti, terreno, alberi, demolizioni, car
 | `radius` | Raggio del pennello per alberi, acqua e terreno | intero da 0 a 8 |
 | `turn` | Gira l'edificio di un quarto; se manca il gioco sceglie il verso che ci sta | sì o no |
 | `layer` | Per bulldoze: under scava nel sottosuolo | `surface` `under` |
+| `tender` | Appalto, solo per i lavori da 700 florins in su nelle città con le regole accese: al ribasso costa meno e rischia di più, equa, rapida apre subito. Se manca vale quello scelto con set_legality | `ribasso` `equa` `rapida` |
 
 Esempio: `do build '{"tool":"z_rl","x0":10,"y0":13,"x1":20,"y1":15}'`
 
@@ -1100,6 +1126,46 @@ Se il traffico scorre o rallenta, e chi può lasciare la macchina lungo i marcia
 | `kerbs` | Sosta | `libera` `pagamento` `residenti` |
 
 Esempio: `do set_streets '{"streets":"calma"}'`
+
+#### `set_margins` Decidi quanto aiutare
+
+L'aiuto a chi rischia la casa: minimo, normale o largo. preview dice quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `aid` (serve) | Aiuto | `minimo` `normale` `largo` |
+| `preview` | Solo dire quanto costa | sì o no, se manca false |
+
+Esempio: `do set_margins '{"aid":"largo"}'`
+
+#### `set_legality` Decidi le regole
+
+Quanti controlli, come si danno i lavori, se si protegge chi denuncia, se i conti dei cantieri sono aperti a tutti. preview dice quanto costa.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `controls` | Controlli | `leggeri` `normali` `fitti` |
+| `tender` | Appalti | `ribasso` `equa` `rapida` |
+| `safe` | Protegge chi denuncia | sì o no |
+| `books` | Conti dei cantieri aperti | sì o no |
+| `preview` | Solo dire quanto costa | sì o no, se manca false |
+
+Esempio: `do set_legality '{"controls":"fitti"}'`
+
+#### `set_country` Decidi per la campagna e per le feste
+
+Se i campi sono tutelati, quanta acqua hanno, se le cascine affittano stanze, il fondo delle feste e quello della squadra. Ogni campo è di un settore: chi ne cambia più d'uno deve averli tutti. preview dice solo spesa ed effetto.
+
+| Campo | Che cosa | Valori |
+|---|---|---|
+| `land` | Campi: aperta, tutelata (costruirci sopra costa il triplo) | `aperta` `tutelata` |
+| `water` | Acqua per i campi: 0 niente, 1 normale, 2 tutta | intero da 0 a 2 |
+| `stays` | Stanze nei poderi | sì o no |
+| `feasts` | Fondo delle feste, in percento | intero da 0 a 150 |
+| `team` | Fondo della squadra, in percento | intero da 0 a 150 |
+| `preview` | Solo dire spesa ed effetto | sì o no, se manca false |
+
+Esempio: `do set_country '{"land":"tutelata"}'`
 
 #### `set_vocation` Scegli una direzione
 
