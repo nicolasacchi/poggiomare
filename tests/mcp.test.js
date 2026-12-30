@@ -47,11 +47,11 @@ describe('the present revision', () => {
   it('a line that is not JSON does not stop it, and a tool that does not exist is said', async () => { const t = session(back); t.say('no'); expect((await t.ask('tools/call', { name: 'volare', arguments: {} })).error.code).toBe(-32602); expect((await t.ask('ballare')).error.code).toBe(-32601); await t.close(); expect(t.lines.some(m => m.error?.code === -32600)).toBe(true); });
   it('whoever cancels stops the days and hears no more of it', async () => {
     // Who looks has a key of his own: every key has its own purse of time on the server, and asking every moment with the one that moves the days would empty it.
-    const eye = remote({ url: hall.url, key: await hall.key('anna', { name: 'Chi guarda', mode: 'guarda' }) }), day = async () => (await eye.call('status')).data.date.total_days, start = await day(); s.say({ id: 'lungo', method: 'tools/call', params: { _meta: META, name: 'advance', arguments: { days: 720 } } });
-    const seen = await vi.waitFor(async () => { const d = await day(); expect(d).toBeGreaterThan(start); return d; }, { interval: 20, timeout: 30000 }); s.say({ method: 'notifications/cancelled', params: { requestId: 'lungo' } });
+    const eye = remote({ url: hall.url, key: await hall.key('anna', { name: 'Chi guarda', mode: 'guarda' }) }), day = async () => { for (;;) { const r = await eye.call('status'); if (r.ok) return r.data.date.total_days; expect(r.error.code).toBe('busy'); await new Promise(ok => setTimeout(ok, r.error.wait)); } }, start = await day(); s.say({ id: 'lungo', method: 'tools/call', params: { _meta: META, name: 'advance', arguments: { days: 720 } } });
+    const seen = await vi.waitFor(async () => { const d = await day(); expect(d).toBeGreaterThan(start); return d; }, { interval: 20, timeout: 60000 }); s.say({ method: 'notifications/cancelled', params: { requestId: 'lungo' } });
     // The word travels, and a day that has begun comes to its end. As long as those days go on the server takes no others: when it takes one more, they are over. Left alone they would go on for more than a hundred.
-    const more = await vi.waitFor(async () => { const r = await back.call('advance', { days: 1 }); expect(r.error).toBeUndefined(); return r.data.days; }, { interval: 20, timeout: 30000 }), end = await day(); await new Promise(r => setTimeout(r, 300)); expect(await day()).toBe(end); expect(end - more - seen).toBeLessThan(60); expect(s.lines.some(m => m.id === 'lungo')).toBe(false);
-  });
+    const more = await vi.waitFor(async () => { const r = await back.call('advance', { days: 1 }); expect(r.error).toBeUndefined(); return r.data.days; }, { interval: 20, timeout: 60000 }), end = await day(); await new Promise(r => setTimeout(r, 300)); expect(await day()).toBe(end); expect(end - more - seen).toBeLessThan(60); expect(s.lines.some(m => m.id === 'lungo')).toBe(false);
+  }, 180000);
 });
 
 describe('few tools, for models with a short memory', () => {

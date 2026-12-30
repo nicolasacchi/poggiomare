@@ -48,9 +48,9 @@ export function happened(events, { date, text, phase }) {
 /** What counts as playing a challenge: changes of the city, not seats, words or the clock. */
 const PLAYED = new Set(['command', 'undo', 'policy', 'money', 'life']);
 export class City {
-  /** out(message): to the main thread. pack(text): what travels, already compressed. packLater: the same beside the game, a promise, for whole pictures. clock: milliseconds that never go back. effort: milliseconds of work done by this thread, for the purses of who gives commands. */
-  constructor({ id, game, meta = {}, out = () => {}, pack = text => ({ text }), packLater = null, clock = () => performance.now(), effort = clock, grow = true, land = WIDEST, free = freeNow }) {
-    Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, effort, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(), waiters: [], surveys: new Map(), signing: null });
+  /** out(message): to the main thread. pack(text): what travels, already compressed. packLater: the same beside the game, a promise, for whole pictures. clock: milliseconds that never go back. */
+  constructor({ id, game, meta = {}, out = () => {}, pack = text => ({ text }), packLater = null, clock = () => performance.now(), grow = true, land = WIDEST, free = freeNow }) {
+    Object.assign(this, { id, land, free, out, pack, packLater, moving: null, clock, lines: new Map(), streams: {}, jobs: [], job: null, fast: null, actors: new Map(), tabs: new Map(), dones: [], midday: false, touched: false, rest: 0, listening: false, widening: 0, back: null, told: '', pace: 1, want: 0, lost: 0, council: new Council(meta, meta.books), props: new Proposals(), waiters: [], surveys: new Map(), signing: null });
     const now = clock(); this.at = now; this.next = now; this.liveAt = now; this.window = now; this.reported = { at: now, text: '' }; this.time = new Clock({ alone: meta.alone, left: meta.clock?.left, stopped: meta.clock?.stopped ?? null, ceiling: meta.ceiling ?? 1, now });
     this.grow = grow; if (grow) game = Game.open(game, { max: land }); if (meta.pendingEra && game.state.editor) game.pendingEra = meta.pendingEra; this.played = { people: 0, programs: 0, models: [], ...meta.books?.played }; this.know(meta); this.adopt(game); this.governed(meta.office?.id); this.plots(); this.result(); this.inGulf(meta.gulf || { view: null, pasts: [] }); this.seq = this.shot = this.journal.seq; this.absence = meta.absence || this.leaving();
   }
@@ -185,9 +185,9 @@ export class City {
   /** Whoever asked has gone. The answer is given all the same: the main thread counts who is still waiting for one, and lets the city sleep when nobody is. */
   cancel(tag) { const mine = j => j.tag === tag, gone = [...this.jobs.filter(mine), ...this.waiters.map(q => q.j).filter(mine)]; this.jobs = this.jobs.filter(j => !mine(j)); this.waiters = this.waiters.filter(q => !mine(q.j)); for (const j of gone) j.reply(failed(j.name, 'offline', 'Chi l’aveva chiesto se n’è andato.')); if (this.fast?.tag === tag) this.stopFast('chi l\'aveva chiesto se n\'è andato'); }
   async work(ms) {
-    const j = this.job ||= this.jobs.shift(), { purse } = this.voice(j.actor), wait = j.begun ? 0 : purse.wait, t = this.effort(); let r; j.begun = true;
+    const j = this.job ||= this.jobs.shift(), { purse } = this.voice(j.actor), wait = j.begun ? 0 : purse.wait, t = this.clock(); let r; j.begun = true;
     if (wait) r = failed(j.name, 'busy', 'Stai chiedendo troppo lavoro al server.', `Riprova fra ${(wait / 1000).toFixed(1)} secondi.`, wait);
-    else { try { j.step ||= this.begin(j); r = await j.step(ms); } catch (e) { try { r = known(j.name, e); } catch { console.error('errore in un comando', j.name, e); r = failed(j.name, 'internal', 'Il comando si è interrotto per un errore del gioco, non tuo.'); } } purse.spend(this.effort() - t); }
+    else { try { j.step ||= this.begin(j); r = await j.step(ms); } catch (e) { try { r = known(j.name, e); } catch { console.error('errore in un comando', j.name, e); r = failed(j.name, 'internal', 'Il comando si è interrotto per un errore del gioco, non tuo.'); } } purse.spend(this.clock() - t); }
     if (r === undefined) return; this.job = null; if (r !== true) j.reply(r); // true: the answer comes later
   }
   /** The gate, with what it needs to know of this city now. */
@@ -327,7 +327,7 @@ export class City {
   }
   stopFast(why) { if (this.fast) this.fast.why ||= why; }
   hurry(ms) {
-    const f = this.fast, g = this.game, s = g.state; f.why ||= this.time.held ? WHY[this.time.held] : null; if (f.why && !this.midday) return this.rested(); const t = this.effort(); this.midday = true; const day = g.sim.step(ms); this.voice(f.j.actor).purse.spend((this.effort() - t) / 10); if (!day) return true; this.midday = false; this.dayDone(); if (this.time.alone.mode === 'termine') this.time.day(this.clock()); // only a tenth: these days have the lowest place in line
+    const f = this.fast, g = this.game, s = g.state; f.why ||= this.time.held ? WHY[this.time.held] : null; if (f.why && !this.midday) return this.rested(); const t = this.clock(); this.midday = true; const day = g.sim.step(ms); this.voice(f.j.actor).purse.spend((this.clock() - t) / 10); if (!day) return true; this.midday = false; this.dayDone(); if (this.time.alone.mode === 'termine') this.time.day(this.clock()); // only a tenth: these days have the lowest place in line
     const turning = f.until === 'event' && this.journal.list.find(e => e.seq > f.seq && (e.alarm || TURNING.has(e.kind)) && !(e.kind === 'disaster' && e.phase === 'end')), month = s.month !== f.month, year = s.year !== f.year; f.month = s.month;
     f.why ||= s.over ? 'il mandato è finito' : f.until === 'month' && month ? 'fine del mese' : f.until === 'year' && year ? 'fine dell\'anno' : turning ? `evento: ${turning.text}` : f.condition && month && f.reached() ? 'condizione raggiunta' : null;
     if (f.why || s.totalDays - f.start >= f.max) return this.rested(); if (this.clock() - f.began > PATIENCE) { f.late = true; f.why = 'tempo di risposta esaurito: chiama ancora advance per i giorni che mancano'; return this.rested(); } return true;

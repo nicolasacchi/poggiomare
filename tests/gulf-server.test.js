@@ -50,8 +50,8 @@ describe('chi entra, chi esce', () => {
 
 describe('chi gioca mentre la sua città si sposta nel motore del golfo', () => {
   let w, rooms, answers = [], now; beforeAll(async () => {
-    w = await world(folder()); const l = await lineOf(w.carla, w.c), room = () => w.s.cities.pool.where.get(w.c).k; rooms = [room()]; let on = true; const play = (async () => { for (let k = 0; on; k++) { const percent = 1 + k % 19; answers.push([percent, await l.do('set_tax', { key: 'R', percent })]); } })();
-    await wait(100); await w.carla.do(`gulf/${w.g}/join`, { city: w.c, x: 2, y: 0 }); rooms.push(room()); await wait(300); on = false; await play; now = (await l.do('finances')).data.taxes.R;
+    w = await world(folder()); const l = await lineOf(w.carla, w.c), room = () => w.s.cities.pool.where.get(w.c).k; rooms = [room()]; let on = true; const well = () => answers.filter(([, r]) => r.ok).length, more = async n => { const from = well(); await until(() => well() >= from + n, 60000); }, play = (async () => { for (let k = 0; on; k++) { const percent = 1 + k % 19; answers.push([percent, await l.do('set_tax', { key: 'R', percent })]); } })();
+    await more(3); await w.carla.do(`gulf/${w.g}/join`, { city: w.c, x: 2, y: 0 }); rooms.push(room()); await more(3); /* before, during and after the move */ on = false; await play; now = (await l.do('finances')).data.taxes.R;
   }); afterAll(() => w.s.close());
   it('ha una risposta a tutto, e quello che gli è stato confermato c’è ancora', () => { expect(rooms[0]).not.toBe(rooms[1]); const done = answers.filter(([, r]) => r.ok); expect(done.length).toBeGreaterThan(3); expect(answers.every(([, r]) => r.ok || r.error.code === 'busy')).toBe(true); expect(now).toBe(done.at(-1)[0]); });
 });

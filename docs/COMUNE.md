@@ -262,7 +262,7 @@ gulfs/<id>.json                map, contracts, works, messages, invitations, led
 
 | What | Limit |
 |---|---|
-| Processor | each actor earns 100 ms of worker time a second, up to 1 s; every command and read is charged the time its thread has worked for it (not the clock on the wall, which on a busy computer also counts the work of others); below zero the answer is `busy` with a wait |
+| Processor | each actor earns 100 ms of worker time a second, up to 1 s; every command and read is charged its real time; below zero the answer is `busy` with a wait |
 | Commands | 20 a second, burst 60; 64 KB each |
 | Brush stroke | path length x brush area at most 60,000 tiles; 20,000 for `raise` and `lower` |
 | Rectangle | 16,384 tiles; `level` 2,304 |
