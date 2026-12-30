@@ -53,7 +53,7 @@ const WHY = {
 /** The last proposal made in a city: who says yes gets the lines that were shown, and the work is done once. Asked again it is worked out again, unless nothing has happened since; it goes with the month, or when a line or a street of it has changed. */
 const shown = new WeakMap();
 function plans(ctx, i) {
-  const { s, w, game } = ctx, most = i.count ?? 4, same = JSON.stringify([i.mode, most, s.year, s.month, w.size, w.ox, w.oy, (s.lines?.list || []).map(l => [l.id, l.still, l.fare, l.fleet, l.stops.map(q => [q.x, q.y])])]), now = JSON.stringify([s.day, s.population, w.buildings.size, game.undoStack?.at(-1)?.seq, game.undoStack?.length, game.sim.traffic?.tripNo]), old = shown.get(game);
+  const { s, w, game } = ctx, most = i.count ?? 4, same = JSON.stringify([i.mode, most, s.year, s.month, w.size, w.ox, w.oy, (s.lines?.list || []).map(l => [l.id, l.still, l.fare, l.fleet, l.stops.map(q => [q.x, q.y])])]), now = JSON.stringify([s.day, s.population, w.buildings.size, game.undoStack?.at(-1)?.seq, game.undoStack?.length, game.sim.traffic?.tripNo, s.funding.transport, ctx.sim.eff.transport, incomeOf(s, 1000, 1)]), old = shown.get(game);
   if (old?.same === same && (i.dry_run ? old.now === now : old.P.lines.every(q => holds(w, { mode: i.mode, stops: q.stops, route: q.route })))) return old.P; const P = plan(game, i.mode, most); for (const q of P.lines) q.yearly = costOf(i.mode, q.fleet); shown.set(game, { same, now, P }); return P;
 }
 const people = n => `${fmt(round(n))} persone al giorno`;
