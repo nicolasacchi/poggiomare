@@ -2,11 +2,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CityClient, backoff } from '../src/net/city-client.js';
 import { fromPage, CLOSE, LIMITS } from '../src/net/city-protocol.js';
+import { waitingFor } from '../src/ui/loader.js';
 
 class Socket {
   static all = []; constructor(url, protocols) { Object.assign(this, { url, protocols, readyState: 0, sent: [] }); Socket.all.push(this); }
   send(t) { const r = fromPage(t); if (!r.ok) throw new Error(`${r.why}: ${t}`); this.sent.push(r.m); } close(code) { this.readyState = 3; this.shut = code; }
-  open() { this.readyState = 1; this.onopen?.(); } say(m) { this.onmessage?.({ data: JSON.stringify(m) }); } fall(code = 1006) { this.readyState = 3; this.onclose?.({ code }); }
+  open() { this.readyState = 1; this.onopen?.(); } say(m) { this.onmessage?.({ data: JSON.stringify(m) }); } fall(code = 1006, reason) { this.readyState = 3; this.onclose?.({ code, reason }); }
   of(t) { return this.sent.filter(m => m.t === t); }
 }
 const EPOCH = 'epoca-uno', city = (rev = 0, epoch = EPOCH) => ({ t: 'city', rev, epoch, land: { x0: 0, y0: 0, w: 64, h: 64 }, sea: 4, layers: {}, buildings: [], state: {}, signs: [], you: { id: 'a', name: 'Ada', seats: [] } }), f = rev => ({ t: 'f', rev, day: 1 });
@@ -26,6 +27,9 @@ describe('the greeting', () => {
   });
   it('a frame that is missing, or that does not fit, asks for everything again', async () => { for (const rev of [5, 666]) { if (rev === 666) c.rev = 665; last().say(f(rev)); expect(c.link).toBe('offline'); await wait(3000); last().open(); expect(last().sent[0]).not.toHaveProperty('since'); last().say(city(9)); expect([c.link, c.rev]).toEqual(['online', 9]); } });
   it('land that grows changes the epoch we go on from', async () => { last().say({ t: 'land', rev: 1, day: 1, epoch: 'epoca-due', land: { x0: -32, y0: 0, w: 96, h: 64 } }); last().fall(); await wait(2000); last().open(); expect(last().sent[0]).toMatchObject({ epoch: 'epoca-due', since: 1 }); });
+  it('keeps the reason the server gave for not opening, and only that one', () => {
+    last().fall(CLOSE.SLOW, 'questo sindaco ha già 4 città sveglie.'); expect(c.why).toBe('questo sindaco ha già 4 città sveglie.'); expect(waitingFor(c.why)).toBe('Questo sindaco ha già 4 città sveglie. Riprovo.'); c.lost(1006, 'altro'); expect(c.why).toBe(''); expect(waitingFor(c.why)).toBe('Il server non risponde: riprovo.');
+  });
   it('words of the future are passed over', () => { last().say({ t: 'domani', x: 1 }); expect(c.link).toBe('online'); });
 });
 

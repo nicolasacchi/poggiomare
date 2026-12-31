@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { TOOLS, ORDINANCES, BUILDINGS } from '../src/core/catalog.js';
 import { World } from '../src/core/world.js';
+import { over } from '../src/ui/windows.js';
 import { buildCmd, interpolate, pinchDelta, edgePush, dockEnds } from '../src/ui/input.js';
 import { GROUPS, toolsOf, lockReason, toolFacts, toolDesc, costLabel } from '../src/ui/catalogue.js';
 import { niceTicks, thin } from '../src/ui/charts.js';
@@ -101,4 +102,10 @@ describe('linee che partono da un edificio', () => {
   it('partono dalla prima casella libera', () => { expect(line('wire', 11, 11, 4, 11)).toMatchObject({ x0: 9, y0: 11, x1: 4, y1: 11 }); expect(line('road', 20, 12, 12, 12)).toMatchObject({ x0: 20, x1: 14 }); });
   it('restano come sono se il tratto è tutto sull’edificio', () => expect(line('wire', 11, 11, 13, 13)).toMatchObject({ x0: 11, y0: 11, x1: 13, y1: 13 }));
   it('non toccano linee libere né tubature, che passano sotto', () => { expect(line('wire', 1, 1, 5, 1)).toMatchObject({ x0: 1, x1: 5 }); expect(line('pipe', 11, 11, 4, 11)).toMatchObject({ x0: 11 }); });
+});
+
+describe('un foglio che cresce resta nella pagina', () => {
+  const page = 800; let grown, short;
+  beforeEach(() => { short = { top: 150, bottom: 560 }; grown = { top: 150, bottom: 844 }; });
+  it('chi passa il bordo di sotto va rimesso a posto, chi ci sta no', () => { expect(over(grown, page)).toBe(true); expect(over(short, page)).toBe(false); expect(over({ bottom: page + 0.4 }, page)).toBe(false); });
 });

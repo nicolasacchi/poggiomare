@@ -1,11 +1,11 @@
 // What is said of a line, to whoever asks: the window, the inspection, the commands, the council. One judgement for all, from the means of the last months: how many ride it against how many it has room for, what it costs
 // against what its tickets bring, how many cars it leaves at home. It never says that all is well of a line that travels empty (docs/VITA.md, 5.7).
-import { florins, fmt } from '../sim/util.js';
+import { florins, fmt, share } from '../sim/util.js';
 import { REASONS } from './lines-look.js';
 import { costOf } from './lines-ways.js';
 import { daily, depotOf, enough, incomeOf, levelOf, placesOf, roomOf, runs, timesOf } from './lines.js';
 
-const people = n => (Math.round(n) === 1 ? '1 persona' : `${fmt(n)} persone`), part = v => (v < 0.01 ? 'quasi niente' : `il ${Math.round(v * 100)}%`);
+const people = n => (Math.round(n) === 1 ? '1 persona' : `${fmt(n)} persone`), part = v => (v < 0.01 ? 'quasi niente' : share(v * 100));
 /** To the nearest number that is true: the model does not know whether they are 412 or 409. */
 export const about = v => { const s = v < 20 ? 1 : v < 200 ? 5 : v < 1000 ? 10 : 50; return Math.round(v / s) * s; };
 /** «300–600», or «meno di 50». */

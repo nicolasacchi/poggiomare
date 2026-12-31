@@ -21,7 +21,8 @@ import { Input } from './input.js';
 import { Title } from './title.js';
 import { landEditor } from './editor.js';
 import { Tutorial } from './tutorial.js';
-import { Loader, painted } from './loader.js';
+import { Loader, painted, waitingFor } from './loader.js';
+import { paceOf } from './clock.js';
 import { GROUPS, lockReason } from './catalogue.js';
 import { HAZ, MONTH_NAMES } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
@@ -62,7 +63,7 @@ export class App {
   async open(id, { visit = null, tutorial = false, fresh = false, name, wait = 'Chiamo il municipio', after } = {}) {
     if (this.opening) return null; if (this.city === id && this.playing && !visit === !this.visiting) return this.game; this.opening = true; this.held = false; const L = this.loader, was = this.playing, card = this.server.card(id), title = name || visit?.name || card?.name || 'La città', hold = v => { this.playing = v; }; let game = null, given = false; L.open(title, () => { given = true; game?.close(); });
     try {
-      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); this.windows.load().catch(() => {}); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, 'Il server non risponde: riprovo.'); });
+      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); this.windows.load().catch(() => {}); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, waitingFor(game.client.why)); });
       const ok = await game.ready; off?.(); if (!ok) { const why = given ? null : game.tight ? 'tight' : game.link; const tight = game.tight; game.close(); if (why) this.refused(why, tight); return null; }
       if (fresh && game.you?.mayor && !game.state.editor) game.setSpeed(0); /* a new city waits for its mayor: the days of the drawing were lost, and a challenge counts them */
       hold(false); L.fixed(); await L.step(0.4, 'Disegno la città'); if (this.game) this.leaveCity(); const seat = visit || game.visitor ? { id, name: game.state.name, mayor: visit?.mayor || card?.owner || game.state.mayor, own: this.own && this.own !== id ? this.own : null } : null; if (!seat) this.own = id; this.city = id; this.attach(game, { tutorial, visit: seat, eye: loadView(id) }); hold(false);
@@ -106,14 +107,14 @@ export class App {
     on('land', () => { this.hud.paint(true); if (this.grew || this.visiting || g.state.totalDays < 30) return; this.grew = true; this.toast({ slot: 'land', text: 'La città cresce e i geometri hanno disegnato altra campagna intorno.', tone: 'info', ms: 9000 }); }); on('editor', () => this.edited()); on('state', () => this.edited()); on('link', () => this.status.paint()); on('people', p => { this.status.paint(); this.hud.update(); if (this.reigns !== this.mayor) this.crowned(); else this.joined(p); if (p.back && !this.visiting && (p.back.days >= 30 || p.back.stopped || p.back.events?.length || p.back.by?.length)) this.windows.show('back', p.back); });
   }
   /** The city that is on screen goes away: its line is closed, where the eye was is kept. */
-  leaveCity() { this.leaveStage(); this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
+  leaveCity() { this.leaveStage(); this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.after = null; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
   /** `world` is another object: the picture is made again, and what was in hand stays in hand. Places have other numbers, names are the same. */
   async redraw({ why }) {
     this.leaveStage(); const g = this.game, w = g.world, dx = w.ox - this.at.ox, dy = w.oy - this.at.oy, was = this.wait || { q: { ...this.view.rig.goal }, pend: this.input.pending?.cmd, kc: this.input.kc }, n = this.redraws = (this.redraws || 0) + 1, L = this.loader; this.at = { ox: w.ox, oy: w.oy };
     const now = this.wait = { q: { ...was.q, x: was.q.x + dx, z: was.q.z + dy }, pend: was.pend && shifted(was.pend, dx, dy), kc: was.kc && { ...was.kc, x: was.kc.x + dx, y: was.kc.y + dy, a: was.kc.a && { x: was.kc.a.x + dx, y: was.kc.a.y + dy } } }, last = () => this.redraws === n && this.game === g; // another one may come before this has finished
     this.input.reset(); for (const o of this.windows.open.values()) if (o.arg) o.arg = shifted(o.arg, dx, dy); L.open(why === 'frame' ? 'I geometri ridisegnano la carta' : why === 'window' ? 'Apro un’altra parte della carta' : 'Riapro la mappa'); this.playing = false;
     try { this.view.setGame(g, now.q); tintLayer(this.view.maps); this.view.setOverlay(this.overlay); this.view.setUnderground(this.underground); this.applySettings(false); this.put(now.q); await this.draw(); } finally { if (last()) { this.wait = null; this.playing = true; L.close(); } }
-    if (!last()) return; this.put(now.q); this.last = performance.now(); this.layers(); if (now.kc) this.input.kc = now.kc; if (now.pend && this.tool) this.input.setPending(now.pend); this.hud.paint(true); for (const o of [...this.windows.open.values()]) if (o.id !== 'confirm') this.windows.render(o); this.emit('replaced', { dx, dy });
+    if (!last()) return; this.put(now.q); this.last = performance.now(); this.layers(); if (now.kc) this.input.kc = now.kc; if (now.pend && this.tool) this.input.setPending(now.pend); this.hud.paint(true); for (const o of [...this.windows.open.values()]) if (o.id !== 'confirm') this.windows.render(o); this.emit('replaced', { dx, dy }); const l = this.after; this.after = null; for (const t of l || []) this.toast(t);
   }
   /** The clock waits while a newcomer learns to build. */
   guide(again = false) { if (this.mayor) this.game.setSpeed(0); this.tutorial.start(again); this.hud.update(); }
@@ -157,7 +158,7 @@ export class App {
   /** Things that happen in the same instant are weighed together, so that one event leaves one slip. */
   notice(kind, t) {
     (this.notes ||= []).push({ ...t, kind }); if (this.notes.length > 1) return;
-    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: onDesk(this.game.state), muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
+    setTimeout(() => { const l = this.notes; this.notes = null; if (!l) return; if (!this.playing) { if (this.wait) (this.after ||= []).push(...l.filter(n => n.kind === 'toast')); return; } /* said while the map is made again: after */ const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: onDesk(this.game.state), muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
   }
   /** One tap from the alarm to the crew: the right team is in hand and the map is on the spot. The drawer opens only if that team does not exist. */
   rescue() {
@@ -252,7 +253,7 @@ export class App {
     if (this.governs) { g.setSpeed(n); this.hud.asked = { v: n, until: performance.now() + 1500 }; } else if (!this.holds) return this.toast({ slot: 'clock', text: 'Il calendario lo tocca chi ha un settore. Chiedine uno al sindaco.', tone: 'info' }); else if (!n) g.pause(true); else if (g.people.clock.pauses?.some(p => p.id === g.you?.id)) g.pause(false); else return this.toast({ slot: 'clock', text: 'La velocità la decide il sindaco. Tu puoi mettere in pausa.', tone: 'info' }); this.hud.update(); this.emit('speed', n);
   }
   /** How fast the calendar really goes now: 0 while somebody has stopped it. */
-  get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return !c || c.running === undefined ? this.game?.state.speed || 0 : c.running ? this.game.state.speed : 0; }
+  get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return paceOf(c, this.game?.state?.speed); }
   /** Data maps the server has to send: the one on screen, and those the goals are measured on. */
   layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc, ...(LIFE_NEEDS[this.overlay] || [])])].filter(k => DATA_LAYERS.includes(k))); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.layers(); this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }

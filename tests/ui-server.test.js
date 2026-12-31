@@ -1,4 +1,6 @@
 // The page and its server: the address, the states of the title, what a gesture becomes, the words of the calendar, the map of a land that is not a square.
+import { paceOf } from '../src/ui/clock.js';
+import { App } from '../src/ui/app.js';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { Server, readHash } from '../src/ui/server.js';
@@ -6,7 +8,7 @@ import { toApi } from '../src/ui/command.js';
 import { spell, split, daysOf, aloneText, pauseNote, backLines, about } from '../src/ui/clock.js';
 import { tileToMap, mapToTile } from '../src/ui/mapdraw.js';
 import { RemoteSim } from '../src/ui/remote-sim.js';
-import { inOrder, cardLine, doorWords } from '../src/ui/title.js';
+import { inOrder, cardLine, doorWords, citiesDoor } from '../src/ui/title.js';
 import { placeFacts, todayFacts, quotesOf, personFacts } from '../src/api/facts.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 import { PROTOCOL_VERSION } from '../src/net/protocol.js';
@@ -62,6 +64,7 @@ describe('mappa di una terra che non è quadrata', () => {
 });
 
 describe('titolo', () => {
+  it('chi non ha città trova lo stesso quelle aperte e la strada per un file', () => { expect(citiesDoor(0, 0)).toMatch(/file/); expect(citiesDoor(0, 3)).toBe('Città da visitare (3)'); expect(citiesDoor(1, 3)).toBe('Le tue città'); expect(citiesDoor(4, 0)).toBe('Le tue città (4)'); });
   it('mette prima la città giocata per ultima, in fondo quelle guaste', () => { expect(inOrder([{ id: 1, saved: 5 }, { id: 2, saved: 9, quarantine: true }, { id: 3, saved: 8 }]).map(c => c.id)).toEqual([3, 1, 2]); });
   it('descrive una città in una riga', () => { expect(cardLine({ month: 3, year: 1998, population: 1 })).toBe('Marzo 1998, 1 abitante'); });
 });
@@ -103,4 +106,10 @@ describe('le finestre del mese', () => {
   it('si ridisegnano finché i conti del mese non sono arrivati, poi basta', () => { say(30); expect(turn()).toBe(''); say(1, 'month'); expect(turn()).toBe('month'); say(1); expect(turn()).toBe('month'); say(2); expect(turn()).toBe('month'); say(3); say(4); expect(turn()).toBe(''); });
   it('anche se il primo messaggio dopo arriva giorni più tardi', () => { say(1, 'month'); turn(); say(7); expect(turn()).toBe('month'); say(8); expect(turn()).toBe(''); });
   it('e a capodanno quelle dell’anno', () => { say(1, 'month', 'year'); expect(turn()).toBe('month year'); say(2); expect(turn()).toBe('month year'); say(3); expect(turn()).toBe(''); });
+});
+
+describe('quanto corre il calendario', () => {
+  let page; beforeEach(() => { page = Object.create(App.prototype); page.game = { online: true, people: { clock: { speed: 0, running: 1 } }, state: { speed: 0 } }; });
+  it('la pagina legge quella velocità, e zero quando la linea è caduta', () => { expect(page.speed).toBe(1); page.game.online = false; expect(page.speed).toBe(0); });
+  it('una città che va avanti da sola corre anche se il sindaco l’aveva lasciata ferma', () => { expect(paceOf({ speed: 0, running: 1 }, 0)).toBe(1); expect(paceOf({ speed: 2, running: 2 }, 2)).toBe(2); expect(paceOf({ speed: 2, running: 0 }, 2)).toBe(0); expect(paceOf({}, 3)).toBe(3); expect(paceOf(null, undefined)).toBe(0); });
 });

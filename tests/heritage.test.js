@@ -7,6 +7,7 @@ import { H, guarded, stateOf, yearlyDecay, restoreCost, careOf, tourismOf, ageOf
 import { lookFor } from '../src/render/life/heritage.js';
 import { town as bigger, plain, again, lived } from './life-town.js';
 import { town } from './gulf-fixture.js';
+import { firstCare, cared } from '../src/ui/life/heritage.js';
 
 vi.setConfig({ testTimeout: 60000 });
 let g, api, ok, no, old, hut; const use = game => { g = game; api = new CityApi(g, { actor: 'prova' }); api.room.guard.level = 'act'; }, find = (id, game = g) => game.world.buildings.get(id), grownOnes = game => [...game.world.buildings.values()].filter(b => /^[RCI][LH]_/.test(b.type)).sort((a, b) => a.id - b.id), years = n => { for (let k = 0; k < n; k++) g.runDays(360); };
@@ -62,4 +63,12 @@ describe('on the walls', () => {
   const look = (more, state = { totalDays: 60 * 360, heritage: { fund: 100 } }) => lookFor({ state, world: { district: null, size: 1 } }, { type: 'RL_1', x: 0, y: 0, w: 1, h: 1, builtDay: 0, ...more });
   it('nothing where the feature is not in use', () => { expect(look({}, { totalDays: 60 * 360 })).toBe(0); });
   it('each condition has its own', () => { const L = [look({ decay: 0 }), look({ decay: 50 }), look({ decay: 80 }), look({ decay: 0, restored: 59 * 360 }), look({ decay: 0, guard: 1 })]; expect(new Set(L).size).toBe(5); for (const v of L) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(256); } expect(ageOf({ totalDays: 720 }, { builtDay: 0 })).toBe(2); });
+});
+
+describe('the first protection, of a house or of a whole district', () => {
+  let asked, answer, app; beforeEach(() => { asked = []; answer = false; app = { game: g, windows: { confirm: async o => { asked.push(o.text); return answer; } } }; });
+  it('says what the care of the whole city costs, not only of what is protected, and waits for a yes', async () => {
+    const all = cared(g), cost = Math.round(all.reduce((t, b) => t + careOf(g, b), 0)); expect(all.length).toBeGreaterThan(1); expect(await firstCare(app)).toBe(false); expect(asked).toHaveLength(1); expect(asked[0]).toContain(`dei ${all.length} edifici`); expect(asked[0].replace(/\D/g, '')).toContain(String(cost)); answer = true; expect(await firstCare(app)).toBe(true);
+  });
+  it('is not asked again once the care has begun', async () => { g.state.heritage = { fund: 100 }; expect(await firstCare(app)).toBe(true); expect(asked).toEqual([]); });
 });

@@ -1,5 +1,7 @@
 // Pure: the words of the calendar. Who has stopped it, and what the city does when nobody is there.
 import { fmt } from './dom.js';
+/** Pure: how fast the days go now. clock: what the server says; its `running` is the true speed, also when the city goes by itself while the mayor had left it still. speed: the one the mayor chose. */
+export const paceOf = (clock, speed) => (!clock || clock.running === undefined ? speed || 0 : clock.running ? speed || Number(clock.running) : 0);
 export const LINES = { expired: 'Il tuo accesso è scaduto.', outdated: 'Il gioco è stato aggiornato.', crowded: 'Hai questa città aperta in troppe schede: qui la linea è chiusa.', gone: 'La città non c’è più, o non è più aperta per te.', closed: 'La linea è chiusa.' };
 export const UNITS = { giorni: 1, mesi: 30, anni: 360 }, MOST = 72000, SPEEDS = ['ferma', 'lenta', 'normale', 'veloce'];
 /** Days as people would say them: 720 → '2 anni', 90 → '3 mesi', 45 → '45 giorni'. */

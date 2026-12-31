@@ -8,6 +8,8 @@ import { Emitter } from '../core/emitter.js';
 import { planCommand, toolLock } from '../core/commands.js';
 import { Disasters } from '../core/disasters.js';
 import { WIDEST } from '../core/frame.js';
+import { MONTH_NAMES } from '../core/constants.js';
+import { atDate } from '../core/sim/util.js';
 import { Mirror } from '../net/city-stream.js';
 import { CityClient } from '../net/city-client.js';
 import { LOCAL_ERRORS } from '../net/city-protocol.js';
@@ -18,6 +20,8 @@ import { RemoteSim } from './remote-sim.js';
 const pageNeeds = ({ w, h }) => 250e6 + w * h * 14, TIGHT = 'La terra di questa città è troppo larga per la memoria di questo dispositivo. Aprila da un computer con più memoria.';
 /** Is this land too wide for a page here? memory: what the browser says of the device, in GB (never more than 8; a phone that does not say is taken for 4). A fifth of it is what a page may hope for. */
 export const tooWide = (land, memory = globalThis.navigator?.deviceMemory ?? (globalThis.matchMedia?.('(pointer: coarse)').matches ? 4 : 8)) => land.w * land.h > WIDEST ** 2 && memory < 8 && pageNeeds(land) > memory * 1e9 / 5;
+/** Pure: what to say to who finds the city on an earlier day than the one on the page, because the server died before saving; null when nothing went back. */
+export const wentBack = (was, s) => (was > s.totalDays ? `Di nuovo in linea, ma la città è tornata ${atDate(`${s.day + 1} ${MONTH_NAMES[s.month].toLowerCase()} ${s.year}`)}: quello che è stato fatto dopo è andato perso.` : null);
 const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today', 'matters']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
 
 export class RemoteGame {
@@ -46,7 +50,7 @@ export class RemoteGame {
   // ---- what the server says
   hear(m) {
     switch (m.t) {
-      case 'city': { const first = !this.mirror; if (tooWide(m.land)) return this.surrender(); if (first) { try { this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); } catch (e) { if (e instanceof RangeError) return this.surrender(); throw e; } } else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.moved(); else this.arrived(); } this.greet(m); if (first) this.settled(true); return; }
+      case 'city': { const first = !this.mirror, was = first || this.client.link === 'online' ? -1 : this.state.totalDays; if (tooWide(m.land)) return this.surrender(); if (first) { try { this.mirror = new Mirror(m, { emit: (e, p) => this.emit(e, p), max: this.max }); } catch (e) { if (e instanceof RangeError) return this.surrender(); throw e; } } else { const w = this.world; this.mirror.adopt(m); if (this.world !== w) this.moved(); else this.arrived(); const back = wentBack(was, this.state); if (back) this.toast(back, 'warn'); } this.greet(m); if (first) this.settled(true); return; }
       case 'same': return this.greet(m);
       case 'f': case 'land': { const w = this.world; if (m.t === 'land' && tooWide(m.land)) return this.surrender(); try { this.mirror.apply(m); } catch (e) { if (e instanceof RangeError && /alloc|length/i.test(e.message)) return this.surrender(); throw e; } if (this.world !== w) this.moved(); else this.arrived(); return; }
       case 'm': return void this.mirror.map(m);

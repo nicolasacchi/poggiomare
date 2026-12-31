@@ -13,6 +13,10 @@ const vowel = n => n === 1 || n === 8 || n === 11 || (n >= 80 && n < 90);
 export const elide = n => (n === 0 ? 'lo 0' : vowel(n) ? `l'${n}` : `il ${n}`);
 /** "al 7", "all'8", "allo 0"; decimals are read by their whole part. */
 export const at = n => { const k = Math.floor(n), t = String(n).replace('.', ','); return k === 0 ? `allo ${t}` : vowel(k) ? `all'${t}` : `al ${t}`; };
+/** Part of a hundred with its article, for texts on screen: "il 7%", "l’81%", "lo 0%". */
+export const share = v => `${elide(Math.round(v)).replace("'", '’')}%`;
+/** "al 7 marzo 2012", "all’11 marzo 2012": a date that begins with its day. */
+export const atDate = t => at(parseInt(t, 10)).replace("'", '’').replace(/\d+$/, () => t);
 export const dec = n => String(n).replace('.', ',');
 export const dateLabel = s => `${s.day} ${MONTH_NAMES[s.month].toLowerCase()} ${s.year}`;
 export const dayOf = (year, month = 0, day = 1) => (year * MONTHS_PER_YEAR + month) * DAYS_PER_MONTH + day - 1;

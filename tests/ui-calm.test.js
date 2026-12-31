@@ -11,7 +11,7 @@ import { STEPS, planFor } from '../src/ui/tutorial.js';
 import { newName } from '../src/core/life/politics-words.js';
 import { found } from '../src/core/life/politics-groups.js';
 import { RNG } from '../src/core/rng.js';
-import { toWhen } from '../src/core/sim/util.js';
+import { toWhen, share, atDate } from '../src/core/sim/util.js';
 
 const systems = () => ({ times: {}, wear: {}, margins: {}, legality: {}, country: {}, vocation: {} }), world = { signs: [] };
 const town = (more = {}) => ({ year: 1949, population: 0, totalDays: 0, honours: { merits: 0, proposals: [] }, districts: { list: [] }, lines: { list: [] }, ...systems(), ...more });
@@ -55,4 +55,10 @@ describe('words', () => {
   it('next to nobody, and nobody', () => { expect([outOfTen(0, 'bambino', 'x'), outOfTen(.03, 'anziano', 'x')]).toEqual(['nessuno', 'meno di un anziano su dieci']); });
   it('«ad agosto», «a marzo»', () => { expect(['agosto 1969', 'aprile', 'marzo 1968', 'ottobre'].map(toWhen)).toEqual(['ad agosto 1969', 'ad aprile', 'a marzo 1968', 'a ottobre']); });
   it('the guide asks to look at the city with empty hands', () => { expect(STEPS.find(q => q.id === 'ask').free).toBe(true); expect(planFor({ rubble: 0, roads: 0, r: 0, i: 0, c: 0, powered: 0, dark: 0, pumps: 0, pipes: 0 }).map(q => q.id)).toContain('ask'); });
+});
+
+describe('l’articolo davanti a una cifra', () => {
+  const parts = [[81, 'l’81%'], [8.2, 'l’8%'], [11, 'l’11%'], [79.6, 'l’80%'], [7, 'il 7%'], [18, 'il 18%'], [0.2, 'lo 0%'], [100, 'il 100%']], days = [['11 marzo 2012', 'all’11 marzo 2012'], ['8 agosto 1979', 'all’8 agosto 1979'], ['1 aprile 1950', 'all’1 aprile 1950'], ['28 agosto 1979', 'al 28 agosto 1979']];
+  it.each(parts)('%s si legge %s', (n, words) => expect(share(n)).toBe(words));
+  it.each(days)('%s: %s', (day, words) => expect(atDate(day)).toBe(words));
 });

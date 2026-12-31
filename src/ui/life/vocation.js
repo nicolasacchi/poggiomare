@@ -6,7 +6,7 @@ import { h, s, btn, fmt, money, slider, segmented, waiting, isPhone } from '../d
 import { icon } from '../icons.js';
 import { TOOLS } from '../../core/catalog.js';
 import { MONTH_NAMES } from '../../core/constants.js';
-import { toWhen } from '../../core/sim/util.js';
+import { toWhen, share } from '../../core/sim/util.js';
 import { placeIn } from '../../api/names.js';
 import { P, VOC, VOCATIONS, TRADES, EFFORTS, LEVEL_NAMES, marketAt, pushCost, titleText, becoming } from '../../core/life/vocation-table.js';
 import { lockReason } from '../catalogue.js';
@@ -62,7 +62,7 @@ export function install(app) {
   // ---- what the city is becoming
   const direction = (b, d) => {
     const V = S().vocation; b.append(h('h3', { class: 'sec' }, 'La direzione')); if (!d.goal) return void b.append(h('p', { class: 'q-note' }, 'Nessuna: la città va dove vuole, e non costa niente. Per spingerla scegli un mestiere qui sotto.'));
-    const v = d.vocations.find(q => q.id === d.goal); b.append(h('p', null, h('b', null, `Puntiamo su «${v.name}».`), d.waiting ? ` ${d.waiting}` : d.heard < 100 ? ` La voce sta girando: per ora la ascolta il ${d.heard}% di chi apre bottega.` : ''), d.saving && h('p', { class: 'note warn' }, 'Il comune è in economia: impegno leggero, corsi fermi, rinnovo in pausa.'), app.visiting ? '' : push(d.goal, V.effort, V.train, true));
+    const v = d.vocations.find(q => q.id === d.goal); b.append(h('p', null, h('b', null, `Puntiamo su «${v.name}».`), d.waiting ? ` ${d.waiting}` : d.heard < 100 ? ` La voce sta girando: per ora la ascolta ${share(d.heard)} di chi apre bottega.` : ''), d.saving && h('p', { class: 'note warn' }, 'Il comune è in economia: impegno leggero, corsi fermi, rinnovo in pausa.'), app.visiting ? '' : push(d.goal, V.effort, V.train, true));
   };
   /** Effort, courses and what they cost in a year. live: each change goes out at once. */
   const push = (id, effort, train, live, w) => {
