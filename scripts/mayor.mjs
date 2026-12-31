@@ -229,6 +229,7 @@ export class Mayor {
     // promote old low blocks once people crowd in
     if (dense && s.month % 2 === 0) for (let t = 0; t < 1 + pop / 10000; t++) { const c = this.town.filter(q => (q.kind === 'R' || q.kind === 'C' || (q.kind === 'I' && o.heavy)) && !q.high && D[q.kind] > 0.1).sort((p, q) => this.dist(p) - this.dist(q))[0]; if (!c || this.cash < keep + 600) break; this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_ih' }[c.kind], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }
     // no land left and one sector starving: turn a block of the sector nobody wants
+    if (this.minds && this.settled && s.month % 3 === 2) this.infill(keep);
     if (this.settled) { if (s.month % 3 === 1) this.rebalance(); } else if (pop > 8000 && s.month % 3 === 1 && this.frontier().length < 3) { const [hi, , lo] = ['R', 'C', 'I'].sort((a, b) => D[b] - D[a]); if (D[hi] > 0.35 && D[lo] < -0.05 && F[hi] < 25) { const c = this.convert(q => q.kind === lo, hi, q => (hi === 'I' ? -1 : 1) * this.out(q)); if (c) { this.ex({ R: 'z_rh', C: 'z_ch', I: 'z_il' }[hi], c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = hi !== 'I'; } } }
     // blocks that stay empty become homes
     if (!this.settled && pop > 8000 && s.month % 2 === 0 && D.R > 0.35 && F.R < 40 && F.I > 110) for (let t = 0; t < 2; t++) { const used = c => { let k = 0; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { const b = w.buildingAt(x, y); if (b && !b.abandoned) k++; } return k; }, c = this.convert(q => q.kind === 'I' && used(q) < 7, 'R', used); if (!c) break; this.ex('z_rh', c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.high = true; }
@@ -355,6 +356,12 @@ export class Mayor {
       const i = q[h], x = i % n, y = (i / n) | 0; if (label[i] === to) { const path = []; for (let j = prev[i]; j >= 0 && prev[j] !== -1; j = prev[j]) path.push([j % n, (j / n) | 0]); if (!path.length || path.length > limit) return false; return (path.length === 1 ? this.g.exec({ tool: 'wire', x0: path[0][0], y0: path[0][1] }) : this.g.exec({ tool: 'wire', points: path })).ok; }
       for (const [dx, dy] of DIRS) { const X = x + dx, Y = y + dy, j = Y * n + X; if (!w.inb(X, Y) || prev[j] !== -2 || w.water[j] || w.hazard[j] || !open(X, Y, dx, dy) || w.net[i] & ANY && prev[i] >= 0 && j - i !== i - prev[i]) continue; prev[j] = i; q.push(j); }
     } return false;
+  }
+  /** No land left and people asking for homes: the empty ground between the services becomes homes, the emptiest blocks first; two blocks stay free for what the town will need. Without this the number of homes at the end was that of the blocks not yet given to services when the land ran out: chance, not the city. */
+  infill(keep) {
+    const s = this.s, { w, n } = this; if (s.demand.R < 0.45 || this.g.sim.freeLots.R > 12 || this.cash < keep + 900 || this.frontier().length > 2) return; const free = (x, y) => { const i = y * n + x; return !w.bld[i] && !w.zone[i] && !w.water[i] && !w.hazard[i] && !w.net[i]; };
+    const room = this.town.filter(c => c.kind === 'S').map(c => { const l = []; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) if (free(x, y)) l.push([x, y]); return { c, l }; }).filter(q => q.l.length >= 4).sort((p, q) => q.l.length - p.l.length || this.dist(p.c) - this.dist(q.c)); if (room.length < 3) return;
+    const { c, l } = room[2]; for (const [x, y] of l) this.ex('z_rh', x, y, x, y); this.pipes(c); this.note.push(`case tra i servizi ${s.year}`);
   }
   /** Where the rubbish goes: a dump in time, before the last one closes. In a block if there is one, otherwise on open ground out of town with a street to it; with no ground at all the oldest full dump is cleared and begins again. */
   dumps() {
