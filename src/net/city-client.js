@@ -39,10 +39,10 @@ export class CityClient {
     if (this.closed || this.ws) return; if (!this.onLine()) return this.again(); if (this.link !== 'offline') this.set('connecting');
     let ws; try { ws = new this.WebSocket(this.url, [SUBPROTOCOL]); } catch { return this.again(); } this.ws = ws; this.ready = false; this.opened = false; this.heard = this.now();
     ws.onopen = () => { if (this.ws !== ws) return; this.opened = true; this.heard = this.now(); this.send({ t: 'hello', v: CITY_PROTOCOL, city: this.city, tab: this.tab, ...(this.epoch && !this.stale ? { epoch: this.epoch, since: this.rev } : {}) }); };
-    ws.onmessage = e => { if (this.ws === ws) this.hear(e.data); }; ws.onerror = () => {}; ws.onclose = e => { if (this.ws === ws) this.lost(e.code); };
+    ws.onmessage = e => { if (this.ws === ws) this.hear(e.data); }; ws.onerror = () => {}; ws.onclose = e => { if (this.ws === ws) this.lost(e.code, e.reason); };
   }
-  lost(code) {
-    const { opened, ready } = this; this.ws = null; this.ready = false; for (const q of this.waiting.values()) q.sent = false; this.calm(); if (this.closed) return;
+  lost(code, reason = '') {
+    this.why = code === CLOSE.SLOW ? String(reason) : ''; /* the server said why, in words for people */ const { opened, ready } = this; this.ws = null; this.ready = false; for (const q of this.waiting.values()) q.sent = false; this.calm(); if (this.closed) return;
     if (code === CLOSE.LINES) return this.stop('crowded'); if (code === CLOSE.RELOAD) return this.stop('outdated'); if (code === CLOSE.GONE) return this.stop('gone'); this.set('offline');
     if (code === CLOSE.RENEW && ready) { this.tries = 0; return this.dial(); } // the server only wants to see again who we are
     if (opened) return this.again(); const k = ++this.failed; // the browser does not say why a line does not open: it is asked separately

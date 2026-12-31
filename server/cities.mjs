@@ -97,7 +97,7 @@ export class Cities {
   wake(id, { alone = false } = {}) {
     const m = this.meta(id); if (!m) return Promise.reject(NOBODY()); const c = this.of(id); if (c.changing) return c.changing.then(() => this.wake(id, { alone })); if (c.state === 'awake') return Promise.resolve(c); if (c.opening) return c.opening; if (this.closing) return Promise.reject(new Refused('closing', 'Il server si sta riavviando.', 503, 5000));
     if (m.quarantine) return Promise.reject(new Refused('quarantine', 'Questa città ha fermato il server due volte: si può esportare o riportare a una versione precedente, non aprire.')); if (m.lost) return Promise.reject(new Refused('lost', 'Di questa città non è rimasta una copia integra.'));
-    if (!alone) { let all = 0, own = 0; for (const q of this.live.values()) if (q !== c && q.state !== 'asleep') { all++; if (this.meta(q.id)?.owner === m.owner) own++; } if (own >= this.most.awakeEach) return Promise.reject(new Refused('awake_each', `Ci sono già ${own} città sveglie dello stesso sindaco: una si addormenta dieci minuti dopo che tutti l'hanno lasciata.`)); if (all >= this.most.awake) return Promise.reject(new Refused('awake', 'Il server tiene sveglie troppe città: riprova più tardi.')); }
+    if (!alone) { let all = 0, own = 0; for (const q of this.live.values()) if (q !== c && q.state !== 'asleep') { all++; if (this.meta(q.id)?.owner === m.owner) own++; } if (own >= this.most.awakeEach) return Promise.reject(new Refused('awake_each', `Questo sindaco ha già ${own} città sveglie: una si addormenta dieci minuti dopo che è rimasta vuota.`)); if (all >= this.most.awake) return Promise.reject(new Refused('awake', 'Il server tiene sveglie troppe città: riprova più tardi.')); }
     c.state = 'loading'; c.heard = this.now(); const over = e => { if (c.opening) return c.opening; throw e ?? new Refused('restart', 'Il motore della città è ripartito: riprova.', 503, 2000); }; // the engine fell meanwhile (see fell): this opening counts no more, the next one does
     const mine = c.opening = this.load(c, m).then(() => { if (c.opening !== mine) return over(); c.state = 'awake'; c.opening = null; if (this.holding) this.pool.send(id, { t: 'hold', why: 'disco' }); if (c.listeners.size) this.pool.send(id, { t: 'listen', on: true }); return c; }, e => { if (c.opening !== mine) return over(e); c.state = 'asleep'; c.opening = null; throw e; }); return mine;
   }
@@ -127,6 +127,11 @@ export class Cities {
   async sleep(id) {
     const c = this.of(id), { heard } = c, needed = () => c.state !== 'awake' || c.changing || c.lines.size || c.asked || c.heard !== heard; if (c.state !== 'awake' || c.changing) return;
     for (let k = 0; k < 3 && (!k || c.touched); k++) { if (c.touched || c.days !== c.savedDays) await this.save(id); if (needed()) return; } if (c.touched) return; c.state = 'asleep'; this.hush(c); await this.pool.close(id).catch(() => {});
+  }
+  /** Somebody waits at the door of a city whose mayor has the most awake: the one left empty the longest goes to sleep now, saved, without waiting its ten minutes. False when all have people in them or run by themselves. */
+  async makeRoom(id) {
+    const own = this.meta(id)?.owner, free = [...this.live.values()].filter(c => c.id !== id && this.meta(c.id)?.owner === own && c.state === 'awake' && !c.lines.size && !c.runs && !c.listeners.size && !c.asked && !c.changing).sort((a, b) => a.heard - b.heard);
+    for (const c of free) { await this.sleep(c.id).catch(() => {}); if (c.state === 'asleep') return true; } return false;
   }
   /** While fn works on a city nobody can open it: whoever asks for it waits (see wake). */
   async alter(c, fn) { let over; c.changing = new Promise(ok => { over = ok; }); try { return await fn(); } finally { c.changing = null; over(); } }
@@ -184,7 +189,7 @@ export class Cities {
   async enter(line, hello) {
     const { who, ws } = line, role = this.roleOf(this.meta(hello.city), who); if (!role) return ws.close(CLOSE.GONE, 'questa città non c’è, o non è aperta a te'); const c = this.of(hello.city);
     if ([...c.lines].filter(l => l.who.id === who.id).length >= LIMITS.linesPerPerson) return ws.close(CLOSE.LINES, 'troppe linee aperte'); line.role = role; c.lines.add(line); line.hello = hello;
-    try { await this.wake(hello.city); } catch (e) { if (!(e instanceof Refused)) this.log(`città ${hello.city}: ${e.stack || e}`); return ws.close(['quarantine', 'lost', 'damaged', 'unknown'].includes(e.code) ? CLOSE.GONE : CLOSE.SLOW, (e instanceof Refused ? e.message : 'la città non si apre').slice(0, 110)); }
+    try { await this.wake(hello.city).catch(async e => { if (e.code !== 'awake_each' || !await this.makeRoom(hello.city)) throw e; return this.wake(hello.city); }); } catch (e) { if (!(e instanceof Refused)) this.log(`città ${hello.city}: ${e.stack || e}`); return ws.close(['quarantine', 'lost', 'damaged', 'unknown'].includes(e.code) ? CLOSE.GONE : CLOSE.SLOW, (e instanceof Refused ? e.message : 'la città non si apre').slice(0, 110)); }
     if (c.lines.has(line)) this.join(line);
   }
   join(l) { if (l.joined) return; const { tab, epoch, since } = l.hello; l.held = false; l.behind = 0; l.asked = false; if (!this.pool.send(l.city, { t: 'join', line: l.id, who: { id: l.who.id, name: l.who.name }, role: l.role, tab, epoch, since, maps: l.maps })) return; l.joined = true; if (l.role !== 'visitor') this.gulfs?.presence(l.city); const early = l.early; l.early = []; for (const m of early) l.pass(m); }

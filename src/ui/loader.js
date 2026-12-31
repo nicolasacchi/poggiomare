@@ -2,6 +2,8 @@
 import { h } from './dom.js';
 /** Lets the browser draw once. A hidden page never paints: there a short timer is enough. */
 export const painted = () => new Promise(res => { if (document.hidden) return setTimeout(res, 0); let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 250); });
+/** Pure: what to read while a city does not open. why: the reason of the server, when it gave one. */
+export const waitingFor = why => (why ? `${why[0].toUpperCase()}${why.slice(1).replace(/[.\s]+$/, '')}. Riprovo.` : 'Il server non risponde: riprovo.');
 export class Loader {
   constructor(app) { this.app = app; this.depth = 0; }
   /** cancel: called when the player gives up waiting; the button goes away with fixed(). */

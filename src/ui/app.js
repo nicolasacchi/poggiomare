@@ -21,7 +21,7 @@ import { Input } from './input.js';
 import { Title } from './title.js';
 import { landEditor } from './editor.js';
 import { Tutorial } from './tutorial.js';
-import { Loader, painted } from './loader.js';
+import { Loader, waitingFor, painted } from './loader.js';
 import { GROUPS, lockReason } from './catalogue.js';
 import { HAZ, MONTH_NAMES } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
@@ -62,7 +62,7 @@ export class App {
   async open(id, { visit = null, tutorial = false, fresh = false, name, wait = 'Chiamo il municipio', after } = {}) {
     if (this.opening) return null; if (this.city === id && this.playing && !visit === !this.visiting) return this.game; this.opening = true; this.held = false; const L = this.loader, was = this.playing, card = this.server.card(id), title = name || visit?.name || card?.name || 'La città', hold = v => { this.playing = v; }; let game = null, given = false; L.open(title, () => { given = true; game?.close(); });
     try {
-      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); this.windows.load().catch(() => {}); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, 'Il server non risponde: riprovo.'); });
+      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); this.windows.load().catch(() => {}); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, waitingFor(game.client.why)); });
       const ok = await game.ready; off?.(); if (!ok) { const why = given ? null : game.tight ? 'tight' : game.link; const tight = game.tight; game.close(); if (why) this.refused(why, tight); return null; }
       if (fresh && game.you?.mayor && !game.state.editor) game.setSpeed(0); /* a new city waits for its mayor: the days of the drawing were lost, and a challenge counts them */
       hold(false); L.fixed(); await L.step(0.4, 'Disegno la città'); if (this.game) this.leaveCity(); const seat = visit || game.visitor ? { id, name: game.state.name, mayor: visit?.mayor || card?.owner || game.state.mayor, own: this.own && this.own !== id ? this.own : null } : null; if (!seat) this.own = id; this.city = id; this.attach(game, { tutorial, visit: seat, eye: loadView(id) }); hold(false);

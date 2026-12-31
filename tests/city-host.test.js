@@ -156,4 +156,12 @@ describe('workers', () => {
     it('while it waits for an answer, does not keep the city awake', async () => { const p = (await cities.command(id, KEY, 'set_tax', { key: 'R', percent: 9 }, { ...WHY, propose: true })).data.proposal, r = cities.command(id, KEY, 'proposals', { id: p, wait: 55 }, { signal: line.signal }); await until(() => cities.of(id).asked === 1); await wait(100); line.abort(); await until(() => !pool.has(id)); expect((await r).ok).toBe(false); });
   });
   it('a mayor keeps only a few cities awake', async () => { house({ cities: { limits: { awakeEach: 2 } } }); const ids = []; for (let k = 0; k < 3; k++) ids.push(await add(plain)); await cities.wake(ids[0]); await cities.wake(ids[1]); expect(await cities.wake(ids[2]).catch(e => e.code)).toBe('awake_each'); });
+  describe('somebody at the door of one city too many', () => {
+    let ids, awake; beforeEach(async () => {
+      house({ cities: { limits: { awakeEach: 2 } } }); ids = []; for (let k = 0; k < 3; k++) ids.push(await add(plain)); awake = () => [...cities.live.values()].filter(c => c.state === 'awake').map(c => c.id);
+      await cities.wake(ids[0]); cities.of(ids[0]).heard -= 5000; await cities.wake(ids[1]);
+    });
+    it('the one left empty the longest goes to sleep, and there are never more than the limit', async () => { expect(await cities.makeRoom(ids[2])).toBe(true); await cities.wake(ids[2]); expect(awake().sort()).toEqual([ids[1], ids[2]].sort()); });
+    it('one with people in it, or that runs by itself, is never the one', async () => { cities.of(ids[0]).lines.add({ ws: { close() {} } }); cities.of(ids[1]).runs = true; expect(await cities.makeRoom(ids[2])).toBe(false); expect(awake().sort()).toEqual([ids[0], ids[1]].sort()); expect(await cities.wake(ids[2]).catch(e => e.code)).toBe('awake_each'); cities.of(ids[0]).lines.clear(); });
+  });
 });
