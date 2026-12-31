@@ -7,14 +7,21 @@ import { findOf } from './districts-parts.js';
 
 const MARK = { new: 'house', old: 'heritage', worn: 'heritage', neglected: 'heritage_crack', restored: 'heritage_restore' }, TABS = [['bad', 'Da curare'], ['guard', 'Tutelati'], ['old', 'Tutti']], PAGE = 12;
 const WORDS = { new: 'Non ha ancora quarant’anni.', old: 'In buono stato.', worn: 'I muri cominciano a segnarsi.', neglected: 'Trascurato: toglie valore alla strada e, prima o poi, cade.', restored: 'Restaurato da poco.' };
+/** Pure: every house the care is paid for once it has begun. */
+export const cared = game => { const l = []; for (const b of game.world.buildings.values()) if (b.decay !== undefined || b.guard !== undefined || isOld(game.state, b)) l.push(b); return l; };
+const yearlyOf = (game, l, pct) => l.reduce((t, b) => t + careOf(game, b), 0) * pct / 100;
+/** The first protection of a town, of one house or of a whole district, starts the care of all its old houses: said, with its price, before. True when it may go on. */
+export async function firstCare(app) {
+  const g = app.game, l = cared(g); if (g.state.heritage || !l.length) return true;
+  return !!(await app.windows.confirm({ title: 'Prendersi cura delle case antiche', icon: 'heritage', text: `Da oggi il Comune paga la cura ${l.length === 1 ? 'dell’unico edificio' : `dei ${fmt(l.length)} edifici`} con più di quarant’anni: circa ${money(yearlyOf(g, l, 100))} l’anno, con il fondo pieno. Il fondo si può abbassare, ma le case si rovinano.`, ok: 'Cominciamo', cancel: 'Non ora' }));
+}
 export function install(app) {
   if (!app.windows) return {}; // a page without windows has nowhere to show them
   const W = app.windows, G = () => app.game, S = () => app.game.state, act = (n, i, cue = 'paper') => app.act(n, i, { cue });
-  const olds = () => { const s = S(), l = []; for (const b of G().world.buildings.values()) if (b.decay !== undefined || b.guard !== undefined || isOld(s, b)) l.push(b); return l; }, yearly = (l, pct) => l.reduce((t, b) => t + careOf(G(), b), 0) * pct / 100;
+  const olds = () => cared(G()), yearly = (l, pct) => yearlyOf(G(), l, pct);
   const patronOf = b => { const w = G().world, d = findOf(app, w.district?.[b.y * w.size + b.x]); return d?.rules?.historic ? d : null; };
   const mark = (look, g) => h('span', { class: `h-mark m-${look}${g && look !== 'neglected' ? ' m-guard' : ''}`, 'aria-hidden': 'true' }, icon(g && look !== 'neglected' ? 'shield' : MARK[look], 19));
-  /** The first protection of a town starts the care of all its old houses: said, with its price, before. */
-  const first = async () => { if (S().heritage) return true; const l = olds(); return !!(await W.confirm({ title: 'Prendersi cura delle case antiche', icon: 'heritage', text: `Da oggi il Comune paga la cura ${l.length === 1 ? 'dell’unico edificio' : `dei ${fmt(l.length)} edifici`} con più di quarant’anni: circa ${money(yearly(l, 100))} l’anno, con il fondo pieno. Il fondo si può abbassare, ma le case si rovinano.`, ok: 'Cominciamo', cancel: 'Non ora' })); };
+  const first = () => firstCare(app);
   const protect = async (b, on) => { if (on && !(await first())) return; if (!on && !(await W.confirm({ title: 'Togliere la tutela?', icon: 'shield', text: `${nameOf(b)} potrà essere demolito o sostituito. Per sei mesi qualcuno se ne lamenterà.`, ok: 'Togli la tutela' }))) return; await act('protect_building', { building: b.id, protect: on }); };
   const restore = async b => { const cost = restoreCost(b); if (!(await W.confirm({ title: `Restaurare per ${money(cost)}?`, icon: 'heritage_restore', text: `${nameOf(b)}, del ${yearOf(S(), b)}. Torna sano e per dieci anni si vede.`, ok: 'Restaura', cancel: 'Non ora' }))) return; await act('restore_building', { building: b.id }, 'coin'); };
   const meter = d => h('div', { class: 'meter ' + (d >= H.neglected ? 't-bad' : d >= 25 ? 't-mid' : 't-ok'), role: 'meter', 'aria-label': 'Rovina', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(d) }, h('i', { style: { width: Math.max(2, d) + '%' } }));
