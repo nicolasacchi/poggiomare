@@ -39,12 +39,12 @@ class Queue {
   take() { const { a } = this, top = a[0], e = a.pop(); if (a.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= a.length) break; if (c + 1 < a.length && this.less(a[c + 1], a[c])) c++; if (!this.less(a[c], e)) break; a[i] = a[c]; i = c; } a[i] = e; } return top; }
 }
 const T = 4096; // one tile weighs more than any number of turns: turns only choose between ways of the same length
-/** From tile a, looking towards d0 (-1: anywhere), to tile b: tiles after a, or null. */
-function leg(w, mode, a, b, d0, look) {
+/** From tile a, looking towards d0 (-1: anywhere), to tile b: tiles after a, or null; also when they would be more than `most`: the first of the queue never promises a longer way than the true one. */
+function leg(w, mode, a, b, d0, look, most) {
   const n = w.size, bx = b % n, by = (b / n) | 0, far = i => (Math.abs(i % n - bx) + Math.abs(((i / n) | 0) - by)) * T, best = new Map(), from = new Map(), Q = new Queue(), step = [-n, 1, n, -1], axis = new Map(), ax = i => { let v = axis.get(i); if (v === undefined) axis.set(i, v = axisOf(w, mode, i)); return v; };
   Q.put(far(a), a * 4 + (d0 < 0 ? 0 : d0), 0); best.set(a * 4 + (d0 < 0 ? 0 : d0), 0); let first = true;
   while (Q.a.length) {
-    const { k, g } = Q.take(); if (best.get(k) !== g) continue; const i = Math.floor(k / 4), dir = k % 4; if (look.left-- <= 0) return null;
+    const { f, k, g } = Q.take(); if (f >= (most + 1) * T) return null; if (best.get(k) !== g) continue; const i = Math.floor(k / 4), dir = k % 4; if (look.left-- <= 0) return null;
     if (i === b) { const out = []; let q = k; while (Math.floor(q / 4) !== a || from.has(q)) { out.push(Math.floor(q / 4)); q = from.get(q); if (q === undefined) break; } return { tiles: out.reverse(), dir }; }
     const x = i % n, y = (i / n) | 0, here = ax(i);
     for (let d = 0; d < 4; d++) {
@@ -56,10 +56,10 @@ function leg(w, mode, a, b, d0, look) {
   }
   return null;
 }
-/** The way through these tiles, in order: { route } or { from, to }, the places in the list of the two stops that cannot be joined. */
-export function way(w, mode, at, loop) {
+/** The way through these tiles, in order: { route } or { from, to }, the places in the list of the two stops that cannot be joined. most: steps at most, for who would throw a longer way away: on a wide land the search for it costs more than all the rest. */
+export function way(w, mode, at, loop, most = Infinity) {
   const route = [at[0]], look = { left: MOST_LOOKED * 4 }, all = loop && at.length > 2 ? [...at, at[0]] : at; let dir = -1;
-  for (let k = 1; k < all.length; k++) { look.left = Math.min(look.left, MOST_LOOKED * 4); const r = leg(w, mode, all[k - 1], all[k], dir, look); if (!r) return { from: k - 1, to: k % at.length }; for (const i of r.tiles) route.push(i); dir = r.dir; } return { route };
+  for (let k = 1; k < all.length; k++) { look.left = Math.min(look.left, MOST_LOOKED * 4); const r = leg(w, mode, all[k - 1], all[k], dir, look, most - route.length + 1); if (!r) return { from: k - 1, to: k % at.length }; for (const i of r.tiles) route.push(i); dir = r.dir; } return { route };
 }
 export const tilesOf = (w, stops) => stops.map(q => q.y * w.size + q.x);
 /** Does the way of a line still hold, tile by tile, through its stops in order? */

@@ -5,7 +5,7 @@ import { CityApi } from '../src/api/index.js';
 import { NET, UNDER } from '../src/core/constants.js';
 import { clean, SHAPES } from '../src/core/life/index.js';
 import { check, rode, routeOf, tollOf, ALL_TILES, LAYER } from '../src/core/life/lines.js';
-import { fleetFor, holds, snap, stopAt, wayOf } from '../src/core/life/lines-ways.js';
+import { fleetFor, holds, snap, stopAt, way, wayOf } from '../src/core/life/lines-ways.js';
 import { LINE_COLORS, freshColor, signsOf } from '../src/core/life/lines-look.js';
 import { draft } from '../src/core/life/lines-edit.js';
 import { suggest } from '../src/core/life/lines-plan.js';
@@ -35,6 +35,13 @@ describe('il percorso', () => {
     const l = { mode: 'bus', stops: [{ x: 12, y: 56 }, { x: 26, y: 56 }], route: routeOf(g, 'bus', [{ x: 12, y: 56 }, { x: 26, y: 56 }]) }; expect(holds(w, l)).toBe(true);
     for (const bad of [[at(12, 56), at(26, 56)], l.route.slice(0, -1), l.route.slice(1), [...l.route].reverse(), []]) expect(holds(w, { ...l, route: bad })).toBe(false);
   });
+});
+
+describe('il percorso con una misura', () => {
+  let w, at, looks, free, tight, short, legs; const seen = f => { looks.mockClear(); const { route } = f(); return { route, looks: looks.mock.calls.length }; }, street = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) w.net[at(x, y)] = NET.ROAD; };
+  beforeAll(() => { ({ w, at } = land([])); for (let k = 0; k < 24; k++) street(4, 6 + k * 2, 58, 6 + k * 2); street(4, 6, 4, 52); street(58, 6, 58, 52); street(20, 56, 26, 56); looks = vi.spyOn(w, 'inb'); const near = [at(4, 6), at(20, 6)], bent = [at(4, 6), at(20, 6), at(30, 6)], away = [at(4, 6), at(24, 56)]; short = [seen(() => way(w, 'bus', near)), seen(() => way(w, 'bus', near, false, 16)), seen(() => way(w, 'bus', near, false, 15))]; legs = [way(w, 'bus', bent).route, way(w, 'bus', bent, false, 26).route, way(w, 'bus', bent, false, 25).route]; free = seen(() => way(w, 'bus', away)); tight = seen(() => way(w, 'bus', away, false, 60)); });
+  it('dà la stessa via quando ci sta, e nessuna quando è più lunga', () => { expect(short[0].route).toHaveLength(17); expect(short[1].route).toEqual(short[0].route); expect(short[2].route).toBeUndefined(); expect(legs[0]).toHaveLength(27); expect(legs[1]).toEqual(legs[0]); expect(legs[2]).toBeUndefined(); });
+  it('non gira tutta la città per una via che poi si butta', () => { expect(free.route).toBeUndefined(); expect(tight.route).toBeUndefined(); expect(tight.looks).toBeLessThan(free.looks / 5); });
 });
 
 describe('una linea come si vuole', () => {

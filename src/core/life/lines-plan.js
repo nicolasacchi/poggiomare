@@ -51,8 +51,8 @@ export function plan(game, mode, count) {
     const l = []; for (const [z, v] of [...sq].sort((a, b) => b[1] - a[1] || a[0] - b[0])) { if (l.length >= 16) break; const x = (z % M) * SQUARE + 4, y = ((z / M) | 0) * SQUARE + 4, q = snap(w, mode, x, y, mode === 'tram' ? 7 : 4); if (q && !l.some(p => p.i === q.i)) l.push({ ...q, v }); } return l;
   };
   const make = ends => {
-    const key = ends.map(q => q.i).join(); if (made.has(key)) return made.get(key); let r = null; const { route } = way(w, mode, ends.map(q => q.i));
-    if (route && route.length > 11 && route.length <= (halt ? 160 : 100) && new Set(route).size > route.length * 0.8) { let stops; if (halt) { const seen = new Set(); stops = []; route.forEach((i, p) => { if (halt.has(i) && !seen.has(i)) { seen.add(i); stops.push({ x: i % n, y: (i / n) | 0, at: p }); } }); if (stops.length < 2) stops = null; } else stops = halts(w, mode, route, worth);
+    const key = ends.map(q => q.i).join(); if (made.has(key)) return made.get(key); let r = null; const long = halt ? 160 : 100, { route } = way(w, mode, ends.map(q => q.i), false, long - 1);
+    if (route && route.length > 11 && route.length <= long && new Set(route).size > route.length * 0.8) { let stops; if (halt) { const seen = new Set(); stops = []; route.forEach((i, p) => { if (halt.has(i) && !seen.has(i)) { seen.add(i); stops.push({ x: i % n, y: (i / n) | 0, at: p }); } }); if (stops.length < 2) stops = null; } else stops = halts(w, mode, route, worth);
       if (stops && stops.length <= 40) { const cut = route.slice(stops[0].at, stops.at(-1).at + 1), z = stops[0].at; for (const s of stops) s.at -= z; const turn = turnOf(mode, cut.length - 1, stops.length, false), fleet = fleetFor(turn), wait = waitOf(turn, fleet.peak); r = { stops, route: cut, length: cut.length - 1, turn, fleet, wait, mode, get: Math.max(0, GET_ON[mode] * tk + tollOf(wait, 0, 1, slowOf(stops.length, cut.length - 1))) }; } }
     made.set(key, r); return r;
   };
@@ -107,7 +107,7 @@ function longer(game, l, route) {
   const { sim, world: w } = game, n = w.size, D = squares(sim), M = Math.ceil(n / SQUARE), sq = new Map(), own = new Set(route), out = []; if (l.mode === 'metro' || l.stops.length > 34) return out; for (const [o, k] of [[D.homes, 1], [D.jobs, 1]]) for (const [q, v] of o) { const z = (((q / D.m) | 0) * C / SQUARE | 0) * M + ((q % D.m) * C / SQUARE | 0); sq.set(z, (sq.get(z) || 0) + v * k); }
   for (const [z] of [...sq].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 24)) {
     if (out.length >= 3) break; const h = snap(w, l.mode, (z % M) * SQUARE + 4, ((z / M) | 0) * SQUARE + 4, 5); if (!h || l.stops.some(q => Math.abs(q.x - h.x) + Math.abs(q.y - h.y) < 9)) continue; const ends = [l.stops[0], l.stops.at(-1)].map((q, k) => ({ q, k, d: Math.abs(q.x - h.x) + Math.abs(q.y - h.y) })).sort((a, b) => a.d - b.d); if (ends[0].d > 40) continue;
-    const { q, k } = ends[0], r = way(w, l.mode, [q.y * n + q.x, h.i]).route; if (!r || r.length > 60 || r.filter(i => own.has(i)).length > r.length * 0.35) continue; const more = fill(w, l.mode, [q, { x: h.x, y: h.y }], false).stops.slice(1), keep = l.stops.map(({ x, y, name }) => ({ x, y, ...(name ? { name } : {}) })), stops = k ? [...keep, ...more] : [...more.reverse(), ...keep]; if (stops.length <= 40) out.push(stops);
+    const { q, k } = ends[0], r = way(w, l.mode, [q.y * n + q.x, h.i], false, 59).route; if (!r || r.filter(i => own.has(i)).length > r.length * 0.35) continue; const more = fill(w, l.mode, [q, { x: h.x, y: h.y }], false).stops.slice(1), keep = l.stops.map(({ x, y, name }) => ({ x, y, ...(name ? { name } : {}) })), stops = k ? [...keep, ...more] : [...more.reverse(), ...keep]; if (stops.length <= 40) out.push(stops);
   }
   return out;
 }
