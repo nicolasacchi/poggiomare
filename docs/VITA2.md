@@ -99,6 +99,18 @@ A building of a system has `system: 'wear'` in the catalogue, or a list of which
 ## 6. The page
 `ui/life/<slot>.js` has `install(app)`, as in VITA 1.8. E, F, G, H also export `row(app)`: null, or `{ cost, says, body, details? }`, described in `care.js`. `care` opens with shift+B; shift+K is of `country`, shift+O of `vocation`. The rows appear by themselves (maintenance at once, protection from 600 people, care and rules from 1,000) and are announced once, one a month. No system opens a window or adds a sign to the bar. `render/life/<name>.js` draws, `node scripts/ui_desk.mjs` takes the pictures of the common part at 1280 and 360 pixels and at 200%.
 
+### What is fetched when
+
+The page comes in three steps, so that a first visit stays small.
+
+- **Title**: `app.js`, `panels/title.js`, and the title parts in `ui/life/index.js`. Import nothing heavy from there.
+- **City**: the engine and `panels/index.js`, with the city parts in `ui/life/city.js`. `app.ahead()` fetches them as soon as a city is likely, `app.open()` always.
+- **When wanted**: the heavy windows. In `ui/life/parts.js` each has a door: the head of its window, its menu entry, its keys, and three questions. `soon(state)` says that it speaks by itself, so it comes when the town is drawn and quiet. `here(x, y)` says that a tile has something of it. `guests` are the windows a visitor may open. The real `install(app)` takes the place of the door when the file is here.
+
+`Windows.define(id, { ...head, from })` opens the sheet at once and writes it when the file comes. The head must be the same as in the real window: `tests/late.test.js` compares them. Everything fetched goes through `part()` in `ui/late.js`, which forgets a failure, so it can be tried again; a failure always tells the player why and gives a button.
+
+The service worker keeps the title at install (`FIRST`) and the rest after a city has been quiet for a while (`FILES`).
+
 ## 7. Who writes where
 | | E+F | G+H | I | J |
 |---|---|---|---|---|

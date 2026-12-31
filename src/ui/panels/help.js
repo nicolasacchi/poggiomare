@@ -2,7 +2,7 @@
 import { h, btn, cleanText } from '../dom.js';
 import { icon } from '../icons.js';
 import { tabset } from './money.js';
-import { TOPICS, searchGuide, TOPIC_OF } from '../guide.js';
+import { TOPICS, searchGuide } from '../guide.js';
 import { api } from '../bridge.js';
 const KEYS = [
   ['Al tocco', [['Un dito', 'Usa lo strumento, o sposta la mappa se non ne hai uno'], ['Due dita', 'Sposta, avvicina, ruota'], ['Tocco', 'Ispeziona la casella'], ['Tieni premuto', 'Ispeziona, senza strumento in mano'], ['Tocco sull’area scelta', 'Conferma la costruzione'], ['Dito al bordo', 'La mappa scorre mentre disegni']]],
@@ -36,5 +36,4 @@ export function help(app) {
     title: 'Perché non cresce?', icon: 'lens', width: 440, live: 'live', help: 'zones', onClose: () => { if (!app.tool) app.view?.setCursor(null); },
     build(b, a, w) { const r = a && api.whyHere(app.game, a.x, a.y); if (!r) { w.title.textContent = 'Perché non cresce?'; b.append(h('p', { class: 'empty' }, 'Qui non c’è una zona: nessuno pensa di costruirci. Assegna una destinazione al terreno.'), link({ group: 'zone', label: 'Zone' })); return; } w.title.textContent = r.title; diagnosis(b, r); b.append(h('div', { class: 'actions left' }, btn('Scheda della casella', () => app.query(a.x, a.y), '', { 'data-k': 'card' }))); },
   });
-  for (const [id, topic] of Object.entries(TOPIC_OF)) { const d = W.defs.get(id); if (d) d.help = topic; }
 }

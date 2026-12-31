@@ -34,7 +34,7 @@ describe('the menu of the title', () => {
     vi.stubGlobal('document', { activeElement: null, createElement: node, createElementNS: (_, t) => node(t), createTextNode: t => t, body: node('body') }); vi.stubGlobal('indexedDB', undefined); vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
     away = false; drawn = []; routes = { 'region/me': answer({ v: PROTOCOL_VERSION, city: CITY_PROTOCOL, auth: 'local', you: { id: 'm1', name: 'Anna' } }), 'region/cities': answer({ cities: [{ id: 'c1', name: 'Prova', year: 1950, month: 2, population: 10 }] }) };
     server = new Server({ base: 'http://localhost:1/', fetch: async u => { if (away) throw new TypeError('rete'); return routes[u.replace('http://localhost:1/', '')]; } });
-    title = Object.assign(Object.create(Title.prototype), { app: { server, windows: {}, life: { title: () => [] } }, nav: node('nav'), old: 0 }); const menu = Title.prototype.menu; title.menu = () => { menu.call(title); const k = keys(title.nav); if (k.includes('new')) drawn.push(k.join()); }; server.subscribe(title.menu);
+    title = Object.assign(Object.create(Title.prototype), { app: { server, windows: {}, life: { title: () => [] }, ahead: vi.fn() }, nav: node('nav'), old: 0 }); const menu = Title.prototype.menu; title.menu = () => { menu.call(title); const k = keys(title.nav); if (k.includes('new')) drawn.push(k.join()); }; server.subscribe(title.menu);
   });
   afterEach(() => vi.unstubAllGlobals());
   it('comes out once and whole: «Continua» pushes nothing down', async () => { title.menu(); await title.ask(); expect(drawn.length).toBeGreaterThan(0); expect(new Set(drawn).size).toBe(1); expect(drawn[0]).toMatch(/^last,cities,new,/); });

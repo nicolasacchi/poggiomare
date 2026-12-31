@@ -1,24 +1,35 @@
 // Window manager: draggable paper sheets on desktop, bottom sheets on phones, modal dialogs with focus trap.
-import { h, add, focusables, isPhone, clamp, nextId } from './dom.js';
+import { h, add, btn, focusables, isPhone, clamp, nextId, waiting } from './dom.js';
 import { icon } from './icons.js';
+import { reason, missing } from './late.js';
 const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.childNodes].every((n, i) => n.isEqualNode(b.childNodes[i])) && (q => [...a.querySelectorAll('input')].every((n, i) => n.value === q[i].value && n.checked === q[i].checked))(b.querySelectorAll('input'));
 /** What a guest may open in the town of somebody else: only what is read. */
 const FOR_GUESTS = new Set(['confirm', 'query', 'gulf', 'help', 'settings', 'datamap', 'stats', 'graphs', 'population', 'approval', 'education', 'industry']);
 /** Pure: does a sheet reach under the lower edge of the page? */
 export const over = (r, height) => r.bottom > height + 1;
+/** Sheets of the title page that lead to no city. */
+const AT_TITLE = new Set(['settings', 'credits', 'help', 'bring']);
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
     addEventListener('resize', () => { this.app.fit?.(); for (const w of this.open.values()) { if (!isPhone()) this.untuck(w); this.place(w); } });
   }
-  /** The registers live in their own file, fetched when idle or at the first request. */
-  load() { return this.loading ||= this.loader().catch(e => { this.loading = null; console.warn('registri non caricati', e); this.app.toast({ text: 'Non riesco ad aprire i registri: controlla la connessione.', tone: 'bad' }); throw e; }); }
-  define(id, def) { this.defs.set(id, def); }
+  /** The registers live in their own files: those of the title, fetched when idle, and those of a city, fetched while it opens. Both at the first request, if it comes before. */
+  load() { return this.loading ||= this.loader().catch(e => { this.loading = null; this.lost(e); throw e; }); }
+  rest() { return this.resting ||= this.load().then(() => this.city()).then(() => { this.whole = true; }).catch(e => { if (this.loading) this.lost(e); this.resting = null; throw e; }); }
+  async lost(e) { console.warn('registri non caricati', e); const q = missing(await reason(), this.losses = (this.losses || 0) + 1); this.app.toast({ slot: 'late', text: q.reload ? q.text : 'Non riesco ad aprire i registri: controlla la connessione.', tone: 'bad', ...(q.reload ? { action: q.action, onAction: () => location.reload() } : {}) }); }
+  /** Something asked for before its file is here. */
+  later(run) { if (this.whole) return false; this.rest().then(run, () => {}); return true; }
+  define(id, def) { if (!def.help && !def.noHelp && this.topics?.[id]) def.help = this.topics[id]; this.defs.set(id, def); }
   toggle(id, arg) { return this.open.has(id) && !arg ? this.close(id) : this.show(id, arg); }
-  /** def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose} */
+  /**
+   * def: {title, icon, width, build(body, arg, win), refresh(win)?, live:'day'|'month', modal, onClose}
+   * Or only the head of it, with `from` instead of `build`: a function that fetches the file of the sheet, which defines it again whole. The sheet opens at once, and is written as soon as the file is here.
+   */
   show(id, arg, inline) {
-    if (this.app.visiting && !inline && !FOR_GUESTS.has(id) && !this.app.life?.guests(id)) { this.app.guest(); return null; }
-    const def = inline || this.defs.get(id); if (!def) { if (!this.loaded) this.load().then(() => { this.loaded = true; if (this.defs.has(id)) this.show(id, arg); }, () => {}); return null; }
+    if (this.app.visiting && !inline && !FOR_GUESTS.has(id) && !this.app.life?.guests(id)) { if (!this.later(() => this.show(id, arg))) this.app.guest(); return null; }
+    const def = inline || this.defs.get(id); if (!def) { this.later(() => { if (this.defs.has(id)) this.show(id, arg); }); return null; }
+    if (!this.app.playing && !inline && !AT_TITLE.has(id)) this.app.ahead?.(); // whoever opens this at the title is about to open a city
     if (this.open.has(id)) { const w = this.open.get(id); w.arg = arg ?? w.arg; this.untuck(w); this.render(w); this.front(w); w.el.focus({ preventScroll: true }); return w; }
     if (isPhone() && !def.modal) for (const w of [...this.open.values()]) if (!w.def.modal) this.close(w.id, false);
     const tid = nextId('wt'), title = h('h2', { id: tid }, def.title), body = h('div', { class: 'win-body' }); body.append = (...k) => add(body, k); // nested arrays and false are welcome in build()
@@ -35,17 +46,24 @@ export class Windows {
     this.app.audio?.play('paper'); this.app.emit('window', { id, open: true }); return w;
   }
   render(w, gentle = false) {
+    if (w.def.from) return this.fetch(w);
     const top = w.body.scrollTop, key = document.activeElement && w.body.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.id : null;
     // built aside first: an unchanged sheet keeps its nodes, so a finger already on a button never loses it
     const next = h('div'); next.append = (...k) => add(next, k); this.reading(w, () => w.def.build(next, w.arg, w)); if (gentle && same(next, w.body)) return; w.body.replaceChildren(...next.childNodes); w.body.scrollTop = top;
     if (key) w.body.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  /** The file of a sheet that is open: what it says is written when it is here, or why it is not. */
+  async fetch(w) {
+    if (w.coming) return; w.coming = true; const { id } = w; w.body.replaceChildren(waiting()); let q = null; try { await w.def.from(); if (this.defs.get(id).from) throw new Error(`il registro ${id} non è arrivato`); } catch (e) { console.warn('registro non caricato', id, e); w.tries = (w.tries || 0) + 1; q = missing(await reason(), w.tries); }
+    w.coming = false; if (this.open.get(id) !== w) return; if (q) return void w.body.replaceChildren(h('p', { class: 'note warn', role: 'alert' }, q.text), h('div', { class: 'actions' }, btn(q.action, () => (q.reload ? location.reload() : this.fetch(w)), 'btn-main', { 'data-k': 'late' })));
+    const held = w.el.contains(document.activeElement) && document.activeElement !== w.el; w.def = this.defs.get(id); this.render(w); this.place(w); if (!held) w.el.querySelector('[data-autofocus]')?.focus({ preventScroll: true }); this.app.emit('written', id);
   }
   /** Remembers which questions to the server a sheet depends on: when one is answered the sheet is drawn again. */
   reading(w, f, more) { const sim = this.app.game?.sim; if (!sim?.track) return f(); const n = sim.track(f); w.needs = more ? new Set([...w.needs || [], ...n]) : n; }
   /** Draws a sheet again, unless a hand is on it: then as soon as it is free. */
   again(w) {
     const a = document.activeElement; if (w.body.contains(a) && a.matches('input[type=range]:active,input[type=text],input[type=number],select,textarea')) return;
-    if (w.press) { w.late = true; return; } if (w.def.refresh && !w.def.whole?.(w)) this.reading(w, () => w.def.refresh(w), true); else this.render(w, true);
+    if (w.def.from) return; if (w.press) { w.late = true; return; } if (w.def.refresh && !w.def.whole?.(w)) this.reading(w, () => w.def.refresh(w), true); else this.render(w, true);
   }
   answered(key) { for (const w of [...this.open.values()]) if (w.needs?.has(key)) this.again(w); }
   /** Something was done to the city: whatever speaks of it is read again. */

@@ -110,32 +110,3 @@ export const LIFE_TOPICS = [
   ] }] : []),
 
 ];
-export const LIFE_TOPIC_OF = {
-  // A
-  districts: 'districts', heritage: 'heritage',
-
-  // B
-  politics: 'politics', election: 'politics', challenge: 'challenge', challenge_month: 'challenge',
-
-  // C
-  lines: 'lines', linemap: 'lines',
-
-  // D
-  film: 'film', filmsave: 'film', walk: 'walk',
-
-  ...(some.length ? { care: 'care' } : {}),
-  // E
-
-  // F
-
-  // G
-
-  // H
-
-  // I
-  ...(some.includes('country') ? { country: 'country' } : {}),
-
-  // J
-  ...(some.includes('vocation') ? { vocation: 'vocation' } : {}),
-
-};

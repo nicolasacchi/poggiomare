@@ -6,9 +6,7 @@ import { icon } from '../icons.js';
 import { badge } from './parts.js';
 import { DEPARTMENTS } from '../../core/council/departments.js';
 import { inCompany, seatsOf, purse, titleOf, sortProposals, priceText, spotOf, outcome, newsText, faces, initial } from './logic.js';
-import { councilWindow } from './window.js';
-import { proposalWindow } from './proposal.js';
-import { keysWindow } from './keys.js';
+import { part } from '../late.js';
 /** ms a program stays on the map after its last work; how many outcomes the page remembers. */
 const STAYS = 45000, ENDED = 12;
 
@@ -87,7 +85,7 @@ export class CouncilView {
   /** The proposal with its question, and the map on it. */
   open(p) {
     if (!p) return; this.hush(); const { app } = this, tiles = this.look(p); app.windows.close('council', false); app.setTool(null); app.palette.close(); app.windows.show('proposal', { id: p.id }); if (!tiles?.length) return; const X = tiles.map(t => t.x), Y = tiles.map(t => t.y), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y), x = (a + b) / 2, y = (c + d) / 2, wide = Math.max(b - a, d - c) + 1;
-    const now = app.view.rig.goal.d, dist = Math.max(18, wide * 2.2, Math.min(now, wide * 5 + 30)); app.view.focus(x + 0.5, y + 0.5, { animate: false, dist }); requestAnimationFrame(() => { if (this.shown === p) app.reveal(x, y, 'proposal'); });
+    const now = app.view.rig.goal.d, dist = Math.max(18, wide * 2.2, Math.min(now, wide * 5 + 30)); app.view.focus(x + 0.5, y + 0.5, { animate: false, dist }); const clear = () => requestAnimationFrame(() => { if (this.shown === p) app.reveal(x, y, 'proposal'); }); clear(); if (app.windows.open.get('proposal')?.def.from) { const off = app.on('written', id => { if (id === 'proposal') { off(); clear(); } }); }
   }
   /** Yes or no. Resolves with true when the server took it. */
   async answer(p, yes, why) {
@@ -101,4 +99,7 @@ export class CouncilView {
     return app.windows.confirm({ title: s?.name ? `Lo proponi a ${s.name}?` : 'Lo proponi?', icon: DEPARTMENTS[dept].icon, ok: 'Proponi', text: `${tool ? `${tool.name}, ${cost > 0 ? money(cost) : 'gratis'}. ` : ''}${DEPARTMENTS[dept].says} ${tool ? 'Chi decide lo vede sulla mappa e risponde.' : 'La risposta ti arriva qui.'}`, input: { label: 'Perché serve (se vuoi)', max: 200, placeholder: 'Perché serve (se vuoi)' } });
   }
 }
-export function council(app) { app.council = new CouncilView(app); councilWindow(app); proposalWindow(app); keysWindow(app); app.palette.seats(); }
+export function council(app) {
+  app.council = new CouncilView(app); app.palette.seats(); const W = app.windows, late = (id, head, load) => W.define(id, { ...head, from: part(load) }); // the three sheets are fetched when they are opened
+  late('council', { title: 'Il consiglio', icon: 'people', width: 660, help: 'council' }, () => import('./window.js').then(m => m.councilWindow(app))); late('proposal', { title: 'Una proposta', icon: 'deal', width: 384 }, () => import('./proposal.js').then(m => m.proposalWindow(app))); late('keys', { title: 'Affida un settore a un programma', icon: 'program', width: 560, help: 'council' }, () => import('./keys.js').then(m => m.keysWindow(app)));
+}

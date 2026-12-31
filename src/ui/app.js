@@ -23,11 +23,14 @@ import { landEditor } from './editor.js';
 import { Tutorial } from './tutorial.js';
 import { Loader, painted, waitingFor } from './loader.js';
 import { paceOf } from './clock.js';
+import { part, reason, missing } from './late.js';
 import { GROUPS, lockReason } from './catalogue.js';
 import { HAZ, MONTH_NAMES } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
 import { QUALITY, LEVEL_NAMES } from '../core/honours.js';
 import { setColourSafe, tintLayer, ZONE_COL } from './mapdraw.js';
+const idle = go => { window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 500); };
+const titleFile = part(() => import('./panels/title.js')), cityFile = part(() => import('./panels/index.js'));
 /** Who goes first to each kind of trouble. The drawer still offers the others. */
 export const RESPONDER = { fire: 'fire', volcano: 'fire', sirocco: 'fire', bloom: 'fire', adrift: 'fire', riot: 'police' };
 const HOURS = { auto: null, day: 13, sunset: 18.6, night: 22.5 };
@@ -36,7 +39,7 @@ const GOAL_MAPS = { crime: ['crime'], sheltered: ['fire', 'health'] };
 export class App {
   constructor() {
     this.canvas = document.getElementById('gl'); this.ui = document.getElementById('ui'); this.subs = new Map(); this.settings = loadSettings(); this.game = this.view = this.tool = this.visiting = this.city = null; this.playing = this.editing = this.panMode = this.underground = this.photo = false; this.overlay = 'none';
-    this.audio = new AudioEngine(this.settings); this.windows = new Windows(this.ui, this); this.server = new Server(); this.onmap = new OnMap(this); this.hud = new Hud(this); this.status = new Status(this); this.palette = new Palette(this); this.input = new Input(this, this.canvas); this.tutorial = new Tutorial(this); this.title = new Title(this); this.loader = new Loader(this); this.windows.loader = () => import('./panels/index.js').then(m => m.registerPanels(this)); this.applySettings(false);
+    this.audio = new AudioEngine(this.settings); this.windows = new Windows(this.ui, this); this.server = new Server(); this.onmap = new OnMap(this); this.hud = new Hud(this); this.status = new Status(this); this.palette = new Palette(this); this.input = new Input(this, this.canvas); this.tutorial = new Tutorial(this); this.title = new Title(this); this.loader = new Loader(this); this.windows.loader = () => titleFile().then(m => m.registerTitle(this)); this.windows.city = () => cityFile().then(m => m.registerPanels(this)); this.applySettings(false);
     this.last = performance.now(); this.t = { hud: 0, map: 0, slow: 0 }; addEventListener('resize', () => this.view?.resize()); addEventListener('orientationchange', () => setTimeout(() => this.view?.resize(), 250));
     const first = () => this.audio.start(); addEventListener('pointerdown', first, { capture: true }); addEventListener('keydown', first, { capture: true });
     addEventListener('keydown', e => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) document.body.classList.add('kbd'); }); addEventListener('pointerdown', () => document.body.classList.remove('kbd'), { capture: true });
@@ -44,8 +47,11 @@ export class App {
     this.setPlaying(false); this.preload(); requestAnimationFrame(t => this.frame(t));
   }
   /** Rules and renderer, fetched once. Rejects with a visible message when the files cannot be reached. */
-  engine() { return this.loading ||= import('./engine.js').then(m => { this.E = m; return m; }).catch(e => { this.loading = null; console.warn('motore non caricato', e); this.toast({ text: 'Il gioco non si è caricato: controlla la connessione e riprova.', tone: 'bad' }); throw e; }); }
-  preload() { const go = () => { this.windows.load().catch(() => {}); this.engine().catch(() => {}); }; window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : setTimeout(go, 500); }
+  engine() { return this.loading ||= import('./engine.js').then(m => { this.E = m; return m; }).catch(async e => { this.loading = null; console.warn('motore non caricato', e); const q = missing(await reason(), this.stalls = (this.stalls || 0) + 1); this.toast({ slot: 'late', text: q.reload ? q.text : 'Il gioco non si è caricato: controlla la connessione e riprova.', tone: 'bad', ...(q.reload ? { action: q.action, onAction: () => location.reload() } : {}) }); throw e; }); }
+  /** The page shows its title at once and fetches what the title opens; the city, which is most of it, when it is clear that one is coming (ahead). */
+  preload() { idle(() => this.windows.load().catch(() => {})); }
+  /** Somebody has a city to go on with, or is choosing one: what opens it is fetched while he looks. */
+  ahead() { if (this.early) return; this.early = true; idle(() => { this.engine().catch(() => { this.early = false; }); this.windows.rest().catch(() => {}); }); }
   /** Nobody is looking: the server is told, and the point of view is kept. */
   leave() { if (!this.game) return; this.notch(); this.game.visible(false); }
   back() { if (this.game) { this.game.visible(!document.hidden); if (this.game.link === 'expired') this.game.reconnect(); else this.game.wake(); } else if (!document.hidden && ['away', 'expired', 'enter'].includes(this.server.state)) this.title.ask(); this.gulf?.wake?.(); }
@@ -57,13 +63,13 @@ export class App {
   /** The first question to the server, with what was written in the address: a code to come in, or an invitation, which waits until we know who is asking. */
   async begin(hash) {
     this.server.invited = !!(hash?.invite || hash?.gulf); await this.title.ask(hash?.once); const go = hash?.invite ? () => this.accept?.(hash.invite) : hash?.gulf ? () => this.gulf?.accept?.(hash.gulf) : null; if (!go) return;
-    const now = async () => { await this.windows.load(); await go(); }; if (this.server.state === 'ready') await now(); else { const off = this.on('entered', () => { off(); now().catch(() => {}); }); }
+    this.ahead(); const now = async () => { await (hash.gulf ? this.windows.rest() : this.windows.load()); await go(); }; if (this.server.state === 'ready') await now(); else { const off = this.on('entered', () => { off(); now().catch(() => {}); }); }
   }
   /** Opens a city of the server behind the progress page. One at a time; what fails leaves the previous screen as it was. opts: { visit: { name, mayor }, tutorial, wait }. Resolves with the game, or null. */
   async open(id, { visit = null, tutorial = false, fresh = false, name, wait = 'Chiamo il municipio', after } = {}) {
     if (this.opening) return null; if (this.city === id && this.playing && !visit === !this.visiting) return this.game; this.opening = true; this.held = false; const L = this.loader, was = this.playing, card = this.server.card(id), title = name || visit?.name || card?.name || 'La città', hold = v => { this.playing = v; }; let game = null, given = false; L.open(title, () => { given = true; game?.close(); });
     try {
-      await L.step(0.04, 'Srotolo le mappe'); const E = await this.engine(); this.windows.load().catch(() => {}); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, waitingFor(game.client.why)); });
+      await L.step(0.04, 'Srotolo le mappe'); this.windows.rest().catch(() => {}); const E = await this.engine(); if (given) return null; await L.step(0.12, wait); game = new E.RemoteGame({ url: this.server.line, city: id, check: () => this.server.check(id) }); const off = game.on('link', l => { if (l === 'offline') L.set(0, waitingFor(game.client.why)); });
       const ok = await game.ready; off?.(); if (!ok) { const why = given ? null : game.tight ? 'tight' : game.link; const tight = game.tight; game.close(); if (why) this.refused(why, tight); return null; }
       if (fresh && game.you?.mayor && !game.state.editor) game.setSpeed(0); /* a new city waits for its mayor: the days of the drawing were lost, and a challenge counts them */
       hold(false); L.fixed(); await L.step(0.4, 'Disegno la città'); if (this.game) this.leaveCity(); const seat = visit || game.visitor ? { id, name: game.state.name, mayor: visit?.mayor || card?.owner || game.state.mayor, own: this.own && this.own !== id ? this.own : null } : null; if (!seat) this.own = id; this.city = id; this.attach(game, { tutorial, visit: seat, eye: loadView(id) }); hold(false);
@@ -234,7 +240,7 @@ export class App {
   async undo() {
     if (this.guest() || !this.ready()) return false; const g = this.game, had = g.canUndo(), r = had ? await g.do('undo', { count: 1 }) : { ok: false }; if (this.game !== g) return false; const ok = r.ok && r.data?.undone !== 0; this.audio.play(ok ? 'undo' : 'error'); this.toast({ text: ok ? 'Ultima costruzione annullata e rimborsata.' : had && r.error ? r.error.message : 'Niente da annullare: si può tornare indietro solo sulle costruzioni dell’ultimo mese.', tone: ok ? 'info' : 'warn' }); this.hud.update(); this.hud.tools(); this.windows.touched(); return ok;
   }
-  query(x, y) { this.windows.load().then(() => { if (!this.windows.open.has('query')) { const p = this.view.worldToScreen(x + 0.5, y + 0.5); if (!isPhone() && p.x < 460) this.windows.pos.set('query', { x: innerWidth - (this.palette.open ? 850 : 500), y: 104 }); else this.windows.pos.delete('query'); } this.windows.show('query', { x, y }); this.reveal(x, y); }); this.view.setCursor({ tiles: [{ x, y, ok: true }], ok: true, tool: 'query' }); this.emit('query'); }
+  query(x, y) { this.windows.rest().then(() => { if (!this.windows.open.has('query')) { const p = this.view.worldToScreen(x + 0.5, y + 0.5); if (!isPhone() && p.x < 460) this.windows.pos.set('query', { x: innerWidth - (this.palette.open ? 850 : 500), y: 104 }); else this.windows.pos.delete('query'); } this.windows.show('query', { x, y }); this.reveal(x, y); }); this.view.setCursor({ tiles: [{ x, y, ok: true }], ok: true, tool: 'query' }); this.emit('query'); }
   /** Slides the map just enough to keep a tile clear of the open sheet and of the top bars. Zoom does not change. */
   reveal(x, y, id = 'query') {
     const v = this.view, w = this.windows.open.get(id); if (!v || !w) return; const p = v.worldToScreen(x + 0.5, y + 0.5), r = w.el.getBoundingClientRect(), top = (this.hud.vitals.getBoundingClientRect().bottom || 60) + 24, side = r.width < innerWidth * 0.9, m = 28;
@@ -263,7 +269,7 @@ export class App {
     if (this.photo) { this.setPhoto(false); return true; } if (this.leaveStage()) return true; if (this.input.pending) { this.input.setPending(null); return true; } if (this.input.kc?.a) { this.input.kc.a = null; return true; } if (this.tool) { this.setTool(null); return true; } if (this.palette.open) { this.palette.close(); return true; } if (this.life?.escape()) return true; if (this.windows.closeTop()) return true; if (this.overlay !== 'none') { this.setOverlay('none'); return true; } if (this.underground) { this.setUnderground(false); return true; } return false;
   }
   shortcut(e) {
-    if (e.shiftKey && e.code === 'KeyG' && !this.editing) { this.windows.toggle('gulf'); return true; } if (e.shiftKey && !this.editing && this.life?.shortcut(e)) return true; if (this.visiting && !['KeyU', 'KeyI', 'KeyP', 'KeyM', 'KeyH', 'KeyG'].includes(e.code) && e.key !== '?') return false;
+    if (e.shiftKey && e.code === 'KeyG' && !this.editing) { this.windows.toggle('gulf'); return true; } if (e.shiftKey && !this.editing && (/^Key/.test(e.code) && this.windows.later(() => this.shortcut(e)) || this.life?.shortcut(e))) return true; if (this.visiting && !['KeyU', 'KeyI', 'KeyP', 'KeyM', 'KeyH', 'KeyG'].includes(e.code) && e.key !== '?') return false;
     if (tenderKey(this, e)) return true;
     if (/^Digit\d$/.test(e.code) && !this.editing) { const g = GROUPS[(+e.code[5] + 9) % 10]; if (g) this.palette.toggle(g.id); return true; } if (this.editing && !['BracketLeft', 'BracketRight'].includes(e.code)) return false;
     const W = w => () => this.windows.toggle(w), K = {
