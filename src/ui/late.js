@@ -11,7 +11,7 @@ export function part(load) { let p = null; return () => (p ||= Promise.all([...d
  * Why did a file not come? The main file of this page is asked again, only its head, which the installed page lets through: not there any more means that a newer game has been published.
  * 'newer' | 'away' (nobody answers) | 'again' (the line is good: it may work now).
  */
-export async function reason(src = document.querySelector('script[type=module][src]')?.src) { try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); return r.status === 404 ? 'newer' : r.ok ? 'again' : 'away'; } catch { return 'away'; } }
+export async function reason(src = globalThis.document?.querySelector('script[type=module][src]')?.src) { if (!src) return globalThis.navigator?.onLine === false ? 'away' : 'again'; try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); return r.status === 404 ? 'newer' : r.ok ? 'again' : 'away'; } catch { return 'away'; } }
 /** Pure: the words for it, and whether what helps is to open the page again. tries: how many times it has failed in a row; a browser may remember a failure until then. */
 export function missing(why, tries = 1) {
   const reload = why === 'newer' || why === 'again' && tries > 1; return { reload, action: reload ? 'Ricarica' : 'Riprova', text: why === 'newer' ? 'Il gioco è stato aggiornato e questa parte è cambiata: ricarica la pagina. La città resta com’è.' : why === 'away' ? 'Questa parte del gioco non è arrivata: controlla la connessione e riprova.' : reload ? 'Questa parte del gioco non arriva: ricarica la pagina. La città resta com’è.' : 'Questa parte del gioco non è arrivata. Riprova.' };
