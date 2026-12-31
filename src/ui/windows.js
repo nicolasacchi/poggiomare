@@ -4,6 +4,8 @@ import { icon } from './icons.js';
 const same = (a, b) => a.childNodes.length === b.childNodes.length && [...a.childNodes].every((n, i) => n.isEqualNode(b.childNodes[i])) && (q => [...a.querySelectorAll('input')].every((n, i) => n.value === q[i].value && n.checked === q[i].checked))(b.querySelectorAll('input'));
 /** What a guest may open in the town of somebody else: only what is read. */
 const FOR_GUESTS = new Set(['confirm', 'query', 'gulf', 'help', 'settings', 'datamap', 'stats', 'graphs', 'population', 'approval', 'education', 'industry']);
+/** Pure: does a sheet reach under the lower edge of the page? */
+export const over = (r, height) => r.bottom > height + 1;
 export class Windows {
   constructor(root, app) {
     this.root = root; this.app = app; this.open = new Map(); this.defs = new Map(); this.z = 10; this.pos = new Map();
@@ -27,7 +29,7 @@ export class Windows {
     this.root.append(el); this.open.set(id, w); this.drag(w);
     el.addEventListener('pointerdown', () => { this.front(w); w.press = true; const free = () => { removeEventListener('pointerup', free, true); removeEventListener('pointercancel', free, true); setTimeout(() => { w.press = false; if (w.late && this.open.get(id) === w) { w.late = false; this.again(w); } }, 60); }; addEventListener('pointerup', free, true); addEventListener('pointercancel', free, true); });
     el.addEventListener('keydown', e => this.keys(e, w));
-    w.fade = () => { const b = w.body, on = b.scrollHeight - b.scrollTop - b.clientHeight > 12; if (on !== w.faded) { w.faded = on; el.classList.toggle('more', on); } }; body.addEventListener('scroll', w.fade, { passive: true }); w.watch = [new ResizeObserver(w.fade), new MutationObserver(w.fade)]; w.watch[0].observe(body); w.watch[1].observe(body, { childList: true, subtree: true });
+    w.fade = () => { const b = w.body, on = b.scrollHeight - b.scrollTop - b.clientHeight > 12; if (on !== w.faded) { w.faded = on; el.classList.toggle('more', on); } }; body.addEventListener('scroll', w.fade, { passive: true }); w.watch = [new ResizeObserver(() => { w.fade(); this.keepIn(w); }), new MutationObserver(w.fade)]; w.watch[0].observe(body); w.watch[1].observe(body, { childList: true, subtree: true });
     this.render(w); this.front(w); this.place(w);
     (el.querySelector('[data-autofocus]') || el).focus({ preventScroll: true });
     this.app.audio?.play('paper'); this.app.emit('window', { id, open: true }); return w;
@@ -63,6 +65,8 @@ export class Windows {
     const n = [...this.open.keys()].indexOf(id), g = this.app.tutorial?.el?.getBoundingClientRect(), x0 = g && g.right / k + 12 + bw < W - 96 ? g.right / k + 12 : 28, co = (this.app.hud?.tall || 0) * (this.app.scale || 1) / k, p = this.pos.get(id) || { x: x0 + n * 34, y: 104 + co + n * 26 }; // the guide stays in sight
     el.style.left = clamp(p.x, 8, Math.max(8, W - bw - 8)) + 'px'; el.style.top = clamp(p.y, 82 + co, Math.max(82 + co, H - bh - 24)) + 'px';
   }
+  /** A sheet that grew after it was placed (a list came from the server) must not put its last button under the edge of the page. */
+  keepIn(w) { if (!isPhone() && !w.def.modal && this.open.get(w.id) === w && over(w.el.getBoundingClientRect(), innerHeight)) this.place(w); }
   drag(w) {
     const head = w.el.querySelector('.win-head'); let s0 = null;
     head.addEventListener('pointerdown', e => {
