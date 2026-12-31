@@ -114,7 +114,7 @@ cities/<id>/meta.json          sindaco, posti, chiavi, versioni di una città
 cities/<id>/v-<n>.json.gz      i suoi salvataggi
 gulfs/<id>.json                un golfo: lotti, contratti, opere, messaggi, inviti e libri mastri
 ```
-- Ogni file si scrive accanto al vecchio e poi ne prende il posto. Ciò che riguarda un golfo riceve risposta solo quando è sul disco. Di una città, se il server cade di colpo, si perde al più circa l'ultimo minuto.
+- Ogni file si scrive accanto al vecchio e poi ne prende il posto. Ciò che riguarda un golfo riceve risposta solo quando è sul disco. Di una città, se il server cade di colpo (`kill -9`, `docker rm -f`, la corrente), si perdono i lavori fatti al più circa nell'ultimo minuto; una città in cui il tempo corre e nessuno costruisce si salva ogni cinque minuti, e può tornare indietro fino a lì. Fermandolo bene (`docker stop`, `docker restart`, `docker compose up -d`) non si perde niente.
 - I `.bak` di `server.json` e dei golfi sono copie fatte all'avvio e ogni sei ore: servono solo se il disco rovina un file. Quello rovinato resta accanto, col nome `.rovinato-…`. Se un golfo riparte dalla copia, i conti delle città si rimettono d'accordo da soli.
 - **Copia di sicurezza**: basta copiare la cartella intera, a server fermo (i comandi sono più su). `server.json` è indispensabile: senza la sua chiave i sindaci non sarebbero più riconosciuti, e il server si rifiuta di partire. Non rimettere al suo posto solo `cities` o solo `gulfs`: vanno insieme.
 - Un solo server per cartella. I file portano una versione: un server più vecchio dei dati non parte e non li tocca.
