@@ -1,6 +1,6 @@
 # F. Changing times (I tempi che cambiano)
 
-Design. Nothing of this is built. Prototype: `scripts/proto-times.mjs`, run by `scripts/proto-ef-frozen.mjs` and `scripts/proto-ef-run.mjs`.
+Built. This is the design, written before the code: section 15 says where the game differs. Prototype: `scripts/proto-times.mjs`, run by `scripts/proto-ef-frozen.mjs` and `scripts/proto-ef-run.mjs`.
 Common ground and words: [docs/VITA.md](../VITA.md). The desk of decisions and the new hooks: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** = starting value to calibrate. Slot `state.times`, files `src/core/life/times.js` and `src/api/life/times.js`.
 **What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 

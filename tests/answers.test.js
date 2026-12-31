@@ -24,8 +24,11 @@ describe('a refusal shows the way out', () => {
 });
 
 describe('the guide speaks of the game that is there', () => {
-  const cards = new Map(listed().map(c => [c.name, c])), text = `${GUIDE}\n${readFileSync('docs/llm.md', 'utf8')}`, filled = [...text.matchAll(/`(\w+) (\{[^`]*\})`/g)].filter(m => m[1] !== 'comando' && !/…|:N|:R/.test(m[2]));
-  it('every example is a command of the server with fields it accepts', () => { expect(filled.length).toBeGreaterThan(8); for (const [, name, input] of filled) { const card = cards.get(name); expect(card, name).toBeTruthy(); expect(validate(card.input, JSON.parse(input)).errors, `${name} ${input}`).toEqual([]); } });
+  // the command answers in Italian, docs/llm.md has the translation and the briefs of the departments: every example of both, with the places left open (…, N, R) filled in
+  const TEXTS = { 'the command': () => GUIDE, 'docs/llm.md': () => readFileSync('docs/llm.md', 'utf8') }, fill = t => t.replace(/:[NR](?=[,}])/g, ':1').replace('…', 'build');
+  let cards, examples; beforeAll(() => { cards = new Map(listed().map(c => [c.name, c])); examples = Object.fromEntries(Object.entries(TEXTS).map(([k, read]) => [k, [...read().matchAll(/`(\w+) (\{[^`]*\})`/g)].filter(m => !/^\{(campi in|fields in) JSON\}$/.test(m[2])).map(([, name, input]) => ({ name, input: fill(input) }))])); });
+  it.each(Object.keys(TEXTS))('every example of %s is a command of the server with fields it accepts', where => { expect(examples[where].length).toBeGreaterThan(8); for (const { name, input } of examples[where]) { const card = cards.get(name); expect(card, name).toBeTruthy(); expect(validate(card.input, JSON.parse(input)).errors, `${name} ${input}`).toEqual([]); } });
+  it('the document has all the examples of the command', () => { const has = examples['docs/llm.md'].map(e => `${e.name} ${e.input}`); for (const e of examples['the command']) expect(has).toContain(`${e.name} ${e.input}`); });
   it('every command it names is there, and all six parts are told', () => { for (const n of ['matters', 'answer_matter', 'upkeep', 'set_upkeep', 'times', 'set_protection', 'margins', 'set_margins', 'legality', 'set_legality', 'country', 'set_country', 'vocation', 'set_vocation', 'suggest_districts', 'set_district_rule', 'suggest_lines', 'lines', 'politics', 'stand', 'challenge', 'honours']) { expect(cards.has(n), n).toBe(true); expect(GUIDE, n).toContain(`\`${n}`); } expect(GUIDE).not.toContain('set_life'); });
 });
 

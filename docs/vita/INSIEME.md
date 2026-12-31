@@ -1,6 +1,6 @@
 # The second group as one game (INSIEME)
 
-Common ground of [E wear](E-usura.md), [F times](F-tempi.md), [G margins](G-margini.md), [H legality](H-legalita.md), [I country](I-campagna.md), [J vocations](J-vocazioni.md). Where this document and one of those disagree, **this one wins**. Rules R1-R6, shapes, `ctx.live`, gate of the departments: [docs/VITA.md](../VITA.md). Nothing here is built. Prototype of E, F, G, H, I in one city: `scripts/proto-insieme.mjs`. J has its own and was not in these runs.
+Common ground of [E wear](E-usura.md), [F times](F-tempi.md), [G margins](G-margini.md), [H legality](H-legalita.md), [I country](I-campagna.md), [J vocations](J-vocazioni.md). Where this document and one of those disagree, **this one wins**. Rules R1-R6, shapes, `ctx.live`, gate of the departments: [docs/VITA.md](../VITA.md). Written before the code; the six systems are built. What differs is in the last section of E, F, G, H and I; J already describes the code. Prototype of E, F, G, H, I in one city: `scripts/proto-insieme.mjs`. J has its own and was not in these runs.
 
 # 1. In one page
 - Six systems, one slot each, on in new cities and absent elsewhere. Each runs by itself on a sensible setting.

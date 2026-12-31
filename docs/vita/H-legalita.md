@@ -1,6 +1,6 @@
 # H. Rules kept and broken (Legalità)
 
-Design. Nothing of this is built. Prototype and measures: those of [G-margini.md](G-margini.md) (`scripts/proto-gh*.mjs`).
+Built. This is the design, written before the code: section 13 says where the game differs. Prototype and measures: those of [G-margini.md](G-margini.md) (`scripts/proto-gh*.mjs`).
 Common ground: [docs/VITA.md](../VITA.md); desk of decisions, hooks and the mark `dark`: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** to calibrate, **[n]** not in the prototype. Slot `state.legality`, files `src/core/life/legality.js`, `src/api/life/legality.js`, `src/ui/life/legality.js`.
 **What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 

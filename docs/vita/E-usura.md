@@ -1,6 +1,6 @@
 # E. The city that wears out (La città che si consuma)
 
-Design. Nothing of this is built. The prototypes are `scripts/proto-wear.mjs` (the step), `scripts/proto-ef-frozen.mjs` (a hundred years on a real town that stands still), `scripts/proto-ef-run.mjs` (inside long games), `scripts/proto-ef-felt.mjs` (slower streets), `scripts/proto-ef-assets.mjs` (what towns own).
+Built. This is the design, written before the code: section 16 says where the game differs. The prototypes are `scripts/proto-wear.mjs` (the step), `scripts/proto-ef-frozen.mjs` (a hundred years on a real town that stands still), `scripts/proto-ef-run.mjs` (inside long games), `scripts/proto-ef-felt.mjs` (slower streets), `scripts/proto-ef-assets.mjs` (what towns own).
 Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6 are those of [docs/VITA.md](../VITA.md) of the first group. **[c]** = starting value, to calibrate inside the range beside it. Slot: `state.wear`. Feature file `src/core/life/wear.js`, commands `src/api/life/wear.js`. Every constant below sits in one table at the head of `wear.js`.
 **What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 

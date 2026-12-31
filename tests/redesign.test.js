@@ -16,7 +16,7 @@ const OLD_ID = /^(r_|h_)/;
 describe('the cost model', () => {
   let doc, plants;
   beforeEach(() => { doc = readFileSync('DESIGN.md', 'utf8'); plants = Object.values(BUILDINGS).filter(b => b.cat === 'power'); });
-  it('prints the very table that is in DESIGN.md', () => { const [, table] = /<!-- tabella:inizio -->\n([\s\S]*?)\n<!-- tabella:fine -->/.exec(doc); expect(table.trim()).toBe(modelTable().trim()); });
+  it('prints the very table that is in DESIGN.md', () => { const [, table] = /<!-- table:start -->\n([\s\S]*?)\n<!-- table:end -->/.exec(doc); expect(table.trim()).toBe(modelTable().trim()); });
   it('gives every placeable building a cost, a year and a size', () => { for (const b of Object.values(BUILDINGS)) if (TOOLS['b_' + b.id]) { expect(b.honour ? b.cost === 0 : b.cost > 0, b.id).toBe(true); expect(b.w * b.h, b.id).toBeGreaterThan(0); expect(b.year, b.id).toBeGreaterThanOrEqual(1900); } });
   // lower is better everywhere; q makes p pointless when it is at least as good in all and may stand wherever p does
   const pointless = (list, score) => list.flatMap(p => list.filter(q => q !== p && (!q.terrain || q.terrain === p.terrain) && score(q).every((v, k) => v <= score(p)[k])).map(q => `${q.id} > ${p.id}`));

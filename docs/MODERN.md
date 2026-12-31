@@ -1,117 +1,119 @@
-# La città contemporanea
+# The city of today
 
-Come funzionano auto elettriche, rete di 24 ore, sale dati, affitti, carbonio e caldo in Poggiomare. I moduli stanno in `src/core/modern/`, le prove in `tests/modern-*.test.js`.
-Vale la regola di DESIGN.md: i numeri partono da grandezze fisiche (metri, addetti, MWh, chilometri) e non sono ripresi da altri giochi. Dove una grandezza è una stima di gioco, qui è detto.
+How electric cars, the 24-hour grid, data halls, rents, carbon and heat work in Poggiomare. The modules are in `src/core/modern/`, the tests in `tests/modern-*.test.js`.
+The rule of [DESIGN.md](../DESIGN.md) holds: numbers start from physical quantities (metres, staff, MWh, kilometres) and are not taken from other games. Where a quantity is an estimate made for the game, it is said here.
 
-## Come gira
+The game speaks Italian: names of buildings and ordinances are given in English, with the name shown on screen beside them.
 
-`sim.modern` (classe `Modern`) lavora una volta al mese a piccole fette e una volta al giorno per caldo e guasti. Scrive tutto in `game.state.modern`, quindi nel salvataggio; le cinque mappe (`fields.charge, fibre, mobile, heat, rent`) si ridisegnano al caricamento. Ha una sua sequenza casuale (`mem.rng`): guasti e intrusioni non spostano il caso del resto della simulazione.
+## How it runs
 
-| Metodo | A cosa serve |
+`sim.modern` (class `Modern`) works once a month, in small slices, and once a day for heat and faults. It writes everything in `game.state.modern`, and so in the save; the five maps (`fields.charge, fibre, mobile, heat, rent`) are drawn again on loading. It has a random sequence of its own (`mem.rng`): faults and intrusions do not change what chance brings in the rest of the simulation.
+
+| Method | What it is for |
 |---|---|
-| `month()`, `daily()`, `settle()` | lavoro del mese, del giorno, assestamento di una città nuova |
-| `load(b, d)`, `output(b, vento)` | fattori per domanda e produzione di corrente |
-| `bookYear(inc, exp)`, `worries()` | voci di bilancio e motivi del sondaggio |
-| `effects()` | tutti gli effetti del mese, ognuno con la sua causa scritta |
-| `report()` | righe in italiano per il pannello: `{id, group, title, value, tone, text, act}`; `act` è un consiglio già possibile quest'anno, o `null` |
-| `describe(edificio)`, `citizen(id)`, `roadDetail(x, y)` | il dettaglio su richiesta |
-| `detail.where(id, ora)`, `detail.sample(n)` | dov'è una persona a un'ora; alcuni residenti da cui cominciare |
+| `month()`, `daily()`, `settle()` | the work of the month, of the day, the settling of a new city |
+| `sectorLoad(sector)`, `load(b)`, `output(b, wind)` | factors for the demand and the production of power |
+| `bookYear(inc, exp)`, `worries()` | lines of the budget and reasons in the poll |
+| `effects()` | all the effects of the month, each with its cause in words |
+| `report()` | rows in Italian for the panel: `{id, group, title, value, tone, text, act}`; `act` is a piece of advice that can already be followed this year, or `null` |
+| `describe(building)`, `citizen(id)`, `roadDetail(x, y)` | detail on request |
+| `detail.where(id, hour)`, `detail.sample(n)` | where a person is at an hour; some residents to start from |
 
-Eventi: `'modern' {kind, title, text, tone, x?, y?}` con `kind` tra `ev, remote, carbon, datacenter, gridPeak, curtailed, rent, noFibre, computeShort, carbonHigh, heatwave, attack, outage, outageEnd`.
+Events: `'modern' {kind, title, text, tone, x?, y?}` with `kind` one of `ev, remote, carbon, datacenter, gridPeak, curtailed, rent, noFibre, computeShort, carbonHigh, heatwave, attack, outage, outageEnd`.
 
-## Edifici
+## Buildings
 
-I prezzi escono da `derive()` come per tutti gli altri; gli ingressi sono in `definitions.js`, la tabella completa è in DESIGN.md dopo il collegamento. L'anno è quello del primo uso reale più il tempo per arrivare in un piccolo golfo.
+Prices come out of `derive()` as for all the others; the inputs are in `definitions.js`, the full table is at the end of [DESIGN.md](../DESIGN.md#10-the-table). The year is that of the first real use plus the time to reach a small gulf.
 
-| Edificio | Che cosa fa | Il suo prezzo nascosto |
-|---|---|---|
-| Parco di accumulatori | 40 MW per quattro ore | dura 18 anni; dopo giorni fermi e coperti resta vuoto |
-| Vento al largo | vento più regolare | solo sulla costa |
-| Reattore da cantiere | 220 MW sempre uguali | costa quanto una grande centrale, a parità di MW |
-| Casa del calore | scalda e rinfresca 9.000 persone entro 13 caselle | 14 MW, la metà se vicina a una sala dati |
-| Officina dell'idrogeno | compra la corrente che nessuno vuole | senza avanzi lavora poco |
-| Setaccio dell'aria | toglie 3.800 t l'anno | 34 MW per poche tonnellate: conviene dal 2050, a chi supera ancora il tetto |
-| Piazzale di ricarica | ricarica per 1.400 auto di chi non ha cortile | serve quando le auto elettriche ci sono |
-| Rimessa dei bus elettrici | trasporto pubblico senza fumo | costa più della rimessa a gasolio |
-| Posteggio condiviso | meno auto di proprietà entro 7 caselle | – |
-| Presa di banchina | navi spente al molo, corrente venduta | inutile senza porto |
-| Centro pacchi | giri di consegna più pieni, 64 posti | toglie valore alle case vicine |
-| Armadio dei pacchi | una fermata invece di trenta | serve chi abita entro 8 caselle |
-| Pista dei droni | medicine e pacchi leggeri in volo | ronzio: consenso in calo |
-| Centrale della fibra, Antenna | copertura di case e uffici | l'antenna toglie valore |
-| Sala dati | 46 MW di macchine: 13 ƒ l'anno per MW affittato | 60 MW, molta acqua, 34 addetti; senza fibra vale il 15%, senza acqua il 45% |
-| Sala dati sommersa | 24 MW, raffreddata dal mare | solo sulla costa |
-| Sala di regia | fino al 5% di code in meno, guasti più corti | rende secondo gli abitanti serviti |
-| Fucina delle imprese | domanda di botteghe e officine | poco utile dove si è studiato poco |
-| Orto a piani | 4.200 pasti al giorno, più salute | 16 MW |
-
-## Strade
-
-* **Auto elettriche.** Un'auto dura 12 anni: ogni mese cambia 1/144 del parco. La quota di elettriche tra le nuove segue l'anno (3,5% nel 2018, 46% nel 2030, 92% nel 2045) e si sposta con copertura di ricarica, reddito, tasse, contributi e centro a motori spenti. Ogni auto fa 12.000 km a 0,17 kWh.
-* **Ricarica.** Chi abita in case basse ha una presa in cortile; chi sta nei palazzi dipende dai piazzali.
-* **Effetti.** Meno fumo (`fumes`), meno rumore sul valore delle case (`noise`), più corrente alle sette di sera, salvo ricarica di notte. I distributori calano con le auto a motore.
-* **Pacchi.** 0,055 al giorno a testa nel 2020, 0,1 nel 2030. Un furgone ne consegna 95; con gli armadi molti di più. I furgoni in doppia fila aggiungono traffico.
-* **Guida automatica** dal 2031, diffusa dopo il 2050.
-
-## La giornata della rete
-
-La simulazione aveva già **un solo** confronto al giorno tra domanda e potenza, e resta l'unico giudice dei distacchi. Quel confronto viene letto come l'ora di punta della sera. Una volta al mese `dayBalance` costruisce 24 ore per un giorno tipico e per uno cattivo (vento 28%, sole 30%, domanda +6%), trova l'ora con meno margine e restituisce due gruppi di fattori:
-
-* `load`: quanto chiede ogni settore in quell'ora rispetto al solito, con auto e pompe di calore, meno i tetti;
-* `out`: quanto rendono in quell'ora specchi, vento e accumulatori.
-
-La domanda e la produzione di sempre sono moltiplicate per questi fattori: niente è contato due volte. Una città con sole centrali a fiamma e nessuna novità riceve fattori pari a 1. Le batterie caricano prima ciò che andrebbe sprecato, poi il margine della notte, con resa 90%; dopo giorni senza vento danno solo quanto il giorno cattivo permette di caricare.
-
-Misura comune: 1 MWh l'anno reale vale 0,0036 MW di gioco, perché un abitante chiede circa 25 kW di gioco alla punta e consuma circa 5 MWh reali l'anno.
-
-La giornata senza vento né sole è salvata in `grid.badHours` e `grid.badPeak`: il grafico resta uguale dopo un caricamento. I salvataggi più vecchi la ricalcolano a fine mese.
-
-## Rete e sale dati
-
-Copertura = quota dei residenti con valore di mappa almeno 60. Il lavoro da casa segue l'anno (24% nel 2023, 36% nel 2045) e si ferma dove la fibra non arriva: meno code, ma uffici e bar più vuoti. Il calcolo richiesto è 0,11 MW ogni mille abitanti nel 2025 e 0,7 nel 2050; ciò che manca si affitta lontano, ciò che avanza si vende alla regione. Guasti e intrusioni durano da 1 a 12 giorni, costano in proporzione agli addetti e tolgono consenso. La Guardia della rete ferma due intrusioni su tre; la Sala di regia accorcia le riparazioni.
-
-## Casa, lavoro, società
-
-* **Affitto**: `(0,36 + 0,85 × (valore/255)^1,25) × tensione`. La tensione sale con la domanda di case e con gli alloggi per turisti, scende con Affitto calmo e Case del comune. Oltre il 36% del reddito frena gli arrivi e porta un po' di criminalità e malcontento.
-* **Case a notte**: crescono dove i turisti sono molti per residente, fino al 22% degli alloggi.
-* **Botteghe e schermo**: gli acquisti in rete tolgono domanda alle botteghe; gli armadi ne restituiscono una parte.
-* **Anziani**: la quota viene dalle età reali della popolazione. Soffrono le ondate di caldo; la cura a distanza richiede la fibra.
-
-## Clima
-
-Il carbonio si conta in tonnellate: centrali (con la loro emissione per MWh), traffico, caldaie, officine, rifiuti, meno alberi e setaccio. Il tetto della regione è 3,4 t a testa nel 2020, 2 nel 2030, 0,5 nel 2050; dal 2025 al 2033 premi e quote entrano gradualmente. Il premio resta fermo, la quota rincara (`quotaPrice`: 26 fiorini ogni mille tonnellate nel 2025, 56 nel 2050, 72 nel 2080), così pagare per sempre costa più che rimediare. Un'ondata di caldo nasce da più giorni torridi di fila (nelle prove circa 1,6 ogni dieci anni nel 1950, 4,5 nel 2075) e pesa secondo l'ombra (alberi, parchi, viali, casa del calore) sulle case.
-
-## Ordinanze
-
-| Ordinanza | Dal | Guadagno | Costo oltre ai fiorini |
+| Building | In the game | What it does | Its hidden price |
 |---|---|---|---|
-| Centro a motori spenti | 2008 | un quinto di fumo stradale in meno, più elettriche | botteghe e consenso |
-| Contributo alla spina | 2012 | elettriche prima | più carico la sera |
-| Ricarica a notte fonda | 2019 | picco più basso | consenso |
-| Ultimo tratto a piedi | 2016 | armadi usati a pieno | consenso |
-| Navette senza autista | 2038 | più trasporto pubblico | consenso, costo alto |
-| Un pannello per tetto | 2007 | corrente di giorno, bollette più leggere e quindi più arrivi | turisti, niente la sera |
-| Addio alle caldaie | 2015 | meno carbonio | più corrente d'inverno |
-| Conto del carbonio | 2026 | incasso ed emissioni giù | officine e consenso |
-| Calore da restituire | 2022 | molta meno acqua alle sale dati | affitto delle sale −8% |
-| Affitto calmo | 1951 | affitti −16% | si costruisce meno |
-| Chiavi ai residenti | 2014 | due alloggi turistici su tre tornano | turisti |
-| Case del comune | 1954 | affitti −7%, meno criminalità | la più cara |
-| Il lavoro resta a casa | 2013 | meno code | botteghe e uffici |
-| Guardia della rete | 2004 | intrusioni −66%, guasti dimezzati, più commercio dove c'è la fibra | solo spesa |
-| Cura a distanza | 2017 | salute | vale poco senza fibra |
-| Viali all'ombra | 1994 | ondate di caldo più lievi | acqua |
+| Battery park | *Parco di accumulatori* | 40 MW for four hours | lasts 18 years; after still, cloudy days it stays empty |
+| Offshore wind | *Vento al largo* | steadier wind | only on the coast |
+| Yard-built reactor | *Reattore da cantiere* | 220 MW, always the same | for each MW it costs as much as a large power station |
+| House of heat | *Casa del calore* | heats and cools 9,000 people within 13 tiles | 14 MW, half of that near a data hall |
+| Hydrogen works | *Officina dell'idrogeno* | buys the power nobody wants | without a surplus it works little |
+| Air sieve | *Setaccio dell'aria* | removes 3,800 t a year | 34 MW for a few tonnes: worth it from 2050, for those still above the ceiling |
+| Charging plaza | *Piazzale di ricarica* | charges 1,400 cars of people without a yard | useful once there are electric cars |
+| Electric bus depot | *Rimessa dei bus elettrici* | public transport without smoke | costs more than the diesel depot |
+| Shared vehicle stand | *Posteggio condiviso* | fewer privately owned cars within 7 tiles | – |
+| Quayside socket | *Presa di banchina* | ships switched off at the quay, power sold | useless without a port |
+| Parcel centre | *Centro pacchi* | fuller delivery rounds, 64 jobs | takes value from the homes nearby |
+| Parcel lockers | *Armadio dei pacchi* | one stop instead of thirty | serves those who live within 8 tiles |
+| Drone port | *Pista dei droni* | medicines and light parcels by air | hum: approval goes down |
+| Fibre exchange, Neighbourhood mast | *Centrale della fibra*, *Antenna di quartiere* | coverage of homes and offices | the mast takes value away |
+| Data hall | *Sala dati* | 46 MW of machines: ƒ 13 a year for each MW rented out | 60 MW, a lot of water, a staff of 34; without fibre it is worth 15%, without water 45% |
+| Undersea data hall | *Sala dati sommersa* | 24 MW, cooled by the sea | only on the coast |
+| Control room | *Sala di regia* | up to 5% fewer queues, shorter faults | its yield depends on the inhabitants served |
+| Start-up forge | *Fucina delle imprese* | demand for shops and workshops | of little use where people have studied little |
+| Vertical farm | *Orto a piani* | 4,200 meals a day, better health | 16 MW |
 
-`node scripts/modern_policies.mjs` misura ciascuna contro la stessa città senza. Le adozioni (spina, tetti, caldaie, lavoro da casa) cambiano poco nel primo anno e si vedono in otto.
+## Streets
 
-`node scripts/modern_worth.mjs 2040 0` toglie un edificio per volta (e mette un'ordinanza per volta) nella stessa città e nello stesso istante: mostra che cosa si perde. Con i mesi al posto dello zero gioca davvero, ma lì le differenze piccole si confondono con il caso.
+* **Electric cars.** A car lasts 12 years: every month 1/144 of all cars is replaced. The share of electric ones among the new follows the year (3.5% in 2018, 46% in 2030, 92% in 2045) and shifts with charging coverage, income, taxes, grants and the engines-off centre. Every car does 12,000 km at 0.17 kWh.
+* **Charging.** Those who live in low homes have a socket in the yard; those who live in blocks of flats depend on the charging plazas.
+* **Effects.** Less smoke (`fumes`), less noise on the value of homes (`noise`), more power at seven in the evening, unless cars charge at night. Petrol stations decline along with the cars that have an engine.
+* **Parcels.** 0.055 a day for each person in 2020, 0.1 in 2030. A van delivers 95 of them; with the lockers, many more. Double-parked vans add traffic.
+* **Driverless cars** from 2031, widespread after 2050.
 
-## Il dettaglio
+## The day of the grid
 
-Non si salva nulla: famiglie, imprese e giornate si ricavano da seme della città, edificio e anno, sempre uguali per la stessa domanda. Una famiglia resta da 9 a 34 anni, invecchia e trasloca; l'identificativo è `casa.appartamento.famiglia.persona` e chi è partito risponde `{gone: true, text}`. Le persone sono tante quante ne conta la simulazione e lavorano in edifici veri. Il modo di viaggiare è estratto dalle quote misurate dal traffico. Le opinioni portano `cause` e `value`, il numero che le provoca.
+The simulation already had **a single** comparison a day between demand and power, and it remains the only judge of blackouts. That comparison is read as the evening peak hour. Once a month `dayBalance` builds 24 hours for a typical day and for a bad one (wind 28%, sun 30%, demand +6%), finds the hour with the thinnest margin and gives back two groups of factors:
 
-Di una strada `roadDetail` ricava i mezzi al giorno dalla saturazione che il traffico ha già calcolato; ripartizione per tipo, profilo orario, velocità e rumore sono stime coerenti con l'anno, non veicoli simulati uno per uno.
+* `load`: how much each sector asks for in that hour compared with the usual, with cars and heat pumps added and the power from the roofs taken away;
+* `out`: how much mirrors, wind and batteries give in that hour.
 
-## Città già salvate
+The demand and the production that were always there are multiplied by these factors: nothing is counted twice. A city with nothing but fuel-burning power stations and none of these novelties gets factors equal to 1. Batteries first store what would be wasted, then the slack of the night, with a yield of 90%; after windless days they give only as much as the bad day lets them charge.
 
-Un salvataggio precedente riceve al caricamento le quote che il suo anno comporta. Carichi, costi ed effetti entrano in otto anni (`mem.ease` da 0 a 1), così nessuno si ritrova al buio il giorno dopo. Un record rovinato viene riportato nei limiti.
+A common measure: 1 real MWh a year is worth 0.0036 MW in the game, because an inhabitant asks for about 25 kW of the game at the peak and uses about 5 real MWh a year.
+
+The day without wind or sun is saved in `grid.badHours` and `grid.badPeak`: the chart stays the same after loading. Older saves work it out again at the end of the month.
+
+## Network and data halls
+
+Coverage = share of residents with a map value of at least 60. Working from home follows the year (24% in 2023, 36% in 2045) and stops where the fibre does not reach: fewer queues, but emptier offices and cafés. The computing asked for is 0.11 MW for every thousand inhabitants in 2025 and 0.7 in 2050; what is missing is rented far away, what is left over is sold to the region. Faults and intrusions last from 1 to 12 days, cost in proportion to the people employed and take away approval. The network guard stops two intrusions out of three; the control room shortens the repairs.
+
+## Home, work, society
+
+* **Rent**: `(0.36 + 0.85 × (value/255)^1.25) × tightness`. Tightness rises with the demand for homes, with the lodgings let to tourists and with some vocations (Digital, Health and research, Arts and cinema, Tourism); it falls with Calm rents and Council homes. Above 36% of income it slows arrivals and brings some crime and discontent.
+* **Homes let by the night**: they grow where tourists are many for each resident, up to 22% of all homes.
+* **Shops and screen**: buying online takes demand away from the shops; parcel lockers give part of it back.
+* **The elderly**: their share comes from the real ages of the population. They suffer in heat waves; remote care needs fibre.
+
+## Climate
+
+Carbon is counted in tonnes: power stations (each with its emission for a MWh), traffic, boilers, workshops, waste, less the trees and the air sieve. The ceiling set by the region is 3.4 t a head in 2020, 2 in 2030, 0.5 in 2050; from 2025 to 2033 bonuses and quotas come in gradually. The bonus stays the same, the quota gets dearer (`quotaPrice`: 26 florins for every thousand tonnes in 2025, 56 in 2050, 72 in 2080), so paying for ever costs more than putting things right. A heat wave comes from several scorching days in a row (in the tests about 1.6 every ten years in 1950, 4.5 in 2075), and how much it weighs on homes depends on the shade (trees, parks, avenues, house of heat).
+
+## Ordinances
+
+| Ordinance | In the game | From | Gain | Cost besides the florins |
+|---|---|---|---|---|
+| Engines-off centre | *Centro a motori spenti* | 2008 | a fifth less smoke from the streets, more electric cars | shops and approval |
+| Plug-in grant | *Contributo alla spina* | 2012 | electric cars sooner | more load in the evening |
+| Late-night charging | *Ricarica a notte fonda* | 2019 | lower peak | approval |
+| Last stretch on foot | *Ultimo tratto a piedi* | 2016 | parcel lockers fully used | approval |
+| Driverless shuttles | *Navette senza autista* | 2038 | more public transport | approval, high cost |
+| A panel for every roof | *Un pannello per tetto* | 2007 | power by day, lighter bills and so more arrivals | tourists, nothing in the evening |
+| Farewell to boilers | *Addio alle caldaie* | 2015 | less carbon | more power in winter |
+| Carbon bill | *Conto del carbonio* | 2026 | takings up, emissions down | workshops and approval |
+| Heat to give back | *Calore da restituire* | 2022 | much less water for the data halls | rent of the halls −8% |
+| Calm rents | *Affitto calmo* | 1951 | rents −16% | less gets built |
+| Keys for residents | *Chiavi ai residenti* | 2014 | two tourist lodgings out of three go back to residents | tourists |
+| Council homes | *Case del comune* | 1954 | rents −7%, less crime | the dearest of all |
+| Work stays at home | *Il lavoro resta a casa* | 2013 | fewer queues | shops and offices |
+| Network guard | *Guardia della rete* | 2004 | intrusions −66%, faults half as long, more trade where there is fibre | only the spending |
+| Remote care | *Cura a distanza* | 2017 | health | worth little without fibre |
+| Shaded avenues | *Viali all'ombra* | 1994 | milder heat waves | water |
+
+`node scripts/modern_policies.mjs` measures each of them against the same city without it. Those that work by adoption (plugs, roofs, boilers, work from home) change little in the first year and show in eight.
+
+`node scripts/modern_worth.mjs 2040 0` takes away one kind of building at a time (and adds one ordinance at a time) in the same city at the same instant: it shows what is lost. With a number of months in place of the zero it really plays, but there small differences get lost in chance.
+
+## The detail
+
+Nothing is saved: families, firms and days are worked out from the seed of the city, the building and the year, always the same for the same question. A family stays from 9 to 34 years, grows old and moves out; the identifier is `home.flat.family.person`, and whoever has left answers `{gone: true, text}`. There are as many people as the simulation counts, and they work in real buildings. The way they travel is drawn from the shares measured by the traffic. Opinions carry `cause` and `value`, the number that provokes them.
+
+For a street, `roadDetail` works out the vehicles a day from the saturation that the traffic has already computed; the split by type, the profile over the hours, the speed and the noise are estimates in keeping with the year, not vehicles simulated one by one.
+
+## Cities already saved
+
+On loading, an earlier save receives the shares that its year implies. Loads, costs and effects come in over eight years (`mem.ease` from 0 to 1), so nobody ends up in the dark the next day. A damaged record is brought back within its limits.

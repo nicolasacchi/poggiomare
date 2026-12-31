@@ -1,6 +1,6 @@
 # The land that grows: contract between the parts
 
-> **Cities are moving to the server** (see docs/COMUNE.md when it exists). Then `Game.open`, `horizon` and `Game.widen` run where the simulation runs, and the browser receives the strips. For this reason nothing in the core may depend on the page, everything that crosses a line is a name, and sections 11-13 are built together with that move.
+> **Cities live on the server** (see [COMUNE.md](COMUNE.md)): `Game.open`, `horizon` and `Game.widen` run where the simulation runs, and the browser receives the strips. For this reason nothing in the core may depend on the page, everything that crosses a line is a name, and sections 11-13 were built together with the move to the server.
 
 The land of a city widens as the city is built. Nothing that exists ever moves or changes name.
 

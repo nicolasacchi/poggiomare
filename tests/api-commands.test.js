@@ -53,7 +53,6 @@ describe('registro dei comandi', () => {
   it('strumenti, mappe e uso si leggono dalle tabelle vive', () => { const d = CityApi.describe(['build'])[0]; for (const id of Object.keys(TOOLS)) if (id !== 'query' && !id.startsWith('dispatch_')) expect(d.input.properties.tool.enum).toContain(id); });
   it('OpenAPI e strumenti MCP nascono dagli stessi comandi', () => { const names = Object.keys(REGISTRY); expect(Object.keys(openapi().paths).filter(p => p.startsWith('/api/commands/')).map(p => p.slice(14))).toEqual(names); expect(toolsOf().map(t => t.name)).toEqual(names); for (const t of toolsOf()) { expect(t.inputSchema.type).toBe('object'); expect(JSON.stringify(t.inputSchema)).not.toContain('x-alias'); } });
   it('i documenti nominano ogni comando del server, e solo quelli', () => { const t = readFileSync('docs/API.md', 'utf8').split('<!-- comandi:')[1]; expect([...t.matchAll(/^#### `(\w+)`/gm)].map(m => m[1]).sort()).toEqual(listed().map(c => c.name).sort()); });
-  it('la guida nei documenti è la stessa del comando', () => { expect(readFileSync('docs/llm.md', 'utf8')).toContain(GUIDE.trim()); });
 });
 
 describe('grandi opere', () => {
@@ -118,4 +117,34 @@ describe('il golfo comandato da fuori', () => {
   it('non dona più di quanto c\'è in cassa', async () => { expect((await no('region_give', { city: TOWN.b, amount: 40000 })).code).toBe('refused'); });
   it('parlare agli altri a nome della persona richiede sempre il suo sì', () => { expect(guard.verdict(REGISTRY.region_say, true, {})).toBe('ask'); });
   it('vuole una destinazione sola', async () => { expect((await no('region_give', { amount: 5 })).code).toBe('invalid_input'); expect((await no('region_give', { amount: 5, city: TOWN.b, work: 'fari' })).code).toBe('invalid_input'); });
+});
+
+// The command `guide` answers in Italian, docs/llm.md carries its translation. Words are free, the rest is not: line by line the same commands, fields and examples (what is in backticks) and the same figures, also those written in letters.
+const FIGURES = {
+  it: { due: 2, tre: 3, quattro: 4, cinque: 5, sette: 7, otto: 8, nove: 9, dieci: 10, dodici: 12, quindici: 15, venti: 20, "vent'": 20, trenta: 30, terzo: '1/3', quinto: '1/5', dodicesimo: '1/12' },
+  en: { two: 2, both: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, third: '1/3', fifth: '1/5', twelfth: '1/12' },
+};
+/** What a translation must keep of a line: { codes, figures }, each in order of name. «sei» is a number only before something that is counted: elsewhere it means "you are". */
+function keptOf(line, lang) {
+  const codes = line.match(/`[^`]*`/g) || [], words = line.replace(/`[^`]*`/g, ' ').toLowerCase().replace(/’/g, "'"), digits = (words.match(/(?<![\w.])-?\d+(?:[.,]\d+)*|\d+/g) || []).map(t => (lang === 'it' ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')));
+  const said = (words.match(/vent'|\p{L}+/gu) || []).filter(w => Object.hasOwn(FIGURES[lang], w)).map(w => String(FIGURES[lang][w])), six = lang === 'it' ? (words.match(/(?<!\p{L})sei (?=parti|mesi|anni|giorni|caselle|settori|volte)/gu) || []).map(() => '6') : [];
+  return { codes: codes.sort(), figures: [...digits, ...said, ...six].sort() };
+}
+/** [{ title, lines }]: the lines under each heading; the first part has no title. */
+const partsOf = text => text.trim().split(/^## /m).map((t, i) => { const lines = t.split('\n').map(l => l.trim()).filter(Boolean); return { title: i ? lines.shift() : '', lines }; });
+/** Everything in which the two texts do not say the same. it: the answer of the command; en: the whole document. */
+function driftOf(it, en) {
+  const guide = /<!-- guide -->([\s\S]*?)<!-- \/guide -->/.exec(en)?.[1]; if (!guide) return ['docs/llm.md has lost the marks around the guide']; const a = partsOf(it.trim().replace(/^# .*\n/, '')), b = partsOf(guide); if (a.length !== b.length) return [`${a.length} sections in the command, ${b.length} in the document`];
+  return a.flatMap((p, i) => (p.lines.length !== b[i].lines.length ? [`${p.title} / ${b[i].title}: ${p.lines.length} lines, ${b[i].lines.length} in the document`] : p.lines.flatMap((l, k) => { const x = keptOf(l, 'it'), y = keptOf(b[i].lines[k], 'en'); return ['codes', 'figures'].filter(f => x[f].join('\n') !== y[f].join('\n')).map(f => `${b[i].title || 'beginning'}, line ${k + 1}, ${f}: [${x[f].join(' ')}] in the command, [${y[f].join(' ')}] in the document`); })));
+}
+describe('the guide in two languages', () => {
+  let page; beforeAll(() => { page = readFileSync('docs/llm.md', 'utf8'); });
+  it('the document has the commands, the examples and the figures of the command, line by line', () => { expect(driftOf(GUIDE, page)).toEqual([]); });
+  it.each([
+    ['a figure', '**3 caselle**', '**4 caselle**', '**3 tiles**', '**4 tiles**'], ['a large figure', '9.000 abitanti', '9.500 abitanti', '9,000 inhabitants', '9,500 inhabitants'], ['a figure in letters', 'dieci o quindici anni', 'dieci o venti anni', 'ten or fifteen years', 'ten or twenty years'],
+    ['a command', '`suggest_districts` disegna', '`create_district` disegna', '`suggest_districts` draws', '`create_district` draws'], ['an example', '{"area":[25,13]}', '{"area":[25,14]}', '{"area":[25,13]}', '{"area":[25,14]}'], ['a line', '\n- Leggi `error.hint`', '\nLeggi\n- Leggi `error.hint`', '\n- Read `error.hint`', '\nRead\n- Read `error.hint`'],
+    ['a section', '\n## Conti', '\nConti', '\n## Accounts', '\nAccounts'],
+  ])('%s that changes in one of the two is found, whichever it is', (_, was, is, wasEn, isEn) => {
+    const it2 = GUIDE.replace(was, is), en2 = page.replace(wasEn, isEn); expect(it2).not.toBe(GUIDE); expect(en2).not.toBe(page); expect(driftOf(it2, page)).not.toEqual([]); expect(driftOf(GUIDE, en2)).not.toEqual([]); if (_ !== 'a line' && _ !== 'a section') expect(driftOf(it2, en2)).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 # G. People at the margins (Le persone ai margini)
 
-Design. Nothing of this is built. Prototype of G and H together, on the real simulation in a closed loop: `scripts/proto-gh-modello.mjs` (the step), `scripts/proto-gh.mjs` (four mayors), `scripts/proto-gh-misura.mjs` (what towns have today).
+Built. This is the design, written before the code: section 13 says where the game differs. Prototype of G and H together, on the real simulation in a closed loop: `scripts/proto-gh-modello.mjs` (the step), `scripts/proto-gh.mjs` (four mayors), `scripts/proto-gh-misura.mjs` (what towns have today).
 Common ground, words (*place*, *name*, `figure`, `closed`, `ctx.live`, hooks) and rules R1-R6: [docs/VITA.md](../VITA.md). The desk of decisions and the hooks: [INSIEME.md](INSIEME.md), sections 2 and 3. **[c]** = starting value to calibrate, **[n]** = not in the prototype. Slot `state.margins`, files `src/core/life/margins.js`, `src/api/life/margins.js`, `src/ui/life/margins.js`. All constants in one table at the head of the first.
 **What is common to all the systems (desk, hooks, order of the month, ceilings, windows, maps, switches, files) is in [INSIEME.md](INSIEME.md), which wins where this document says otherwise.**
 

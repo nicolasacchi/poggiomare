@@ -2,7 +2,7 @@
 
 Six systems share one city: **E** `wear` (Manutenzione), **F** `times` (Tempi che cambiano), **G** `margins` (Casa e cura), **H** `legality` (Regole e controlli), **I** `country` (Campagna e feste), **J** `vocation` (Vocazione). What each does is in `docs/vita/E..J`; how they agree is in `docs/vita/INSIEME.md`, which wins. This file says what is already built and how to use it. Rules R1-R6 are those of `VITA.md`: a city without them is byte for byte the city of before.
 
-Finished here: slots, desk, switches, ceilings, hooks, the window «La cura della città», the layer of the fields, commands `matters`, `answer_matter`, `set_life`. Empty with their real signatures: the six systems, each with `ready = false`. While it is false the system is in no list, no page and no command.
+Finished here: slots, desk, switches, ceilings, hooks, the window «La cura della città», the layer of the fields, commands `matters`, `answer_matter`, `set_life`. The six systems started from here as empty stubs with their real signatures and `ready = false`; today all six are built and `ready`. While it is false a system is in no list, no page and no command.
 
 ## 1. Start
 1. Write your file `src/core/life/<slot>.js`: the head of the stub says what each export is. A hook you do not need can be removed; `ready, commands, begin, end, leaving, kinds, summary, check` stay.

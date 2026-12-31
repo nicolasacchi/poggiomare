@@ -1,129 +1,129 @@
-# Il server
+# The server
 
-Un solo processo Node, senza pacchetti: serve il gioco costruito (`dist`), fa vivere le città e tiene i golfi. È l'unico modo di giocare, anche da soli. Che cosa si dicono pagina e server è scritto in [COMUNE.md](COMUNE.md) per le città e in [RETE.md](RETE.md) per il golfo.
+A single Node process, without packages: it serves the built game (`dist`), keeps the cities alive and holds the gulfs. It is the only way to play, also when you play alone. What the page and the server say to each other is written in [COMUNE.md](COMUNE.md) for the cities and in [RETE.md](RETE.md) for the gulf. The messages of the server are in Italian: here they are quoted as you will read them.
 
-## In casa
+## At home
 ```
-npm start                      # costruisce se serve, parte e apre la pagina
-npm run build && npm run region -- --lan   # anche telefoni e computer della rete di casa
+npm start                      # builds if needed, starts and opens the page
+npm run build && npm run region -- --lan   # also phones and computers of the home network
 ```
-Scrive gli indirizzi da aprire e il **codice d'invito**. Ogni sindaco entra con l'invito e un nome, e riceve un **codice di ritorno**: serve per tornare da un altro browser, quindi va conservato. Il server non può ridarlo: ne conserva solo l'impronta.
+It writes the addresses to open and the **invitation code** (Invito). Every mayor enters with the invitation and a name, and receives a **return code** (Codice di ritorno): it is needed to come back from another browser, so keep it. The server cannot give it again: it only keeps its hash.
 
-Opzioni: `--port N` (8080), `--data CARTELLA` (predefinita `~/.local/share/poggiomare/regione`), `--agents N` per aprire la porta dei programmi; `--help` le dice tutte. Se la porta è occupata il server lo dice e non parte.
-Con `--lan` il traffico non è cifrato: va bene fra persone di casa, non su una rete pubblica.
+Options: `--port N` (8080), `--data FOLDER` (by default `~/.local/share/poggiomare/regione`), `--agents N` to open the door for programs; `--help` tells them all. If the port is taken the server says so and does not start.
+With `--lan` the traffic is not encrypted: fine among people of the house, not on a public network.
 
-## Dietro un proxy con accesso
-Il server si fida del nome che arriva dal proxy solo se la richiesta porta anche un segreto che conosce il proxy e nessun altro.
+## Behind a proxy with a login
+The server trusts the name that comes from the proxy only if the request also carries a secret known to the proxy and to nobody else.
 
-| Variabile | |
+| Variable | |
 |---|---|
-| `REGION_AUTH=proxy` | identità da `Remote-User` e `Remote-Name` |
-| `REGION_PROXY_SECRET` | almeno 24 caratteri, uguale all'intestazione `X-Region-Proxy` messa dal proxy. Senza, il server non parte. In alternativa `REGION_PROXY_SECRET_FILE` |
-| `REGION_ORIGIN` | l'indirizzo pubblico, per esempio `https://gioco.example.org`; più d'uno con la virgola. Solo le pagine di questo indirizzo aprono il WebSocket e possono scrivere. Se manca, deve coincidere con `Host` |
-| `REGION_DATA` | la cartella dei dati (`/data` nell'immagine) |
-| `HOST`, `PORT` | `0.0.0.0` e `8080` |
-| `CITY_LAND` (o `--land N`) | quante caselle può diventare larga la terra di una città: da 256 a 8192, altrimenti 1024. Vedi «Quanta terra» |
-| `CITY_WORKERS` | quanti motori fanno girare le città: 2, da 1 a 16. Le città di un golfo stanno tutte nello stesso |
-| `CITY_ALONE_SPEED` | la velocità massima di una città che continua da sola: 1, da 1 a 3 |
-| `AGENT_PORT`, `AGENT_HOST` | la porta dei programmi; se manca è chiusa. **Non va messa dietro il proxy né pubblicata**: vi si entra con una chiave, non con l'accesso. Come arrivarci da un altro computer: [llm.md](llm.md#raggiungere-il-server) |
+| `REGION_AUTH=proxy` | identity from `Remote-User` and `Remote-Name` |
+| `REGION_PROXY_SECRET` | at least 24 characters, the same as the header `X-Region-Proxy` set by the proxy. Without it the server does not start. `REGION_PROXY_SECRET_FILE` can be used instead |
+| `REGION_ORIGIN` | the public address, for example `https://gioco.example.org`; more than one with a comma. Only the pages of this address can open the WebSocket and write. If it is missing, it must be the same as `Host` |
+| `REGION_DATA` | the data folder (`/data` in the image) |
+| `HOST`, `PORT` | `0.0.0.0` and `8080` |
+| `CITY_LAND` (or `--land N`) | how many tiles wide the land of a city may become: from 256 to 8192, otherwise 1024. See [How much land](#how-much-land) |
+| `CITY_WORKERS` | how many engines run the cities: 2, from 1 to 16. The cities of a gulf all stay in the same one |
+| `CITY_ALONE_SPEED` | the top speed of a city that goes on by itself: 1, from 1 to 3 |
+| `AGENT_PORT`, `AGENT_HOST` | the door for programs; closed if missing. **It must not be put behind the proxy, nor published**: one enters with a key, not with the login. How to reach it from another computer: [llm.md](llm.md#reaching-the-server) |
 
-### Installare
-L'esempio completo è [`deploy/compose.example.yml`](../deploy/compose.example.yml), per Traefik e Authelia. Serve la rete Docker `proxy`, la stessa di Traefik.
+### Installing
+The complete example is [`deploy/compose.example.yml`](../deploy/compose.example.yml), for Traefik and Authelia. It needs the Docker network `proxy`, the same one as Traefik.
 ```
-git clone <indirizzo del repository> poggiomare && cd poggiomare
-cp deploy/compose.example.yml deploy/compose.yml          # qui dentro si cambia il nome dell'indirizzo, in due punti
+git clone <address of the repository> poggiomare && cd poggiomare
+cp deploy/compose.example.yml deploy/compose.yml          # change the host name in here, in two places
 (umask 077; echo "REGION_PROXY_SECRET=$(openssl rand -hex 32)" > deploy/.env)
 cd deploy && docker compose up -d --build
-docker compose logs poggiomare                            # deve dire «server pronto sulla porta 8080 (proxy)»
+docker compose logs poggiomare                            # it must say «server pronto sulla porta 8080 (proxy)»
 ```
-Poi, da fuori, tre prove: senza accesso l'indirizzo porta alla pagina di accesso; con l'accesso si apre il titolo e «Nuova città» propone il proprio nome; dentro una città il calendario va avanti, quindi anche il WebSocket passa.
+("Server ready on port 8080.") Then three trials from outside: without a login the address leads to the login page; with the login the title page opens and **Nuova città** (New city) suggests your own name; inside a city the calendar goes on, so the WebSocket gets through too.
 
-Gli altri comandi di questa pagina si danno dalla stessa cartella `deploy`.
+The other commands of this page are given from the same `deploy` folder.
 
-### Aggiornare
+### Updating
 ```
 git pull
-docker compose build                # la vecchia versione intanto continua
-docker compose up -d                # salva le città, si ferma e riparte: pochi secondi
+docker compose build                # meanwhile the old version goes on
+docker compose up -d                # saves the cities, stops and starts again: a few seconds
 ```
-Le pagine aperte aspettano e si ricollegano da sole. Se la lingua fra pagina e server è cambiata, chiedono di ricaricare. Prima di un aggiornamento conviene una copia: i dati scritti da una versione nuova non si aprono con una più vecchia.
+The open pages wait and connect again by themselves. If the language between page and server has changed, they ask to be reloaded. A backup is wise before an update: data written by a new version does not open with an older one.
 
-### Copia di sicurezza
-Da fermo: bastano pochi secondi, e i file sono certamente tutti dello stesso momento.
+### Backup
+With the server stopped: it takes only a few seconds, and all the files are certainly of the same moment.
 ```
 docker compose stop
 docker run --rm --volumes-from "$(docker compose ps -aq poggiomare):ro" -v "$PWD":/fuori alpine tar czf "/fuori/poggiomare-$(date +%F).tgz" -C /data .
 docker compose start
 ```
-Per tornare a una copia si riempie un volume **nuovo e vuoto**, così quello di adesso resta dov'è, poi lo si indica nel compose:
+To go back to a copy, fill a **new, empty** volume, so that the present one stays where it is, then name it in the compose file:
 ```
 docker volume create poggiomare-ripreso
-docker run --rm -v poggiomare-ripreso:/data -v "$PWD":/fuori:ro alpine tar xzpf /fuori/poggiomare-AAAA-MM-GG.tgz -C /data
+docker run --rm -v poggiomare-ripreso:/data -v "$PWD":/fuori:ro alpine tar xzpf /fuori/poggiomare-YYYY-MM-DD.tgz -C /data
 #   volumes: { poggiomare: { external: true, name: poggiomare-ripreso } }
 ```
-La copia contiene la chiave del server e i nomi dei sindaci: si tiene come una cosa privata.
+The copy holds the key of the server and the names of the mayors: keep it as something private.
 
-### Misurare quanto regge
-Sulla macchina vera, con gli stessi limiti del contenitore e senza toccare le città che ci sono:
+### Measuring how much it can take
+On the real machine, with the same limits as the container and without touching the cities that are there:
 ```
 docker run --rm --memory 2g --memory-swap 2g --pids-limit 128 --user node --read-only --tmpfs /tmp -v "$PWD/..":/app:ro -w /app \
   node:24-alpine node scripts/city_load.mjs --cities 40 --speed 1 --seconds 30 --stop
 ```
-In casa, dalla cartella del gioco: `npm run load -- --cities 12`. Si guarda `pace_percent` (sotto 95 il calendario rallenta), `answer_ms` (sopra 200 si sente), `rss_mb` e `stop_s` (deve stare molto sotto i 60 secondi). Con `--mix wide1024:1 --cities 2` si provano le terre larghe.
+At home, from the folder of the game: `npm run load -- --cities 12`. Look at `pace_percent` (below 95 the calendar slows down), `answer_ms` (above 200 you feel it), `rss_mb` and `stop_s` (it must stay well below 60 seconds). `--mix wide1024:1 --cities 2` tries wide lands.
 
-| Città aperte (portatile con 6 core, 2 motori, 2 GB) | Ritmo | Risposta, 95% | Processori | Memoria | Chiusura |
+| Open cities (laptop with 6 cores, 2 engines, 2 GB) | Pace | Answer, 95% | Processors | Memory | Closing |
 |---|---|---|---|---|---|
-| 12, velocità normale | 100% | 38 ms | 1,0 | 0,5 GB | |
-| 24, velocità lenta | 100% | 37 ms | 1,0 | 0,6 GB | 1,0 s |
-| 40, velocità lenta (il massimo) | 100% | 42 ms | 1,6 | 0,9 GB | 1,7 s |
+| 12, normal speed | 100% | 38 ms | 1.0 | 0.5 GB | |
+| 24, slow speed | 100% | 37 ms | 1.0 | 0.6 GB | 1.0 s |
+| 40, slow speed (the most) | 100% | 42 ms | 1.6 | 0.9 GB | 1.7 s |
 
-### Da controllare
-- Nessuna porta pubblicata: al contenitore arriva solo il proxy.
-- Prima il controllo dell'accesso, poi l'intestazione con il segreto: così il segreto non arriva al servizio di accesso.
-- `authResponseHeaders` di Authelia deve comprendere `Remote-User` e `Remote-Name`.
-- Tutto l'indirizzo sta dietro l'accesso, anche `/region/ws`. Chi passa l'accesso può giocare: chi ammettere si decide in Authelia. In un golfo si entra comunque solo per invito.
-- Il proxy non deve chiudere prima di 30 secondi una richiesta senza risposta: la finestra del golfo aspetta le novità fino a 25.
-- Chi legge le etichette o l'ambiente del contenitore legge il segreto: è gente che già comanda quella macchina.
-- **`stop_grace_period: 60s`**: alla chiusura si salvano tutte le città aperte. Con meno tempo si può perdere l'ultimo minuto, mai il denaro fra città.
+### Things to check
+- No published port: only the proxy reaches the container.
+- First the check of the login, then the header with the secret: in this order the secret does not reach the login service.
+- `authResponseHeaders` of Authelia must include `Remote-User` and `Remote-Name`.
+- The whole address is behind the login, `/region/ws` too. Whoever gets past the login can play: whom to let in is decided in Authelia. A gulf is still entered only by invitation.
+- The proxy must not close a request that has had no answer yet before 30 seconds: the window of the gulf waits up to 25 for news.
+- Whoever can read the labels or the environment of the container can read the secret: they are people who already command that machine.
+- **`stop_grace_period: 60s`**: when it closes, all the open cities are saved. With less time the last minute may be lost, never the money between cities.
 
-L'immagine gira senza privilegi (utente `node`, uid 1000) e con il disco in sola lettura, tranne `/data`. Se al posto del volume si usa una cartella, deve appartenere all'uid 1000.
-`/healthz` risponde 200 finché il gioco si può servire; se il disco non accetta scritture lo dice nel testo, ma resta 200, perché un proxy che vede il contenitore malato nasconderebbe anche il gioco.
-Un accesso revocato chiude le linee già aperte entro 12 ore; riavviare il contenitore le chiude subito.
+The image runs without privileges (user `node`, uid 1000) and with a read-only disk, except `/data`. If you use a folder instead of the volume, it must belong to uid 1000.
+`/healthz` answers 200 as long as the game can be served; if the disk does not accept writing it says so in the text, but stays 200, because a proxy that sees a sick container would hide the game too.
+A login that has been revoked closes the lines already open within 12 hours; restarting the container closes them at once.
 
-## Quanta terra
-`node server/index.mjs --land 4096`, oppure `CITY_LAND=4096`. All'avvio il server dice quanta memoria servirebbe. Il numero è solo un limite: la memoria segue la terra aperta e la città costruita, e una città piccola costa uguale con qualsiasi limite.
+## How much land
+`node server/index.mjs --land 4096`, or `CITY_LAND=4096`. At the start the server says how much memory would be needed. The number is only a limit: memory follows the land that has been opened and the city that has been built, and a small city costs the same with any limit.
 
-| Lato (`--land`) | Server: città piccola / paesi fino agli angoli | Pagina | Per chi |
+| Side (`--land`) | Server: small city / towns out to the corners | Page | For whom |
 |---|---|---|---|
-| 1024 (normale) | 0,3 / 0,5 GB; 1,4 GB se costruita quasi tutta | 0,25 GB | qualsiasi computer |
-| 2048 | 0,4 / 1,1 GB | 0,3 GB | un computer con 8 GB. Con paesi fino agli angoli la velocità lenta va, le altre rallentano |
-| 4096 | 0,8 / 2,8 GB | 0,5 GB | un computer con 16 GB. Piacevole finché la città resta raccolta; sparsa fino agli angoli va a metà della velocità lenta |
-| 8192 | 1,6 / 7 GB, fino a 13 mentre ridisegna la carta | 0,9 GB | almeno 32 GB e una città raccolta: si apre in mezzo minuto e poi scorre bene. Sparsa fino agli angoli funziona, ma un mese dura un minuto e mezzo |
+| 1024 (normal) | 0.3 / 0.5 GB; 1.4 GB if almost all built | 0.25 GB | any computer |
+| 2048 | 0.4 / 1.1 GB | 0.3 GB | a computer with 8 GB. With towns out to the corners the slow speed works, the others fall behind |
+| 4096 | 0.8 / 2.8 GB | 0.5 GB | a computer with 16 GB. Pleasant as long as the city stays compact; spread out to the corners it runs at half the slow speed |
+| 8192 | 1.6 / 7 GB, up to 13 while it redraws the map | 0.9 GB | at least 32 GB and a compact city: it opens in half a minute and then runs well. Spread out to the corners it works, but a month lasts a minute and a half |
 
-Misure di processi interi con una città aperta, su un portatile con 6 core. La colonna del server è per una città sola: più città si sommano.
+Measured on whole processes with one city open, on a laptop with 6 cores. The column of the server is for one city only: several cities add up.
 
-- Prima di allargare la carta il server guarda la memoria libera, anche quella concessa a un contenitore. Se non basta la terra si ferma lì, il giornale lo dice e nel registro resta una riga. Si riprova riaprendo la città.
-- Una città già più larga del limite si apre e si gioca: smette solo di crescere. Se per aprirla non c'è memoria, il server lo dice e non cade.
-- Oltre 1024 la pagina disegna la terra intorno al punto che guardi; saltando lontano dalla minimappa passa qualche secondo. Un telefono con 4 GB arriva a circa 6000 caselle per lato, uno con 2 GB a circa 3000; oltre, la pagina lo dice e non apre.
-- Oltre 2048 si può portare qui una città fino a 96 MB; fino a 2048 il limite è 20 MB.
+- Before it widens the map the server looks at the free memory, the limit of a container included. If there is not enough, the land stops there, the newspaper says so and a line stays in the log. It tries again when the city is opened again.
+- A city already wider than the limit opens and can be played: it only stops growing. If there is no memory to open it, the server says so and does not crash.
+- Beyond 1,024 the page draws the land around the point you are looking at; if you jump far away from the minimap a few seconds go by. A phone with 4 GB reaches about 6,000 tiles a side, one with 2 GB about 3,000; beyond that the page says so and does not open.
+- Beyond 2,048 a city of up to 96 MB can be brought here; up to 2,048 the limit is 20 MB.
 
-## I dati
+## The data
 ```
-server.json                    la chiave degli id interni, l'invito, i sindaci di casa
-cities/<id>/meta.json          sindaco, posti, chiavi, versioni di una città
-cities/<id>/v-<n>.json.gz      i suoi salvataggi
-gulfs/<id>.json                un golfo: lotti, contratti, opere, messaggi, inviti e libri mastri
+server.json                    the key of the internal ids, the invitation, the mayors of a home server
+cities/<id>/meta.json          mayor, places, keys, versions of a city
+cities/<id>/v-<n>.json.gz      its saves
+gulfs/<id>.json                a gulf: plots, contracts, works, messages, invitations and ledgers
 ```
-- Ogni file si scrive accanto al vecchio e poi ne prende il posto. Ciò che riguarda un golfo riceve risposta solo quando è sul disco. Di una città, se il server cade di colpo (`kill -9`, `docker rm -f`, la corrente), si perdono i lavori fatti al più circa nell'ultimo minuto; una città in cui il tempo corre e nessuno costruisce si salva ogni cinque minuti, e può tornare indietro fino a lì. Fermandolo bene (`docker stop`, `docker restart`, `docker compose up -d`) non si perde niente.
-- I `.bak` di `server.json` e dei golfi sono copie fatte all'avvio e ogni sei ore: servono solo se il disco rovina un file. Quello rovinato resta accanto, col nome `.rovinato-…`. Se un golfo riparte dalla copia, i conti delle città si rimettono d'accordo da soli.
-- **Copia di sicurezza**: basta copiare la cartella intera, a server fermo (i comandi sono più su). `server.json` è indispensabile: senza la sua chiave i sindaci non sarebbero più riconosciuti, e il server si rifiuta di partire. Non rimettere al suo posto solo `cities` o solo `gulfs`: vanno insieme.
-- Un solo server per cartella. I file portano una versione: un server più vecchio dei dati non parte e non li tocca.
-- **La cartella di una versione vecchia** (con `regions/` o `visits/` dentro) è rifiutata con un messaggio, senza toccarla: indica una cartella nuova. Allora le città stavano nei browser: si riportano dal titolo, con «Porta le tue città sul server», o da un file esportato. I golfi vecchi non si convertono.
-- Tetti: 60 golfi, 3 per sindaco; 20 città per sindaco, 4 sveglie, 40 sveglie in tutto; 300 linee, 4 per sindaco sulla stessa città. I golfi senza città si tolgono dopo 30 giorni; i sindaci di casa senza città né golfi dopo 180.
-- I registri contengono id interni, mai nomi, gettoni, segreti o messaggi.
+- Every file is written beside the old one and then takes its place. What concerns a gulf is answered only when it is on the disk. For a city, if the server stops suddenly (`kill -9`, `docker rm -f`, a power cut), about the last minute of building at most is lost; a city in which time runs and nobody builds is saved every five minutes, and may go back that far. Stopped properly (`docker stop`, `docker restart`, `docker compose up -d`) nothing is lost.
+- The `.bak` of `server.json` and of the gulfs are copies made at the start and every six hours: they are needed only if the disk ruins a file. The ruined one stays beside it, with the name `.rovinato-…`. If a gulf starts again from its backup copy, the accounts of the cities agree again by themselves.
+- **Backup**: copying the whole folder is enough, with the server stopped (the commands are above). `server.json` is indispensable: without its key the mayors would no longer be recognised, and the server refuses to start. Do not put back only `cities` or only `gulfs`: they go together.
+- One server for each folder. The files carry a version: a server older than the data does not start and does not touch them.
+- **The folder of an old version** (with `regions/` or `visits/` inside) is refused with a message, without touching it: name a new folder. In those days the cities were in the browsers: they are brought back from the title page, with **Porta le tue città sul server** (Bring your cities to the server), or from an exported file. Old gulfs are not converted.
+- Ceilings: 60 gulfs, 3 for each mayor; 20 cities for each mayor, 4 awake, 40 awake in all; 300 lines, 4 for each mayor on the same city. Gulfs without cities are removed after 30 days; mayors of a home server without cities or gulfs after 180.
+- The logs hold internal ids, never names, tokens, secrets or messages.
 
-## Provarlo
+## Trying it out
 ```
 npx vitest run tests/region-server.test.js tests/gulf-server.test.js
-node scripts/region_bots.mjs --mayors 8 --seconds 60 --kills 4   # sindaci automatici con città vere; il server viene ucciso più volte, alla fine si controllano i conti
+node scripts/region_bots.mjs --mayors 8 --seconds 60 --kills 4   # automatic mayors with real cities; the server is killed several times, at the end the accounts are checked
 ```

@@ -283,7 +283,7 @@ Awake cities are never put to sleep to make room; the next one is refused with a
 - **Contracts:** each city books them in its own months, up to the agreed term, as today. A sleeping city earns and pays nothing until it wakes.
 - **Gifts, penalties, shares of common works:** lines of a ledger in the gulf's file, written before the answer. Each city remembers the last line it has read and reads the rest when it wakes or takes its turn.
 - The server knows the real funds: nobody can give what he does not have.
-- **A city gives only what it has earned in the gulf**, and nothing in its first six months there: otherwise a copy of a city could give the same money again. See RETE.md, Il libro mastro.
+- **A city gives only what it has earned in the gulf**, and nothing in its first six months there: otherwise a copy of a city could give the same money again. See [The ledger](RETE.md#the-ledger).
 - Only the mayor of a city acts for it, except contracts (by goods) and rescue crews (`servizi`).
 - An imported city carries the mark «portata da fuori» in the standings.
 - One enters by invitation only. Whoever has a city in a gulf is a visitor of all the others in it, even when they are «privata»: joining says so.

@@ -1,6 +1,6 @@
 # Vita: districts, old town, elections, lines, challenge, film, street
 
-The contract of seven features built at the same time on one common ground. Section 1 is built and tested; sections 2 to 8 are what each builder has to build. What a builder may touch is in section 9.
+The contract of seven features built at the same time on one common ground. It was written for those who built them; today all seven are in the game. Section 1 is the common ground, sections 2 to 8 are one for each feature. What each builder could touch is in section 9.
 Words: *place*, *name*, *frame* are those of [TERRA.md](TERRA.md); *owner*, *department*, *gate*, *key* those of [COMUNE.md](COMUNE.md). A game year has 360 days, 12 months of 30. Text shown to people is Italian; code, comments and this file are English.
 Numbers marked **[c]** are a starting point to calibrate with the scripts of `scripts/`; the range beside them is binding. Numbers without the mark are fixed.
 
