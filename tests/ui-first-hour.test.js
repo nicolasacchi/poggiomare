@@ -30,7 +30,7 @@ describe('a city that opens', () => {
   let game, asked, open;
   beforeEach(() => {
     asked = []; game = { ready: Promise.resolve(true), you: { mayor: true }, state: { name: 'Prova', editor: false }, on: () => () => {}, setSpeed: n => asked.push(n), visible() {}, close() {} };
-    app = page({ server: { card: () => null, line: '' }, loader: { open() {}, close() {}, set() {}, fixed() {}, step: async () => {} }, windows: { load: async () => {} }, hud: { paint() {} }, engine: async () => ({ RemoteGame: function () { return game; } }), attach() { this.game = game; }, draw: async () => {}, lookAgain() {}, greet() {}, emit() {}, playing: false, game: null, city: null, title: { show() {}, ask() {} }, toast() {}, setPlaying() {} }); open = more => app.open('c1', more);
+    app = page({ server: { card: () => null, line: '' }, loader: { open() {}, close() {}, set() {}, fixed() {}, step: async () => {} }, windows: { load: async () => {}, rest: async () => {} }, hud: { paint() {} }, engine: async () => ({ RemoteGame: function () { return game; } }), attach() { this.game = game; }, draw: async () => {}, lookAgain() {}, greet() {}, emit() {}, playing: false, game: null, city: null, title: { show() {}, ask() {} }, toast() {}, setPlaying() {} }); open = more => app.open('c1', more);
   });
   it('for the first time waits for its mayor, before it is drawn', async () => { app.attach = () => asked.push('drawn'); await open({ fresh: true }); expect(asked).toEqual([0, 'drawn']); });
   it('later goes on as it was', async () => { await open(); expect(asked).toEqual([]); });
