@@ -1,5 +1,6 @@
 // The page and its server: the address, the states of the title, what a gesture becomes, the words of the calendar, the map of a land that is not a square.
 import { paceOf } from '../src/ui/clock.js';
+import { App } from '../src/ui/app.js';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { Server, readHash } from '../src/ui/server.js';
@@ -108,5 +109,7 @@ describe('le finestre del mese', () => {
 });
 
 describe('quanto corre il calendario', () => {
+  let page; beforeEach(() => { page = Object.create(App.prototype); page.game = { online: true, people: { clock: { speed: 0, running: 1 } }, state: { speed: 0 } }; });
+  it('la pagina legge quella velocità, e zero quando la linea è caduta', () => { expect(page.speed).toBe(1); page.game.online = false; expect(page.speed).toBe(0); });
   it('una città che va avanti da sola corre anche se il sindaco l’aveva lasciata ferma', () => { expect(paceOf({ speed: 0, running: 1 }, 0)).toBe(1); expect(paceOf({ speed: 2, running: 2 }, 2)).toBe(2); expect(paceOf({ speed: 2, running: 0 }, 2)).toBe(0); expect(paceOf({}, 3)).toBe(3); expect(paceOf(null, undefined)).toBe(0); });
 });
