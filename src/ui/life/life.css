@@ -1,2 +1,7 @@
 /* Windows and gestures of "vita". Each feature has its own sheet beside its file (districts.css and so on): here only what they share. */
 body.staged #ui>:not(.stage):not(#toasts):not(#loading):not(.win):not(.scrim){display:none!important}
+/* What is seen of the parts that are fetched later (parts.js) before they are here. */
+.pv-found{margin-top:10px;border-top:1px solid var(--rule);padding-top:6px}
+.walk-here{margin-top:10px}
+.walk-here .btn{display:inline-flex;gap:8px;align-items:center}
+.film-set .btn svg{flex:none}

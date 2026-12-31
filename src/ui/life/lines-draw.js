@@ -1,20 +1,14 @@
 // Drawing a line on the map, stop by stop (docs/VITA.md, 5.7). A tap is a stop; a tap on the way puts one in between; a stop is moved by dragging its number, or with the arrows; everything can be taken back one step at a
 // time. The way is worked out here, on the page, with the same functions as the server, so that it follows the finger; only the riders expected are asked. Nothing is sent until «Crea».
-import { h, btn, clear, fmt, isCoarse, isPhone, money } from '../dom.js';
+import { h, btn, clear, isCoarse, isPhone, money } from '../dom.js';
 import { icon } from '../icons.js';
 import { stopAt, snap, way } from '../../core/life/lines-ways.js';
 import { between, draft, fill } from '../../core/life/lines-edit.js';
 import { LINE_COLORS, freshColor, inkOn, signsOf } from '../../core/life/lines-look.js';
 import { stopNames } from '../../core/life/lines-names.js';
 import { span } from '../../core/life/lines-judge.js';
+import { MODE, minutes, patient, insist } from './lines-parts.js';
 
-export const MODE = { bus: { icon: 'bus', name: 'Autobus', of: 'di autobus', on: 'la strada', none: 'Qui vicino non c’è una strada dove fermarsi.', gap: 'manca una strada continua' }, tram: { icon: 'tram', name: 'Tram', of: 'di tram', on: 'i binari del tram', none: 'Qui vicino non ci sono binari del tram.', gap: 'mancano binari continui' }, metro: { icon: 'tunnel', name: 'Metro', of: 'di metropolitana', on: 'la stazione della metropolitana', none: 'Qui vicino non c’è una stazione della metropolitana.', gap: 'manca una galleria continua' } };
-/** Minutes, as they are said. */
-export const minutes = v => (!(v < 1e4) ? 'mai' : v < 1 ? 'meno di 1 min' : `${fmt(v)} min`);
-/** Asks for something that takes the server some work, and asks again after the wait it names when it says that it has done enough for now. */
-export async function patient(g, name, input, tries = 4) { for (;;) { const r = await g.do(name, input), { code, wait } = r.error || {}; if (code !== 'busy' || !(wait > 0) || --tries < 1) return r; await new Promise(f => setTimeout(f, Math.min(15000, wait + 50))); } }
-/** The same for a command: it waits quietly and tells only what is refused for good. A refusal changes nothing, so asking once more, aloud, is safe. */
-export async function insist(app, name, input, opts) { for (let k = 0; ; k++) { const aloud = k > 2, r = await app.act(name, input, { ...opts, quiet: !aloud }), { code, wait } = r.error || {}; if (r.ok || aloud || !code) return r; if (code === 'busy' && wait > 0) await new Promise(f => setTimeout(f, Math.min(15000, wait + 50))); else k = 2; } }
 const REACH = { bus: 4, tram: 5, metro: 6 };
 /** The next place where a stop can stand going from (x, y) in this direction: straight on, then a little to the sides. */
 export function onward(w, mode, x, y, dx, dy, taken) { for (let k = 1; k <= 14; k++) for (const s of k < 2 ? [0] : [0, 1, -1, 2, -2]) { const X = x + dx * k + dy * s, Y = y + dy * k + dx * s; if (!w.inb(X, Y)) continue; const q = stopAt(w, mode, X, Y); if (!q.error && !taken.has(q.i) && q.i !== y * w.size + x) return { x: q.i % w.size, y: (q.i / w.size) | 0 }; } return null; }

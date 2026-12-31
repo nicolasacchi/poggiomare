@@ -99,5 +99,5 @@ export const MODERN_TOPICS = [
   { id: 'm_people', part: 'La città di oggi', title: 'Chi abita in quella casa', icon: 'person', words: 'famiglia persone nomi abitante cittadino seguire giornata impresa ditta inquilino', links: [p('today', 'Scegli una persona', { tab: 'gente' })], text: [
     'Tocca una casa e scegli «Chi ci abita»: ci sono le famiglie, la loro età, il lavoro e l’affitto. In una bottega o in un’officina trovi le ditte.', 'Scegli una persona e premi «Segui la giornata»: la mappa la accompagna al lavoro, a scuola, a fare la spesa.', 'Le opinioni dipendono da ciò che succede davvero in quel punto: traffico, aria, affitto, rete.', 'Le famiglie invecchiano e traslocano. Se qualcuno non c’è più, la sua casa ha già un altro nome sul campanello.', 'Tocca una strada per sapere quanti mezzi passano, di che tipo e a che ora.'] },
 ];
-export const MODERN_TOPIC_OF = { today: 'm_grid', citizen: 'm_people' };
+export { MODERN_TOPIC_OF } from '../topics.js';
 export const isModern = type => type in MODERN_INPUTS;

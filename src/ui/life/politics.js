@@ -12,9 +12,13 @@ import { unfitCity, FEWEST } from '../../core/life/politics.js';
 import { ballots } from '../../api/life/politics.js';
 import { face } from './politics-faces.js';
 import { chooser, full, inkOf, opening, seal, shareBar, span } from './politics-parts.js';
-import { evening } from './politics-night.js';
+import { founding, options } from './politics-founding.js';
+import { fetched, part } from '../late.js';
 import { called } from '../mayor.js';
 import { once } from '../modern/today.js';
+
+/** The evening of the vote: fetched when it comes, once in four years. */
+const night = part(() => import('./politics-night.js')), evening = async (app, how) => (await fetched(app, 'politics-night', night, () => evening(app, how)))?.evening(app, how);
 
 const TABS = [['vote', 'Il voto'], ['promises', 'Promesse'], ['groups', 'Comitati'], ['asked', 'Referendum'], ['past', 'Com’è andata']], one = (n, a, b) => (n === 1 ? a : b);
 /** Pure: what the reminders say. v: the view; governs: is it up to me? Returns { text, icon, bad?, tab } or null. */
@@ -129,8 +133,7 @@ export function install(app) {
   return {
     menu: [{ group: 'La gente e i numeri', id: 'politics', title: 'Vita politica', icon: 'politics_vote', when: () => !S()?.challenge, badge: () => { const p = S()?.politics; return p?.on && app.governs ? (p.groups || []).filter(g => g.state === 'open' && !g.yes).length : 0; } }],
     guests: ['politics'], keys: { 'shift+KeyP': () => W.toggle('politics') },
-    founding: o => { const L = o.life ||= {}; return h('div', { class: 'pv-found' }, toggle({ label: 'Vita politica', desc: 'Ogni quattro anni la città vota se tenerti. Perdere non ferma la partita: chi vince vincola due o tre scelte. Nella partita libera non si vota.', value: L.politics !== false, onChange: v => { L.politics = v; } })); },
-    options: o => (o.sandbox ? { politics: false } : { politics: o.life?.politics !== false }),
+    founding, options,
     settings: () => (app.mayor && !S()?.challenge ? owner() : null),
     city(g) { if (!g) { app.hud.addPin('politics', null); return calm(); } calm(); app.off?.push(g.on('month', () => setTimeout(() => { watch(); half(); }, 0)), g.on('news', () => setTimeout(watch, 0))); app.hud.addPin('politics', () => { const p = g.state.politics; if (!p?.on || g.state.challenge || !(p.groups?.length || p.runners?.length)) return null; const r = reminder(view(g, { guest: !!app.visiting, me: mine() }), app.governs && !app.visiting); return r && { ...r, act: () => W.show('politics', { tab: r.tab }) }; }); },
   };

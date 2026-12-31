@@ -1,8 +1,10 @@
-import { money } from './money.js'; import { city } from './city.js'; import { places } from './places.js'; import { system } from './system.js'; import { server } from './server.js'; import { help } from './help.js'; import { opere } from './opere.js';
+// The registers of a city, fetched while it opens. Those the title page needs are in title.js.
+import { money } from './money.js'; import { city } from './city.js'; import { places } from './places.js'; import { opere } from './opere.js';
 import { today } from '../modern/index.js';
 import { installGulf } from '../region/index.js';
 import { council } from '../council/index.js';
-import { life } from '../life/index.js';
+import { cityLife } from '../life/city.js';
+import { part } from '../late.js';
 import { api } from '../bridge.js';
 import { rubbish, lead } from '../rubbish.js';
 import { steady, darkWords, tellCut } from '../power.js';
@@ -18,5 +20,6 @@ export function registerPanels(app) {
   };
   // One pin about the rubbish, in time to do something: looked up with the same rhythm.
   let when = '', heap = null; app.hud.addPin('waste', g => { const s = g.state, k = `${app.city}/${s.totalDays / 5 | 0}/${s.waste?.capacity}`; if (app.tutorial.el || app.editing || s.over) return null; if (k !== when && !s.disasters.length) { when = k; const r = rubbish(g); heap = r && { icon: 'bin', text: r.title, title: r.text, bad: r.state === 'bad', act: () => lead(app) }; } return heap; });
-  for (const reg of [money, city, places, opere, today, system, server, council, installGulf, life, help]) reg(app);
+  for (const reg of [money, city, places, opere, today, council, installGulf, cityLife]) reg(app);
+  const from = part(() => import('./help.js').then(m => m.help(app))); app.windows.define('help', { title: 'Manuale del buon sindaco', icon: 'help', width: 600, noHelp: true, from }); app.windows.define('why', { title: 'Perché non cresce?', icon: 'lens', width: 440, live: 'live', help: 'zones', from }); // the pages of the handbook are long
   if (app.gulf) { app.gulf.doors = { open: async id => !!(await app.open(id)), visit: (id, meta) => app.visit(id, meta), found: done => app.windows.show('new', { done }), enter: async () => { if (app.playing) await app.status.enter(); else await app.title.ask(); }, look: (x, y) => app.jump(x, y) }; if (app.city) app.gulf.city?.(app.city, app.role); } }

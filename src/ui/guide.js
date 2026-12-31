@@ -3,8 +3,8 @@ import { BRIDGE_MULT, BUILDINGS } from '../core/catalog.js';
 import { INDUSTRY_SECTORS, NEUTRAL_TAX, DIFFICULTY, ERAS } from '../core/constants.js';
 import { GREAT } from '../core/great.js';
 import { HONOUR_POP, LEVELS } from '../core/honours.js';
-import { MODERN_TOPICS, MODERN_TOPIC_OF } from './modern/words.js';
-import { LIFE_TOPICS, LIFE_TOPIC_OF } from './life/words.js';
+import { MODERN_TOPICS } from './modern/words.js';
+import { LIFE_TOPICS } from './life/words.js';
 const T = (tool, label) => ({ tool, label }), P = (panel, label) => ({ panel, label }), M = (overlay, label) => ({ overlay, label }), G = (group, label) => ({ group, label });
 const it = v => new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(v), B = BUILDINGS;
 /** {id, part, title, icon, words, text[], links[]}. `words`: other names a player may search for. */
@@ -91,5 +91,4 @@ export function searchGuide(query) {
   for (const e of INDEX) { let n = 0; for (const w of q) { const k = at(e.title, w) ? 5 : at(e.words, w) ? 3 : at(e.body, w) ? 1 : 0; if (!k) { n = 0; break; } n += k; } if (n) out.push([n, e.t]); }
   return out.sort((a, b) => b[0] - a[0]).map(e => e[1]);
 }
-/** Which page explains the register or map that is open. */
-export const TOPIC_OF = { ...MODERN_TOPIC_OF, ...LIFE_TOPIC_OF, council: 'council', keys: 'council', proposal: 'council', budget: 'budget', taxes: 'budget', loans: 'loans', ordinances: 'ordinances', industry: 'demand', population: 'people', education: 'people', approval: 'approval', advisors: 'approval', offers: 'approval', neighbors: 'neighbors', disasters: 'disasters', achievements: 'honours', honours: 'honours', works: 'works', datamap: 'maps', graphs: 'maps', stats: 'traffic', scenario: 'scenarios', versions: 'saves', cities: 'saves', clock: 'alone', invite: 'alone' };
+export { TOPIC_OF } from './topics.js';

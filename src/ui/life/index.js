@@ -1,25 +1,15 @@
 // The doors of "vita" in the page (docs/VITA.md, 1.8). Each feature has a file here with `install(app)`, called once by registerPanels when the feature is ready; what it gives back says where
 // it is reached from. A feature that is not ready is not called: no entry, no window, no key. This file only puts the answers together.
+//
+// What the title page needs is here; the rest comes with a city (city.js), and what is heavy when it is opened (parts.js). A part that comes later takes the place of the half that was there.
 import './life.css';
 import { ready } from '../../core/life/index.js';
-import * as districts from './districts.js';
-import * as heritage from './heritage.js';
-import * as lines from './lines.js';
-import * as politics from './politics.js';
-import * as challenge from './challenge.js';
-import * as film from './film.js';
-import * as walk from './walk.js';
+import * as politics from './politics-founding.js';
+import * as challenge from './challenge-door.js';
 import * as desk from './desk.js';
-import * as care from './care.js';
-import * as wear from './wear.js';
-import * as times from './times.js';
-import * as margins from './margins.js';
-import * as legality from './legality.js';
-import * as country from './country.js';
-import * as vocation from './vocation.js';
-const PARTS = { districts, heritage, lines, politics, challenge, film, walk, desk, care, wear, times, margins, legality, country, vocation };
-/** Walking changes nothing in the city, so it has its own flag. */
-const offered = id => (id === 'walk' ? walk.ready : id === 'care' ? care.usable() : ready(id)); // the window of care is there when one of its four rows is
+const PARTS = { politics, challenge, desk };
+/** The order of the entries and of the sections, whenever each comes. */
+export const ORDER = ['districts', 'heritage', 'lines', 'politics', 'challenge', 'film', 'walk', 'desk', 'care', 'wear', 'times', 'margins', 'legality', 'country', 'vocation'];
 /**
  * What install(app) may give back, every field optional:
  *   menu      [{ group, id?, title, icon, badge?(), run?(), when?() }]   entries of «Registri»: group is one of 'I conti', 'La città', 'La gente e i numeri', 'La partita'; id opens that window, run does something else
@@ -35,10 +25,14 @@ const offered = id => (id === 'walk' ? walk.ready : id === 'care' ? care.usable(
  *   escape    () => bool                       something of this feature was open and is now closed
  */
 export class Life {
-  constructor(app, parts = PARTS, on = offered) {
-    this.app = app; this.parts = []; for (const id in parts) if (on(id)) { const p = parts[id].install(app); if (p) this.parts.push(p); }
-    app.on('game', g => this.each('city', g)); app.on('title', () => this.each('city', null)); if (app.game) this.each('city', app.game);
+  constructor(app, parts = PARTS, on = ready) {
+    this.app = app; this.by = new Map(); this.parts = []; this.add(parts, on);
+    app.on('game', g => this.each('city', g)); app.on('title', () => this.each('city', null));
   }
+  /** Installs more parts: a city that is already open is told to them. */
+  add(parts, on = ready) { for (const id in parts) if (on(id)) { const p = parts[id].install(this.app); if (p) this.put(id, p); } }
+  /** The part `id` is this one now, or these. */
+  put(id, p) { const l = [p].flat(), at = k => { const n = ORDER.indexOf(k); return n < 0 ? ORDER.length : n; }; this.by.set(id, l); this.parts = [...this.by].sort((a, b) => at(a[0]) - at(b[0])).flatMap(q => q[1]); if (this.app.game) for (const q of l) q.city?.(this.app.game); }
   each(name, ...a) { const out = []; for (const p of this.parts) { const r = p[name]?.(...a); if (r) out.push(r); } return out; }
   get(name) { return this.parts.flatMap(p => p[name] || []); }
   /** Entries of a group of the menu, for who is looking. */

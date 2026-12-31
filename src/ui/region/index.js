@@ -18,7 +18,7 @@ import { cleanText } from '../dom.js';
 import { Server } from '../server.js';
 import { cityOf, errorText, SIDES } from '../../net/protocol.js';
 import { commandOf, eventNote, waitingFor } from './model.js';
-import { defineGulf } from './sheet.js';
+import { part } from '../late.js';
 
 const READ = 'poggiomare.golfo.letto', AGAIN = [1000, 2000, 5000, 10000, 20000];
 const recall = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* only for this page */ } };
@@ -114,4 +114,6 @@ export class Gulf {
   /** The eye goes to our end of the ways with that neighbour. */
   border(side) { const w = this.app.game?.world; if (!w || !SIDES.includes(side) || !this.doors.look) return false; const p = placeOf(w, ...borderOf(w, side)); if (p) this.doors.look(p.x, p.y); return !!p; }
 }
-export function installGulf(app) { app.gulf = new Gulf(app); defineGulf(app, app.gulf); }
+export function installGulf(app) {
+  const { gulf } = Object.assign(app, { gulf: new Gulf(app) }); app.windows.define('gulf', { title: 'Il golfo', icon: 'gulf', width: 850, live: 'gulf', cls: 'gf', from: part(() => import('./sheet.js').then(m => m.defineGulf(app, gulf))) }); // the sheet is fetched when it is opened
+}

@@ -11,12 +11,16 @@ import { bandAt, costOf, waitOf, wayOf } from '../../core/life/lines-ways.js';
 import { LINE_COLORS, colorOf, inkOn, signsOf } from '../../core/life/lines-look.js';
 import { hubsOf, stopNames } from '../../core/life/lines-names.js';
 import { LINE_MODES, MOST_LINES } from '../../core/life/shapes.js';
-import { Drawing, MODE, insist, minutes, patient } from './lines-draw.js';
+import { fetched, part as file } from '../late.js';
+import { MODE, insist, minutes, patient } from './lines-parts.js';
 import { FACE, drawing, sheet } from './lines-paint.js';
 
 const BAND = { peak: ['Ore di punta', '7–9 e 17–19'], day: ['Di giorno', 'il resto della giornata'], night: ['Di notte', '22–5'] }, plural = (n, a, b) => `${fmt(n)} ${n === 1 ? a : b}`, times = v => `×${String(v).replace('.', ',')}`;
 const FACES = { bad: ['!', 'tone-bad'], warn: ['?', 'tone-warn'], off: ['–', ''], new: ['…', ''], good: ['✓', 'tone-good'] }, share = v => pct(Math.round((v || 0) * 100));
 const width = (() => { let g; return t => { g ??= document.createElement('canvas').getContext('2d'); g.font = `700 13px ${FACE}`; return g.measureText(t).width; }; })();
+
+/** The gesture on the map, fetched when a line is drawn. */
+const pencil = file(() => import('./lines-draw.js'));
 
 export function install(app) {
   if (!app.windows) return null;
@@ -24,9 +28,10 @@ export function install(app) {
   let hand = null, half = null, picture = null;
   const plate = (l, sign, cls = '') => h('span', { class: `ln-plate ${cls}`, style: { '--lc': colorOf(l), '--li': inkOn(colorOf(l)) }, 'aria-hidden': 'true' }, sign), edit = (id, input, cue = 'tap') => insist(app, 'edit_line', { id, ...input }, { cue });
   // ---- drawing
-  const draw = o => {
-    if (app.guest?.()) return; if (app.game.state.over) return app.overNote(); if (!o.line && list().length >= MOST_LINES) return app.toast({ text: `Ci sono già ${MOST_LINES} linee: togline una prima di disegnarne altre.`, tone: 'warn' }); if (o.line && !lineOf(o.line.id)) return; W.close('lines', false); W.close('linemap', false); half = null; document.querySelector('#toasts [data-slot=lines]')?.remove(); if (app.overlay !== 'none') app.setOverlay('none'); part()?.show(o.line ? null : 'all');
-    hand = new Drawing(app, { ...o, put: q => { half = q; app.toast({ slot: 'lines', text: 'Il disegno della linea è da parte.', action: 'Riprendi', onAction: resume, ms: 7000 }); }, done: (id, made, first) => { half = null; if (isPhone()) app.toast({ slot: 'lines', text: made ? `${lineOf(id)?.name || 'La linea'} c’è.${first ? ' Altrove resta il servizio di sempre.' : ''}` : 'Percorso cambiato.', tone: 'good', action: 'Apri', onAction: () => W.show('lines', { id }), ms: 8000 }); else setTimeout(() => W.show('lines', { id }), 60); } });
+  const draw = async o => {
+    if (app.guest?.()) return; if (app.game.state.over) return app.overNote(); if (!o.line && list().length >= MOST_LINES) return app.toast({ text: `Ci sono già ${MOST_LINES} linee: togline una prima di disegnarne altre.`, tone: 'warn' }); if (o.line && !lineOf(o.line.id)) return;
+    const { city } = app, D = await fetched(app, 'lines-draw', pencil, () => draw(o)); if (!D || app.city !== city || hand && !hand.over || o.line && !lineOf(o.line.id)) return; W.close('lines', false); W.close('linemap', false); half = null; document.querySelector('#toasts [data-slot=lines]')?.remove(); if (app.overlay !== 'none') app.setOverlay('none'); part()?.show(o.line ? null : 'all');
+    hand = new D.Drawing(app, { ...o, put: q => { half = q; app.toast({ slot: 'lines', text: 'Il disegno della linea è da parte.', action: 'Riprendi', onAction: resume, ms: 7000 }); }, done: (id, made, first) => { half = null; if (isPhone()) app.toast({ slot: 'lines', text: made ? `${lineOf(id)?.name || 'La linea'} c’è.${first ? ' Altrove resta il servizio di sempre.' : ''}` : 'Percorso cambiato.', tone: 'good', action: 'Apri', onAction: () => W.show('lines', { id }), ms: 8000 }); else setTimeout(() => W.show('lines', { id }), 60); } });
   };
   const resume = () => { const q = half; if (!q || q.city !== app.city) return; const w = app.game.world, line = q.id === null ? null : lineOf(q.id); if (q.id !== null && !line) { half = null; return; } draw({ mode: q.mode, line, stops: q.stops.map(s => ({ ...s, x: s.x + w.ox, y: s.y + w.oy })), loop: q.loop }); };
 
