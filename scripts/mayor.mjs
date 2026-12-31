@@ -70,9 +70,9 @@ export class Mayor {
   terrace() {
     if (this.cash < 9000) return null; const { w, n } = this;
     const c = [...this.cells.values()].filter(q => !q.ok && !q.kind && !q.barred && q.wet <= 2 && q.relief <= 14 && this.around(q).some(o => o.kind)).sort((p, q) => p.relief - q.relief)[0]; if (!c) return null;
-    let mid = null, bd = 99, sum = 0; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { if (w.bld[y * n + x]) { c.barred = true; return this.terrace(); } sum += w.minH(x, y); } sum /= 25;
+    let mid = null, bd = 99, sum = 0; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { if (w.bld[y * n + x] && !this.squat(x, y)) { c.barred = true; return this.terrace(); } sum += w.minH(x, y); } sum /= 25;
     for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) { const d = Math.abs(w.minH(x, y) - sum); if (d < bd && !w.water[y * n + x]) { bd = d; mid = [x, y]; } }
-    if (!mid) { c.barred = true; return null; } let ok = false; for (const [x, y] of [[c.X, c.Y], [c.X + L, c.Y], [c.X, c.Y + L], [c.X + L, c.Y + L]]) ok = this.ex('level', mid[0], mid[1], x, y) || ok;
+    if (!mid) { c.barred = true; return null; } this.clear(c.X, c.Y, c.X + L, c.Y + L); let ok = false; for (const [x, y] of [[c.X, c.Y], [c.X + L, c.Y], [c.X, c.Y + L], [c.X + L, c.Y + L]]) ok = this.ex('level', mid[0], mid[1], x, y) || ok;
     if (!ok) { c.barred = true; return null; } c.ok = true; c.relief = 1; return c;
   }
   frontier() { return [...this.cells.values()].filter(c => c.ok && !c.kind && this.around(c).some(o => o.kind)); }
@@ -81,7 +81,7 @@ export class Mayor {
     const v = value || (c => { let v = this.dist(c) + c.rough * 0.03 + c.wet; if (k === 'I' || k === 'B') v -= this.out(c) * 1.1; else if (k === 'R') v += Math.max(0, this.out(c)) * 0.9; if (this.around(c).some(o => o.kind === 'I' || o.kind === 'B') && (k === 'R' || k === 'S')) v += this.o.buffer ?? 2.5; if (this.around(c).some(o => o.kind === 'R') && (k === 'I' || k === 'B')) v += this.o.buffer ?? 2.5; if ('RSB'.includes(k) && this.o.unsafe?.(c, this)) v += 40; return v; });
     list.sort((p, q) => v(p) - v(q)); const c = list[0], { X, Y } = c;
     if (c.relief && c.relief <= 3 && this.cash > 4000) this.g.exec({ tool: 'level', x0: X + 3, y0: Y + 3, x1: X + 5, y1: Y + 5 });
-    c.kind = k; this.town.push(c); this.streets(c);
+    this.clear(c.X + 1, c.Y + 1, c.X + L - 1, c.Y + L - 1); c.kind = k; this.town.push(c); this.streets(c);
     const tool = { R: 'z_rl', RH: 'z_rh', C: 'z_cl', CH: 'z_ch', I: 'z_il', IH: 'z_ih' }[kind];
     if (tool) this.ex(tool, X + 1, Y + 1, X + 5, Y + 5); else { c.slots = true; for (let q = 1; q < L; q++) { this.ex('wire', X + q, Y + 3); if (q !== 3) this.ex('wire', X + 3, Y + q); } }
     this.wires(c); this.pipes(c); return c;
@@ -113,16 +113,19 @@ export class Mayor {
   // ------------------------------------------------------------------ buildings
   count(id) { let k = 0; for (const b of this.w.buildings.values()) if (b.type === id && !b.abandoned) k++; return k; }
   /** First place inside a block where the footprint fits, either way round; big ones hug the corners. */
+  /** A house without a licence (legality): nobody keeps a whole block for it. Where the town builds it goes, as a person with the bulldozer would do. */
+  squat(x, y) { return !!this.w.buildingAt(x, y)?.illegal; }
+  clear(x0, y0, x1, y1) { if (this.s.legality) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.w.inb(x, y) && this.squat(x, y)) this.ex('bulldoze', x, y); }
   fits(id, cell) {
     if (cell.bad?.has(id)) return null; // the ground there has already refused it
-    const { w, n } = this, d = BUILDINGS[id], free = (x, y) => { const i = y * n + x; return !w.bld[i] && !w.zone[i] && !w.water[i] && !w.hazard[i] && !(w.net[i] & ~NET.WIRE); };
+    const { w, n } = this, d = BUILDINGS[id], free = (x, y) => { const i = y * n + x; return (!w.bld[i] || this.squat(x, y)) && !w.zone[i] && !w.water[i] && !w.hazard[i] && !(w.net[i] & ~NET.WIRE); };
     for (const [W, H] of d.w === d.h ? [[d.w, d.h]] : [[d.w, d.h], [d.h, d.w]]) for (let v = 0; v <= 5 - H; v++) for (let u = 0; u <= 5 - W; u++) {
       const x = cell.X + 1 + (u % 2 ? 5 - W - (u >> 1) : u >> 1), y = cell.Y + 1 + (v % 2 ? 5 - H - (v >> 1) : v >> 1); let ok = true;
       for (let b = y; b < y + H && ok; b++) for (let a = x; a < x + W && ok; a++) ok = free(a, b); if (ok) return { x, y, turn: W !== d.w };
     }
     return null;
   }
-  put(id, cell) { const at = this.fits(id, cell); if (!at) return null; const r = this.g.exec({ tool: 'b_' + id, x0: at.x, y0: at.y, turn: at.turn }); if (!r.ok) { const k = id + ': ' + r.error; this.fail[k] = (this.fail[k] || 0) + 1; if (!/Fondi/.test(r.error)) (cell.bad ??= new Set()).add(id); return null; } cell.has = (cell.has || 0) + 1; return at; }
+  put(id, cell) { const at = this.fits(id, cell); if (!at) return null; const D = BUILDINGS[id]; this.clear(at.x, at.y, at.x + (at.turn ? D.h : D.w) - 1, at.y + (at.turn ? D.w : D.h) - 1); const r = this.g.exec({ tool: 'b_' + id, x0: at.x, y0: at.y, turn: at.turn }); if (!r.ok) { const k = id + ': ' + r.error; this.fail[k] = (this.fail[k] || 0) + 1; if (!/Fondi/.test(r.error)) (cell.bad ??= new Set()).add(id); return null; } cell.has = (cell.has || 0) + 1; return at; }
   /** Dirty plants go to blocks far out on the industrial side; `room` is how many florins must remain. */
   far(id, room = 300) {
     const d = BUILDINGS[id]; if (this.cash < d.cost + room) return null;
@@ -359,9 +362,9 @@ export class Mayor {
   }
   /** No land left and people asking for homes: the empty ground between the services becomes homes, the emptiest blocks first; two blocks stay free for what the town will need. Without this the number of homes at the end was that of the blocks not yet given to services when the land ran out: chance, not the city. */
   infill(keep) {
-    const s = this.s, { w, n } = this; if (s.demand.R < 0.45 || this.g.sim.freeLots.R > 12 || this.cash < keep + 900 || this.frontier().length > 2) return; const free = (x, y) => { const i = y * n + x; return !w.bld[i] && !w.zone[i] && !w.water[i] && !w.hazard[i] && !w.net[i]; };
+    const s = this.s, { w, n } = this; if (s.demand.R < 0.45 || this.g.sim.freeLots.R > 12 || this.cash < keep + 900 || this.frontier().length > 2) return; const free = (x, y) => { const i = y * n + x; return (!w.bld[i] || this.squat(x, y)) && !w.zone[i] && !w.water[i] && !w.hazard[i] && !w.net[i]; };
     const room = this.town.filter(c => c.kind === 'S').map(c => { const l = []; for (let y = c.Y + 1; y < c.Y + L; y++) for (let x = c.X + 1; x < c.X + L; x++) if (free(x, y)) l.push([x, y]); return { c, l }; }).filter(q => q.l.length >= 4).sort((p, q) => q.l.length - p.l.length || this.dist(p.c) - this.dist(q.c)); if (room.length < 3) return;
-    const { c, l } = room[2]; for (const [x, y] of l) this.ex('z_rh', x, y, x, y); this.pipes(c); this.note.push(`case tra i servizi ${s.year}`);
+    const { c, l } = room[2]; for (const [x, y] of l) { this.clear(x, y, x, y); this.ex('z_rh', x, y, x, y); } this.pipes(c); this.note.push(`case tra i servizi ${s.year}`);
   }
   /** Where the rubbish goes: a dump in time, before the last one closes. In a block if there is one, otherwise on open ground out of town with a street to it; with no ground at all the oldest full dump is cleared and begins again. */
   dumps() {

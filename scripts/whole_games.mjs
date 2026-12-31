@@ -56,7 +56,7 @@ function place(m, id) {
   const d = BUILDINGS[id]; if (d.terrain) { const at = near(m.g, id, Math.round(m.home.a * 6) + 3, Math.round(m.home.b * 6) + 3, 40); if (at) { m.reach(at.x, at.y, at.w, at.h); m.join(at); } return !!at; }
   for (const c of m.town.filter(q => q.kind === 'S').sort((a, b) => m.dist(a) - m.dist(b))) if (m.fits(id, c) && m.put(id, c)) return true;
   if (d.w <= 2) { const c = m.open('S'); return !!c && !!m.put(id, c); }
-  const c = m.frontier().sort((a, b) => a.relief - b.relief || m.dist(a) - m.dist(b))[0]; if (!c) return false; c.kind = 'S'; c.slots = true; m.town.push(c); m.streets(c); m.wires(c); m.pipes(c); const ok = m.put(id, c); if (ok && d.power < 0) { const b = m.w.buildingAt(ok.x, ok.y); if (b) m.relink(); } return !!ok;
+  const c = m.frontier().sort((a, b) => a.relief - b.relief || m.dist(a) - m.dist(b))[0]; if (!c) return false; m.clear(c.X + 1, c.Y + 1, c.X + 5, c.Y + 5); c.kind = 'S'; c.slots = true; m.town.push(c); m.streets(c); m.wires(c); m.pipes(c); const ok = m.put(id, c); if (ok && d.power < 0) { const b = m.w.buildingAt(ok.x, ok.y); if (b) m.relink(); } return !!ok;
 }
 
 // ------------------------------------------------------------------------------------------------ care
@@ -122,7 +122,7 @@ export function table(l) {
 const read = () => (existsSync(O.out) ? readFileSync(O.out, 'utf8').split('\n').filter(Boolean).map(t => JSON.parse(t)) : []);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (O.one) { const [name, way] = O.one.split('/'), r = await play(name, way, O); process.send(r, () => process.exit(0)); }
+  if (O.one) { const [name, way] = O.one.split('/'), r = await play(name, way, O); if (process.send) process.send(r, () => process.exit(0)); else console.log(JSON.stringify(r)); }
   else if (O.table) table(read().filter(r => (!O.tag || r.tag === O.tag) && (!A.length || A.includes(r.name))));
   else {
     mkdirSync(dirname(O.out), { recursive: true }); const key = (k, luck) => `${k}/${O.years}/${O.tag}/${luck}`, done = new Set(read().map(r => key(`${r.name}/${r.way}`, r.luck || 0).replace(`/${O.years}/${O.tag}/`, `/${r.years}/${r.tag}/`))), todo = Array.from({ length: O.again }, (_, luck) => A.flatMap(n => O.ways.map(w => [`${n}/${w}`, luck + O.luck]))).flat().filter(k => !done.has(key(...k))), mark = []; let live = 0;
