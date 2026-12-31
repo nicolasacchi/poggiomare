@@ -68,7 +68,7 @@ describe('a city on the server, read like a game', () => {
   });
   it('says so when the server comes back on an earlier day than the page has seen, and only then', async () => {
     const said = []; page.on('toast', t => said.push(t.text)); const s = host.game.state; expect(wentBack(s.totalDays, s)).toBe(null); expect(wentBack(s.totalDays + 1, { ...s, day: 7, month: 7, year: 1979 })).toBe('Di nuovo in linea, ma la città è tornata all’8 agosto 1979: quello che è stato fatto dopo è andato perso.');
-    for (const l of [...host.lines]) l.drop(); await until(() => page.link === 'offline'); page.state.totalDays += 40; host.stream.epoch = 'dopo-la-caduta'; host.ring.clear(); await until(() => page.link === 'online'); expect(said.filter(t => t.startsWith('Di nuovo in linea, ma la città è tornata'))).toHaveLength(1); expect(page.state.totalDays).toBe(s.totalDays);
+    page.mirror.raw.totalDays = page.state.totalDays += 40; host.stream.epoch = 'dopo-la-caduta'; host.ring.clear(); for (const l of [...host.lines]) l.drop(); await until(() => page.link === 'offline'); await until(() => page.link === 'online'); expect(said.filter(t => t.startsWith('Di nuovo in linea, ma la città è tornata'))).toHaveLength(1); expect(page.state.totalDays).toBe(s.totalDays);
   });
   it('without a line the map stays and works are refused at once', async () => { host.http.close(); clearInterval(host.beat); for (const l of [...host.lines]) l.drop(); await until(() => page.link === 'offline'); expect(page.world.buildings.size).toBeGreaterThan(10); expect(await page.do('build', { tool: 'road', x0: 1, y0: 1 })).toMatchObject({ ok: false, error: { code: 'offline' } }); expect(await page.ask('council')).toMatchObject({ ok: false }); });
 });
