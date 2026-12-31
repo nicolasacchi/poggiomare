@@ -1,5 +1,6 @@
 // E - Manutenzione: the row of «La cura della città» (docs/VITA2.md, 6). install(app) gives back the doors of the feature, as in index.js; row(app) what the window puts in its row, see care.js.
 // Every figure comes from the functions the simulation itself uses (src/core/life/wear-table.js): what is written here is what will be paid.
+import { share } from '../../core/sim/util.js';
 import './wear.css';
 import { h, btn, fmt, fmt1, money, segmented, clamp, isPhone } from '../dom.js';
 import { icon } from '../icons.js';
@@ -16,7 +17,7 @@ const kinds = l => h('ul', { class: 'w-kinds' }, l.map(([k, c]) => h('li', null,
 export const praise = c => (c === undefined ? 0 : K.good * clamp((c - 68) / 14, 0, 1) / .06);
 /** Pure: the sentence of the row. */
 export function sayWear(R) {
-  if (!R.measured) return 'La prima misura arriva alla fine del mese.'; const c = R.condition.strade, l = []; if (c !== undefined) l.push(`Strade a ${c} su 100: ${STEP_WORD[stepOf(c)]}.`); if (R.shut.length) l.push(R.shut.length === 1 ? 'Un ponte è chiuso.' : `${R.shut.length} ponti sono chiusi.`); else if (R.limited.length) l.push(R.limited.length === 1 ? 'Su un ponte si passa uno alla volta.' : `Su ${R.limited.length} ponti si passa uno alla volta.`); if (R.leak > .1) l.push(`I tubi perdono il ${fmt(100 * R.leak)}% dell’acqua.`); return l.join(' ') || 'Non c’è ancora niente da curare.';
+  if (!R.measured) return 'La prima misura arriva alla fine del mese.'; const c = R.condition.strade, l = []; if (c !== undefined) l.push(`Strade a ${c} su 100: ${STEP_WORD[stepOf(c)]}.`); if (R.shut.length) l.push(R.shut.length === 1 ? 'Un ponte è chiuso.' : `${R.shut.length} ponti sono chiusi.`); else if (R.limited.length) l.push(R.limited.length === 1 ? 'Su un ponte si passa uno alla volta.' : `Su ${R.limited.length} ponti si passa uno alla volta.`); if (R.leak > .1) l.push(`I tubi perdono ${share(100 * R.leak)} dell’acqua.`); return l.join(' ') || 'Non c’è ancora niente da curare.';
 }
 /** Pure: what the three levels cost now and in twenty years, and how the streets will be: [{ id, name, now, later, c }]. */
 export function levels(slot, lean = false) { return LEVELS.map(([id, name]) => { const f = forecast(slot, id, 25), tail = f.cost.slice(15); return { id, name, now: bill(slot, lean, all(id)).total, later: tail.reduce((a, v) => a + v, 0) / tail.length, c: f.c[0] === null ? null : Math.round(f.c[0]) }; }); }

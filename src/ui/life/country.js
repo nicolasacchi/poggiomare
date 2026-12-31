@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { tabset } from '../panels/money.js';
 import { lockReason } from '../catalogue.js';
 import { TOOLS } from '../../core/catalog.js';
-import { toWhen } from '../../core/sim/util.js';
+import { toWhen, share } from '../../core/sim/util.js';
 import { CROPS, FALLOW, cropOf, cropName, ageOf, landPrice, landLaw } from '../../core/life/country-land.js';
 import { dateOf, teamName, standings, eventName, LEAGUES } from '../../core/life/country-town.js';
 import { MONTHS, harvestWord, dayOf } from '../../core/life/country-view.js';
@@ -14,7 +14,7 @@ import { shadeOf } from '../../render/life/country-ground.js';
 
 const TABS = [['land', 'Campagna'], ['town', 'Feste']], cap = t => t.charAt(0).toUpperCase() + t.slice(1), OF_TOWN = new Set(['feasts', 'team', 'event']), PHASE = { bid: 'Candidatura mandata', prep: 'Si prepara', on: 'In corso', after: 'È finito' };
 /** Pure: «il 6% di quello che si mangia», «quasi niente», «tutto». */
-export const fed = p => (p >= 97 ? 'tutto quello che si mangia' : p < 1 ? 'quasi niente di quello che si mangia' : `il ${fmt(p)}% di quello che si mangia`);
+export const fed = p => (p >= 97 ? 'tutto quello che si mangia' : p < 1 ? 'quasi niente di quello che si mangia' : `${share(p)} di quello che si mangia`);
 /** Pure: how a last harvest is told. 100 is a full year. */
 export const harvest = (word, p, month) => `${cap(word)}: ${p >= 100 ? 'pieno' : `${fmt(p)} parti su 100 di un anno pieno`}${month ? `, ${month}` : ''}`;
 /** Pure: the age of a field in words. cls: the class of the layer. */

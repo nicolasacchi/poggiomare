@@ -9,7 +9,7 @@ import { planCommand, toolLock } from '../core/commands.js';
 import { Disasters } from '../core/disasters.js';
 import { WIDEST } from '../core/frame.js';
 import { MONTH_NAMES } from '../core/constants.js';
-import { at } from '../core/sim/util.js';
+import { atDate } from '../core/sim/util.js';
 import { Mirror } from '../net/city-stream.js';
 import { CityClient } from '../net/city-client.js';
 import { LOCAL_ERRORS } from '../net/city-protocol.js';
@@ -21,7 +21,7 @@ const pageNeeds = ({ w, h }) => 250e6 + w * h * 14, TIGHT = 'La terra di questa 
 /** Is this land too wide for a page here? memory: what the browser says of the device, in GB (never more than 8; a phone that does not say is taken for 4). A fifth of it is what a page may hope for. */
 export const tooWide = (land, memory = globalThis.navigator?.deviceMemory ?? (globalThis.matchMedia?.('(pointer: coarse)').matches ? 4 : 8)) => land.w * land.h > WIDEST ** 2 && memory < 8 && pageNeeds(land) > memory * 1e9 / 5;
 /** Pure: what to say to who finds the city on an earlier day than the one on the page, because the server died before saving; null when nothing went back. */
-export const wentBack = (was, s) => (was > s.totalDays ? `Di nuovo in linea, ma la città è tornata ${at(s.day + 1).replace("'", '’')} ${MONTH_NAMES[s.month].toLowerCase()} ${s.year}: quello che è stato fatto dopo è andato perso.` : null);
+export const wentBack = (was, s) => (was > s.totalDays ? `Di nuovo in linea, ma la città è tornata ${atDate(`${s.day + 1} ${MONTH_NAMES[s.month].toLowerCase()} ${s.year}`)}: quello che è stato fatto dopo è andato perso.` : null);
 const PLACED = new Set(['tile', 'diagnosis', 'place', 'person', 'today', 'matters']), LOG = 300, SHOWN = 6000, JOBS = 40, STAYS = new Set(['gone', 'outdated', 'expired', 'crowded', 'closed']);
 
 export class RemoteGame {

@@ -1,4 +1,5 @@
 // B - Elezioni: the evening of the vote. The areas close one after another over the map of the city by night, with the votes that were really cast (state.politics.night); then who has won speaks, and what changes is said.
+import { share as partOf } from '../../core/sim/util.js';
 import { h, btn, fmt } from '../dom.js';
 import { icon } from '../icons.js';
 import { paintMap, mapFrame } from '../mapdraw.js';
@@ -44,7 +45,7 @@ export function evening(app, { replay = false } = {}) {
         rows.forEach((r, i) => { const p = s.total ? s.run[i] / s.total * 100 : 0; r.bar.style.width = p + '%'; r.pct.textContent = `${p.toFixed(1).replace('.', ',')}%`; r.votes.textContent = s.run[i] === 1 ? '1 voto' : `${fmt(s.run[i])} voti`; r.el.classList.toggle('is-first', s.run[i] === Math.max(...s.run)); }); if (k >= steps.length) finish(done);
       };
       const finish = () => {
-        if (!end.hidden) return; const s = steps.at(-1), win = n.runners[n.won], share = s.total ? s.run[n.won] / s.total * 100 : 100, st = app.game.state, last = st.politics.past?.at(-1), office = officeOf(st), me = office && !office.rival && office.id === app.game.you?.id, rival = last?.rival, why = reasons(n, held ? n.won : now), tied = !held ? (win.plan || []) : [], P2 = n.promises || [], p = Math.round(share); skip.remove(); told.textContent = `Scrutinio finito. Ha votato il ${Math.round(n.turnout ?? 0)}% della città.`;
+        if (!end.hidden) return; const s = steps.at(-1), win = n.runners[n.won], share = s.total ? s.run[n.won] / s.total * 100 : 100, st = app.game.state, last = st.politics.past?.at(-1), office = officeOf(st), me = office && !office.rival && office.id === app.game.you?.id, rival = last?.rival, why = reasons(n, held ? n.won : now), tied = !held ? (win.plan || []) : [], P2 = n.promises || [], p = Math.round(share); skip.remove(); told.textContent = `Scrutinio finito. Ha votato ${partOf(n.turnout ?? 0)} della città.`;
         const head = held ? `${called(win.name, true)} resta al governo` : `Vince ${called(win.name)}`, speech = held ? (share > 60 ? 'In piazza si balla fino a tardi. Domattina, alle otto, si riapre il municipio come sempre.' : share > 50 ? 'Più della metà vi ha detto di andare avanti. L’altra metà vi guarda.' : 'Avanti, ma con meno voti di quelli contrari: i rivali se li sono divisi. È un avviso.') : rival ? triumph(win, share) : win.program ? 'Conteggio verificato. Da questo momento amministro io, dentro il programma votato.' : 'Grazie. Da domani conti, tetti e proposte passano da qui.';
         end.append(...[h('div', { class: 'nv-win' }, face(win, 1, 96), h('div', { class: 'grow' }, h('h3', null, head), h('p', { class: 'nv-share' }, `${String(p)} voti su cento`), h('blockquote', { class: 'pv-quote' }, speech))),
           !held && rival && h('p', { class: 'note' }, LEAVING), !held && me && h('p', { class: 'note ok' }, 'Adesso governi tu: conti, tetti e proposte passano da te.'),
