@@ -6,7 +6,7 @@ import { toApi } from '../src/ui/command.js';
 import { spell, split, daysOf, aloneText, pauseNote, backLines, about } from '../src/ui/clock.js';
 import { tileToMap, mapToTile } from '../src/ui/mapdraw.js';
 import { RemoteSim } from '../src/ui/remote-sim.js';
-import { inOrder, cardLine, doorWords } from '../src/ui/title.js';
+import { inOrder, cardLine, doorWords, citiesDoor } from '../src/ui/title.js';
 import { placeFacts, todayFacts, quotesOf, personFacts } from '../src/api/facts.js';
 import { buildDemoCity } from '../src/core/scenarios.js';
 import { PROTOCOL_VERSION } from '../src/net/protocol.js';
@@ -62,6 +62,7 @@ describe('mappa di una terra che non è quadrata', () => {
 });
 
 describe('titolo', () => {
+  it('chi non ha città trova lo stesso quelle aperte e la strada per un file', () => { expect(citiesDoor(0, 0)).toMatch(/file/); expect(citiesDoor(0, 3)).toBe('Città da visitare (3)'); expect(citiesDoor(1, 3)).toBe('Le tue città'); expect(citiesDoor(4, 0)).toBe('Le tue città (4)'); });
   it('mette prima la città giocata per ultima, in fondo quelle guaste', () => { expect(inOrder([{ id: 1, saved: 5 }, { id: 2, saved: 9, quarantine: true }, { id: 3, saved: 8 }]).map(c => c.id)).toEqual([3, 1, 2]); });
   it('descrive una città in una riga', () => { expect(cardLine({ month: 3, year: 1998, population: 1 })).toBe('Marzo 1998, 1 abitante'); });
 });
