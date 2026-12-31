@@ -133,6 +133,8 @@ Share of the income over 100 years, final levels (4 towns ignored, 3 average, 3 
 | I | 0.8-1.8 | 1.5-2.7 | 3.4-4.8 |
 | **All** | **8.6-8.9** | **12.1-14.0** | **18.7-23.3** |
 
+**On the real code** (`scripts/whole_games.mjs`, all six on from the founding, new towns, 50 years, 12 towns with two runs of luck each, 24 games for each mayor; rows of the six, upkeep and price of their buildings): **8.6% who ignores (7.0-10.7), 9.2% the average mayor (7.5-10.6), 18.6% the careful one (15.1-23.0)**, of which streets and nets 3.1, feasts, team and events 4.3, buildings 2.4, the other four about 2 each. What comes back in the rows of the six is 1.6, 1.8 and 4.0%. The average mayor of the prototype took more upper levels than that of the script, who leaves the settings as they are founded and only answers the desk.
+
 **First try: the careful mayor spent 24.5% of the income of a century**, 14.3 on G and H. The upper levels were too dear for what they gave: Largo went from 30 to 22 florins for 1000 people, Normale from 12 to 10, controls from 8 and 20 to 7 and 14, reporting and open accounts from 5 to 3. It is still a lot: it is what one pays who takes the top of everything **and** builds everything, and the window must show it before each choice. If the builders find it too much, the next to lower is the staff of `c_hall` (60) and `c_law` (44), flat costs that weigh on small towns.
 The window shows one sum: «Tutto insieme: 1.240 ƒ l'anno, il 7% delle entrate».
 
@@ -223,6 +225,27 @@ The order is the right one everywhere: who takes care is within 2.5 points of to
 | Litoranea 2020 | 32 | **lost** after 71 | 55, still at zero | 54, still at zero |
 
 **The desk**: never two cards, never a card beside an old proposal (two old ones together did happen: the rule of 2.2.5 is for the builder); wait in the queue 11-18 days on average, 151 at most; a card open 3-4% of the time for the careful, 18-21% for who ignores; 2 matters in 138 games expired unseen. Per century, mean of ten games: recession 14 (before its rest of 8 years), bid 11, blackmail 9, arrivals 9, favour 8, epidemic 7, employer 7, emptying 7, winter 7, houses 6, drains 4, legacy 4, nets 3, blight 3, dear 3, flaw 2, drought 2, snow 2, cemetery 1, woods 1, fields 1, evictions under 1. No bridge ever asked: E 13 has them for who puts off.
+
+## 9b. The whole game on the real code
+Twelve new towns (small and medium, founded from 1908 to 2000, two hard and four easy), 50 years, each played twice with other luck by four mayors: 96 games. The builder is the same, `scripts/mayor.mjs`; only the care changes. Against the same town with the systems off, mean and its error:
+
+| | People at the end | People, mean | Income | Approval (points) | Votes lost | Cards a year | Floods | Large employers closed |
+|---|---|---|---|---|---|---|---|---|
+| off | - | - | - | 71.7 | 14% | 0 | - | - |
+| ignores | -8.8 +-2.4% | -11.5 +-1.9% | -9.9 +-1.7% | 66.4 (-5.3) | 24% | .79 | 30 | 2.3 |
+| average | -8.2 +-2.9% | -9.2 +-1.8% | -5.2 +-2.0% | 69.5 (-2.3) | 10% | 1.20 | 23 | .5 |
+| careful | -11.9 +-3.1% | -13.4 +-2.0% | -3.5 +-2.1% | 77.4 (+5.7) | 2% | 1.12 | 9 | 0 |
+
+- **Nobody was lost**, at no level. One month in the red in 96 games. Lowest month 42-51, also with the systems off: rubbish in a young town.
+- **Care against neglect**, same town and luck: approval +11.0 +-.9, income +7.6 +-2.5%, people -3.2 +-2.4% (nothing proven), cash the same. What care brings in, it spends. Average against neglect: approval +3.1 +-.8, income +5.6 +-2.3%, cash +1.3 +-.7 years of income.
+- **A town with the six on has about a tenth fewer people than one without.** It pays 8.6% of its income for them, by design, and that is money it does not build with in its first forty years; at the end its land holds more services and fewer homes. In towns that are already grown the difference goes away (below).
+- **Two games of the same town with other luck differ by 5-10% in people.** Under ten pairs a table shows chance.
+- **A town of over 100,000** (Mareggiata, 102,071 people when the systems were switched on, 15 more years): careful 116,000 people and approval 90, average 118,400 and 81, ignoring 117,600 and 79, off 111,700 and 83. One game each.
+- **A poor old town** (Litoranea 2020, 49,600 people, till at zero, switched on one a month, 15 years): 47,000 / 46,300 / 47,700 people careful, average, ignoring, 46,300 without; approval 73 / 66 / 66 / 71. With a debt of 70% of the income and nobody building: 18 months in the red in eight years with every mayor, as without the systems; none lost. One game each.
+- **Two at once does happen**: an urgent card (epidemic, snow) is laid beside a committee that waits. `may()` in `desk.js` asks for an empty desk only under urgency 3, and committees, unlike the old proposals, do not step back.
+- **The automatic mayor was most of the first bad figures.** It left districts in the dark with money in the bank, let the dumps fill, and once the land was over never built homes on the empty ground among the services. Mended in `scripts/mayor.mjs`; tables made before (J 11 among them) carry those faults.
+- **A last fault of the automatic mayor, found after the table**: it gave up a whole block when a home without a licence stood on it, which happens only with the systems on. Mended, and played again by who ignores (24 games, same towns and luck): people at the end **-4.7 +-1.8%** instead of -8.9, mean -6.9 +-1.8%, income -4.6 +-1.3%, approval 67.1. For the careful and the average mayor the games were stopped after 5 towns of 12, too few to say anything: in those five they were at -14 and -16% with errors of 5-7. So neglect costs little, and it stays open whether care costs people; what it surely gives is approval and votes.
+- **Not done**: nobody has tried to refute these figures.
 
 # 10. What was cut or changed
 | | Why |
