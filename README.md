@@ -142,7 +142,7 @@ Care, changing times, countryside and vocations are switched on when a new city 
 
 The last twenty constructions can be undone, within a month of game, if nothing has changed in that place.
 
-In the settings (Impostazioni) you find the size of the text up to 200%, reduced motion, colours for the colour-blind, the request to confirm before building and the volumes.
+In the settings (**Impostazioni** on the title page, **Opzioni** in the menu) you find the size of the text up to 200%, reduced motion, colours for the colour-blind, the request to confirm before building and the volumes.
 
 Cities save themselves on the server. To keep a copy use **Esporta** (Export) in **Le tue città** (Your cities); to go back, **Versioni** (Versions).
 
