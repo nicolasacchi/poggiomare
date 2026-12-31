@@ -143,9 +143,11 @@ export const landPrice = v => { const c = v & 15; if (!c || c >= FALLOW) return 
 /** Nothing in the first two years of the system, all of it six years later; three times where the fields are kept. */
 export const landLaw = state => clamp01((state.totalDays - (state.country.since ?? 0) - GRACE) / FULL) * (state.country.land === 'tutelata' ? KEEP : 1);
 
+/** What is worth living beside: every crop but the greenhouses, not the fallow. By the byte of world.farm. */
+const GOOD = Uint8Array.from({ length: 256 }, (_, v) => { const c = v & 15; return c && c < FALLOW && c !== 6 ? 1 : 0; });
 /** Beside the fields homes are worth more: up to six points within two tiles, by how many of the twenty-five tiles around are worked. Greenhouses are not looked at with love. Two running sums, so that a tile costs the same in a town and in a region. */
 export function beside(sim, layer) {
-  const w = sim.world, n = w.size, A = sim.area, { farm, bld, zone } = w, W = A.x1 - A.x0, sum = new Uint8Array(W), k = (sim.state.country.land === 'tutelata' ? 1.3 : 1) * L.value * .4 / 10, good = v => { const c = v & 15; return c && c < FALLOW && c !== 6 ? 1 : 0; };
-  const add = (y, d) => { if (y < A.y0 || y >= A.y1) return; for (let x = 0, i = y * n + A.x0; x < W; x++, i++) if (farm[i]) sum[x] += d * good(farm[i]); }; add(A.y0, 1); add(A.y0 + 1, 1);
+  const w = sim.world, n = w.size, A = sim.area, { farm, bld, zone } = w, W = A.x1 - A.x0, sum = new Uint8Array(W), k = (sim.state.country.land === 'tutelata' ? 1.3 : 1) * L.value * .4 / 10;
+  const add = (y, d) => { if (y < A.y0 || y >= A.y1) return; for (let x = 0, i = y * n + A.x0; x < W; x++, i++) if (farm[i]) sum[x] += d * GOOD[farm[i]]; }; add(A.y0, 1); add(A.y0 + 1, 1);
   for (let y = A.y0; y < A.y1; y++) { add(y + 2, 1); add(y - 3, -1); let r = sum[0] + (W > 1 ? sum[1] : 0); for (let x = 0, i = y * n + A.x0; x < W; x++, i++) { if (x + 2 < W) r += sum[x + 2]; if (x > 2) r -= sum[x - 3]; if (r && layer[i] && (bld[i] || zone[i])) layer[i] = Math.min(255, layer[i] + Math.floor(k * Math.min(10, r) + grain(w, x + A.x0, y))); } }
 }

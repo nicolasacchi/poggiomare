@@ -90,4 +90,13 @@ export const building = v => Object.assign({
   output: undefined, stored: undefined, wear: undefined, warned: undefined, burn: undefined, clogged: undefined, legacy: undefined, homes: undefined, dir: undefined,
   decay: undefined, guard: undefined, restored: undefined, illegal: undefined, slope: undefined, shut: undefined, trade: undefined, // see BUILDING_LIFE in life/shapes.js
 }, v);
+// A field that goes becomes undefined, it is never deleted: one deleted field and the record is a slow table for the rest of its life, and slows the loops that read all the others.
+// The one place where that would show is a save, which has always written the figures of a building lived in again after the others, in the order in which they came back.
+const back = new WeakMap(); // building -> did `fill` come back before `freight`?
+/** An empty building is lived in again: what was known of its work and of its journeys is forgotten. */
+export function reopened(b) { b.fill = b.commute = b.freight = undefined; back.set(b, false); }
+/** Its first `fill` is about to be written. */
+export function firstFill(b) { if (b.freight === undefined && back.has(b)) back.set(b, true); }
+/** The copy of a building for a save, with those figures at the end. */
+export function lastFigures(b, copy) { const fill = back.get(b); if (fill !== undefined) for (const k of fill ? ['commute', 'fill', 'freight'] : ['commute', 'freight', 'fill']) if (k in copy) { const v = copy[k]; delete copy[k]; copy[k] = v; } return copy; }
 export { MAX_HEIGHT, HEIGHT_SCALE };

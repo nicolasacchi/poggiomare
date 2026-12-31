@@ -1,5 +1,5 @@
 // Compact, versioned, validated saves. Layers are run-length encoded and stored as base64; everything else is plain JSON.
-import { World, LAYERS, building } from './world.js';
+import { World, LAYERS, building, lastFigures } from './world.js';
 import { SIZES, MAX_HEIGHT, DIFFICULTY, NET, UNDER, WATER, INDUSTRY_SECTORS, NEUTRAL_TAX, MAX_TAX } from './constants.js';
 import { buildingDef, fitsLot, BUILDINGS } from './catalog.js';
 import { RNG } from './rng.js';
@@ -148,7 +148,7 @@ export function* saveSteps(game, { live = false } = {}) { // live: for a change 
   const raw = game.sim.serializeSteps ? yield* game.sim.serializeSteps() : game.sim.serialize?.() ?? null; yield; const sim = yield* plainSteps(raw, 0, dataOf(w.tiles)); yield;
   const { x0, y0, w: W, h: H, size: n } = w, lx = x0 - w.ox, ly = y0 - w.oy;
   if (!live) { for (const k of STORED) { layers[k] = yield* packSteps(w[k], n, x0, y0, W, H); yield; } if (w.grown && w.own) layers.own = yield* packSteps(w.own, n, x0, y0, W, H); if (w.district && s.districts) layers.district = yield* packSteps(w.district, n, x0, y0, W, H); if (w.farm && s.country) layers.farm = yield* packSteps(w.farm, n, x0, y0, W, H); } const height = live ? null : yield* packSteps(w.height, n + 1, x0, y0, W + 1, H + 1);
-  const buildings = []; for (const b of w.buildings.values()) { buildings.push(plain(b)); if (buildings.length % 1000 === 0) yield; }
+  const buildings = []; for (const b of w.buildings.values()) { buildings.push(lastFigures(b, plain(b))); if (buildings.length % 1000 === 0) yield; }
   const out = {
     format: SAVE_FORMAT, version: w.grown ? 3 : 2,
     meta: { name: s.name, mayor: s.mayor, year: s.year, month: s.month, day: s.day, population: s.population, funds: s.funds, size: w.first, scenario: s.scenario?.id ?? null, sandbox: !!s.sandbox, difficulty: s.difficulty, ...(w.grown ? { land: [W, H] } : {}) },

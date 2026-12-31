@@ -149,8 +149,8 @@ export class Game {
   /** The question on the mayor's desk, and the switches of the six systems: see life/desk.js. */
   answerMatter(id, choice, how) { return desk.answer(this, id, choice, how); }
   setLife(system, on) { return desk.turn(this, system, on); }
-  /** What the city itself decides about taxes, funds and laws (the outcome of a vote): fn calls setTax and the like, and the logbook does not sign it with the name of a person. */
-  decree(fn) { this.decreed = true; try { return fn(); } finally { this.decreed = false; } }
+  /** What the city itself decides about taxes, funds and laws (the outcome of a vote): fn calls setTax and the like, and the logbook does not sign it with the name of a person. The accounts are made again once, at the end, however many things it changes. */
+  decree(fn) { this.decreed = true; try { return fn(); } finally { this.decreed = false; if (this.owed) { this.owed = false; this.sim.policyChanged(); } } }
   /** Reverts the last command of the past month and refunds it. False when there is nothing, or when the tiles it touched have changed since. */
   undo() {
     if (!this.canUndo()) return false;

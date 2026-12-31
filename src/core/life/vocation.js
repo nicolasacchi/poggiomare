@@ -39,7 +39,7 @@ const sound = (b, d = defOf(b.type)) => { const t = TRADES[b.trade]; return !!t 
 /** What every trade has once it has been measured. A file from outside may lack some: the accounts would no longer be numbers. */
 const BARE = Object.freeze({ craft: .04, fame: 0, share: 0, place: 0, chain: 0, zoned: 0, near: 0, market: 1, seed: 0, power: 0, lived: 0, level: 0 });
 export function check(slot, { world, state }) {
-  for (const b of world.buildings.values()) if (b.trade !== undefined && !sound(b)) delete b.trade; const at = id => world.buildings.get(id);
+  for (const b of world.buildings.values()) if (b.trade !== undefined && !sound(b)) b.trade = undefined; const at = id => world.buildings.get(id);
   for (const k in slot.v || {}) if (!VOC.includes(k)) delete slot.v[k]; for (const k in slot.v || {}) if (Object.keys(BARE).some(q => slot.v[k][q] === undefined)) slot.v[k] = { ...BARE, ...slot.v[k] }; if (slot.from > state.totalDays) delete slot.from; if (slot.lead?.id !== undefined && !at(slot.lead.id)) delete slot.lead.id; if (slot.young) slot.young = slot.young.filter(f => at(f.id));
   if (slot.bid && slot.bid.until > state.totalDays + P.BID_DAYS) delete slot.bid; if (slot.sum?.trades) for (const n in slot.sum.trades) if (!TRADES[n]) delete slot.sum.trades[n]; return slot;
 }
@@ -134,7 +134,7 @@ export const heedOf = state => clamp01((state.totalDays - (state.vocation.from ?
 const SEASON = { summer: 1.2, spring: 1.02, autumn: .92, winter: .72 }, r6 = v => Math.round(v * 1e6) / 1e6, r4 = v => Math.round(v * 1e4) / 1e4, hold2 = v => clamp(v, 0, 2);
 export function* month(sim, { newYear } = {}) {
   const { state: s } = sim; if (!s.vocation || s.over) return; const D = yield* look(sim); if (!s.vocation) return; let land = null; if (newYear || s.vocation.sum?.open === undefined) land = yield* ground(sim); if (!s.vocation) return;
-  const V = s.vocation, sum = V.sum ??= {}, day = s.totalDays, rng = new SimRng(V.rng ?? hashSeed(`${s.seed}:mestieri`)), lean = desk.lean(sim); V.v ??= {}; for (const b of D.bad) if (b.trade !== undefined && !sound(b)) { delete b.trade; sim.game.emit('building', { op: 'change', b, patch: { trade: undefined } }); } if (land) { sum.open = r4(land.open); sum.hill = r4(land.hill); }
+  const V = s.vocation, sum = V.sum ??= {}, day = s.totalDays, rng = new SimRng(V.rng ?? hashSeed(`${s.seed}:mestieri`)), lean = desk.lean(sim); V.v ??= {}; for (const b of D.bad) if (b.trade !== undefined && !sound(b)) { b.trade = undefined; sim.game.emit('building', { op: 'change', b, patch: { trade: undefined } }); } if (land) { sum.open = r4(land.open); sum.hill = r4(land.hill); }
   sum.work = Math.round(Math.max(D.W, (sum.work || 0) * P.HELD)); sum.trades = Object.fromEntries(Object.entries(D.tr).filter(q => q[1] > 0)); sum.season = SEASON[s.weather.season] ?? 1; const W = Math.max(P.LEAST_W, sum.work), roots = rootsOf(s), goal = active(s) ? V.goal : null, train = goal && !lean ? V.train / 100 : 0, effort = goal ? (lean ? 1 : V.effort) : 0, heed = heedOf(s), A = {}; let sumA = 0;
   // --- the forces, one vocation after the other
   for (const k of VOC) {
@@ -150,7 +150,7 @@ export function* month(sim, { newYear } = {}) {
 /** Workshops, offices and shops change trade a few at a time: towards the target share, where the like already are. Nobody is dismissed: a firm that leaves its trade is an ordinary one again. */
 function* move(sim, D, W, A, sumA) {
   const { state: s, world: w, game } = sim, free = Object.fromEntries(HEADS.map(h => [h, []])), alive = b => w.buildings.get(b.id) === b, year = s.year; let retool = 1; for (const f of D.firms) if (!f.b.trade && f.b.people > 0) free[f.d.sector === 'C' ? 'C' : f.b.sector]?.push(f);
-  const set = (b, patch) => { Object.assign(b, patch); if (patch.trade === undefined) delete b.trade; game.emit('building', { op: 'change', b, patch }); };
+  const set = (b, patch) => { Object.assign(b, patch); if (patch.trade === undefined) b.trade = undefined; game.emit('building', { op: 'change', b, patch }); };
   for (const k of [...VOC].sort((a, b) => A[b] - A[a] || VOC.indexOf(a) - VOC.indexOf(b))) {
     yield; const V = s.vocation; if (!V) return; const q = V.v[k], turn = q.turn || 0, target = P.CAP * A[k] ** 2 / (1 + sumA), open = TRADES_OF[k].filter(t => year >= t.from && (t.chapter !== 2 || turn > .05)), weight = t => t.w * (t.chapter === 1 ? 1 - turn : t.chapter === 2 ? turn : 1), all = open.reduce((a, t) => a + weight(t), 0) || 1;
     const lack = open.map(t => [t, target * W * weight(t) / all - (D.tr[t.n] || 0)]).sort((a, b) => b[1] - a[1] || a[0].n - b[0].n), cells = D.cells[k], score = f => Math.min(1, around(cells, f.c) / 300) * 2 + (f.zone === k ? 2 : 0) + (f.d.grow[1] === 'H' ? .3 : 0) - (f.b.id % 97) * 1e-4; let room = W * clamp(target - q.share, -P.MOVE, P.MOVE);

@@ -4,13 +4,14 @@
 import { outletOf } from '../region.js';
 import { NET, UNDER } from '../constants.js';
 import { spanAt, findRoadAccess } from '../networks.js';
+import { firstFill } from '../world.js';
 import { defOf, capacityOf, DOORS } from './shared.js';
 import { clamp, clamp01, curve, wipe, copy, sameOver } from './util.js';
 import { felt, ways, rode } from '../life/index.js';
 import { PACE } from '../life/lines-ways.js';
 
 const WALK = 0, ROAD = 1, HWY = 2, BUS = 3, TRAM = 4, RAIL = 5, METRO = 6, BIKE = 7, FERRY = 8, MODES = 9;
-const LINE = { [BUS]: 9, [TRAM]: 10, [METRO]: 11 }, LBUS = 9, LTRAM = 10, LMETRO = 11, ALL = 12, DRAWN = 1 << LBUS | 1 << LTRAM | 1 << LMETRO; // the lines drawn by the player run on layers of their own, above those of the usual service; they exist only while there are some (life/lines.js)
+const LINE = { [BUS]: 9, [TRAM]: 10, [METRO]: 11 }, LBUS = 9, LTRAM = 10, LMETRO = 11, ALL = 12, DRAWN = 1 << LBUS | 1 << LTRAM | 1 << LMETRO, USUAL = (1 << MODES) - 1; // the lines drawn by the player run on layers of their own, above those of the usual service; they exist only while there are some (life/lines.js)
 export const MODE_NAMES = ['walk', 'car', 'car', 'bus', 'tram', 'rail', 'metro', 'bike', 'ferry'];
 const MAXC = 900;            // cost budget of a trip; 10 units are one minute
 const POOL = 90000, MAX_SETTLED = 5000;
@@ -40,7 +41,7 @@ export class Traffic {
     this.sink = new Uint8Array(N);
     this.axis = new Uint8Array(N);           // bridges and tunnels only join along their axis: 1 = east-west, 2 = north-south
     this.flow = new Float32Array(N); this.foot = new Float32Array(N); this.footfall = new Float32Array(N);
-    this.key = this.par = this.lane = this.at = null; this.g = this.aw = this.L = 0; this.x0 = this.y0 = 0;
+    this.key = this.par = this.lane = this.had = this.at = null; this.g = this.aw = this.L = 0; this.x0 = this.y0 = 0;
     this.gate = new Uint8Array(N); this.stepCost = -1;
     this.head = new Int32Array(MAXC + 1); this.nxt = new Int32Array(bare ? 0 : POOL); this.val = new Int32Array(bare ? 0 : POOL); this.top = 0;
     this.sign = new Uint16Array(N); this.stops = []; this.era = -1; // what the graph was built from
@@ -62,11 +63,11 @@ export class Traffic {
   resize() {
     const A = this.sim.area, w = this.aw = A.x1 - A.x0, h = A.y1 - A.y0, L = this.L = w * h; this.x0 = A.x0; this.y0 = A.y0; this.era = -1; this.g = 0;
     const o = this.reached, n = this.n; for (let y = A.y0; y < A.y1; y++) if (!o || y < o.y0 || y >= o.y1) this.access.fill(-1, y * n + A.x0, y * n + A.x1); else { this.access.fill(-1, y * n + A.x0, y * n + o.x0); this.access.fill(-1, y * n + o.x1, y * n + A.x1); } this.reached = { ...A };
-    this.key = new Int32Array(L * this.layers); this.par = new Int32Array(L * this.layers); this.lane = new Uint8Array(L * this.layers); this.fee = new Uint16Array(L); this.tolled = false; const at = this.at = new Int32Array(L);
+    this.key = new Int32Array(L * this.layers); this.par = new Int32Array(L * this.layers); this.lane = new Uint8Array(L * this.layers); this.had = new Uint16Array(L); this.fee = new Uint16Array(L); this.tolled = false; const at = this.at = new Int32Array(L);
     for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++) at[k++] = (A.y0 + y) * this.n + A.x0 + x;
   }
   /** So many layers: nine, and up to three more for the lines of the player. */
-  deepen(layers) { layers = Math.max(MODES, layers); if (layers === this.layers) return; this.layers = layers; const size = this.L * layers; this.key = new Int32Array(size); this.par = new Int32Array(size); this.lane = new Uint8Array(size); }
+  deepen(layers) { layers = Math.max(MODES, layers); if (layers === this.layers) return; this.layers = layers; const size = this.L * layers; this.key = new Int32Array(size); this.par = new Int32Array(size); this.lane = new Uint8Array(size); this.had?.fill(0); }
   /** The nearest door of any tile, or -1. */
   door(i) { const r = this.reached, x = i % this.n, y = (i / this.n) | 0; return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1 ? this.access[i] : -1; }
   /** The place of a tile in those arrays. */
@@ -151,12 +152,14 @@ export class Traffic {
   }
   // The moves open at every tile of every layer in one byte: the searches settle thousands of nodes for each trip and would
   // otherwise read the masks and the axes of the four neighbours every time.
+  // Only the layers that a tile has are worked out: nobody ever stands on the others (the board counts too: a track under rubble keeps its stop). What was there before goes back to zero, and what is zero is
+  // not written: most of a wide land never costs these nine bytes. had: the layers written the last time.
   lanes(from, to) {
-    const { n, L, aw, mask, board, axis, lane, link, layers } = this, { net } = this.sim.world, last = L - aw;
+    const { n, L, aw, mask, board, axis, lane, link, had, layers } = this, { net } = this.sim.world, last = L - aw;
     for (let t = from, q = this.loc(from); t < to; t++, q++) {
-      const k = mask[t], x = q % aw, on = board[t], here = axis[t];
-      for (let m = 0; m < layers; m++) {
-        const node = m * L + q, bit = 1 << m; if (!k && !link[t] || m >= MODES && !(k & bit)) { if (lane[node]) lane[node] = 0; continue; } // what is zero is not written: most of a wide land never costs these nine bytes
+      const k = mask[t], on = board[t], set = k ? k | on & USUAL : 0, all = set | had[q]; if (!all) continue; const x = q % aw, here = axis[t]; had[q] = set; // of the lines of the player only where they run
+      for (let m = 0; m < layers && all >> m; m++) {
+        const node = m * L + q, bit = 1 << m; if (!(set & bit)) { if (all & bit) lane[node] = 0; continue; }
         const free = m === METRO || m === FERRY || m === LMETRO; let v = 0;                          // tunnels of the metro and ferries know no axis
         if (free || here !== 2) { if (x > 0 && mask[t - 1] & bit && (free || axis[t - 1] !== 2)) v |= WEST; if (x < aw - 1 && mask[t + 1] & bit && (free || axis[t + 1] !== 2)) v |= EAST; }
         if (free || here !== 1) { if (q >= aw && mask[t - n] & bit && (free || axis[t - n] !== 1)) v |= NORTH; if (q < last && mask[t + n] & bit && (free || axis[t + n] !== 1)) v |= SOUTH; }
@@ -441,7 +444,7 @@ export class Traffic {
       if ((d.sector === 'R' || d.housing) && b.people) { homes[at] += b.people * sim.workShare; if (b.commute !== undefined) { trips[at] += b.commute; tripN[at]++; } }
       if (d.sector !== 'C' && d.sector !== 'I') continue; if (d.sector === 'I' && !b.abandoned && b.freight !== undefined) { ships[at] += b.freight; shipN[at]++; }
       const a = this.accessOf(b), f = a >= 0 ? this.district(a, m, S) : 0;
-      b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
+      if (b.fill === undefined) firstFill(b); b.fill = b.fill === undefined ? Math.max(0.5, f) : b.fill * 0.7 + f * 0.3;
     }
     if (stat.trips) yield* this.learn(homes, trips, tripN, ships, shipN);
     if (stat.trips) {

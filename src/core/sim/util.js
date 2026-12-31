@@ -47,8 +47,8 @@ function some(it, left, each) { while (left-- > 0) { const r = it.next(); if (r.
 export function wipe(a, n, A, v = 0) { if (A.x0 === 0 && A.x1 === n) { a.fill(v, A.y0 * n, A.y1 * n); return; } for (let y = A.y0; y < A.y1; y++) a.fill(v, y * n + A.x0, y * n + A.x1); }
 export function copy(to, from, n, A) { for (let y = A.y0; y < A.y1; y++) to.set(from.subarray(y * n + A.x0, y * n + A.x1), y * n + A.x0); }
 
-/** An area in bands of rows that a turn can bear: one band as long as the town is no wider than 1024 a side. */
-export function bands(A) { const w = A.x1 - A.x0, rows = Math.max(1, Math.ceil((1 << 21) / w)), L = []; for (let y = A.y0; y < A.y1; y += rows) L.push({ x0: A.x0, x1: A.x1, y0: y, y1: Math.min(A.y1, y + rows) }); return L; }
+/** An area in bands of rows that a turn can bear: one band as long as the town is no wider than 256 a side. */
+export function bands(A) { const w = A.x1 - A.x0, rows = Math.max(1, Math.ceil((1 << 16) / w)), L = []; for (let y = A.y0; y < A.y1; y += rows) L.push({ x0: A.x0, x1: A.x1, y0: y, y1: Math.min(A.y1, y + rows) }); return L; }
 /** Runs look(band), which returns whether nothing has changed there, over an area; breathes between bands. */
 export function* sameOver(A, look) { let same = true, k = 0; for (const B of bands(A)) { if (k++) yield; if (!look(B)) same = false; } return same; }
 
