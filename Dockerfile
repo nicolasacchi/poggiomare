@@ -21,6 +21,7 @@ COPY src/core src/core
 COPY src/api src/api
 COPY src/net src/net
 COPY src/ui/modern/words.js src/ui/modern/words.js
+COPY src/ui/topics.js src/ui/topics.js
 USER node
 VOLUME /data
 EXPOSE 8080
