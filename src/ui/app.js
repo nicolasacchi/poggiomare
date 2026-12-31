@@ -106,14 +106,14 @@ export class App {
     on('land', () => { this.hud.paint(true); if (this.grew || this.visiting || g.state.totalDays < 30) return; this.grew = true; this.toast({ slot: 'land', text: 'La città cresce e i geometri hanno disegnato altra campagna intorno.', tone: 'info', ms: 9000 }); }); on('editor', () => this.edited()); on('state', () => this.edited()); on('link', () => this.status.paint()); on('people', p => { this.status.paint(); this.hud.update(); if (this.reigns !== this.mayor) this.crowned(); else this.joined(p); if (p.back && !this.visiting && (p.back.days >= 30 || p.back.stopped || p.back.events?.length || p.back.by?.length)) this.windows.show('back', p.back); });
   }
   /** The city that is on screen goes away: its line is closed, where the eye was is kept. */
-  leaveCity() { this.leaveStage(); this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
+  leaveCity() { this.leaveStage(); this.notch(); this.hud.toasts.replaceChildren(); this.hud.waiting = []; this.after = null; this.setPhoto(false); this.off?.forEach(f => f()); this.off = []; this.game?.close(); }
   /** `world` is another object: the picture is made again, and what was in hand stays in hand. Places have other numbers, names are the same. */
   async redraw({ why }) {
     this.leaveStage(); const g = this.game, w = g.world, dx = w.ox - this.at.ox, dy = w.oy - this.at.oy, was = this.wait || { q: { ...this.view.rig.goal }, pend: this.input.pending?.cmd, kc: this.input.kc }, n = this.redraws = (this.redraws || 0) + 1, L = this.loader; this.at = { ox: w.ox, oy: w.oy };
     const now = this.wait = { q: { ...was.q, x: was.q.x + dx, z: was.q.z + dy }, pend: was.pend && shifted(was.pend, dx, dy), kc: was.kc && { ...was.kc, x: was.kc.x + dx, y: was.kc.y + dy, a: was.kc.a && { x: was.kc.a.x + dx, y: was.kc.a.y + dy } } }, last = () => this.redraws === n && this.game === g; // another one may come before this has finished
     this.input.reset(); for (const o of this.windows.open.values()) if (o.arg) o.arg = shifted(o.arg, dx, dy); L.open(why === 'frame' ? 'I geometri ridisegnano la carta' : why === 'window' ? 'Apro un’altra parte della carta' : 'Riapro la mappa'); this.playing = false;
     try { this.view.setGame(g, now.q); tintLayer(this.view.maps); this.view.setOverlay(this.overlay); this.view.setUnderground(this.underground); this.applySettings(false); this.put(now.q); await this.draw(); } finally { if (last()) { this.wait = null; this.playing = true; L.close(); } }
-    if (!last()) return; this.put(now.q); this.last = performance.now(); this.layers(); if (now.kc) this.input.kc = now.kc; if (now.pend && this.tool) this.input.setPending(now.pend); this.hud.paint(true); for (const o of [...this.windows.open.values()]) if (o.id !== 'confirm') this.windows.render(o); this.emit('replaced', { dx, dy });
+    if (!last()) return; this.put(now.q); this.last = performance.now(); this.layers(); if (now.kc) this.input.kc = now.kc; if (now.pend && this.tool) this.input.setPending(now.pend); this.hud.paint(true); for (const o of [...this.windows.open.values()]) if (o.id !== 'confirm') this.windows.render(o); this.emit('replaced', { dx, dy }); const l = this.after; this.after = null; for (const t of l || []) this.toast(t);
   }
   /** The clock waits while a newcomer learns to build. */
   guide(again = false) { if (this.mayor) this.game.setSpeed(0); this.tutorial.start(again); this.hud.update(); }
@@ -157,7 +157,7 @@ export class App {
   /** Things that happen in the same instant are weighed together, so that one event leaves one slip. */
   notice(kind, t) {
     (this.notes ||= []).push({ ...t, kind }); if (this.notes.length > 1) return;
-    setTimeout(() => { const l = this.notes; this.notes = null; if (!l || !this.playing) return; const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: onDesk(this.game.state), muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
+    setTimeout(() => { const l = this.notes; this.notes = null; if (!l) return; if (!this.playing) { if (this.wait) (this.after ||= []).push(...l.filter(n => n.kind === 'toast')); return; } /* said while the map is made again: after */ const now = performance.now(); for (const n of pickNotices(l, { now, lastNews: this.lastNews, desk: onDesk(this.game.state), muted: !this.settings.news || this.game.state.speed > 2, busy: this.windows.modal || isPhone() && (this.windows.covering > 0 || !!this.input.pending || this.hud.toasts.childElementCount > 0) }).reverse()) { if (n.kind === 'news') this.lastNews = now; this.toast(n); } }, 0);
   }
   /** One tap from the alarm to the crew: the right team is in hand and the map is on the spot. The drawer opens only if that team does not exist. */
   rescue() {
