@@ -85,7 +85,7 @@ export class CouncilView {
   /** The proposal with its question, and the map on it. */
   open(p) {
     if (!p) return; this.hush(); const { app } = this, tiles = this.look(p); app.windows.close('council', false); app.setTool(null); app.palette.close(); app.windows.show('proposal', { id: p.id }); if (!tiles?.length) return; const X = tiles.map(t => t.x), Y = tiles.map(t => t.y), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y), x = (a + b) / 2, y = (c + d) / 2, wide = Math.max(b - a, d - c) + 1;
-    const now = app.view.rig.goal.d, dist = Math.max(18, wide * 2.2, Math.min(now, wide * 5 + 30)); app.view.focus(x + 0.5, y + 0.5, { animate: false, dist }); requestAnimationFrame(() => { if (this.shown === p) app.reveal(x, y, 'proposal'); });
+    const now = app.view.rig.goal.d, dist = Math.max(18, wide * 2.2, Math.min(now, wide * 5 + 30)); app.view.focus(x + 0.5, y + 0.5, { animate: false, dist }); const clear = () => requestAnimationFrame(() => { if (this.shown === p) app.reveal(x, y, 'proposal'); }); clear(); if (app.windows.open.get('proposal')?.def.from) { const off = app.on('written', id => { if (id === 'proposal') { off(); clear(); } }); }
   }
   /** Yes or no. Resolves with true when the server took it. */
   async answer(p, yes, why) {

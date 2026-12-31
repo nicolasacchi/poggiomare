@@ -12,7 +12,7 @@ import { COUNTRY_PROPS } from './country-props.js';
 import { Glow } from './country-glow.js';
 Object.assign(PROPS, COUNTRY_PROPS);
 
-const HALF = Math.PI / 2, FAR = Math.max(...Object.values(COUNTRY_PROPS).map(p => p.far)), KEEP = 40;
+const HALF = Math.PI / 2, FAR = Math.max(...Object.values(COUNTRY_PROPS).map(p => p.far)), KEEP = 40, HURRY = 3;
 /** What changes on the fields without anybody touching them: bales after the harvest, fruit on the lemons. */
 export const signOf = s => (s.month >= 6 && s.month <= 8 ? s.year >= 1956 ? 2 : 1 : 0) | (s.month >= 10 || s.month <= 2 ? 4 : 0) | (s.country?.stays && s.year >= 1978 ? 8 : 0);
 
@@ -37,6 +37,9 @@ export function dressField(v, X, Y, sign, put) {
 }
 /** Has this square of fields a farmhouse, and where? One in seven, never among greenhouses: { x, y } inside the square, or null. */
 export const farmhouse = (X, Y) => (h2(X, Y, 223) < .15 ? { x: 1 + (h2(X, Y, 224) * 2 | 0), y: 1 + (h2(X, Y, 225) * 2 | 0) } : null);
+
+/** Does the jobs of a set in their order and takes them away, until `ms` have gone: one at least each time. True when none is left. */
+export function drain(set, ms, run, now = () => performance.now()) { const t = now(); for (const c of set) { set.delete(c); run(c); if (now() - t >= ms) break; } return !set.size; }
 
 class Part {
   constructor(view) {
@@ -77,7 +80,10 @@ class Part {
     for (const e of this.extra.get(c) || []) T.put(...e); T.end(c);
   }
   check(c) { const k = this.key(c), was = this.keys.get(c); if (k === was) return false; this.keys.set(c, k); if (!k && !this.things.chunks[c]?.n) return false; this.build(c); this.v.gone = true; if (this.things.shadows) this.v.shadowDirty = true; return true; }
-  pump(ms) { const t = performance.now(), n = this.list.length; for (const c of this.hurry) { this.hurry.delete(c); this.check(c); } if (!n) return; let k = 0; do { if (this.next >= n) this.next = 0; this.check(this.list[this.next++]); if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 60 : 3) && performance.now() - t < ms); }
+  /** What has just changed first, the squares near the eye before the others, for `HURRY` ms at most: a feast is laid out over a few pictures instead of holding one. Then the round of all the squares. */
+  pump(ms) { const t = performance.now(), n = this.list.length; if (this.hurry.size && !drain(this.hurry, HURRY, c => this.check(c)) || !n) return; let k = 0; do { if (this.next >= n) this.next = 0; this.check(this.list[this.next++]); if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 60 : 3) && performance.now() - t < ms); }
+  /** Something is still to be laid out: the pictures go on, even with the calendar stopped. */
+  get busy() { return this.hurry.size > 0; }
   tiles(rects) { const nc = this.things.nc; for (const r of Array.isArray(rects) ? rects : [rects]) { if ((r.x1 - r.x0) * (r.y1 - r.y0) > 4096) { this.todo = this.list.length; continue; } for (let y = r.y0 >> 3; y <= r.y1 >> 3; y++) for (let x = r.x0 >> 3; x <= r.x1 >> 3; x++) { const c = y * nc + x; if (this.keys.has(c)) this.hurry.add(c); } } }
   changed() { this.wait = this.held = 0; }
   trim() { this.at = null; }

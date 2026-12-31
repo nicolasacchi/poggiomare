@@ -18,5 +18,9 @@ async function boot() {
   }
   document.documentElement.dataset.ready = '1';
 }
-boot().catch(e => { console.error(e); fatal('Il gioco non è partito', 'Qualcosa si è rotto durante l’avvio. Le città sono al sicuro sul server.'); });
-if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(e => console.warn('pagina installata non disponibile', e)));
+const started = boot().catch(e => { console.error(e); fatal('Il gioco non è partito', 'Qualcosa si è rotto durante l’avvio. Le città sono al sicuro sul server.'); });
+// The installed page: its worker comes after the title, so that it takes nothing from it, and keeps the rest of the game when a city is open and quiet. Not where the traffic is counted.
+if ('serviceWorker' in navigator && import.meta.env.PROD) started.then(() => window.__app?.windows.load().catch(() => {})).then(async () => {
+  const sw = navigator.serviceWorker; await sw.register('./sw.js').catch(e => console.warn('pagina installata non disponibile', e)); const app = window.__app; if (!app || navigator.connection?.saveData) return; const { whenQuiet } = await import('./ui/late.js');
+  let asked = false; const ask = () => { if (!asked && app.game) whenQuiet(app, () => !asked && !!app.game, () => setTimeout(() => { asked = true; sw.ready.then(r => r.active?.postMessage('others')); }, 5000)); }; app.on('game', ask); ask();
+});
