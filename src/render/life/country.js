@@ -82,14 +82,14 @@ class Part {
   check(c) { const k = this.key(c), was = this.keys.get(c); if (k === was) return false; this.keys.set(c, k); if (!k && !this.things.chunks[c]?.n) return false; this.build(c); this.v.gone = true; if (this.things.shadows) this.v.shadowDirty = true; return true; }
   /** What has just changed first, the squares near the eye before the others, for `HURRY` ms at most: a feast is laid out over a few pictures instead of holding one. Then the round of all the squares. */
   pump(ms) { const t = performance.now(), n = this.list.length; if (this.hurry.size && !drain(this.hurry, HURRY, c => this.check(c)) || !n) return; let k = 0; do { if (this.next >= n) this.next = 0; this.check(this.list[this.next++]); if (this.todo > 0) this.todo--; } while (++k < (this.todo ? 60 : 3) && performance.now() - t < ms); }
-  /** Something is still to be laid out: the pictures go on, even with the calendar stopped. */
-  get busy() { return this.hurry.size > 0; }
+  /** Something is still to be laid out: the pictures go on, even with the calendar stopped. Not while the land is hidden: nothing is laid out then. */
+  get busy() { return !this.hidden && this.hurry.size > 0; }
   tiles(rects) { const nc = this.things.nc; for (const r of Array.isArray(rects) ? rects : [rects]) { if ((r.x1 - r.x0) * (r.y1 - r.y0) > 4096) { this.todo = this.list.length; continue; } for (let y = r.y0 >> 3; y <= r.y1 >> 3; y++) for (let x = r.x0 >> 3; x <= r.x1 >> 3; x++) { const c = y * nc + x; if (this.keys.has(c)) this.hurry.add(c); } } }
   changed() { this.wait = this.held = 0; }
   trim() { this.at = null; }
   update(dt, rig, st) {
     const v = this.v, s = v.game.state, T = this.things, D = T.mesh; if (s.country && setMonth(s.month + ((s.day ?? 1) - 1) / 30)) v.gone = true; const Q = TIERS_MODERN[v.tier] || TIERS_MODERN.high, lead = v.modern?.details; if (v.tier !== this.tier) { this.tier = v.tier; T.own.uReach.value = Q.reach; T.near = Q.near; this.at = null; } T.lead = lead;
-    const sign = signOf(s); if (sign !== this.sign) { this.sign = sign; this.todo = this.list.length; } this.look(dt); this.glow.update(st.hide); if (st.hide) { D.visible = false; return; } this.near(rig.cam); this.pump(this.todo ? 1.4 : .4); if (!lead) T.eye(rig.cam);
+    const sign = signOf(s); if (sign !== this.sign) { this.sign = sign; this.todo = this.list.length; } this.look(dt); this.glow.update(st.hide); if (this.hidden = !!st.hide) { D.visible = false; return; } this.near(rig.cam); this.pump(this.todo ? 1.4 : .4); if (!lead) T.eye(rig.cam);
     const o = T.own; o.uMove.value = v.calm ? 0 : (o.uMove.value + (st.speed ? dt * (1 + (st.speed - 1) * .35) : 0)) % 7200; if (!v.calm) o.uSpin.value = (o.uSpin.value + dt) % 7200; o.uCrowd.value = Q.people * (st.rain > .5 ? .4 : 1); T.shadows = rig.dist < Q.shadow ? Q.shadow : 0; D.visible = T.full.length > 0; D.castShadow = T.shadows > 0;
   }
   stats() { return { squares: this.list.length, things: this.things.total, shown: this.things.shown, triangles: this.things.triangles, scene: this.stamp }; }

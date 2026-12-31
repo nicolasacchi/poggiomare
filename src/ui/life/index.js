@@ -32,7 +32,7 @@ export class Life {
   /** Installs more parts: a city that is already open is told to them. */
   add(parts, on = ready) { for (const id in parts) if (on(id)) { const p = parts[id].install(this.app); if (p) this.put(id, p); } }
   /** The part `id` is this one now, or these. */
-  put(id, p) { const l = [p].flat(), at = k => { const n = ORDER.indexOf(k); return n < 0 ? ORDER.length : n; }; this.by.set(id, l); this.parts = [...this.by].sort((a, b) => at(a[0]) - at(b[0])).flatMap(q => q[1]); if (this.app.game) for (const q of l) q.city?.(this.app.game); }
+  put(id, p) { const l = [p].flat().filter(Boolean), at = k => { const n = ORDER.indexOf(k); return n < 0 ? ORDER.length : n; }; this.by.set(id, l); this.parts = [...this.by].sort((a, b) => at(a[0]) - at(b[0])).flatMap(q => q[1]); if (this.app.game) for (const q of l) q.city?.(this.app.game); }
   each(name, ...a) { const out = []; for (const p of this.parts) { const r = p[name]?.(...a); if (r) out.push(r); } return out; }
   get(name) { return this.parts.flatMap(p => p[name] || []); }
   /** Entries of a group of the menu, for who is looking. */
