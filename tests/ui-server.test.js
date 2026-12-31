@@ -1,4 +1,5 @@
 // The page and its server: the address, the states of the title, what a gesture becomes, the words of the calendar, the map of a land that is not a square.
+import { paceOf } from '../src/ui/clock.js';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { Game } from '../src/core/game.js';
 import { Server, readHash } from '../src/ui/server.js';
@@ -104,4 +105,8 @@ describe('le finestre del mese', () => {
   it('si ridisegnano finché i conti del mese non sono arrivati, poi basta', () => { say(30); expect(turn()).toBe(''); say(1, 'month'); expect(turn()).toBe('month'); say(1); expect(turn()).toBe('month'); say(2); expect(turn()).toBe('month'); say(3); say(4); expect(turn()).toBe(''); });
   it('anche se il primo messaggio dopo arriva giorni più tardi', () => { say(1, 'month'); turn(); say(7); expect(turn()).toBe('month'); say(8); expect(turn()).toBe(''); });
   it('e a capodanno quelle dell’anno', () => { say(1, 'month', 'year'); expect(turn()).toBe('month year'); say(2); expect(turn()).toBe('month year'); say(3); expect(turn()).toBe(''); });
+});
+
+describe('quanto corre il calendario', () => {
+  it('una città che va avanti da sola corre anche se il sindaco l’aveva lasciata ferma', () => { expect(paceOf({ speed: 0, running: 1 }, 0)).toBe(1); expect(paceOf({ speed: 2, running: 2 }, 2)).toBe(2); expect(paceOf({ speed: 2, running: 0 }, 2)).toBe(0); expect(paceOf({}, 3)).toBe(3); expect(paceOf(null, undefined)).toBe(0); });
 });

@@ -252,7 +252,7 @@ export class App {
     if (this.governs) { g.setSpeed(n); this.hud.asked = { v: n, until: performance.now() + 1500 }; } else if (!this.holds) return this.toast({ slot: 'clock', text: 'Il calendario lo tocca chi ha un settore. Chiedine uno al sindaco.', tone: 'info' }); else if (!n) g.pause(true); else if (g.people.clock.pauses?.some(p => p.id === g.you?.id)) g.pause(false); else return this.toast({ slot: 'clock', text: 'La velocità la decide il sindaco. Tu puoi mettere in pausa.', tone: 'info' }); this.hud.update(); this.emit('speed', n);
   }
   /** How fast the calendar really goes now: 0 while somebody has stopped it. */
-  get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return !c || c.running === undefined ? this.game?.state.speed || 0 : c.running ? this.game.state.speed : 0; }
+  get speed() { const c = this.game?.people.clock; if (this.game && !this.game.online) return 0; return paceOf(c, this.game?.state?.speed); }
   /** Data maps the server has to send: the one on screen, and those the goals are measured on. */
   layers() { const g = this.game; if (!g) return; const sc = g.state.scenario?.status === 'active' ? g.state.scenario.goals.flatMap(q => GOAL_MAPS[q.metric] || []) : []; g.watch([...new Set([this.overlay, ...sc, ...(LIFE_NEEDS[this.overlay] || [])])].filter(k => DATA_LAYERS.includes(k))); }
   setOverlay(id) { this.overlay = OVERLAYS[id] ? id : 'none'; this.layers(); this.view.setOverlay(this.overlay); this.hud.showLegend(this.overlay); this.hud.paint(); this.windows.refresh('overlay'); this.emit('overlay', id); }
