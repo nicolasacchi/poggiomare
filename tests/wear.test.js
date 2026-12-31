@@ -7,7 +7,8 @@ import * as wear from '../src/core/life/wear.js';
 import * as desk from '../src/core/life/desk.js';
 import { clean } from '../src/core/life/shape.js';
 import { SHAPES } from '../src/core/life/shapes.js';
-import { GROUPS, spread, forecast, bill } from '../src/core/life/wear-table.js';
+import { GROUPS, spread, forecast, bill, yardsAt } from '../src/core/life/wear-table.js';
+import { BUILDINGS } from '../src/core/catalog.js';
 import { home, wearAt, drainsAt, STEPS, DRAINS, paintWear } from '../src/core/life/wear-seen.js';
 import { aged, again, text, toMonth, months, bridge, tire, still } from './wear-town.js';
 
@@ -61,6 +62,7 @@ describe('what it changes', () => {
   it('good care pays back: goodwill and value of the homes', () => { at(300); const bad = again(g); at(940); months(g, 14); months(bad, 14, q => { for (const k in W(q).cells) W(q).cells[k][0] = Math.min(W(q).cells[k][0], 300); }); expect(g.state.desk.thanks).toBeGreaterThan(2); expect(g.state.desk.thanks).toBeGreaterThan((bad.state.desk.thanks || 0) + 2); expect(g.state.averages.value).toBeGreaterThan(bad.state.averages.value); });
   it('thirty an hour takes away a third of the injured and hardly lengthens the trip', () => { const h = again(g); g.live('wear', w => { w.streets = 'calma'; }); months(g, 4); months(h, 4); expect(W(g).sum.hurt).toBeLessThan(.7 * W(h).sum.hurt); expect(g.state.transport.avgCommute).toBeLessThan(1.05 * h.state.transport.avgCommute + .5); });
   it('a department whose buildings fall to pieces works worse', () => { const eff = sim => { const e = { ...sim.eff }; wear.factors(sim); return e; }, was = { ...g.sim.eff }; for (const k in W(g).cells) if (W(g).cells[k][4] >= 0) W(g).cells[k][4] = 100; eff(g.sim); expect(Object.keys(was).some(d => g.sim.eff[d] < was[d])).toBe(true); });
+  it('the card of the yard says how many have work', () => { expect([yardsAt(0, 9e4), yardsAt(1, 9e4), yardsAt(2, 24999), yardsAt(2, 25000), yardsAt(5, 9e5)]).toEqual([0, 1, 1, 2, 2]); expect(BUILDINGS.e_yard.desc).toMatch(/Ne basta uno; un secondo serve dai 25\.000 abitanti/); });
   it('works leave every street open', () => { W(g).policy = all('previeni'); at(500); toMonth(g); expect(W(g).works.length).toBeGreaterThan(0); for (const o of W(g).works) for (const i of o.tiles || []) expect(g.world.hazard[i]).toBe(0); });
   it('shoddy work takes its points and nothing else', () => { const i = g.world.net.findIndex(v => v & NET.ROAD), k = wear.cellOf(g, i % g.world.size, (i / g.world.size) | 0), was = W(g).cells[k].slice(); wear.shoddy(g.sim, [i, i], 10); expect(W(g).cells[k]).toEqual([was[0] - 100, ...was.slice(1)]); });
 });

@@ -27,6 +27,8 @@ export const W = Object.freeze({
 export const dear = c => .8 + 1.5 * ((100 - c) / 100) ** 2;
 /** Florins to bring something of this value from c to as good as new. */
 export const mending = (value, c) => value / 100 * Math.max(0, FRESH - c) * dear(c);
+/** Of the yards there are, how many have work: one, and a second in a town of 25,000 people. */
+export const yardsAt = (yards, people) => Math.min(2, yards, 1 + Math.floor(people / 25000));
 /** Part of the pumped water that never arrives. */
 export const leakOf = c => (c === null ? 0 : .04 + .34 * clamp01(1 - c / 100) ** 1.4);
 export const ACCIDENTS = [[1900, .12], [1930, .4], [1960, .95], [1975, 1.15], [2000, .78], [2030, .4], [2060, .2], [2100, .08]], GARAGE = [[1950, .05], [1970, .2], [2000, .45], [2050, .6]], CLOUDBURST = [[1950, 1], [2000, 1.04], [2050, 1.12], [2100, 1.18]];

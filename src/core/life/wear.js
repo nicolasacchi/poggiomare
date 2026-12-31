@@ -12,7 +12,7 @@ import { SimRng, hashSeed, clamp, clamp01, curve, florins } from '../sim/util.js
 import * as desk from './desk.js';
 import * as times from './times.js';
 import { hubsOf } from './lines-names.js';
-import { GRAIN, MOST, FRESH, GROUPS, GROUP_OF, BRIDGES, KINDS, KIND_WORD, LIFE, SPAN_LIFE, MONTHS, SPAN_MONTHS, POLICY, W, dear, mending, leakOf, policyOf, mean, bill, worth, forecast, spread, MOOD, SLOWER, wornStep, ACCIDENTS, GARAGE, CLOUDBURST } from './wear-table.js';
+import { GRAIN, MOST, FRESH, GROUPS, GROUP_OF, BRIDGES, KINDS, KIND_WORD, LIFE, SPAN_LIFE, MONTHS, SPAN_MONTHS, POLICY, W, dear, mending, leakOf, policyOf, mean, bill, worth, forecast, spread, MOOD, SLOWER, wornStep, ACCIDENTS, GARAGE, CLOUDBURST, yardsAt } from './wear-table.js';
 
 export const ready = true;
 export const commands = {
@@ -116,7 +116,7 @@ export function* month(sim, { newYear } = {}) {
   spans.sort((a, b) => a.id - b.id);
   // --- works that end, works that begin
   let spent = 0; const jobs = []; for (const o of slot.works || []) { o.left--; if (o.left > 0) jobs.push(o); else if (now[o.cell]?.[o.kind] >= 0 && !(o.tiles?.length && w.net[o.tiles[0]] & (NET.BRIDGE | NET.TUNNEL))) now[o.cell][o.kind] = Math.max(now[o.cell][o.kind], FRESH * 10); }
-  const cash = v => { sim.charge('wear', v); return v; }, night = slot.when === 'notte' ? W.nightPrice : 1, yards = Math.min(2, S.yards, 1 + Math.floor(state.population / 25000)), off = (1 - .06 * yards) * night, room = Math.min(40, 2 + Math.ceil(names.length / 5) + (Q.some(q => q === POLICY.previeni) ? 1 : 0) + 3 * yards) * (slot.when === 'estate' && summer ? 2 : 1), quick = state.times?.prop === 'works' ? 1 : 0;
+  const cash = v => { sim.charge('wear', v); return v; }, night = slot.when === 'notte' ? W.nightPrice : 1, yards = yardsAt(S.yards, state.population), off = (1 - .06 * yards) * night, room = Math.min(40, 2 + Math.ceil(names.length / 5) + (Q.some(q => q === POLICY.previeni) ? 1 : 0) + 3 * yards) * (slot.when === 'estate' && summer ? 2 : 1), quick = state.times?.prop === 'works' ? 1 : 0;
   const mend = (s, own) => { const price = Math.max(1, Math.round(mending(s.value, s.c / 10) * W.span * off)); if (own) slot.purse -= price; else cash(price); spent += price; if (s.state === 'shut' || s.state === 'limit') changed = true; s.c = FRESH * 10; delete s.state; s.day = t; if (jobs.length < 40) jobs.push({ cell: keyAt(w, G, s.at.x, s.at.y), kind: 0, left: SPAN_MONTHS, tiles: s.tiles.slice(0, 12) }); };
   for (const s of spans) { const P = Q[BRIDGES], c = s.c / 10; if (P.pay && c < (P === POLICY.previeni ? W.early : W.tired) && mending(s.value, c) * W.span * off <= slot.purse) { const told = s.state; mend(s, true); if (told) desk.news(sim, 'wearMended', { name: spanName(w, s), x: s.at.x, y: s.at.y }, 'good'); } }
   const list = []; for (const k of names) for (let j = 0; j < 5; j++) { const c = now[k][j] / 10, P = Q[GROUP_OF[j]]; if (c < 0 || P.floor + MOOD <= c) continue; const under = P.floor + spread(k, j) - c; if (under <= 0 || j < 3 && slot.when === 'estate' && !summer && c >= W.urgent || jobs.some(o => o.cell === k && o.kind === j)) continue; list.push([under + (j === 2 ? 4 : 0), k, j, Math.max(1, Math.round(mending(cells[k][j], c) * off))]); }
